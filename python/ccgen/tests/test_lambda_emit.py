@@ -136,6 +136,18 @@ def _rcc_case(method):
 
 
 def _ucc_case(method):
+    blocks, sizes, env, tensors = _ucc_fixture(method)
+    reference = {}
+    for key, (n, _, names, group, terms) in blocks.items():
+        x = sum(ucc_residual_einsum(t, UCC_DIMS, tensors) for t in terms)
+        reference[key] = _symmetrize(np.transpose(x, list(range(n, 2 * n)) + list(range(n))),
+                                     names, group)
+    return blocks, sizes, env, reference
+
+
+def _ucc_fixture(method):
+    """UCC blocks, sizes, the C++ environment and the Python tensors. The
+    Fock blocks have off-diagonal oo and vv elements and f_ov = 0."""
     blocks = _blocks(method, True)
     rng = np.random.default_rng(20261127)
     d = UCC_DIMS
@@ -184,12 +196,7 @@ def _ucc_case(method):
                "v_abab": g["abab"],
                "v_bbbb": g["bbbb"] - g["bbbb"].transpose(0, 1, 3, 2),
                "f_aa": f["aa"], "f_bb": f["bb"], **py}
-    reference = {}
-    for key, (n, _, names, group, terms) in blocks.items():
-        x = sum(ucc_residual_einsum(t, d, tensors) for t in terms)
-        reference[key] = _symmetrize(np.transpose(x, list(range(n, 2 * n)) + list(range(n))),
-                                     names, group)
-    return blocks, sizes, env, reference
+    return blocks, sizes, env, tensors
 
 
 def _emit(method, ucc, dressing="derived"):

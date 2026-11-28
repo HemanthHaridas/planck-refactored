@@ -1,4 +1,5 @@
-# cc_density is RCC only: run_uccgen refuses it by name before the T solve.
+# UCC 1-RDM gate (docs/CC_LAMBDA_SCOPE.md, 3d): per-spin block rms, traces and natural
+# occupations against PySCF UCCSD make_rdm1 (tests/pyscf/cc_lambda_references.py ucc_density).
 %begin_control
     basis       6-31g
     calculation energy

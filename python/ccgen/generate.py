@@ -1205,19 +1205,23 @@ def print_cpp_planck(
             include_intermediates = False
 
     if density:
-        if not spin_adapt or lambda_ or dressing == "recognized":
+        if not (spin_adapt or ucc) or lambda_ or dressing == "recognized":
             raise NotImplementedError(
-                "density kernels are emitted from spin-adapted equations, undressed or "
-                "dressing='derived', and not together with lambda_ (docs/CC_LAMBDA_SCOPE.md, 3d)")
+                "density kernels are emitted from spin-adapted or UCC equations, undressed "
+                "or dressing='derived', and not together with lambda_ "
+                "(docs/CC_LAMBDA_SCOPE.md, 3d)")
         from .lagrangian import density_terms, lagrangian_terms
 
         def carries_f_ov(term):
-            return any(f.name == "f" and f.indices[0].space != f.indices[1].space
+            return any(f.name.split("_")[0] == "f" and f.indices[0].space != f.indices[1].space
                        for f in term.factors)
 
-        blocks = density_terms(lagrangian_terms(eqs, "rcc"), "rcc")["f"]
-        eqs = {f"f_{block}": kept for block in ("oo", "ov", "vo", "vv")
-               if (kept := [t for t in blocks.get(block, ()) if not carries_f_ov(t)])}
+        spin = "ucc" if ucc else "rcc"
+        dens = density_terms(lagrangian_terms(eqs, spin), spin)
+        eqs = {f"{name}_{block}": kept
+               for name in (("f_aa", "f_bb") if ucc else ("f",))
+               for block in ("oo", "ov", "vo", "vv")
+               if (kept := [t for t in dens[name].get(block, ()) if not carries_f_ov(t)])}
 
     lambda_symmetrizers = None
     if lambda_:
@@ -1256,7 +1260,8 @@ def print_cpp_planck(
         eqs = dict(eqs)
         eqs["triples"] = fold_external_symmetry(eqs["triples"], AAB_TRIPLES_GROUP)
         symmetrizers = {"triples": AAB_TRIPLES_GROUP}
-    if ucc and not lambda_:
+    # Not for densities: a 1-RDM block has no antisymmetry.
+    if ucc and not lambda_ and not density:
         # Same fold on every UCC block whose free indices include two of one
         # (space, spin): same-spin doubles and all four triples blocks. CCSDT
         # 2484 -> 802 terms (docs/CCGEN_UCC_ORBIT_FOLD.md). Exact because

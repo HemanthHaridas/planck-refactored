@@ -24,7 +24,7 @@ T frozen.
 | Λ solver, T frozen (3c) | done, RCC and UCC | `water_rccsd_lambda_631g`, `oh_uccsd_lambda_631g`: every λ block's rms against PySCF, atol 1e-9 |
 | Rank-4 Λ solve (3c) | done, RCC | `h6_rccsdtq_lambda_sto3g`: every λ block (both rank-4 Sz sectors) against a numpy Λ-CCSDTQ, atol 1e-9 |
 | λ in the `.ccamp` file (3c) | open | |
-| 1-RDM kernels and assembly in C++ (3d) | done, RCC; UCC and 2-RDM open | `water_rccsd_density_631g`: block rms, trace and natural occupations against PySCF `make_rdm1`, every printed digit; `test_density_emit.py`: emitted text against the Python ∂L/∂f ≤ 1e-12, ranks 2–3 |
+| 1-RDM kernels and assembly in C++ (3d) | done, RCC and UCC; 2-RDM open | `water_rccsd_density_631g`, `oh_uccsd_density_631g`: block rms, traces and natural occupations against PySCF `make_rdm1`, atol 1e-9; `test_density_emit.py`: emitted text against the Python ∂L/∂f ≤ 1e-12, RCC and UCC ranks 2–3 |
 | Dipole, natural occupations and orbitals (3e) | open | |
 | ΛCCSD(T), CCSDT(Q)_Λ, analytic CC gradients (4) | separate decisions | |
 
@@ -363,10 +363,12 @@ the known RCCSDT routing cases).
 ### 1-RDM in Planck (3d)
 
 `cc_density .true.` in `%begin_scf` (implies `cc_lambda`) computes the
-spin-summed unrelaxed MO 1-RDM after a generated RCC solve. It logs the rms of
-D_oo, D_ov and D_vv, the trace and the natural occupations
-(`log_cc_one_particle_density`); the regression runner reads them as
-`cc_density_rms_D_*`, `cc_density_trace` and `cc_natural_occupation_<k>`.
+unrelaxed MO 1-RDM after a generated RCC or UCC solve: spin-summed for RCC,
+one matrix per spin for UCC (D_α and D_β live in different MO bases, so they
+are not summed). It logs the rms of D_oo, D_ov and D_vv, the trace and the
+natural occupations (`log_cc_one_particle_density`), with a `_a`/`_b` suffix
+under UCC; the regression runner reads them as `cc_density_rms_D_*`,
+`cc_density_trace*` and `cc_natural_occupation_<k>[_a|_b]`.
 
 - **Kernels.** `print_cpp_planck(..., density=True)` (`--density`) generates
   the T equations with the general Fock, builds L, and emits ∂L/∂f per space
@@ -380,7 +382,8 @@ D_oo, D_ov and D_vv, the trace and the natural occupations
   function), `make_generated_density_kernels(rank)` for the RCC ranks the Λ
   kernels are built for, and `cc_one_particle_density`: D = ∂L/∂f + 2 on the
   occupied diagonal, symmetrized. That is `rcc_rdms` in
-  `test_lambda_density.py`, whose result equals PySCF's `make_rdm1`.
+  `test_lambda_density.py`, whose result equals PySCF's `make_rdm1`. UCC:
+  D_s = ∂L/∂f_ss + 1 on spin s's occupied diagonal (`ucc_rdms`).
 - **Gate.** `test_density_emit.py` compares the emitted text, evaluated with
   numpy, to the Python ∂L/∂f at ranks 2 and 3, ≤ 1e-12 relative on every
   block. The reference keeps the f_ov-bearing terms on a fixture with f_ov = 0
@@ -399,10 +402,15 @@ D_oo, D_ov and D_vv, the trace and the natural occupations
 
   Planck's λ is the spatial one, PySCF's its own, so this also shows the
   density does not depend on the λ parametrization.
-- **Size.** The density TUs are 16 KB (rank 2), 39 KB (rank 3) and
-  254 KB (rank 4), one shard each.
-- **UCC** is refused by name before the T solve (`run_uccgen`): no UCC
-  density kernels are emitted yet.
+- **Size.** The density TUs are 16 / 39 / 254 KB (RCC) and
+  42 / 139 / 656 KB (UCC) at ranks 2 / 3 / 4, one shard each.
+- **UCC.** The emit runs on the UCC-adapted equations and gives
+  `f_aa_{oo,ov,vo,vv}` and `f_bb_*`, with per-spin extents. The UCC fold
+  by same-spin antisymmetry is skipped for densities: a 1-RDM block such as
+  `f_aa_oo` has two free indices of one space and spin but no antisymmetry.
+  `oh_uccsd_density_631g` matches PySCF UCCSD `make_rdm1` (from its own λ)
+  on every block rms, trace and the first six natural occupations of each
+  spin at atol 1e-9 (`cc_lambda_references.py ucc_density`).
 
 ## Open
 
@@ -424,9 +432,6 @@ D_oo, D_ov and D_vv, the trace and the natural occupations
   rewrite of a file that had λ carries none; a `guess density` restart
   converges Λ in about one iteration.
 - **Densities (3d), what is left.**
-  - UCC: `density_terms(lag, "ucc")` gives `f_aa_*` and `f_bb_*`. The
-    assembly is per spin (D_α = ∂L/∂f_aa + 1 on the α occupied diagonal), as
-    `ucc_rdms` in Python, gated against `uccsd_rdm.make_rdm1`.
   - The 2-RDM (∂L/∂v and the chain rule through f(h, g)), needed for the
     energy identity and gradients.
   - A rank-3 and rank-4 end-to-end density gate. The kernels are built and

@@ -6260,17 +6260,140 @@
    ]
   },
   {
-   "id": "oh_uccsd_density_rejected_631g",
-   "input": "tests/inputs/regression/post_hf/oh_uccsd_density_rejected_631g.hfinp",
+   "id": "oh_uccsd_density_631g",
+   "input": "tests/inputs/regression/post_hf/oh_uccsd_density_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 UCCSD make_rdm1 from its own λ, one matrix per spin in its own MO basis, symmetrized, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py ucc_density, 2026-11-28). D_ov is gated explicitly per spin.",
    "tags": [
     "extended",
     "ucc",
     "post_hf"
    ],
    "requires_build_option": "PLANCK_CC_UCC",
-   "expected_exit_code": 1,
+   "expected_exit_code": 0,
    "contains": [
-    "cc_density is restricted (RCC) only"
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_oo_a",
+     "expected": 0.44403115856,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_ov_a",
+     "expected": 0.003272411051,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_vv_a",
+     "expected": 0.0031018434972,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_trace_a",
+     "expected": 5.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_1_a",
+     "expected": 0.9999804307,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_2_a",
+     "expected": 0.9954673635,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_3_a",
+     "expected": 0.9920279812,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_4_a",
+     "expected": 0.9917654777,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_5_a",
+     "expected": 0.9854461954,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_6_a",
+     "expected": 0.0144459288,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_oo_b",
+     "expected": 0.49611174375,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_ov_b",
+     "expected": 0.0020819553156,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_vv_b",
+     "expected": 0.002451034474,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_trace_b",
+     "expected": 4.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_1_b",
+     "expected": 0.999981605,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_2_b",
+     "expected": 0.9939189619,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_3_b",
+     "expected": 0.9908505546,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_4_b",
+     "expected": 0.9842006174,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_5_b",
+     "expected": 0.0137803396,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_6_b",
+     "expected": 0.0084222421,
+     "atol": 1e-09
+    }
    ]
   },
   {

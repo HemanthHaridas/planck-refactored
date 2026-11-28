@@ -62,21 +62,26 @@
 #if PLANCK_CC_UCC
 #include "generated/cc/ccsd_ucc_planck_generated.h"
 #include "generated/cc/ccsd_ucc_lambda_planck_generated.h"
+#include "generated/cc/ccsd_ucc_density_planck_generated.h"
 #if PLANCK_CC_MAXORDER >= 3
 #include "generated/cc/ccsdt_ucc_planck_generated.h"
 #include "generated/cc/ccsdt_ucc_lambda_planck_generated.h"
+#include "generated/cc/ccsdt_ucc_density_planck_generated.h"
 #endif
 #if PLANCK_CC_MAXORDER >= 4
 #include "generated/cc/ccsdtq_ucc_planck_generated.h"
 #include "generated/cc/ccsdtq_ucc_lambda_planck_generated.h"
+#include "generated/cc/ccsdtq_ucc_density_planck_generated.h"
 #endif
 #if PLANCK_CC_MAXORDER >= 5
 #include "generated/cc/cc5_ucc_planck_generated.h"
 #include "generated/cc/cc5_ucc_lambda_planck_generated.h"
+#include "generated/cc/cc5_ucc_density_planck_generated.h"
 #endif
 #if PLANCK_CC_MAXORDER >= 6
 #include "generated/cc/cc6_ucc_planck_generated.h"
 #include "generated/cc/cc6_ucc_lambda_planck_generated.h"
+#include "generated/cc/cc6_ucc_density_planck_generated.h"
 #endif
 #endif
 
@@ -241,9 +246,35 @@ namespace HartreeFock::Correlation::CC
     }
 
     std::expected<GeneratedDensityKernels, std::string>
-    make_generated_density_kernels(int rank)
+    make_generated_density_kernels(int rank, bool ucc)
     {
-        // Built for exactly the RCC ranks the Λ kernels are.
+        // Built for exactly the ranks the Λ kernels are.
+        if (ucc)
+        {
+#if PLANCK_CC_UCC
+            switch (rank)
+            {
+            case 2: return make_generated_ucc_density_ccsd_kernels();
+#if PLANCK_CC_MAXORDER >= 3
+            case 3: return make_generated_ucc_density_ccsdt_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 4
+            case 4: return make_generated_ucc_density_ccsdtq_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 5
+            case 5: return make_generated_ucc_density_cc5_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 6
+            case 6: return make_generated_ucc_density_cc6_kernels();
+#endif
+            default: break;
+            }
+#endif
+            if (auto t = make_generated_ucc_kernels(rank); !t)
+                return std::unexpected(t.error());
+            return std::unexpected(std::format(
+                "Generated UCC density kernels are not available for rank {} in this build.", rank));
+        }
         switch (rank)
         {
         case 2: return make_generated_density_ccsd_kernels();

@@ -19,7 +19,7 @@ import numpy as np
 
 from ccgen.tests.emitted_cpp_eval import build_emitted_operators, eval_chunks, parse_blocks
 from ccgen.tests.test_emitted_builder_matches_spec import _spatial_tensors
-from ccgen.tests.test_lambda_emit import NO, NV, _blocks, _amplitudes
+from ccgen.tests.test_lambda_emit import NO, NV, UCC_DIMS, _blocks, _amplitudes, _ucc_fixture
 from ccgen.tests.test_merged_call_sites import _part_blocks
 
 
@@ -62,17 +62,51 @@ def _case(method):
     return env, want
 
 
-def _emitted(src, method, env, blocks):
-    sizes = {"no": NO, "nv": NV}
-    ops = build_emitted_operators(src, "density_" + method, sizes, 0, env.get)
+def _ucc_case(method):
+    from ccgen.generate import generate_cc_equations
+    from ccgen.lagrangian import density_terms, lagrangian_terms
+    from ccgen.spin import ucc_adapt_equations
+    from ccgen.tests.residual_eval import ucc_resolve_factor
+
+    _blocks_, sizes, env, tensors = _ucc_fixture(method)
+    for spin in ("aa", "bb"):
+        env[f"f_{spin}_ov"] = env[f"f_{spin}_ov"] * 0.0
+    eqs = ucc_adapt_equations(generate_cc_equations(method, engine="diagram", canonical_fock=False))
+    dens = density_terms(lagrangian_terms(eqs, "ucc"), "ucc")
+
+    def slots(term):
+        letters = dict(zip(list(term.free_indices) + list(term.summed_indices), string.ascii_letters))
+        subs = ["".join(letters[i] for i in f.indices) for f in term.factors]
+        ops = [ucc_resolve_factor(f, tensors, UCC_DIMS) for f in term.factors]
+        out = "".join(letters[i] for i in term.free_indices)
+        return float(term.coeff) * np.einsum(",".join(subs) + "->" + out, *ops, optimize=True)
+
+    want = {f"{name}_{b}": sum(slots(t) for t in terms)
+            for name in ("f_aa", "f_bb") for b, terms in dens[name].items()}
+    return env, want, sizes
+
+
+def _extent(key, sizes):
+    """(rows, cols) of block *key*: `f_oo`, or UCC `f_aa_ov` with per-spin counts."""
+    parts = key.split("_")
+    pat = parts[-1]
+    if len(parts) == 2:
+        return tuple(sizes["no"] if c == "o" else sizes["nv"] for c in pat)
+    spin = parts[1][0]
+    return tuple(sizes[f"n{c}{spin}"] for c in pat)
+
+
+def _emitted(src, method, env, blocks, ucc=False, sizes=None):
+    sizes = sizes or {"no": NO, "nv": NV}
+    ops = build_emitted_operators(src, ("ucc_" if ucc else "") + "density_" + method, sizes, 0, env.get)
 
     def resolve(name):
         return env.get(name, ops.get(name))
 
     out = {}
     for key in blocks:
-        shape = tuple(NO if c == "o" else NV for c in key.split("_")[1])
-        kernel = f"compute_density_{method}_{key}_residual"
+        shape = _extent(key, sizes)
+        kernel = f"compute_{'ucc_' if ucc else ''}density_{method}_{key}_residual"
         import re
         parts = sorted(set(re.findall(re.escape(kernel) + r"_part\d+", src)))
         if parts:
@@ -82,10 +116,10 @@ def _emitted(src, method, env, blocks):
     return out
 
 
-def _emit(method):
+def _emit(method, ucc=False):
     from ccgen.generate import print_cpp_planck
-    return print_cpp_planck(method, dressing="derived", spin_adapt=True, force_arbitrary=True,
-                            density=True, engine="diagram")
+    return print_cpp_planck(method, dressing="derived", spin_adapt=not ucc, ucc=ucc,
+                            force_arbitrary=True, density=True, engine="diagram")
 
 
 class DensityEmitTests(unittest.TestCase):
@@ -111,6 +145,24 @@ class DensityEmitTests(unittest.TestCase):
 
     def test_rcc_ccsdt(self):
         self.assertLess(self._check("ccsdt")[0], 1e-12)
+
+    def _check_ucc(self, method):
+        env, want, sizes = _ucc_case(method)
+        self.assertEqual(sorted(want), sorted(f"f_{s}_{b}" for s in ("aa", "bb")
+                                              for b in ("oo", "ov", "vo", "vv")))
+        got = _emitted(_emit(method, ucc=True), method, env, want, ucc=True, sizes=sizes)
+        worst = 0.0
+        for key in want:
+            scale = float(np.abs(want[key]).max())
+            self.assertGreater(scale, 1e-3, f"{key}: reference is ~0, gate is vacuous")
+            worst = max(worst, float(np.abs(got[key] - want[key]).max()) / scale)
+        return worst
+
+    def test_ucc_ccsd(self):
+        self.assertLess(self._check_ucc("ccsd"), 1e-12)
+
+    def test_ucc_ccsdt(self):
+        self.assertLess(self._check_ucc("ccsdt"), 1e-12)
 
     def test_gate_fails_on_a_flipped_term(self):
         """Flipping the sign of the first accumulation in the ov block must fail."""

@@ -420,7 +420,7 @@ namespace HartreeFock::Correlation::CC
         return res;
     }
 
-    std::expected<Eigen::MatrixXd, std::string>
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
     cc_one_particle_density(const ArbitraryOrderTensorCCState &state,
                             const ArbitraryOrderRCCAmplitudes &lambdas,
                             const std::expected<GeneratedDensityKernels, std::string> &kernels)
@@ -431,50 +431,66 @@ namespace HartreeFock::Correlation::CC
             return std::unexpected(std::format(
                 "cc_one_particle_density: rank-{} density kernels for a rank-{} state.",
                 kernels->max_excitation_rank, state.max_excitation_rank));
-        const int no = state.reference.orbital_partition.n_occ;
-        const int nv = state.reference.orbital_partition.n_virt;
         const auto blocks = kernels->compute(state.reference, state.mo_blocks, state.denominators,
                                              state.amplitudes, lambdas);
-        if (blocks.size() != kernels->blocks.size())
+        if (blocks.size() != kernels->blocks.size() || kernels->blocks.empty())
             return std::unexpected("cc_one_particle_density: kernel output count differs from its block list.");
 
+        // "f_oo" (RCC, spin-summed) or "f_aa_oo" / "f_bb_oo" (UCC, per spin).
+        const bool ucc = kernels->blocks.front().size() == 7;
+        const auto &ref = state.reference;
+        const int no[2] = {ucc ? ref.n_occ_alpha : ref.orbital_partition.n_occ, ref.n_occ_beta};
+        const int nv[2] = {ucc ? ref.n_virt_alpha : ref.orbital_partition.n_virt, ref.n_virt_beta};
+        std::vector<Eigen::MatrixXd> D;
+        for (int s = 0; s < (ucc ? 2 : 1); ++s)
+            D.push_back(Eigen::MatrixXd::Zero(no[s] + nv[s], no[s] + nv[s]));
+
         // ∂L/∂f_pq is γ_qp; the symmetrization below makes the order moot.
-        Eigen::MatrixXd D = Eigen::MatrixXd::Zero(no + nv, no + nv);
         for (std::size_t k = 0; k < blocks.size(); ++k)
         {
             const std::string &name = kernels->blocks[k];
-            if (name.size() != 4 || name.substr(0, 2) != "f_")
+            const bool ok = ucc ? (name.size() == 7 && name.substr(0, 2) == "f_" && name[2] == name[3] &&
+                                   (name[2] == 'a' || name[2] == 'b') && name[4] == '_')
+                                : (name.size() == 4 && name.substr(0, 2) == "f_");
+            if (!ok)
                 return std::unexpected("cc_one_particle_density: unknown block '" + name + "'.");
-            const int r0 = name[2] == 'o' ? 0 : no, nr = name[2] == 'o' ? no : nv;
-            const int c0 = name[3] == 'o' ? 0 : no, nc = name[3] == 'o' ? no : nv;
+            const int s = ucc && name[2] == 'b' ? 1 : 0;
+            const char rs = name[name.size() - 2], cs = name[name.size() - 1];
+            const int r0 = rs == 'o' ? 0 : no[s], nr = rs == 'o' ? no[s] : nv[s];
+            const int c0 = cs == 'o' ? 0 : no[s], nc = cs == 'o' ? no[s] : nv[s];
             if (blocks[k].dims != std::vector<int>{nr, nc})
                 return std::unexpected("cc_one_particle_density: block '" + name + "' has the wrong shape.");
             for (int p = 0; p < nr; ++p)
                 for (int q = 0; q < nc; ++q)
-                    D(r0 + p, c0 + q) += blocks[k].data[static_cast<std::size_t>(p) * nc + q];
+                    D[s](r0 + p, c0 + q) += blocks[k].data[static_cast<std::size_t>(p) * nc + q];
         }
-        D.topLeftCorner(no, no).diagonal().array() += 2.0;
-        return Eigen::MatrixXd(0.5 * (D + D.transpose()));
+        for (std::size_t s = 0; s < D.size(); ++s)
+        {
+            D[s].topLeftCorner(no[s], no[s]).diagonal().array() += ucc ? 1.0 : 2.0;
+            D[s] = Eigen::MatrixXd(0.5 * (D[s] + D[s].transpose()));
+        }
+        return D;
     }
 
-    void log_cc_one_particle_density(const Eigen::MatrixXd &D, int n_occ, const std::string &tag)
+    void log_cc_one_particle_density(const Eigen::MatrixXd &D, int n_occ, const std::string &suffix,
+                                     const std::string &tag)
     {
         const int nv = static_cast<int>(D.rows()) - n_occ;
         auto rms = [](const auto &m)
         { return m.size() == 0 ? 0.0 : std::sqrt(m.squaredNorm() / static_cast<double>(m.size())); };
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
-            std::format("CC density rms D_oo = {:.10e}", rms(D.topLeftCorner(n_occ, n_occ))));
+            std::format("CC density rms D_oo{} = {:.10e}", suffix, rms(D.topLeftCorner(n_occ, n_occ))));
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
-            std::format("CC density rms D_ov = {:.10e}", rms(D.topRightCorner(n_occ, nv))));
+            std::format("CC density rms D_ov{} = {:.10e}", suffix, rms(D.topRightCorner(n_occ, nv))));
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
-            std::format("CC density rms D_vv = {:.10e}", rms(D.bottomRightCorner(nv, nv))));
+            std::format("CC density rms D_vv{} = {:.10e}", suffix, rms(D.bottomRightCorner(nv, nv))));
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
-            std::format("CC density trace = {:.10f}", D.trace()));
+            std::format("CC density trace{} = {:.10f}", suffix, D.trace()));
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(D, Eigen::EigenvaluesOnly);
         const Eigen::VectorXd occ = es.eigenvalues().reverse();
         for (Eigen::Index k = 0; k < occ.size(); ++k)
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
-                std::format("CC natural occupation {} = {:.10f}", k + 1, occ(k)));
+                std::format("CC natural occupation {}{} = {:.10f}", k + 1, suffix, occ(k)));
     }
 
     std::expected<GeneratedArbitraryOrderSolveResult, std::string>

@@ -140,9 +140,6 @@ namespace HartreeFock::Correlation::CC
         if (rank < 2)
             return std::unexpected(std::format(
                 "run_uccgen: the generated UCC path requires rank >= 2, got {}.", rank));
-        if (calculator._scf._cc_density)
-            return std::unexpected(
-                "run_uccgen: cc_density is restricted (RCC) only; UCC densities are not built yet.");
 
         // Fail here rather than at the registry, so the message names the build
         // switch instead of an internal lookup.
@@ -245,12 +242,22 @@ namespace HartreeFock::Correlation::CC
             calculator._correlation_energy += *e_t;
         }
 
-        if (calculator._scf._cc_lambda)
+        if (calculator._scf._cc_lambda || calculator._scf._cc_density)
         {
             auto lam = solve_lambda_after_t(calculator, solve_res->state,
                                             make_generated_lambda_kernels(rank, /*ucc=*/true), "UCC :");
             if (!lam)
                 return std::unexpected("run_uccgen: " + lam.error());
+            if (calculator._scf._cc_density)
+            {
+                auto D = cc_one_particle_density(solve_res->state, lam->lambdas,
+                                                 make_generated_density_kernels(rank, /*ucc=*/true));
+                if (!D)
+                    return std::unexpected("run_uccgen: " + D.error());
+                const auto &ref = solve_res->state.reference;
+                log_cc_one_particle_density((*D)[0], ref.n_occ_alpha, "_a", "UCC :");
+                log_cc_one_particle_density((*D)[1], ref.n_occ_beta, "_b", "UCC :");
+            }
         }
 
         // U2: persist the converged sector amplitudes, mirroring run_rccgen's

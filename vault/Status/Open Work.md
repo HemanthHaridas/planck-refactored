@@ -268,10 +268,10 @@ further post-HF ghost-atom checks; RI under MPI step M2 (distribute the
         0.136 s); next lever: merge builders rebuild shared sub-builders
         (63 of 170 calls in Λ-CCSD);
       - λ in the `.ccamp`;
-      - densities: the RCC 1-RDM (`cc_density`) equals PySCF CCSD
-        `make_rdm1` on water/6-31G to every printed digit
-        (`water_rccsd_density_631g`); still to do: UCC, the 2-RDM, a
-        rank ≥ 3 end-to-end gate;
+      - densities: the RCC and UCC 1-RDMs (`cc_density`) equal PySCF
+        CCSD/UCCSD `make_rdm1` (`water_rccsd_density_631g`,
+        `oh_uccsd_density_631g`); still to do: the 2-RDM, a rank ≥ 3
+        end-to-end gate;
       - dipole and natural orbitals in the `.hfchk`.
   - CC2, CC3, CCn and CCSDT-n (`docs/CC_APPROXIMATE_MODELS_SCOPE.md`): one
     per-term perturbation-order filter in ccgen; worth building with an

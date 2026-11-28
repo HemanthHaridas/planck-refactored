@@ -121,7 +121,8 @@ namespace HartreeFock::Correlation::CC
 
     // Unrelaxed one-particle density blocks (docs/CC_LAMBDA_SCOPE.md, 3d):
     // ∂L/∂f per space block, `blocks` naming each output in order ("f_oo",
-    // "f_ov", "f_vo", "f_vv"), each an array in its block's slot order.
+    // ..., or UCC "f_aa_oo", ..., "f_bb_vv"), each an array in its block's
+    // slot order.
     struct GeneratedDensityKernels
     {
         int max_excitation_rank = 0;
@@ -257,16 +258,20 @@ namespace HartreeFock::Correlation::CC
         const std::expected<GeneratedLambdaKernels, std::string> &kernels,
         const std::string &tag);
 
-    // The spin-summed unrelaxed MO 1-RDM at converged t and λ, in PySCF's
-    // convention (E = Σ h D + ...): D = ∂L/∂f + 2 on the occupied diagonal,
-    // symmetrized, over the CC orbitals (occupied then virtual).
-    std::expected<Eigen::MatrixXd, std::string>
+    // The unrelaxed MO 1-RDM at converged t and λ, in PySCF's convention
+    // (E = Σ h D + ...), symmetrized, over the CC orbitals (occupied then
+    // virtual). RCC: one spin-summed D = ∂L/∂f + 2 on the occupied diagonal.
+    // UCC: {D_α, D_β}, each ∂L/∂f_ss + 1 on its occupied diagonal, in its own
+    // spin's MO basis.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
     cc_one_particle_density(const ArbitraryOrderTensorCCState &state,
                             const ArbitraryOrderRCCAmplitudes &lambdas,
                             const std::expected<GeneratedDensityKernels, std::string> &kernels);
 
-    // Logs the rms of each block of D, its trace and the natural occupations.
-    void log_cc_one_particle_density(const Eigen::MatrixXd &D, int n_occ, const std::string &tag);
+    // Logs the rms of each block of D, its trace and its natural occupations;
+    // `suffix` ("", "_a", "_b") labels the spin.
+    void log_cc_one_particle_density(const Eigen::MatrixXd &D, int n_occ, const std::string &suffix,
+                                     const std::string &tag);
 
     std::expected<GeneratedArbitraryOrderSolveResult, std::string>
     run_generated_arbitrary_order_iterations(

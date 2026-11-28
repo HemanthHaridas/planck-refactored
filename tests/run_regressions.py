@@ -206,10 +206,11 @@ def extract_metrics(output: str) -> dict[str, Any]:
     for name, value in re.findall(r"Lambda rms (l\w+) = ([-+0-9Ee\.]+)", output):
         metrics[f"lambda_rms_{name}"] = float(value)
     # `cc_density` (3d): "CC density rms D_ov = 1.2e-02" -> cc_density_rms_D_ov,
-    # "CC natural occupation 3 = 1.98" -> cc_natural_occupation_3.
-    for name, value in re.findall(r"CC density (rms D_\w+|trace) = ([-+0-9Ee\.]+)", output):
+    # "CC natural occupation 3 = 1.98" -> cc_natural_occupation_3. UCC adds a
+    # spin suffix: D_ov_a, trace_b, 3_a.
+    for name, value in re.findall(r"CC density (rms D_\w+|trace\w*) = ([-+0-9Ee\.]+)", output):
         metrics["cc_density_" + name.replace(" ", "_")] = float(value)
-    for k, value in re.findall(r"CC natural occupation (\d+) = ([-+0-9Ee\.]+)", output):
+    for k, value in re.findall(r"CC natural occupation (\d+(?:_[ab])?) = ([-+0-9Ee\.]+)", output):
         metrics[f"cc_natural_occupation_{k}"] = float(value)
 
     for key, pattern in COUNT_PATTERNS.items():

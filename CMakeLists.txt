@@ -1046,8 +1046,31 @@ if(Python3_Interpreter_FOUND)
                 ${_ccgen_omp_stamp}
             COMMENT "Generating the UCC Λ residual kernels with ccgen")
 
+        set(_ccgen_ucc_density_outputs "")
+        set(_ccgen_ucc_density_shards "")
+        foreach(_m ${PLANCK_CC_METHODS})
+            _planck_cc_tu(${_m}_ucc_density_planck_generated ${_m} D
+                          _ccgen_ucc_density_outputs _ccgen_ucc_density_shards)
+        endforeach()
+        add_custom_command(
+            OUTPUT ${_ccgen_ucc_density_outputs}
+            COMMAND ${_ccgen_env} ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/python/generate_planck_cc_kernels.py
+                    --output-dir ${CMAKE_BINARY_DIR}/generated/cc
+                    --methods ${PLANCK_CC_METHODS}
+                    --engine ${PLANCK_CC_ENGINE}
+                    --ucc --dressing derived --density
+                    --shards ${_ccgen_ucc_density_shards}
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/python
+            DEPENDS
+                ${CMAKE_SOURCE_DIR}/python/generate_planck_cc_kernels.py
+                ${_ccgen_package_sources}
+                ${_ccgen_omp_stamp}
+            COMMENT "Generating the UCC density kernels with ccgen")
+
         add_custom_target(ccgen-planck-ucc-kernels
-            DEPENDS ${_ccgen_ucc_outputs} ${_ccgen_ucc_lambda_outputs})
+            DEPENDS ${_ccgen_ucc_outputs} ${_ccgen_ucc_lambda_outputs}
+                    ${_ccgen_ucc_density_outputs})
         add_dependencies(ccgen-planck-kernels ccgen-planck-ucc-kernels)
     endif()
 

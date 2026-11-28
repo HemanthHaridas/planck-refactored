@@ -333,10 +333,11 @@ namespace HartreeFock::Correlation::CC
             if (calculator._scf._cc_density)
             {
                 auto D = cc_one_particle_density(solve_res->state, lam->lambdas,
-                                                 make_generated_density_kernels(rank));
+                                                 make_generated_density_kernels(rank, /*ucc=*/false));
                 if (!D)
                     return std::unexpected("run_rccgen: " + D.error());
-                log_cc_one_particle_density(*D, solve_res->state.reference.orbital_partition.n_occ, tag);
+                log_cc_one_particle_density(D->front(), solve_res->state.reference.orbital_partition.n_occ,
+                                            "", tag);
             }
         }
 

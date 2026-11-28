@@ -127,7 +127,7 @@ def main() -> None:
         action="store_true",
         help="Emit the unrelaxed 1-RDM density kernels (∂L/∂f per space block) "
              "instead of the T ones, as <method>_density_planck_generated.cpp "
-             "(docs/CC_LAMBDA_SCOPE.md, 3d). Needs --spin-adapt.",
+             "(docs/CC_LAMBDA_SCOPE.md, 3d). Needs --spin-adapt or --ucc.",
     )
     parser.add_argument(
         "--dress-operators",
@@ -261,7 +261,7 @@ def main() -> None:
     suffix = "_ucc_planck_generated" if args.ucc else "_planck_generated"
     if args.density:
         for method in args.methods:
-            write_tu(f"{method.lower()}_density_planck_generated",
+            write_tu(f"{method.lower()}{'_ucc' if args.ucc else ''}_density_planck_generated",
                      method, emit(method, force_arbitrary=True))
         return
     if args.lambda_:
