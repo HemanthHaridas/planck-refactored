@@ -6173,6 +6173,63 @@
    ]
   },
   {
+   "id": "h6_rccsdtq_lambda_sto3g",
+   "input": "tests/inputs/regression/post_hf/h6_rccsdtq_lambda_sto3g.hfinp",
+   "_reference": "Spatial Λ-CCSDTQ (ccgen) solved by GMRES at a numpy CCSDTQ from ccgen's equations, PySCF 2.15.0 RHF integrals, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py rcc4, 2026-11-28). E_corr -0.1010244514 (FCI -0.1010248106); the reference's dL/dε matches a central difference of E_corr to 2.2e-10. Planck matched it to <= 2.2e-10 per block. C1 so that every block is nonzero: on BH the aaabaaab sector vanishes by symmetry.",
+   "tags": [
+    "extended",
+    "generated-kernel",
+    "post_hf"
+   ],
+   "timeout_s": 300,
+   "expected_exit_code": 0,
+   "skip_if_contains": "Generated rank-4 CC kernels are not available in this build",
+   "requires_build_option": [
+    "PLANCK_CC_SPIN_ADAPT"
+   ],
+   "contains": [
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "rccsdtq_total_energy",
+     "expected": -3.1814482735,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l1",
+     "expected": 0.0082650232231,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l2",
+     "expected": 0.14598146330,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l3",
+     "expected": 0.017070412461,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l4",
+     "expected": 0.076042358618,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l4_aaabaaab",
+     "expected": 0.0040447519517,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
    "id": "oh_uccsd_lambda_631g",
    "input": "tests/inputs/regression/post_hf/oh_uccsd_lambda_631g.hfinp",
    "_pyscf_reference": "PySCF 2.15.0 UCCSD solve_lambda, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py, 2026-11-26; UHF converged on the orbital gradient too, which moves λ1 by 7e-9). E_corr -0.0988276827.",

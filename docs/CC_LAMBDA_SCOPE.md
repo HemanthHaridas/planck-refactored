@@ -22,6 +22,7 @@ T frozen.
 | Unrelaxed 1- and 2-RDMs (3a) | done, Python | PySCF `make_rdm1`/`make_rdm2` ≤ 2.5e-10 (RCC), ≤ 1.1e-16 (UCC); E from the RDMs ≤ 8e-12 |
 | Λ kernels in Planck (3b) | done, RCC and UCC, any rank | emitted C++ text against the Python Λ residual ≤ 2e-15 relative, every block: RCC ranks 2–4, UCC ranks 2–3 |
 | Λ solver, T frozen (3c) | done, RCC and UCC | `water_rccsd_lambda_631g`, `oh_uccsd_lambda_631g`: every λ block's rms against PySCF, atol 1e-9 |
+| Rank-4 Λ solve (3c) | done, RCC | `h6_rccsdtq_lambda_sto3g`: every λ block (both rank-4 Sz sectors) against a numpy Λ-CCSDTQ, atol 1e-9 |
 | λ in the `.ccamp` file (3c) | open | |
 | Density kernels and assembly in C++ (3d) | open | |
 | Dipole, natural occupations and orbitals (3e) | open | |
@@ -35,8 +36,7 @@ Not gated numerically:
 - the rank ≥ 4 sector blocks (`t4_aaabaaab`) in the Python equations (the
   emit gate covers them at rank 4);
 - ranks 5–6, which take the same path;
-- a rank-4 Λ solve: the rank-4 Λ kernels are built (`planck_cc_generated`)
-  but no regression case runs them.
+- a UCC rank-4 Λ solve.
 
 ## Why it matters
 
@@ -303,13 +303,40 @@ Gates, against the PySCF references in `tests/pyscf/cc_lambda_references.py`
 
 Both atol 1e-9.
 
+**Rank 4.** No code has RCCSDTQ Λ, so `cc_lambda_references.py rcc4`
+builds the reference from ccgen's spatial equations in numpy. It solves
+CCSDTQ by Jacobi/DIIS (E_corr equals Planck's to every printed digit and is
+3.6e-7 above FCI), solves Λ by GMRES, and checks the result
+independently: dL/dε by complex step against a central difference of E_corr
+under f → f + εX, with X kept to the oo and vv blocks so the canonical-Fock
+equations stay exact (2.2e-10). The gate is `h6_rccsdtq_lambda_sto3g`: C1
+H6/STO-3G, three occupied and three virtual orbitals, every block within
+2.2e-10 of the reference. The fixture has to be C1. On BH
+the `l4_aaabaaab` sector is zero by symmetry, and on Be, λ1 and λ3 are zero
+too. A `guess hcore` BH run also converged to an RHF solution 0.29 Eh above
+the ground state.
+
+**Λ cost.** On H6 a Λ iteration costs 0.83 s and a T iteration 0.28 s
+(3.0×, 4 threads), with similar iteration counts (19 and 19). That is the
+`ponytail:` case above: the t-only builders are rebuilt on every Λ
+evaluation.
+
+**DIIS fix, found here.** BH's rank-3 warm start did not converge in 100
+iterations: the residual sat at a 1e-10..1e-9 floor and the energy jittered
+at 1e-9. `AmplitudeDIIS` solved the Pulay system with the raw error inner
+products (~1e-20) bordered by ±1. Rank-revealing QR then dropped the Gram
+block and returned arbitrary weights summing to 1, the defect the SCF's
+`solve_diis_coefficients` had already been fixed for. Every CC solver now
+calls that helper (made generic over the error type, in
+`src/base/diis_coefficients.h`). BH rank 3 converges in 39 iterations, and
+the 20 passing CC regression cases are unchanged (the four failing ones are
+the known RCCSDT routing cases).
+
 ## Open
 
-- **A rank-4 Λ case.** The kernels build; a gate needs a reference, e.g.
-  the unrelaxed energy derivative against an FD of the CCSDTQ energy, as
-  the RCC Λ-CCSD gate does.
-- **Λ cost.** Measure a Λ iteration against a T iteration; they should cost
-  about the same.
+- **Λ cost.** A Λ iteration is 3.0× a T iteration on H6 rank 4. Hoist the
+  t-only builders out of the Λ ops struct (the `ponytail:` note above), then
+  re-measure.
 - **λ in the `.ccamp` file (3c).** The checkpoint stores only t
   (`docs/CC_AMPLITUDE_CHECKPOINT.md`). λ is valid only for the t it was
   solved at, so it goes in the same file:

@@ -257,9 +257,14 @@ further post-HF ghost-atom checks; RI under MPI step M2 (distribute the
       - the Λ solver (`cc_lambda`), RCC and UCC, PySCF-gated
         (`water_rccsd_lambda_631g`, `oh_uccsd_lambda_631g`);
       - generated CC kernels compile in shards (`planck_cc_generated`), so
-        rank 4 with UCC builds in 8 GiB.
+        rank 4 with UCC builds in 8 GiB;
+      - a rank-4 Λ solve, gated against a numpy Λ-CCSDTQ
+        (`h6_rccsdtq_lambda_sto3g`, C1 H6);
+      - CC DIIS scales its Gram block (the SCF's `solve_diis_coefficients`);
+        unscaled, it stalled the generated residual at 1e-10..1e-9.
     - Open:
-      - a rank-4 Λ regression case;
+      - Λ iterations cost 3× a T iteration (rank 4); hoist the t-only
+        builders out of the Λ ops struct;
       - λ in the `.ccamp`;
       - density kernels;
       - dipole and natural orbitals in the `.hfchk`.
