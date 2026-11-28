@@ -324,12 +324,20 @@ namespace HartreeFock::Correlation::CC
             calculator._correlation_energy += *e_t;
         }
 
-        if (calculator._scf._cc_lambda)
+        if (calculator._scf._cc_lambda || calculator._scf._cc_density)
         {
             auto lam = solve_lambda_after_t(calculator, solve_res->state,
                                             make_generated_lambda_kernels(rank, /*ucc=*/false), tag);
             if (!lam)
                 return std::unexpected("run_rccgen: " + lam.error());
+            if (calculator._scf._cc_density)
+            {
+                auto D = cc_one_particle_density(solve_res->state, lam->lambdas,
+                                                 make_generated_density_kernels(rank));
+                if (!D)
+                    return std::unexpected("run_rccgen: " + D.error());
+                log_cc_one_particle_density(*D, solve_res->state.reference.orbital_partition.n_occ, tag);
+            }
         }
 
         // Persist the converged amplitudes to a .ccamp sidecar so a later run can

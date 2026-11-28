@@ -1,6 +1,8 @@
 #ifndef HF_POSTHF_CC_GENERATED_ARBITRARY_RUNTIME_H
 #define HF_POSTHF_CC_GENERATED_ARBITRARY_RUNTIME_H
 
+#include <Eigen/Core>
+
 #include <expected>
 #include <functional>
 #include <string>
@@ -115,6 +117,16 @@ namespace HartreeFock::Correlation::CC
         // -c·D (D the T denominator), so the Jacobi step divides by c·D.
         // Derived at generation time (ccgen lagrangian.lambda_diagonal_scale).
         std::vector<double> diagonal_scale;
+    };
+
+    // Unrelaxed one-particle density blocks (docs/CC_LAMBDA_SCOPE.md, 3d):
+    // ∂L/∂f per space block, `blocks` naming each output in order ("f_oo",
+    // "f_ov", "f_vo", "f_vv"), each an array in its block's slot order.
+    struct GeneratedDensityKernels
+    {
+        int max_excitation_rank = 0;
+        std::vector<std::string> blocks;
+        GeneratedLambdaKernels::ResidualsKernel compute;
     };
 
     struct GeneratedLambdaSolveResult
@@ -244,6 +256,17 @@ namespace HartreeFock::Correlation::CC
         const ArbitraryOrderTensorCCState &state,
         const std::expected<GeneratedLambdaKernels, std::string> &kernels,
         const std::string &tag);
+
+    // The spin-summed unrelaxed MO 1-RDM at converged t and λ, in PySCF's
+    // convention (E = Σ h D + ...): D = ∂L/∂f + 2 on the occupied diagonal,
+    // symmetrized, over the CC orbitals (occupied then virtual).
+    std::expected<Eigen::MatrixXd, std::string>
+    cc_one_particle_density(const ArbitraryOrderTensorCCState &state,
+                            const ArbitraryOrderRCCAmplitudes &lambdas,
+                            const std::expected<GeneratedDensityKernels, std::string> &kernels);
+
+    // Logs the rms of each block of D, its trace and the natural occupations.
+    void log_cc_one_particle_density(const Eigen::MatrixXd &D, int n_occ, const std::string &tag);
 
     std::expected<GeneratedArbitraryOrderSolveResult, std::string>
     run_generated_arbitrary_order_iterations(

@@ -462,6 +462,7 @@ namespace HartreeFock
         bool _cc_triples = false;          // Add (T) after the generated rank-2 CCSD (correlation ccsd(t) / uccsd(t))
         bool _cc_warm_start = true;        // Warm-start the generated arbitrary-order RCC path from a rank-(n-1) solve (cc_warm_start .false. = cold)
         bool _cc_lambda = false;           // Solve the Λ equations after a generated RCC/UCC T solve (docs/CC_LAMBDA_SCOPE.md, 3c)
+        bool _cc_density = false;          // Unrelaxed CC 1-RDM after Λ (generated RCC; implies Λ; docs/CC_LAMBDA_SCOPE.md, 3d)
         std::string _rccsdt_backend = "auto"; // RCCSDT backend: auto (size-based), determinant, tensor, optimized (generated kernels)
 
         // SOSCF (docs/SOSCF.md, S2/S3): fixed-iteration switch,

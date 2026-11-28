@@ -24,11 +24,12 @@ T frozen.
 | Λ solver, T frozen (3c) | done, RCC and UCC | `water_rccsd_lambda_631g`, `oh_uccsd_lambda_631g`: every λ block's rms against PySCF, atol 1e-9 |
 | Rank-4 Λ solve (3c) | done, RCC | `h6_rccsdtq_lambda_sto3g`: every λ block (both rank-4 Sz sectors) against a numpy Λ-CCSDTQ, atol 1e-9 |
 | λ in the `.ccamp` file (3c) | open | |
-| Density kernels and assembly in C++ (3d) | open | |
+| 1-RDM kernels and assembly in C++ (3d) | done, RCC; UCC and 2-RDM open | `water_rccsd_density_631g`: block rms, trace and natural occupations against PySCF `make_rdm1`, every printed digit; `test_density_emit.py`: emitted text against the Python ∂L/∂f ≤ 1e-12, ranks 2–3 |
 | Dipole, natural occupations and orbitals (3e) | open | |
 | ΛCCSD(T), CCSDT(Q)_Λ, analytic CC gradients (4) | separate decisions | |
 
-Python gates: `python/ccgen/tests/test_lambda_{equations,spatial,ucc,density,emit}.py`.
+Python gates: `python/ccgen/tests/test_lambda_{equations,spatial,ucc,density,emit}.py`,
+`test_density_emit.py`.
 PySCF-based tests skip without PySCF. `test_lambda_emit.py` takes ~150 s
 because of the rank-4 emit.
 
@@ -359,6 +360,50 @@ calls that helper (made generic over the error type, in
 the 20 passing CC regression cases are unchanged (the four failing ones are
 the known RCCSDT routing cases).
 
+### 1-RDM in Planck (3d)
+
+`cc_density .true.` in `%begin_scf` (implies `cc_lambda`) computes the
+spin-summed unrelaxed MO 1-RDM after a generated RCC solve. It logs the rms of
+D_oo, D_ov and D_vv, the trace and the natural occupations
+(`log_cc_one_particle_density`); the regression runner reads them as
+`cc_density_rms_D_*`, `cc_density_trace` and `cc_natural_occupation_<k>`.
+
+- **Kernels.** `print_cpp_planck(..., density=True)` (`--density`) generates
+  the T equations with the general Fock, builds L, and emits ∂L/∂f per space
+  block (`f_oo`, `f_ov`, `f_vo`, `f_vv`) in the block's slot order. Terms
+  that still carry an f_ov factor after the derivative vanish on Planck's
+  canonical reference and are dropped at generation time, so Planck never
+  reads f_ov. The kernels take t and λ like the Λ residuals and go through
+  the same factorizer and GEMM lowering. Their symbols carry `density_`
+  (`_lam_tag`), so the density TU links beside the Λ TU.
+- **Runtime.** `GeneratedDensityKernels` (block names and one compute
+  function), `make_generated_density_kernels(rank)` for the RCC ranks the Λ
+  kernels are built for, and `cc_one_particle_density`: D = ∂L/∂f + 2 on the
+  occupied diagonal, symmetrized. That is `rcc_rdms` in
+  `test_lambda_density.py`, whose result equals PySCF's `make_rdm1`.
+- **Gate.** `test_density_emit.py` compares the emitted text, evaluated with
+  numpy, to the Python ∂L/∂f at ranks 2 and 3, ≤ 1e-12 relative on every
+  block. The reference keeps the f_ov-bearing terms on a fixture with f_ov = 0
+  and off-diagonal oo/vv Fock elements, so it also checks the dropping. A
+  sign flip in one `f_ov` term fails it.
+- **End to end.** `water_rccsd_density_631g` (core) matches PySCF 2.15.0
+  RCCSD `make_rdm1` from PySCF's own λ to every printed digit, on water/6-31G
+  (`cc_lambda_references.py rcc_density`):
+
+  | | Planck | PySCF |
+  |---|---|---|
+  | rms D_oo | 8.8657819104e-01 | 8.8657819105e-01 |
+  | rms D_ov | 5.2074642832e-03 | 5.2074642765e-03 |
+  | rms D_vv | 5.3433446386e-03 | 5.3433446369e-03 |
+  | natural occupations 1–8 | 1.9999596401 … 0.0175677713 | identical |
+
+  Planck's λ is the spatial one, PySCF's its own, so this also shows the
+  density does not depend on the λ parametrization.
+- **Size.** The density TUs are 16 KB (rank 2), 39 KB (rank 3) and
+  254 KB (rank 4), one shard each.
+- **UCC** is refused by name before the T solve (`run_uccgen`): no UCC
+  density kernels are emitted yet.
+
 ## Open
 
 - **Λ cost.** A Λ iteration is 2.7–3.0× a T iteration, and the ratio no
@@ -378,10 +423,16 @@ the known RCCSDT routing cases).
   Gates: a round trip with λ; a version-3 file reads with no λ; a T-only
   rewrite of a file that had λ carries none; a `guess density` restart
   converges Λ in about one iteration.
-- **Densities (3d).** Kernels from `density_terms`, generated with
-  `canonical_fock=False` and evaluated with Planck's f_ov = 0, plus the
-  chain-rule assembly above in C++. The gates must check D_ov: generating
-  the densities from canonical-Fock equations drops it with no error.
+- **Densities (3d), what is left.**
+  - UCC: `density_terms(lag, "ucc")` gives `f_aa_*` and `f_bb_*`. The
+    assembly is per spin (D_α = ∂L/∂f_aa + 1 on the α occupied diagonal), as
+    `ucc_rdms` in Python, gated against `uccsd_rdm.make_rdm1`.
+  - The 2-RDM (∂L/∂v and the chain rule through f(h, g)), needed for the
+    energy identity and gradients.
+  - A rank-3 and rank-4 end-to-end density gate. The kernels are built and
+    the rank-3 emit is gated against Python; no code has a CCSDT or CCSDTQ
+    density, so the reference would be the numpy one (`rcc4`'s machinery)
+    or FCI where CCSDTQ is exact.
 - **Properties (3e).** Unrelaxed dipole and natural occupations. Gates
   through the regression runner: PySCF's RDMs, the energy identity, and,
   from CCSDT up where no reference code is at hand, dE/dε by central

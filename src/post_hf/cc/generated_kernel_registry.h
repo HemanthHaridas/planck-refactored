@@ -43,6 +43,11 @@ namespace HartreeFock::Correlation::CC
     std::expected<GeneratedLambdaKernels, std::string>
     make_generated_lambda_kernels(int rank, bool ucc = false);
 
+    // Unrelaxed 1-RDM density kernels, restricted only (docs/CC_LAMBDA_SCOPE.md,
+    // 3d), for the ranks the Λ kernels are built for.
+    std::expected<GeneratedDensityKernels, std::string>
+    make_generated_density_kernels(int rank);
+
     // Rank-4 alias retained for the existing run_rccgen call site.
     std::expected<GeneratedArbitraryOrderKernels, std::string>
     make_generated_rccsdtq_kernels();

@@ -1055,9 +1055,17 @@ def print_cpp_planck(
     spin_adapt: bool = False,
     ucc: bool = False,
     lambda_: bool = False,
+    density: bool = False,
     **kwargs: Any,
 ) -> str:
     """Generate Planck-compatible C++ tensor kernels.
+
+    ``density`` emits the unrelaxed one-particle density blocks instead:
+    ∂L/∂f per space block (``f_oo``, ``f_ov``, ``f_vo``, ``f_vv``), read
+    with t and λ (docs/CC_LAMBDA_SCOPE.md, 3d). L comes from the
+    general-Fock equations, whose f_ov terms make up D_ov; terms still
+    carrying an f_ov factor after the derivative vanish on Planck's canonical
+    reference and are dropped. Spin-adapted (RCC) only.
 
     ``lambda_`` emits the Λ residual kernels instead of the T ones
     (docs/CC_LAMBDA_SCOPE.md, 3b): the derivative of the CC Lagrangian built
@@ -1118,7 +1126,7 @@ def print_cpp_planck(
         dress_kwargs.pop("engine", None)
         dress_kwargs.pop("canonical_fock", None)
         eqs = generate_cc_equations(
-            method, engine="diagram", canonical_fock=True, **dress_kwargs)
+            method, engine="diagram", canonical_fock=not density, **dress_kwargs)
         if dressing == "derived":
             # W3.2: the factorizer derives operators from each term's own
             # contraction tree instead of matching hand-seeded fingerprints. It
@@ -1131,6 +1139,8 @@ def print_cpp_planck(
             eqs, dressed_intermediates = _dress_operator_equations(eqs)
             dressed_intermediates = dressed_intermediates or None
     else:
+        if density:
+            kwargs = dict(kwargs, canonical_fock=False)
         eqs = generate_cc_equations(method, **kwargs)
 
     if ucc and spin_adapt:
@@ -1193,6 +1203,21 @@ def print_cpp_planck(
         # docs/CCGEN_CCSDTQ_MULTISECTOR.md.
         if include_intermediates:
             include_intermediates = False
+
+    if density:
+        if not spin_adapt or lambda_ or dressing == "recognized":
+            raise NotImplementedError(
+                "density kernels are emitted from spin-adapted equations, undressed or "
+                "dressing='derived', and not together with lambda_ (docs/CC_LAMBDA_SCOPE.md, 3d)")
+        from .lagrangian import density_terms, lagrangian_terms
+
+        def carries_f_ov(term):
+            return any(f.name == "f" and f.indices[0].space != f.indices[1].space
+                       for f in term.factors)
+
+        blocks = density_terms(lagrangian_terms(eqs, "rcc"), "rcc")["f"]
+        eqs = {f"f_{block}": kept for block in ("oo", "ov", "vo", "vv")
+               if (kept := [t for t in blocks.get(block, ()) if not carries_f_ov(t)])}
 
     lambda_symmetrizers = None
     if lambda_:
@@ -1359,6 +1384,7 @@ def print_cpp_planck(
         ucc=ucc,
         symmetrizers=symmetrizers,
         lambda_scales=lambda_scales if lambda_ else None,
+        density=density,
     )
 
 

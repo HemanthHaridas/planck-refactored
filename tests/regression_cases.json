@@ -6173,6 +6173,107 @@
    ]
   },
   {
+   "id": "water_rccsd_density_631g",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_density_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 RCCSD make_rdm1 from its own λ, symmetrized, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py rcc_density, 2026-11-28). Block rms, trace and natural occupations do not depend on orbital phases or on how λ is parametrized. D_ov is gated explicitly: densities generated from canonical-Fock equations drop it with no error.",
+   "tags": [
+    "core",
+    "post_hf"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_oo",
+     "expected": 0.88657819105,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_ov",
+     "expected": 0.0052074642765,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_vv",
+     "expected": 0.0053433446369,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_trace",
+     "expected": 10.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_1",
+     "expected": 1.9999596401,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_2",
+     "expected": 1.988614676,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_3",
+     "expected": 1.9813469164,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_4",
+     "expected": 1.9729694231,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_5",
+     "expected": 1.9697529476,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_6",
+     "expected": 0.0267669431,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_7",
+     "expected": 0.0253498502,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_8",
+     "expected": 0.0175677713,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "oh_uccsd_density_rejected_631g",
+   "input": "tests/inputs/regression/post_hf/oh_uccsd_density_rejected_631g.hfinp",
+   "tags": [
+    "extended",
+    "ucc",
+    "post_hf"
+   ],
+   "requires_build_option": "PLANCK_CC_UCC",
+   "expected_exit_code": 1,
+   "contains": [
+    "cc_density is restricted (RCC) only"
+   ]
+  },
+  {
    "id": "h6_rccsdtq_lambda_sto3g",
    "input": "tests/inputs/regression/post_hf/h6_rccsdtq_lambda_sto3g.hfinp",
    "_reference": "Spatial Λ-CCSDTQ (ccgen) solved by GMRES at a numpy CCSDTQ from ccgen's equations, PySCF 2.15.0 RHF integrals, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py rcc4, 2026-11-28). E_corr -0.1010244514 (FCI -0.1010248106); the reference's dL/dε matches a central difference of E_corr to 2.2e-10. Planck matched it to <= 2.2e-10 per block. C1 so that every block is nonzero: on BH the aaabaaab sector vanishes by symmetry.",

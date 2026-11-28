@@ -123,6 +123,13 @@ def main() -> None:
              "3b). Needs --spin-adapt or --ucc.",
     )
     parser.add_argument(
+        "--density",
+        action="store_true",
+        help="Emit the unrelaxed 1-RDM density kernels (∂L/∂f per space block) "
+             "instead of the T ones, as <method>_density_planck_generated.cpp "
+             "(docs/CC_LAMBDA_SCOPE.md, 3d). Needs --spin-adapt.",
+    )
+    parser.add_argument(
         "--dress-operators",
         action="store_true",
         help="Deprecated alias for --dressing recognized. Kept so existing "
@@ -234,6 +241,7 @@ def main() -> None:
             ucc=args.ucc,
             force_arbitrary=force_arbitrary,
             lambda_=args.lambda_,
+            density=args.density,
             intermediate_threshold=args.intermediate_threshold,
             intermediate_memory_budget_bytes=(
                 None
@@ -251,6 +259,11 @@ def main() -> None:
     # TU for the same method -- the two are separate translation units, not
     # variants of one, and both are meant to be linkable into the same binary.
     suffix = "_ucc_planck_generated" if args.ucc else "_planck_generated"
+    if args.density:
+        for method in args.methods:
+            write_tu(f"{method.lower()}_density_planck_generated",
+                     method, emit(method, force_arbitrary=True))
+        return
     if args.lambda_:
         # One file per method, always arbitrary-order: the Λ bundle has no
         # plain tensor_backend form.

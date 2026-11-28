@@ -140,6 +140,9 @@ namespace HartreeFock::Correlation::CC
         if (rank < 2)
             return std::unexpected(std::format(
                 "run_uccgen: the generated UCC path requires rank >= 2, got {}.", rank));
+        if (calculator._scf._cc_density)
+            return std::unexpected(
+                "run_uccgen: cc_density is restricted (RCC) only; UCC densities are not built yet.");
 
         // Fail here rather than at the registry, so the message names the build
         // switch instead of an internal lookup.

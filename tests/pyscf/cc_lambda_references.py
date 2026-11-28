@@ -59,6 +59,29 @@ def ucc():
         print(f"  {name} rms {rms(x):.10e}")
 
 
+def rcc_density():
+    """Unrelaxed RCCSD 1-RDM (3d): PySCF make_rdm1 from its own λ, in the MO
+    basis, symmetrized; printed as Planck logs it (block rms, trace, natural
+    occupations), all independent of orbital phases."""
+    from pyscf.cc import ccsd_rdm
+    mol = gto.M(atom=WATER, basis=BASIS, cart=True, verbose=0)
+    mf = scf.RHF(mol).run(conv_tol=1e-12, conv_tol_grad=1e-10)
+    mycc = cc.CCSD(mf)
+    mycc.conv_tol, mycc.conv_tol_normt = 1e-12, 1e-10
+    mycc.kernel()
+    l1, l2 = mycc.solve_lambda()
+    D = ccsd_rdm.make_rdm1(mycc, mycc.t1, mycc.t2, l1, l2)
+    D = 0.5 * (D + D.T)
+    no = mycc.nocc
+    print(f"water RCCSD/6-31G  E_corr={mycc.e_corr:.10f}")
+    print(f"  rms D_oo {rms(D[:no, :no]):.10e}")
+    print(f"  rms D_ov {rms(D[:no, no:]):.10e}")
+    print(f"  rms D_vv {rms(D[no:, no:]):.10e}")
+    print(f"  trace {np.trace(D):.10f}")
+    for k, x in enumerate(np.linalg.eigvalsh(D)[::-1][:8], 1):
+        print(f"  natural occupation {k} {x:.10f}")
+
+
 class _Terms:
     """ccgen terms compiled once to einsum calls with cached contraction paths."""
 
@@ -232,4 +255,4 @@ def rcc4(atom="B 0 0 0; H 0 0 1.2324", basis_name="sto-3g", fd_check=True):
 if __name__ == "__main__":
     which = sys.argv[1:] or ["rcc", "ucc"]
     for name in which:
-        {"rcc": rcc, "ucc": ucc, "rcc4": rcc4}[name]()
+        {"rcc": rcc, "ucc": ucc, "rcc4": rcc4, "rcc_density": rcc_density}[name]()

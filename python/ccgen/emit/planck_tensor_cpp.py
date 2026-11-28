@@ -1324,6 +1324,13 @@ def _target_expr(lhs: str, indices: Sequence[Index]) -> str:
     return _accessor(lhs, [idx.name for idx in indices])
 
 
+def _lam_tag(lam) -> str:
+    """Symbol tag of a kernel that reads λ: `lambda_` for the Λ residuals
+    (lam=True), `density_` for the density kernels (lam="density"), which
+    take the same arguments but link beside the Λ ones."""
+    return "" if not lam else ("lambda_" if lam is True else f"{lam}_")
+
+
 def _kernel_name(method: str, target: str, ucc: bool = False, lam: bool = False) -> str:
     """The C++ name of one emitted kernel.
 
@@ -1340,7 +1347,7 @@ def _kernel_name(method: str, target: str, ucc: bool = False, lam: bool = False)
     both roles is what makes this look like a one-line change and then fail at
     the rank parse.
     """
-    prefix = ("ucc_" if ucc else "") + ("lambda_" if lam else "")
+    prefix = ("ucc_" if ucc else "") + _lam_tag(lam)
     if target == "energy":
         return f"compute_{prefix}{method}_energy"
     return f"compute_{prefix}{method}_{target}_residual"
@@ -1382,7 +1389,7 @@ def _builder_symbol(method: str, name: str, lam: bool = False, ucc: bool = False
     # `ucc_` as on the entry points: a UCC builder with no `v` factor carries no
     # spin block in its name, so RCC and UCC Λ-CCSDTQ both emitted
     # build_W_l4_aaabaaabt4_aaabaaabv_oovv_<tag>_lambda_ccsdtq into one registry TU.
-    return f"build_{name}_{'ucc_' if ucc else ''}{'lambda_' if lam else ''}{method.lower()}"
+    return f"build_{name}_{'ucc_' if ucc else ''}{_lam_tag(lam)}{method.lower()}"
 
 
 def _amp_params(amplitude_type: str, lam: bool) -> list[str]:
@@ -1951,7 +1958,7 @@ def _bundle_emitted(method: str, force_arbitrary: bool) -> bool:
 
 
 def _residual_ops_name(method: str, ucc: bool, lam: bool = False) -> str:
-    return f"{'ucc_' if ucc else ''}{'lambda_' if lam else ''}{method}_residual_ops"
+    return f"{'ucc_' if ucc else ''}{_lam_tag(lam)}{method}_residual_ops"
 
 
 def _emit_residual_ops(method, struct, specs, force_arbitrary, lam=False, ucc=False) -> list[str]:
@@ -2115,6 +2122,36 @@ def _emit_lambda_kernel_bundle(method, equations, lowered_equations, shared_ops,
     return "\n".join(lines)
 
 
+def _emit_density_kernel_bundle(method, equations, shared_ops, ucc=False) -> str:
+    """`make_generated_[ucc_]density_<method>_kernels()`: every density block
+    (∂L/∂f_oo, ...) from one evaluation, in `blocks` order, each an array in
+    its block's slot order (docs/CC_LAMBDA_SCOPE.md, 3d)."""
+    args = _call_args(True)
+    factory = f"make_generated_{'ucc_' if ucc else ''}density_{method}_kernels"
+    order = list(equations)
+    lines = [f"GeneratedDensityKernels {factory}()",
+             "{",
+             "    GeneratedDensityKernels kernels;",
+             f"    kernels.max_excitation_rank = {max(parse_cc_level(method))};"]
+    lines += [f'    kernels.blocks.push_back("{t}");' for t in order]
+    lines += ["    kernels.compute = [](",
+              "        const CanonicalRHFCCReference &reference,",
+              "        const TensorCCBlockCache &mo_blocks,",
+              "        const ArbitraryOrderDenominatorCache &denominators,",
+              "        const ArbitraryOrderRCCAmplitudes &amplitudes,",
+              "        const ArbitraryOrderRCCAmplitudes &lambdas) -> std::vector<TensorND>",
+              "    {"]
+    if shared_ops:
+        lines.append(f"        const auto ops = build_{shared_ops}({args});")
+    lines += ["        std::vector<TensorND> out;", f"        out.reserve({len(order)});"]
+    tail = ", ops" if shared_ops else ""
+    for target in order:
+        lines.append(f"        out.push_back(to_tensor_nd("
+                     f"{_kernel_name(method, target, ucc, 'density')}({args}{tail})));")
+    lines += ["        return out;", "    };", "    return kernels;", "}"]
+    return "\n".join(lines)
+
+
 def emit_planck_translation_unit(
     method: str,
     equations: dict[str, list[AlgebraTerm]],
@@ -2126,6 +2163,7 @@ def emit_planck_translation_unit(
     ucc: bool = False,
     symmetrizers: dict[str, Sequence[tuple[dict[str, str], int]]] | None = None,
     lambda_scales: dict[str, float] | None = None,
+    density: bool = False,
 ) -> str:
     """Emit a Planck-compatible C++ translation unit.
 
@@ -2142,9 +2180,13 @@ def emit_planck_translation_unit(
     target names like ``quadruples_aaabaaab``); emit the AlgebraTerms directly.
 
     ``lambda_scales`` (Λ kernels, docs/CC_LAMBDA_SCOPE.md): the equations are
-    Λ residuals, and this maps each to its Jacobi diagonal scale."""
+    Λ residuals, and this maps each to its Jacobi diagonal scale.
+
+    ``density``: the equations are density blocks (``f_oo``, ...: ∂L/∂f per
+    space block, free indices in the block's slot order), read with t and λ
+    like the Λ residuals and bundled by ``_emit_density_kernel_bundle``."""
     method = method.lower()
-    lam = lambda_scales is not None
+    lam = "density" if density else lambda_scales is not None
     if spin_adapted:
         lowered_equations = {}                  # emit AlgebraTerms directly
     else:
@@ -2224,7 +2266,9 @@ def emit_planck_translation_unit(
         )
         lines.append("")
 
-    if lam:
+    if density:
+        bundle_code = _emit_density_kernel_bundle(method, equations, shared_ops, ucc)
+    elif lam:
         bundle_code = _emit_lambda_kernel_bundle(
             method, equations, lowered_equations, shared_ops, ucc, lambda_scales)
     else:

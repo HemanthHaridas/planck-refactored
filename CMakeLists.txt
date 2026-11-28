@@ -751,11 +751,11 @@ function(_planck_cc_shards method kind out)
     math(EXPR _rank "${_idx} + 2")
     set(_n 1)
     if(_rank EQUAL 3)
-        set(_counts T 1 T_UCC 1 L 1 L_UCC 2)   # UCC Λ-CCSDT is 3.3 MB
+        set(_counts T 1 T_UCC 1 L 1 L_UCC 2 D 1)   # UCC Λ-CCSDT is 3.3 MB
     elseif(_rank EQUAL 4)
-        set(_counts T 3 T_UCC 2 L 16 L_UCC 32)
+        set(_counts T 3 T_UCC 2 L 16 L_UCC 32 D 1)   # density: 0.3 MB, all ranks
     elseif(_rank GREATER 4)
-        set(_counts T 12 T_UCC 8 L 64 L_UCC 128)
+        set(_counts T 12 T_UCC 8 L 64 L_UCC 128 D 4)
     endif()
     if(_rank GREATER_EQUAL 3)
         list(FIND _counts ${kind} _k)
@@ -976,9 +976,33 @@ if(Python3_Interpreter_FOUND)
             ${_ccgen_omp_stamp}
         COMMENT "Generating the Λ residual kernels with ccgen (${_ccgen_lambda_methods})")
 
+    # Unrelaxed 1-RDM density kernels (docs/CC_LAMBDA_SCOPE.md, 3d), for the
+    # same RCC ranks as the Λ kernels.
+    set(_ccgen_density_outputs "")
+    set(_ccgen_density_shards "")
+    foreach(_m ${_ccgen_lambda_methods})
+        _planck_cc_tu(${_m}_density_planck_generated ${_m} D _ccgen_density_outputs _ccgen_density_shards)
+    endforeach()
+    add_custom_command(
+        OUTPUT ${_ccgen_density_outputs}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated/cc
+        COMMAND ${_ccgen_env} ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/python/generate_planck_cc_kernels.py
+                --output-dir ${CMAKE_BINARY_DIR}/generated/cc
+                --methods ${_ccgen_lambda_methods}
+                --engine ${PLANCK_CC_ENGINE}
+                --spin-adapt --dressing derived --density
+                --shards ${_ccgen_density_shards}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/python
+        DEPENDS
+            ${CMAKE_SOURCE_DIR}/python/generate_planck_cc_kernels.py
+            ${_ccgen_package_sources}
+            ${_ccgen_omp_stamp}
+        COMMENT "Generating the CC density kernels with ccgen (${_ccgen_lambda_methods})")
+
     add_custom_target(ccgen-planck-kernels
         DEPENDS ${_ccgen_planck_outputs} ${_ccgen_ccsd_t_output} ${_ccgen_rank2_output}
-                ${_ccgen_lambda_outputs})
+                ${_ccgen_lambda_outputs} ${_ccgen_density_outputs})
 
     # The UCC emit is a separate add_custom_command with its own OUTPUT, not a
     # POST_BUILD step on the target above: POST_BUILD commands are tied to

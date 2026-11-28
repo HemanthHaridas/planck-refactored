@@ -31,21 +31,26 @@
 // Λ residual kernels (docs/CC_LAMBDA_SCOPE.md): generated for the same
 // ranks as the T kernels beside them.
 #include "generated/cc/ccsd_lambda_planck_generated.h"
+#include "generated/cc/ccsd_density_planck_generated.h"
 #if PLANCK_CC_ARBITRARY_LOWER_RANKS
 #include "generated/cc/ccsdt_arbitrary_planck_generated.h"
 #include "generated/cc/ccsdt_lambda_planck_generated.h"
+#include "generated/cc/ccsdt_density_planck_generated.h"
 #endif
 #if PLANCK_CC_MAXORDER >= 4
 #include "generated/cc/ccsdtq_planck_generated.h"
 #include "generated/cc/ccsdtq_lambda_planck_generated.h"
+#include "generated/cc/ccsdtq_density_planck_generated.h"
 #endif
 #if PLANCK_CC_MAXORDER >= 5
 #include "generated/cc/cc5_planck_generated.h"
 #include "generated/cc/cc5_lambda_planck_generated.h"
+#include "generated/cc/cc5_density_planck_generated.h"
 #endif
 #if PLANCK_CC_MAXORDER >= 6
 #include "generated/cc/cc6_planck_generated.h"
 #include "generated/cc/cc6_lambda_planck_generated.h"
+#include "generated/cc/cc6_density_planck_generated.h"
 #endif
 
 // U5.3: the UCC translation units, emitted only under -DPLANCK_CC_UCC=ON. They
@@ -233,6 +238,33 @@ namespace HartreeFock::Correlation::CC
         return std::unexpected(std::format(
             "Generated {}Λ kernels are not available for rank {} in this build.",
             ucc ? "UCC " : "", rank));
+    }
+
+    std::expected<GeneratedDensityKernels, std::string>
+    make_generated_density_kernels(int rank)
+    {
+        // Built for exactly the RCC ranks the Λ kernels are.
+        switch (rank)
+        {
+        case 2: return make_generated_density_ccsd_kernels();
+#if PLANCK_CC_ARBITRARY_LOWER_RANKS
+        case 3: return make_generated_density_ccsdt_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 4
+        case 4: return make_generated_density_ccsdtq_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 5
+        case 5: return make_generated_density_cc5_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 6
+        case 6: return make_generated_density_cc6_kernels();
+#endif
+        default: break;
+        }
+        if (auto t = make_generated_rcc_kernels(rank); !t)
+            return std::unexpected(t.error());
+        return std::unexpected(std::format(
+            "Generated density kernels are not available for rank {} in this build.", rank));
     }
 
     std::expected<GeneratedArbitraryOrderKernels, std::string>
