@@ -263,8 +263,10 @@ further post-HF ghost-atom checks; RI under MPI step M2 (distribute the
       - CC DIIS scales its Gram block (the SCF's `solve_diis_coefficients`);
         unscaled, it stalled the generated residual at 1e-10..1e-9.
     - Open:
-      - Λ iterations cost 3× a T iteration (rank 4); hoist the t-only
-        builders out of the Λ ops struct;
+      - Λ iterations cost 2.7–3× a T iteration, flat in the basis since
+        the GEMM lowering tries ERI symmetries (water cc-pVTZ Λ 0.236 →
+        0.136 s); next lever: merge builders rebuild shared sub-builders
+        (63 of 170 calls in Λ-CCSD);
       - λ in the `.ccamp`;
       - density kernels;
       - dipole and natural orbitals in the `.hfchk`.

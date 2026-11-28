@@ -1004,12 +1004,14 @@ def _gemm_lowering(term, factors, free, summed, lhs, intermediate_names,
         return None
     space = {i.name: i.space for i in list(free) + list(summed)}
     n_vir = lambda lab: sum(space[c] == "vir" for c in lab)  # noqa: E731
-    k_src = b_lab if n_vir(b_lab) > n_vir(a_lab) else a_lab
-    k = "".join(c for c in k_src if c in sum_names)
-    m = "".join(c for c in a_lab if c not in sum_names)
-    n = "".join(c for c in b_lab if c not in sum_names)
-    if not m or not n:
+    if not any(c not in sum_names for c in a_lab) or not any(c not in sum_names for c in b_lab):
         return None
+
+    def groups(a_lab, b_lab):
+        k_src = b_lab if n_vir(b_lab) > n_vir(a_lab) else a_lab
+        return ("".join(c for c in a_lab if c not in sum_names),
+                "".join(c for c in k_src if c in sum_names),
+                "".join(c for c in b_lab if c not in sum_names))
 
     def allowed(lab, r, c):
         # Used in place, or small enough to copy (never vvvv).
@@ -1018,7 +1020,7 @@ def _gemm_lowering(term, factors, free, summed, lhs, intermediate_names,
     def swapped(lab, x, y):
         return lab.translate(str.maketrans({x: y, y: x}))
 
-    def batched(a_lab, b_lab):
+    def batched(a_lab, b_lab, m, k, n):
         """(m, n, batch) when one operand's leading free labels can be
         batched so that each slice is used in place or is small enough to
         copy, e.g. t1(ic) vvvv(abcd): batch `ab`, slices vvvv(ab, c, d)."""
@@ -1040,26 +1042,59 @@ def _gemm_lowering(term, factors, free, summed, lhs, intermediate_names,
                 return ((m, rest_own, batch) if lab is b_lab else (rest_own, n, batch))
         return None
 
+    def plan(a_lab, b_lab, mkn):
+        """(a_lab, b_lab, m, k, n, batch) for one pair of reads, or None."""
+        m, k, n = mkn
+        if allowed(a_lab, m, k) and allowed(b_lab, k, n):
+            return a_lab, b_lab, m, k, n, ""
+        # Rename two summed (dummy) indices in both operands: the same
+        # sum, with the permutation moved onto the operand that may be
+        # copied. Turns t2(ijcd) v(abdc) into t2(ijdc) v(abcd).
+        for x, y in itertools.combinations(sum_names, 2):
+            a2, b2 = swapped(a_lab, x, y), swapped(b_lab, x, y)
+            if allowed(a2, m, k) and allowed(b2, k, n):
+                return a2, b2, m, k, n, ""
+        # Else batch over the leading free labels of the operand
+        # that cannot be copied (U2).
+        found = batched(a_lab, b_lab, m, k, n)
+        return None if found is None else (a_lab, b_lab, found[0], k, found[1], found[2])
+
+    def eri_reads(name, lab):
+        """`lab` and its relabelings under the ERI's own symmetries, when the
+        permuted read is the same stored block: v(cdae) = v(aecd), bra<->ket.
+        The Λ residuals read vvvv with a free index third, where no renaming
+        of the summed indices makes the block usable in place, and the term
+        fell back to an o v^4 loop (Λ-CCSD singles: 63 % of an iteration,
+        water cc-pVTZ)."""
+        out = [lab]
+        ucc = re.fullmatch(r"v_([ab]{4})_([ov]{4})", name)
+        rcc = re.fullmatch(r"mo_blocks\.([ov]{4})", name)
+        if len(lab) != 4 or not (ucc or rcc):
+            return out
+        spaces = ucc.group(2) if ucc else rcc.group(1)
+        for perm, s in eri_permutations_for_block(ucc.group(1) if ucc else None):
+            if s == 1 and "".join(spaces[p] for p in perm) == spaces:
+                new = "".join(lab[p] for p in perm)
+                if new not in out:
+                    out.append(new)
+        return out
+
+    mkn0 = groups(a_lab, b_lab)
     calls = []
     for a_sign, a_name, a_lab in alternatives[0]:
         for b_sign, b_name, b_lab in alternatives[1]:
-            mm, nn, batch = m, n, ""
-            if not (allowed(a_lab, m, k) and allowed(b_lab, k, n)):
-                # Rename two summed (dummy) indices in both operands: the same
-                # sum, with the permutation moved onto the operand that may be
-                # copied. Turns t2(ijcd) v(abdc) into t2(ijdc) v(abcd).
-                for x, y in itertools.combinations(sum_names, 2):
-                    a2, b2 = swapped(a_lab, x, y), swapped(b_lab, x, y)
-                    if allowed(a2, m, k) and allowed(b2, k, n):
-                        a_lab, b_lab = a2, b2
+            # The labels as read, with the groups of the first alternative, so
+            # every contraction that lowered before keeps its plan; ERI
+            # relabelings only when that fails.
+            found = plan(a_lab, b_lab, mkn0)
+            for a2 in eri_reads(a_name, a_lab):
+                for b2 in eri_reads(b_name, b_lab):
+                    if found:
                         break
-                else:
-                    # Else batch over the leading free labels of the operand
-                    # that cannot be copied (U2).
-                    found = batched(a_lab, b_lab)
-                    if found is None:
-                        return None
-                    mm, nn, batch = found
+                    found = plan(a2, b2, groups(a2, b2))
+            if found is None:
+                return None
+            a_lab, b_lab, mm, k, nn, batch = found
             coeff = float(term.coeff * sign * a_sign * b_sign)
             tail = f', false, "{batch}");' if batch else ");"
             calls.append(

@@ -271,10 +271,6 @@ Constraints on this path:
   `Python3_EXECUTABLE`, which need not have numpy). Generation code must
   not import numpy; tests may.
 
-ponytail: t-only builders are rebuilt on every Λ evaluation, though T is
-frozen; hoist them out of the Λ ops struct if a Λ iteration costs more than
-a T one.
-
 ### Λ solver (3c)
 
 `cc_lambda .true.` in `%begin_scf`, after a generated RCC (`run_rccgen`)
@@ -316,10 +312,41 @@ the `l4_aaabaaab` sector is zero by symmetry, and on Be, λ1 and λ3 are zero
 too. A `guess hcore` BH run also converged to an RHF solution 0.29 Eh above
 the ground state.
 
-**Λ cost.** On H6 a Λ iteration costs 0.83 s and a T iteration 0.28 s
-(3.0×, 4 threads), with similar iteration counts (19 and 19). That is the
-`ponytail:` case above: the t-only builders are rebuilt on every Λ
-evaluation.
+**Λ cost.** Measured per iteration at 4 threads, Λ and T taking similar
+iteration counts (15–19 Λ against 17–19 T):
+
+| | T | Λ before | Λ after the ERI relabeling | Λ / T |
+|---|---|---|---|---|
+| water cc-pVDZ, rank 2 | 0.006 s | 0.017 s | 0.017 s | 2.8× |
+| water cc-pVTZ, rank 2 | 0.051 s | 0.236 s | 0.136 s | 2.7× |
+| H6 STO-3G, rank 4 | 0.280 s | 0.833 s | 0.833 s | 3.0× |
+
+- **The ratio grew with the basis because of one term.** In Λ-CCSD singles,
+  `R(i,a) += Σ_cde vvvv(c,d,a,e) W(i,c,d,e)` was 0.148 s of the 0.236 s
+  iteration on cc-pVTZ. It is a plain GEMM, but `_gemm_lowering` uses vvvv
+  only in place, and with `a` third no renaming of the summed indices makes
+  it a matrix. The lowering now also tries the ERI's own symmetries
+  (`SPATIAL_ERI_SYMMETRIES`, and for UCC the subset that keeps the spin
+  block, `eri_permutations_for_block`), and only when the read is the same
+  stored block. `vvvv(c,d,a,e) = vvvv(a,e,c,d)` is then `[a, (e c d)]` in
+  place: 0.148 → 0.0155 s.
+- **The T kernels changed too, and only where they had loops.** 17
+  rank-4 contractions (RCC 5, UCC 12) were loops for the same reason. One
+  of them is the quadruples ladder `t4 · vvvv(c,d,f,e)`, which is now a
+  GEMM on `vvvv(d,c,e,f)`. Contractions that lowered before keep
+  their plan, and the rank-2 and rank-3 T kernels are byte-identical.
+  Gated by `test_lambda_emit.py` (a non-symmetry relabeling fails it by
+  1.5e-2) and the generated CC and Λ regression cases.
+- **Hoisting the T-only builders, the earlier plan, would not pay.** On
+  H6 rank 4 they take 0.006 s of 0.83 s. The λ-dependent builders take
+  0.18 s and the residual contractions 0.59 s. Λ has 2.6× the terms of T
+  (31.2k against 12.0k at CCSDTQ), so a ratio near 3 that does not grow
+  with the basis is about what the term count predicts.
+- **What is left.** On cc-pVTZ the 0.127 s is spread: the ladder
+  term (7.6 ms), seven `vmerge_oovv` builders (4–6 ms each), then a long
+  tail. Merge builders call their sub-builders inline, so a sub-builder
+  shared by two merges is built twice: Λ-CCSD makes 170 builder calls per
+  evaluation for 107 builders. The T emit has the same structure.
 
 **DIIS fix, found here.** BH's rank-3 warm start did not converge in 100
 iterations: the residual sat at a 1e-10..1e-9 floor and the energy jittered
@@ -334,9 +361,10 @@ the known RCCSDT routing cases).
 
 ## Open
 
-- **Λ cost.** A Λ iteration is 3.0× a T iteration on H6 rank 4. Hoist the
-  t-only builders out of the Λ ops struct (the `ponytail:` note above), then
-  re-measure.
+- **Λ cost.** A Λ iteration is 2.7–3.0× a T iteration, and the ratio no
+  longer grows with the basis (above). The next lever is building each
+  sub-builder of a merge once per evaluation (63 of 170 calls repeat in
+  Λ-CCSD); it applies to the T emit too.
 - **λ in the `.ccamp` file (3c).** The checkpoint stores only t
   (`docs/CC_AMPLITUDE_CHECKPOINT.md`). λ is valid only for the t it was
   solved at, so it goes in the same file:
