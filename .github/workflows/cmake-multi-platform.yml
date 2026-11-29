@@ -1,5 +1,5 @@
 # Build every target and run the unit tests and the core regression suite on
-# Linux (docs/CI_SCOPE.md). Two jobs: PLANCK_CC_MAXORDER 3 (the shipping CC
+# Linux (docs/CI.md). Two jobs: PLANCK_CC_MAXORDER 3 (the shipping CC
 # path, plus the core regression suite) and 4 (also compiles and links the
 # generated rank-4 kernels; ctest only, the rank-4 cases are too slow here).
 name: CMake on multiple platforms
@@ -68,7 +68,7 @@ jobs:
       run: cmake --build "$BUILD_DIR" --config Release -j$(nproc)
 
     - name: Disk use after the build
-      # CI scope step 1: how much the shared-objects change has to save.
+      # Disk headroom (docs/CI.md): ~105 GB free after the build.
       if: always()
       run: |
         df -h /

@@ -49,13 +49,9 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    cc-pVTZ. S6 chosen: `pyscf-nwchem-2.13@fine` becomes the default. Next: S8 migration (re-pin every moved DFT reference, `--suite all`),
    S9 (DH auto-select, after re-qualifying the UKS DH gradient on the new
    tight preset). `docs/DFT_DEFAULT_GRID_SCOPE.md`.
-5. **CI running green.** CI runs again: since 2026-11-29 both jobs build
-   every target on Linux (77–79 min, ~4 GB of a 145 GB disk). The first
-   full run found six Linux-only defects (case-sensitive basis names,
-   gitignored inputs, a bitwise test, a stale test, an under-converged gate,
-   and ctest running the extended suite), fixed in `847b23c6`. Next: a
-   green test run of that commit (46226099698). Answer:
-   `docs/CI_SCOPE.md`. Callgraph Profiling (`callgraph.yml`) is still
+5. **CI running green: closed 2026-11-29.** Run 46226099698 (`847b23c6`):
+   both jobs build, 93/93 unit tests, core 186/186. Answer:
+   `docs/CI.md`. Callgraph Profiling (`callgraph.yml`) is still
    disabled.
 
 **Expected, with a workaround.**
