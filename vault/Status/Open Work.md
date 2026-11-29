@@ -167,6 +167,11 @@ checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
 - **ROHF** beyond item 6: stability, PCM and SOSCF need orbital-response
   machinery for the effective Roothaan Fock; ROHF CASSCF/RASSCF take only a
   closed inactive core; ROHF is outside full-symmetry direct SCF.
+- **κ-response engine** (`docs/KAPPA_RESPONSE_ENGINE_SCOPE.md`): ccgen
+  deriving orbital response and emitting it onto AO kernels. Not started.
+  K0 (an algebraic oracle for `OrbitalHessian`) stands alone; K3 onward
+  waits for the analytic RHF Hessian's kernels, and pays only with
+  orbital-relaxed MP2/CC gradients as consumers.
 - **Frozen-core MP2 gradients** are refused by name: the builders lack the
   frozen–active relaxation blocks (PySCF `grad/mp2.py` L124–132).
 - **BSSE:** N-body counterpoise, counterpoise gradients and geomopt,
