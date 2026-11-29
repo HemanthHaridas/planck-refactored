@@ -178,53 +178,6 @@ namespace HartreeFock::Correlation::CC
     }
 
     std::expected<void, std::string>
-    seed_amplitudes(
-        ArbitraryOrderRCCAmplitudes &target,
-        const ArbitraryOrderRCCAmplitudes &seed)
-    {
-        if (seed.by_rank.size() > target.by_rank.size())
-            return std::unexpected(std::format(
-                "seed_arbitrary_order_amplitudes: seed has {} ranks but state holds {}.",
-                seed.by_rank.size(), target.by_rank.size()));
-
-        for (std::size_t r = 0; r < seed.by_rank.size(); ++r)
-        {
-            if (seed.by_rank[r].dims != target.by_rank[r].dims)
-                return std::unexpected(std::format(
-                    "seed_arbitrary_order_amplitudes: rank-{} dim mismatch.", r + 1));
-            target.by_rank[r] = seed.by_rank[r];
-        }
-
-        // C0: apply the seed's higher Sz sectors too. Before this, only
-        // by_rank was seeded -- a cc4 restart from a sidecar carrying the
-        // independent (4, "aaabaaab") block silently left that sector at
-        // zero, a partially-seeded state that still converges (Jacobi/DIIS
-        // pulls the zero sector up) but is weaker than the "warm-started"
-        // log line reports.
-        //
-        // A seed sector with no live counterpart (or vice versa) is skipped,
-        // not an error -- same degradation policy as by_rank's per-rank
-        // dim check being fatal only for a SHAPE mismatch, never for a
-        // seed that simply carries less than the live state supports.
-        // Matching is by the (rank, tag) key, not position, since sector
-        // order is not part of the format's contract.
-        for (const auto &[seed_key, seed_tensor] : seed.sectors)
-        {
-            const auto it = std::find_if(
-                target.sectors.begin(), target.sectors.end(),
-                [&](const auto &entry) { return entry.first == seed_key; });
-            if (it == target.sectors.end())
-                continue; // live state has no matching sector; skip, do not fail
-            if (it->second.dims != seed_tensor.dims)
-                continue; // shape mismatch on a sector alone should not abort
-                          // the whole restart when by_rank already matched
-            it->second = seed_tensor;
-        }
-
-        return {};
-    }
-
-    std::expected<void, std::string>
     seed_arbitrary_order_amplitudes(
         ArbitraryOrderTensorCCState &state,
         const ArbitraryOrderRCCAmplitudes &seed)

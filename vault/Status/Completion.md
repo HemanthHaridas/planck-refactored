@@ -451,6 +451,48 @@ historical design context, but they are no longer the source of truth for
 
 ### Recent fixes now considered landed
 
+- **Λ-CC solver and unrelaxed 1-RDM (2026-11-26..28,
+  `docs/CC_LAMBDA_SCOPE.md` 3b–3d).** Λ from differentiating the CC
+  Lagrangian, any rank, RCC/UCC/GCC, in Python (PySCF-gated) and as generated
+  Planck kernels gated against the Python residual (RCC ranks 2–4, UCC 2–3).
+  `cc_lambda` solves Λ with T frozen (`water_rccsd_lambda_631g`,
+  `oh_uccsd_lambda_631g` against PySCF; `h6_rccsdtq_lambda_sto3g` against a
+  numpy Λ-CCSDTQ). `cc_density` gives the unrelaxed RCC/UCC 1-RDM, equal to
+  PySCF `make_rdm1` (`water_rccsd_density_631g`, `oh_uccsd_density_631g`).
+  On the way: generated CC kernels compile in shards (`planck_cc_generated`),
+  so rank 4 with UCC builds in 8 GiB, and CC DIIS scales its Gram block (the
+  SCF's `solve_diis_coefficients`; unscaled, it stalled at 1e-10..1e-9).
+
+- **CCSD(T) at size (2026-11-20..25, `docs/CCSD_T_SIZE_SCOPE.md`).** Water
+  dimer / cc-pVTZ `ccsd(t)` equals PySCF 2.15 to every digit in ~37 s (was
+  278 s), peak 1.43 GB (was 5.5 GB). Memory: one SCF tensor copy, batched
+  `transform_eri`, the spherical tensor built per shell quartet, the AO
+  tensor freed before the CC iterations, `MallocLargeCache=0`. Time: the
+  generator's j ≥ i half range and common-operand merges, every large binary
+  contraction lowered to an Eigen GEMM (`gemm_contract.h`; CCSD iteration
+  11.8 → 0.85 s, 2.7× PySCF, flat in the basis), and (T) as GEMMs on
+  prepared layouts, faster than PySCF's (4.5–4.8 s against 6.0 s). UCC took
+  the same lowering (water⁺ cc-pVTZ CCSD iteration 0.339 → 0.099 s, (T)
+  1.33 → 0.19 s). `planck-mpi` carries `uccsd(t)`; MPI smoke gates
+  `{water_rccsd_t,oh_uccsd_t}_631g_mpi_smoke`.
+
+- **Generated RCCSDT 5–6× faster per iteration on one thread
+  (`docs/CCGEN_GENERATED_CC_COST.md`).** Amplitudes are read through
+  `fixed_rank_view<N>` instead of a runtime-rank index loop; iterations and
+  energies bitwise unchanged. Generated is 1.4–2.3× the hand-written backend
+  per iteration on one thread, and faster wall-clock at four threads on every
+  ladder rung but CH4. The hand-written solver's fixed 1e-6 step tolerance
+  (a 1.0e-8 Eh gap on C2H2) now uses `tol_density`.
+
+- **FCIQMC review fixes (2026-11-17, `docs/FCIQMC_SCALING_INVESTIGATION.md`).**
+  Four defects that confounded the Cr₂ CAS(12,18) result are fixed: surviving
+  parent weights are stochastically rounded, the projected error bar blocks
+  the ratio of sums, blocking checks for a plateau (`[ERROR BAR
+  UNCONVERGED]`), and the projected sums keep steps with |c₀| < 3. Thread
+  identity holds at 1–8 threads; the H₂/LiH regressions were lengthened after
+  a 20-seed study. Serial diagonal lookups skipped for survivors (−17..26 %
+  wall time) and a sequential small-tree merge (−29 % on Be, 8 threads).
+
 - **Range-separated functionals with RI-JK, single points (2026-11-29,
   `docs/RI_JK_ROUTINE.md` step 17).** The RI 3c/2c integrals take erf and
   erfc kernels (ρ → λρ through the recurrence, cross term included), and each
