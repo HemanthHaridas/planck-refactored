@@ -47,13 +47,14 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    choice, S8 migration (re-pin every moved DFT reference, `--suite all`),
    S9 (DH auto-select, after re-qualifying the UKS DH gradient on the new
    tight preset). `docs/DFT_DEFAULT_GRID_SCOPE.md`.
-5. **CI running green.** Re-enabled 2026-11-29. The first run
-   (46212410192) settled the disk question: the runner has 145 GB, 107–112 GB
-   free after the cleanup step, and the build used ~2 GB. It failed at one
-   link error introduced by `b92f7583` (`seed_amplitudes` called from a file
-   that `planck-cc-arbitrary-solver` links alone), since fixed. Next:
-   a green run of both jobs, then rewrite `docs/CI_SCOPE.md` as the answer.
-   Callgraph Profiling (`callgraph.yml`) is still disabled.
+5. **CI running green.** CI runs again: since 2026-11-29 both jobs build
+   every target on Linux (77–79 min, ~4 GB of a 145 GB disk). The first
+   full run found six Linux-only defects (case-sensitive basis names,
+   gitignored inputs, a bitwise test, a stale test, an under-converged gate,
+   and ctest running the extended suite), fixed in `847b23c6`. Next: a
+   green test run of that commit (46226099698). Answer:
+   `docs/CI_SCOPE.md`. Callgraph Profiling (`callgraph.yml`) is still
+   disabled.
 
 **Expected, with a workaround.**
 

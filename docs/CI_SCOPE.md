@@ -1,69 +1,74 @@
-# What should CI build and run, and how does it fit on a GitHub runner?
+# What does CI build and run, and how does it fit on a GitHub runner?
 
-Scope, opened 2026-11-10. Nothing here is built. It expires when CI runs
-green; rewrite it then as the answer. Status lives in
-`vault/Status/Open Work.md` (priority 5). The build half is scoped in
-`docs/BUILD_SHARED_OBJECTS_SCOPE.md`.
+Answer, 2026-11-29 (was a scope opened 2026-11-10). CI is re-enabled and
+builds every target on Linux. Status lives in `vault/Status/Open Work.md`
+(priority 5).
 
-## The state
+## What runs
 
-`.github/workflows/cmake-multi-platform.yml` is `disabled_manually`; its last
-run was 2026-04-26 and runs failed for lack of disk. Since #181 it builds
-every target (`cmake --build … -j$(nproc)`) in two jobs
-(`PLANCK_CC_MAXORDER` 3 and 4) and runs `ctest`. Callgraph Profiling
-(`callgraph.yml`) is disabled for the same reason. The #181 fixes (build
-every target, `BASIS_PATH` per test) have never run on CI. `ctest` runs the
-~94 unit tests only; the regression runner (`tests/run_regressions.py`) is
-not in CI at all.
+`.github/workflows/cmake-multi-platform.yml`, on push and pull request to
+`devel` and on `workflow_dispatch`. Two jobs on `ubuntu-latest`, g++ and
+gfortran, Release:
 
-## Steps
+| Job | Build | `ctest` | Regression |
+|---|---|---|---|
+| `PLANCK_CC_MAXORDER=3` | every target | unit tests | `run_regressions.py --suite core` |
+| `PLANCK_CC_MAXORDER=4` | every target (also compiles and links the rank-4 kernels) | unit tests | none (the rank-4 cases are too slow here) |
 
-### 1. Measure the disk, before changing anything
+`ctest` runs with `-E '^planck-regression-'`: the regression suites are
+also registered as CTest tests, and running them there duplicated core and
+ran extended past ctest's 1500 s timeout. Smoke and extended suites stay
+local.
 
-On a local Linux container (or one manual workflow run with
-`df -h` and `du -sh build` steps added): disk used after configure, after
-the external projects (libxc, libmsym, libecpint, simple-dftd3, Eigen), and
-after the full build, per `PLANCK_CC_MAXORDER`. GitHub's ubuntu runner has
-~14 GB free. This says how much the shared-objects change has to save and
-whether it is enough on its own.
+Fork pull requests skip both jobs: the licensed Boys core needs the
+`PLANCK_LICENSE` secret, which forks cannot read.
 
-### 2. Cheap disk relief that needs no build change
+## Disk was never the limit
 
-- Free runner space first (remove the preinstalled Android/.NET/Haskell
-  toolchains: a standard ~20 GB step).
-- Build the external projects once and cache them (`actions/cache` keyed on
-  their pinned commits).
-- Drop debug info (`-g0`) in CI.
+The scope assumed ~14 GB free and planned around it. Measured on run
+46217453619 (`MAXORDER=4`):
 
-If (1) and (2) fit, re-enable CI now; do not wait for step 3.
+| Point | Free on `/` (145 GB) |
+|---|---|
+| job start | 87 GB |
+| after the cleanup step | 109 GB |
+| after the build | 105 GB |
 
-### 3. Shared objects
+The build tree is 2.1 GB and `src/external` 1.9 GB. Why the April runs ran
+out of disk was not investigated. So no caching of the external
+projects, no `-g0`, and the shared-objects change
+(`docs/BUILD_SHARED_OBJECTS_SCOPE.md`) is not needed for CI. That change is
+still worth doing for build time (the build step takes 77–79 min) and for the
+hand-written per-test source lists. The cleanup step is kept; it costs
+seconds.
 
-`docs/BUILD_SHARED_OBJECTS_SCOPE.md`: one `planck_core` static library
-removes ~90 % of duplicate compiles and their objects. This is the durable
-fix and also cuts build time.
+## What the first Linux runs found
 
-### 4. What CI runs
+Each of these passed on macOS and failed only on the runner:
 
-- Job A (`MAXORDER=3`): build, `ctest`, then
-  `run_regressions.py --suite core` (132 cases; measure its wall time on the
-  runner — budget ~30 min).
-- Job B (`MAXORDER=4`): build and `ctest` only (the generated kernels compile
-  and link; the rank-4 cases are too slow for CI).
-- Smoke and extended suites stay local. Record the four known RCCSDT routing
-  failures as expected so they do not mask new ones, or keep them out of
-  `core`.
+- **A link error** (run 46212410192): `seed_amplitudes`, from `b92f7583`,
+  was called from a file that `planck-cc-arbitrary-solver` links alone.
+  Fixed in `a102ff05`.
+- **Case-sensitive file names.** Inputs ask for `cc-pvdz`, the file is
+  `cc-pVDZ`. macOS ignores case, so the lookup's lowercase retry looked
+  sufficient. `read_gbs_basis` (`src/basis/gaussian.cpp`) now searches the
+  basis directory for a case-insensitive match.
+- **Gitignored inputs.** Eight MP2 cases read inputs from `inputs/`, which
+  `.gitignore` excludes. Moved to `tests/inputs/regression/mp2_validation/`.
+- **A bitwise test.** `planck-spherical-density-lift` required `C M Cᵀ` to
+  agree bitwise between two translation units; g++ on Linux contracts the
+  product differently. It now uses a 1e-14 relative tolerance.
+- **A stale source-grep test.** `test_udh_molecular_audit` looked for the
+  DIIS scaling in `types.h`; it moved to `diis_coefficients.h`.
+- **An under-converged gate.** `hi_casscf_def2svp_ecp` stopped one macro
+  iteration early at the default `tol_mcscf_grad`, 1e-10 off PySCF on macOS
+  and 1.2e-9 on Linux (atol 1e-9). It now sets `tol_mcscf_grad 1e-8` and
+  matches PySCF to every printed digit.
 
-The Boys core is out-of-tree and licensed; the `PLANCK_LICENSE` secret is
-set, but PRs from forks cannot read it. Decide whether fork PRs skip the
-build or CI runs on `push` only.
+Fixed in `847b23c6`. The run of that commit (46226099698) is the first that
+can be green end to end.
 
-### 5. First run is also a first Linux build
+## Not done
 
-simple-dftd3 with gfortran and libecpint under g++ on Linux have never been
-built by CI. Expect to fix something there; it is not a sign the plan is
-wrong.
-
-## Not in this scope
-
-macOS or Windows runners, sanitizers, and performance tracking.
+Callgraph Profiling (`callgraph.yml`) is still disabled. No macOS or
+Windows runners, sanitizers, or performance tracking.

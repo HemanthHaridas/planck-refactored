@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-11-16
+Last updated: 2026-11-29
 
 This is the canonical completion-status document for the repository.
 Subsystem handoff, plan, benchmark, and fix-summary notes may still exist for
@@ -450,6 +450,19 @@ historical design context, but they are no longer the source of truth for
     value, because ghosts carry no D3.
 
 ### Recent fixes now considered landed
+
+- **CI builds again (2026-11-29, `docs/CI_SCOPE.md`).** Both jobs
+  (`PLANCK_CC_MAXORDER` 3 and 4) build every target on `ubuntu-latest`;
+  disk was not the limit (105 GB free after the build). The first full run
+  found six defects macOS hid, fixed in `847b23c6`:
+  - basis lookup is case-insensitive (`cc-pvdz` → `cc-pVDZ`);
+  - eight MP2 inputs moved out of the gitignored `inputs/`;
+  - `planck-spherical-density-lift` uses a tolerance, not bitwise;
+  - `test_udh_molecular_audit` reads `diis_coefficients.h`;
+  - `hi_casscf_def2svp_ecp` converges to `tol_mcscf_grad 1e-8`;
+  - `ctest` skips the regression suites (extended timed out).
+
+  A green test run is still open (Open Work priority 5).
 
 - **Λ-CC solver and unrelaxed 1-RDM (2026-11-26..28,
   `docs/CC_LAMBDA_SCOPE.md` 3b–3d).** Λ from differentiating the CC
