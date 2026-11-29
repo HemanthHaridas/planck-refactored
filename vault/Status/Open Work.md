@@ -38,13 +38,12 @@ teaching code) reorders it.
 
 **Necessary.** Without these the product is broken or misleading.
 
-1. **CCSD(T).** It is the benchmark method users ask for first.
-   Restricted and UHF (T) landed 2026-11-20, batched and threaded, and equal
-   PySCF in Cartesian and spherical bases. Since 2026-11-22 `ccsd(t)` runs
-   the generated spatial RCCSD (48–59× faster than the spin-orbital one).
-   Remaining: the size ladder (where the generated RCCSD and UCCSD stop),
-   and ROHF-(T).
-   Scope: `docs/CCSD_T_SCOPE.md`.
+1. **CCSD(T): closed 2026-11-29.** Restricted and UHF (T) equal PySCF in
+   Cartesian and spherical bases, batched and threaded; `ccsd(t)` runs the
+   generated spatial RCCSD. Water dimer / cc-pVTZ takes ~37 s, with (T)
+   faster than PySCF's. ROHF-(T) moved to item 6; the remaining speed work
+   (R3c, R2c, R4) stays under §2, HF and post-HF. Scope: `docs/CCSD_T_SCOPE.md`,
+   `docs/CCSD_T_SIZE_SCOPE.md`.
 2. **SCF robustness on medium systems.** 32-water RKS hits `max_cycles`
    (§2, DFT). Scope: `docs/SCF_CONVERGENCE_MEDIUM_SYSTEMS_SCOPE.md`.
 3. **Meta-GGA**, at least SCF energies with a by-name refusal everywhere else,
@@ -76,8 +75,8 @@ RI-JK for routine HF and DFT is no longer on this list: it is answered
 
 **Expected, with a workaround.**
 
-6. ROHF-MP2 and ROHF coupled cluster; UHF-based versions exist. Matters more
-    once CCSD(T) exists. Scope: `docs/ROHF_CORRELATION_SCOPE.md`.
+6. ROHF-MP2, ROHF coupled cluster and ROHF-CCSD(T); UHF-based versions
+    exist. Matters more now that CCSD(T) exists. Scope: `docs/ROHF_CORRELATION_SCOPE.md`.
 7. Analytic Hessian; semi-numerical frequencies work, this is cost on large
     systems. Scope: `docs/ANALYTIC_HESSIAN_SCOPE.md`.
 8. Spherical double-hybrid gradients, frozen-core PT2 in the gradient, RI-DH.
@@ -261,18 +260,27 @@ further post-HF ghost-atom checks; RI under MPI step M2 (distribute the
       - a rank-4 Λ solve, gated against a numpy Λ-CCSDTQ
         (`h6_rccsdtq_lambda_sto3g`, C1 H6);
       - CC DIIS scales its Gram block (the SCF's `solve_diis_coefficients`);
-        unscaled, it stalled the generated residual at 1e-10..1e-9.
+        unscaled, it stalled the generated residual at 1e-10..1e-9;
+      - λ in the `.ccamp` (v4, with the orbitals t was solved in): a
+        `guess density` restart converges T and Λ in one iteration each
+        (`water_rccsd_lambda_restart_631g`). Restarts had depended on SCF
+        phases (7 of 13 water MOs flipped between runs); t and λ are now
+        rotated onto the current orbitals;
+      - unrelaxed dipole and total natural orbitals from the CC 1-RDM, RCC
+        and UCC, PySCF-gated; natural orbitals in the `.hfchk` (v9) and
+        `chkdump --natural N`.
     - Open:
       - Λ iterations cost 2.7–3× a T iteration, flat in the basis since
         the GEMM lowering tries ERI symmetries (water cc-pVTZ Λ 0.236 →
         0.136 s); next lever: merge builders rebuild shared sub-builders
         (63 of 170 calls in Λ-CCSD);
-      - λ in the `.ccamp`;
       - densities: the RCC and UCC 1-RDMs (`cc_density`) equal PySCF
         CCSD/UCCSD `make_rdm1` (`water_rccsd_density_631g`,
-        `oh_uccsd_density_631g`); still to do: the 2-RDM, a rank ≥ 3
-        end-to-end gate;
-      - dipole and natural orbitals in the `.hfchk`.
+        `oh_uccsd_density_631g`); still to do: the 2-RDM
+        (`docs/CC_TWO_RDM_SCOPE.md`: kernels and gates first, storage
+        decided by the CC gradient), a rank ≥ 3 end-to-end gate;
+      - ESP and charges from the CC density (the ESP code takes any AO
+        density; unrelaxed only).
   - CC2, CC3, CCn and CCSDT-n (`docs/CC_APPROXIMATE_MODELS_SCOPE.md`): one
     per-term perturbation-order filter in ccgen; worth building with an
     excited-state CC scope. Its step 0 is a naming defect today: `ccN` /

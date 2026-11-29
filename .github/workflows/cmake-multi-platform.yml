@@ -1,5 +1,7 @@
-# This starter workflow is for a CMake project running on multiple platforms. There is a different starter workflow if you just want a single platform.
-# See: https://github.com/actions/starter-workflows/blob/main/ci/cmake-single-platform.yml
+# Build every target and run the unit tests and the core regression suite on
+# Linux (docs/CI_SCOPE.md). Two jobs: PLANCK_CC_MAXORDER 3 (the shipping CC
+# path, plus the core regression suite) and 4 (also compiles and links the
+# generated rank-4 kernels; ctest only, the rank-4 cases are too slow here).
 name: CMake on multiple platforms
 
 on:
@@ -7,81 +9,77 @@ on:
     branches: [ "devel" ]
   pull_request:
     branches: [ "devel" ]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: build (${{ matrix.os }}, ${{ matrix.c_compiler }}, CC_MAXORDER=${{ matrix.cc_maxorder }})
-    runs-on: ${{ matrix.os }}
+    name: build (ubuntu, gcc, CC_MAXORDER=${{ matrix.cc_maxorder }})
+    runs-on: ubuntu-latest
+    # The licensed Boys core needs the PLANCK_LICENSE secret, which pull
+    # requests from forks cannot read.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     strategy:
-      # Set fail-fast to false to ensure that feedback is delivered for all matrix combinations. Consider changing this to true when your workflow is stable.
-      fail-fast: true
-
-      # Set up a matrix to run the following 3 configurations:
-      # 1. <Windows, Release, latest MSVC compiler toolchain on the default runner image, default generator>
-      # 2. <Linux, Release, latest GCC compiler toolchain on the default runner image, default generator>
-      # 3. <Linux, Release, latest Clang compiler toolchain on the default runner image, default generator>
-      #
-      # To add more build types (Release, Debug, RelWithDebInfo, etc.) customize the build_type list.
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        build_type: [Release]
-        c_compiler: [gcc]
-        # PLANCK_CC_MAXORDER: 3 (default) builds the shipping CC path; 4 also
-        # compiles the ccgen-generated arbitrary-order RCCSDTQ kernel + registry
-        # (guarded off at 3), so the generated path is actually exercised in CI.
         cc_maxorder: [3, 4]
-        include:
-          - os: ubuntu-latest
-            c_compiler: gcc
-            cpp_compiler: g++
-        exclude:
-          - os: windows-latest
-            c_compiler: gcc
-          - os: windows-latest
-            c_compiler: clang
-          - os: ubuntu-latest
-            c_compiler: cl
+
+    env:
+      BUILD_DIR: ${{ github.workspace }}/build
 
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set reusable strings
-      # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
-      id: strings
-      shell: bash
+    - name: Free runner disk
+      # The runner image ships ~20 GB of toolchains this build never uses.
       run: |
-        echo "build-output-dir=${{ github.workspace }}/build" >> "$GITHUB_OUTPUT"
+        df -h /
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        sudo docker image prune --all --force >/dev/null || true
+        df -h /
 
-    - name: Install Fortran
-      # simple-dftd3 (D3 dispersion) is Fortran. Naming the compiler below makes
+    - name: Install build dependencies
+      # simple-dftd3 (D3 dispersion) is Fortran; naming the compiler below makes
       # a missing one fail the configure instead of quietly building without D3.
-      run: sudo apt-get update && sudo apt-get install -y gfortran
+      # OpenSSL verifies and decrypts the licensed Boys core.
+      run: sudo apt-get update && sudo apt-get install -y gfortran libssl-dev
+
+    - name: Write license
+      # The loader reads <install prefix>/license.json.
+      run: echo "$PLANCK_LICENSE" > "${GITHUB_WORKSPACE}/license.json"
+      env:
+        PLANCK_LICENSE: ${{ secrets.PLANCK_LICENSE }}
 
     - name: Configure CMake
-      # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
-      # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
       run: >
-        cmake -B ${{ steps.strings.outputs.build-output-dir }}
-        -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
-        -DCMAKE_CXX_STANDARD=23
-        -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
+        cmake -B "$BUILD_DIR" -S "$GITHUB_WORKSPACE"
+        -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE"
+        -DCMAKE_CXX_COMPILER=g++
+        -DCMAKE_C_COMPILER=gcc
         -DCMAKE_Fortran_COMPILER=gfortran
-        -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+        -DCMAKE_CXX_STANDARD=23
+        -DCMAKE_BUILD_TYPE=Release
         -DPLANCK_CC_MAXORDER=${{ matrix.cc_maxorder }}
-        -S ${{ github.workspace }}
 
     - name: Build
-      # Build your program with the given configuration. Note that --config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
-      # Build every target: ctest runs the planck-* test binaries, so building
-      # only hartree-fock left ctest with nothing real to run.
-      run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }} -j$(nproc)
+      run: cmake --build "$BUILD_DIR" --config Release -j$(nproc)
 
-    - name: Test
-      working-directory: ${{ steps.strings.outputs.build-output-dir }}
-      # Execute tests defined by the CMake configuration. Note that --build-config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
-      # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-      run: ctest --build-config ${{ matrix.build_type }}
+    - name: Disk use after the build
+      # CI scope step 1: how much the shared-objects change has to save.
+      if: always()
+      run: |
+        df -h /
+        du -sh "$BUILD_DIR" "$GITHUB_WORKSPACE/src/external" 2>/dev/null || true
+
+    - name: Unit tests
+      working-directory: ${{ env.BUILD_DIR }}
+      run: ctest --build-config Release --output-on-failure
+
+    - name: Core regression suite
+      if: matrix.cc_maxorder == 3
+      env:
+        BASIS_PATH: ${{ github.workspace }}/basis-sets
+      run: python3 tests/run_regressions.py --build-dir build --suite core
