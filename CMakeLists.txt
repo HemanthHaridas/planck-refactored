@@ -2006,6 +2006,11 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/diis_conditioning.cpp
     )
 
+    add_executable(planck-semicanonical-rohf
+        ${CMAKE_SOURCE_DIR}/tests/semicanonical_rohf.cpp
+        ${SRC_DIR}/scf/semicanonical.cpp
+    )
+
     add_executable(planck-fciqmc-walkers
         ${CMAKE_SOURCE_DIR}/tests/fciqmc_walkers.cpp
         ${SRC_DIR}/post_hf/ci/fciqmc.cpp
@@ -2648,6 +2653,11 @@ if(BUILD_TESTING)
         ${eigen_SOURCE_DIR}
     )
 
+    target_include_directories(planck-semicanonical-rohf PRIVATE
+        ${SRC_DIR}
+        ${eigen_SOURCE_DIR}
+    )
+
     target_include_directories(planck-fciqmc-walkers PRIVATE
         ${SRC_DIR}
         ${eigen_SOURCE_DIR}
@@ -2982,6 +2992,12 @@ if(BUILD_TESTING)
     )
 
     set_target_properties(planck-diis-conditioning PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
+
+    set_target_properties(planck-semicanonical-rohf PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF
@@ -3508,6 +3524,11 @@ if(BUILD_TESTING)
     add_test(
         NAME planck-diis-conditioning
         COMMAND planck-diis-conditioning
+    )
+
+    add_test(
+        NAME planck-semicanonical-rohf
+        COMMAND planck-semicanonical-rohf
     )
 
     add_test(

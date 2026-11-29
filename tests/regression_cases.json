@@ -11879,6 +11879,74 @@
      "atol": 1e-10
     }
    ]
+  },
+  {
+   "id": "oh_romp2_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_631gd.hfinp",
+   "tags": ["core"],
+   "_note": "Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2): equal to PySCF mp.RMP2 on ROHF (romp2.ROMP2) to every printed digit, singles included (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0027102870 Eh", "Total MP2 Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.3782179998, "atol": 1e-09},
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.5232005216, "atol": 1e-09}
+   ]
+  },
+  {
+   "id": "oh_romp2_spherical_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_spherical_631gd.hfinp",
+   "tags": ["core", "spherical"],
+   "_note": "Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2): equal to PySCF mp.RMP2 on ROHF (romp2.ROMP2) to every printed digit, singles included (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0027001896 Eh", "Total MP2 Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.3770185451, "atol": 1e-09},
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.5198815965, "atol": 1e-09}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_631gd.hfinp",
+   "tags": ["core"],
+   "_note": "Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2): equal to PySCF mp.RMP2 on ROHF (romp2.ROMP2) to every printed digit, singles included (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0029595387 Eh", "Total MP2 Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.6076902169, "atol": 1e-09},
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7512049791, "atol": 1e-09}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_spherical_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_spherical_631gd.hfinp",
+   "tags": ["core", "spherical"],
+   "_note": "Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2): equal to PySCF mp.RMP2 on ROHF (romp2.ROMP2) to every printed digit, singles included (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0029531037 Eh", "Total MP2 Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.6060149421, "atol": 1e-09},
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7472140950, "atol": 1e-09}
+   ]
+  },
+  {
+   "id": "oh_romp2_gradient_rejected_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_gradient_rejected_631gd.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core"],
+   "_note": "Boundary marker: ROMP2 runs single points only; its gradient (scope step 2b) needs the ROHF Z-vector, so a gradient is refused by name.",
+   "expected_exit_code": 1,
+   "contains": ["ROHF-MP2 is currently available only for single-point energies"]
+  },
+  {
+   "id": "water_cation_romp2_frozen_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_frozen_631gd.hfinp",
+   "tags": ["core"],
+   "_note": "ROMP2 with mp2_frozen 1: the frozen mask applies to both the doubles and the singles, as in PySCF ROMP2(frozen=1); equal to every printed digit (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0029301448 Eh"],
+   "checks": [
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7489040438, "atol": 1e-09}
+   ]
   }
  ]
 }

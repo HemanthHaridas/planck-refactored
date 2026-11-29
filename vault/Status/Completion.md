@@ -25,7 +25,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Integrals | OS, HGP, Rys and Auto engines, direct and conventional; full point-group ERI reduction; ECPs through libecpint; deterministic at any thread count |
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability; range-separated RI-JK single points only |
-| MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical; no frozen-core gradients |
+| MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical; ROMP2 energies; no frozen-core gradients |
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF from RHF or ROHF; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
@@ -153,6 +153,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - Analytic RMP2 and UMP2 gradients, geomopt and frequencies, Cartesian and
   spherical (`docs/SPHERICAL_MP2_GRADIENT_SCOPE.md`). Frozen-core gradients
   are refused by name.
+- **ROMP2** (semicanonical ROHF-MP2, Knowles et al. 1991;
+  `docs/ROHF_CORRELATION_SCOPE.md`): either MP2 keyword on an ROHF
+  reference. UMP2 doubles on the semicanonical orbitals plus the singles
+  from their f_ov, Cartesian and spherical, frozen core. Equal to PySCF
+  `mp.RMP2` on ROHF (`romp2.ROMP2`) to every printed digit on OH and water⁺
+  6-31G\*. Single points only; the gradient is scope step 2b.
 
 ## Coupled cluster
 

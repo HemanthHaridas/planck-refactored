@@ -53,9 +53,13 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
 
 **Expected, with a workaround.**
 
-6. **ROHF correlation:** ROHF-MP2, ROHF-CC and ROHF-(T). The semicanonical
-   transform and ROHF-MP2 are small; ROHF-CCSD needs f_ov ≠ 0, which the
-   generated kernels assume away. `docs/ROHF_CORRELATION_SCOPE.md`.
+6. **ROHF correlation:** ROHF-MP2 and its analytic gradient, ROHF-CC and
+   ROHF-(T). ROMP2 energies landed 2026-11-29 (steps 1–2). The ROMP2
+   gradient needs a new ROHF orbital Hessian / Z-vector over the three ROHF
+   blocks (the same operator ROHF stability, SOSCF and polarizability
+   need); PySCF has no ROMP2 gradient, so its gate is energy FD.
+   ROHF-CCSD needs f_ov ≠ 0, which the generated kernels assume away.
+   `docs/ROHF_CORRELATION_SCOPE.md`.
 7. **Cheaper frequencies.** Semi-numerical frequencies work; cost is gradient
    cost (warm-starting the displaced SCFs gave 1.04×). Symmetry-unique
    atoms and displacements across MPI ranks landed 2026-11-29 (CH4 30 → 12
@@ -84,6 +88,28 @@ in ROHF CASSCF; range-separated, solvent, SCS/DOS, meta-GGA and TDDFT
 double-hybrid variants; the incremental KS J/K build; `TensorOptimized`
 RCCSDT; conventional symmetry-unique ERI storage; further post-HF ghost-atom
 checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
+
+### Closing order
+
+The priority above is importance; this is the order the open items can
+close, by their dependency chains (2026-11-29). Item numbers stay as above.
+
+| Order | Item | Blocked by | Chain |
+|---|---|---|---|
+| 1 | 10. RS RI-JK beyond single points | nothing | attenuated 3c/2c derivatives (gradients) and the fitted orbital Hessian's exchange split (SOSCF, stability), independent of each other |
+| 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
+| 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
+| 4 | 3. Meta-GGA | nothing (the qualified grid landed) | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
+| 5 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
+| 6 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
+| 7 | 7. Cheaper frequencies | a cluster (MPI speedup) | analytic RHF Hessian steps 1–4 → multi-density Fock build, which decides it |
+| 8 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
+
+Orders 6–8 wait on hardware, not code: run them whenever cluster or
+large-memory time exists, alongside the code item in progress. Item 2 is
+last only because it is blocked; it remains the top open "Necessary" item.
+Item 7 also unblocks work outside this list: analytic Raman and the
+κ-response engine's AO lowering (`docs/KAPPA_RESPONSE_ENGINE_SCOPE.md`).
 
 ## 1. Correctness decisions and external dependencies
 

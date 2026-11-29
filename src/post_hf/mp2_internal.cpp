@@ -118,7 +118,12 @@ namespace HartreeFock::Correlation::detail
         const HartreeFock::Calculator &calculator,
         const HartreeFock::OptionsMP2 &options)
     {
-        if (calculator._scf._scf != HartreeFock::SCFType::UHF || !calculator._info._scf.is_uhf)
+        // ROHF enters only through romp2_kernel, which semicanonicalizes first;
+        // the occupation counts are the same as UHF's.
+        if (calculator._scf._scf != HartreeFock::SCFType::UHF &&
+            calculator._scf._scf != HartreeFock::SCFType::ROHF)
+            return std::unexpected("resolve_ump2_dims: UHF or ROHF reference required.");
+        if (calculator._scf._scf == HartreeFock::SCFType::UHF && !calculator._info._scf.is_uhf)
             return std::unexpected("resolve_ump2_dims: UHF reference required.");
         if (!calculator._info._is_converged)
             return std::unexpected("resolve_ump2_dims: SCF not converged.");
@@ -259,13 +264,13 @@ namespace HartreeFock::Correlation::detail
     std::expected<UChemistsERIs, std::string> make_eris_ump2(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        const UMP2Dims &dims)
+        const UMP2Dims &dims,
+        const Eigen::MatrixXd &Ca_full,
+        const Eigen::MatrixXd &Cb_full,
+        const Eigen::VectorXd &epsa_full,
+        const Eigen::VectorXd &epsb_full)
     {
         const int nb = static_cast<int>(calculator.working_nbasis());
-        const Eigen::MatrixXd &Ca_full = calculator._info._scf.alpha.mo_coefficients;
-        const Eigen::MatrixXd &Cb_full = calculator._info._scf.beta.mo_coefficients;
-        const Eigen::VectorXd &epsa_full = calculator._info._scf.alpha.mo_energies;
-        const Eigen::VectorXd &epsb_full = calculator._info._scf.beta.mo_energies;
 
         Eigen::MatrixXd Ca(nb, dims.nmoa), Cb(nb, dims.nmob);
         Eigen::VectorXd ea(dims.nmoa), eb(dims.nmob);

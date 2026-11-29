@@ -1832,6 +1832,18 @@ namespace HartreeFock::IO
                 "choose calculation_type sp.");
         }
 
+        if (calculator._scf._scf == HartreeFock::SCFType::ROHF &&
+            (calculator._correlation == HartreeFock::PostHF::RMP2 ||
+             calculator._correlation == HartreeFock::PostHF::UMP2) &&
+            calculator._calculation != HartreeFock::CalculationType::SinglePoint)
+        {
+            // ROMP2 gradients need a three-block ROHF CPHF solver
+            // (docs/ROHF_CORRELATION_SCOPE.md, not in scope).
+            return std::unexpected(
+                "ROHF-MP2 is currently available only for single-point energies; "
+                "ROHF-MP2 gradients are not implemented.");
+        }
+
         if (calculator._correlation == HartreeFock::PostHF::FCI &&
             calculator._calculation != HartreeFock::CalculationType::SinglePoint)
         {

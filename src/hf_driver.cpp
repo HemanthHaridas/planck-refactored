@@ -1186,6 +1186,8 @@ std::expected<int, std::string> HartreeFock::Driver::run(
 
         if (calculator._scf._scf == HartreeFock::SCFType::ROHF &&
             calculator._correlation != HartreeFock::PostHF::None &&
+            calculator._correlation != HartreeFock::PostHF::RMP2 &&
+            calculator._correlation != HartreeFock::PostHF::UMP2 &&
             calculator._correlation != HartreeFock::PostHF::FCI &&
             calculator._correlation != HartreeFock::PostHF::FCIQMC &&
             calculator._correlation != HartreeFock::PostHF::CASSCF &&
@@ -1196,14 +1198,32 @@ std::expected<int, std::string> HartreeFock::Driver::run(
             // diagonalizes the full determinant space (reference-invariant); the
             // MCSCF methods carry open-shell occupation in the active-space spin
             // split and require the inactive core to stay closed-shell (gated by
-            // the parity check in run_mcscf_loop). Other ROHF post-HF methods
-            // remain unimplemented.
+            // the parity check in run_mcscf_loop). MP2 runs as semicanonical
+            // ROMP2 (below). Other ROHF post-HF methods remain unimplemented
+            // (docs/ROHF_CORRELATION_SCOPE.md).
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,
                                          "Post-HF :", "ROHF post-HF references are not implemented");
             return EXIT_FAILURE;
         }
 
-        if (calculator._correlation == HartreeFock::PostHF::RMP2)
+        if (calculator._scf._scf == HartreeFock::SCFType::ROHF &&
+            (calculator._correlation == HartreeFock::PostHF::RMP2 ||
+             calculator._correlation == HartreeFock::PostHF::UMP2))
+        {
+            // Either MP2 keyword on an ROHF reference means semicanonical ROMP2,
+            // as PySCF's mp.MP2/mp.RMP2 on an ROHF object does.
+            corr_tag = "ROMP2 :";
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, corr_tag,
+                                         "Semicanonical ROHF-MP2 (UMP2 doubles + singles from f_ov)");
+            auto mp2_res = HartreeFock::Correlation::romp2_kernel(calculator, shellpairs, calculator._mp2);
+            if (mp2_res)
+                HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, corr_tag,
+                                             std::format("Singles correction : {:.10f} Eh", mp2_res->e_corr_singles));
+            corr_res = mp2_res
+                           ? HartreeFock::Correlation::apply_ump2_result(calculator, *mp2_res)
+                           : std::unexpected(mp2_res.error());
+        }
+        else if (calculator._correlation == HartreeFock::PostHF::RMP2)
         {
             corr_tag = "RMP2 :";
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, corr_tag, "Computing MP2 correlation energy");
