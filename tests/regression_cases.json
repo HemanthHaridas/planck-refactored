@@ -3007,6 +3007,48 @@
    ]
   },
   {
+   "id": "h2o2_rks_b3lyp_spherical_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_spherical_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft", "spherical"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability in a spherical basis (6-31G*, d shells; docs/RAMAN_SCOPE.md step 3): every component equals the analytic-dipole central difference at h = 1e-3 on the fine grid. Measured |diff| <= 4.2e-5 a.u.",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rks_b3lyp_spherical_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_spherical_631gd_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft", "spherical"],
+   "_note": "KS static polarizability in a spherical basis, pinned to pyscf-properties 0.1.0 (mol.cart = False) on the same unpruned 150 x 590 grid: isotropic 10.03505997, anisotropy 7.5434177 a.u.; every element agrees to the 8 printed decimals, and the energy to 1e-10 Eh.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 10.03505997, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 7.5434177, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_uks_pbe_spherical_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_spherical_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft", "spherical"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability in a spherical basis (6-31G*, d shells; docs/RAMAN_SCOPE.md step 3): every component equals the analytic-dipole central difference at h = 1e-3 on the fine grid. Measured |diff| <= 4.2e-5 a.u.",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uks_pbe_spherical_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_spherical_631gd_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft", "spherical"],
+   "_note": "KS static polarizability in a spherical basis, pinned to pyscf-properties 0.1.0 (mol.cart = False) on the same unpruned 150 x 590 grid: isotropic 3.31626326, anisotropy 1.47868338 a.u.; every element agrees to the 8 printed decimals, and the energy to 1e-10 Eh.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.31626326, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.47868338, "atol": 1e-7}
+   ]
+  },
+  {
    "id": "water_rhf_freq_mpi_smoke",
    "input": "tests/inputs/regression/geometry/water_freq_symmetry.hfinp",
    "executable": "tests/mpi_smoke_compare.py",

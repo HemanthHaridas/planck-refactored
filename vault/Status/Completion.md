@@ -88,8 +88,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Static polarizability** (`polarizability .true.`): RHF and UHF by
   CPHF on the SCF's own orbital Hessian, RKS and UKS by CPKS on the
   spin-conserving KS (A + B) (LDA, GGA, global and range-separated
-  hybrids). HF is gated Cartesian and spherical, KS Cartesian only (the KS
-  operator lifts spherical inputs, ungated here). Equal to `pyscf-properties` to every
+  hybrids), Cartesian and spherical. Equal to `pyscf-properties` to every
   printed digit (KS on the same grid) and to dipole finite differences.
   Not ROHF, PCM or double hybrids.
 
