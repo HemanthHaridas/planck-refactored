@@ -2831,6 +2831,28 @@
    ]
   },
   {
+   "id": "water_rhf_freq_mpi_smoke",
+   "input": "tests/inputs/regression/geometry/water_freq_symmetry.hfinp",
+   "executable": "tests/mpi_smoke_compare.py",
+   "tags": [
+    "extended"
+   ],
+   "args": ["--ranks", "2", "3", "--atol", "0"],
+   "expected_exit_code": 0,
+   "_note": "Hessian displacements split across ranks (src/freq/hessian.cpp): each rank runs whole displaced gradients under Mpi::ScopedLocal and one allreduce assembles the columns, then the symmetry images are filled. Frequencies and ZPE must equal serial to every printed digit at 2 and 3 ranks (3 ranks: uneven split of the 6 symmetry-unique displacements)."
+  },
+  {
+   "id": "h2_dft_freq_mpi_smoke",
+   "input": "tests/inputs/regression/dft/h2_dft_freq.hfinp",
+   "executable": "tests/mpi_smoke_compare.py",
+   "tags": [
+    "extended"
+   ],
+   "args": ["--ranks", "2", "4", "--atol", "0"],
+   "expected_exit_code": 0,
+   "_note": "planck-dft Hessian displacements split across ranks; linear H2 has no symmetry reduction, so all 6 displacements are striped. Inside ScopedLocal the DFT grid slice and Fock stripe see one rank; the reference gradient after the loop runs distributed again."
+  },
+  {
    "id": "water_rhf_mpi_smoke",
    "input": "tests/inputs/regression/hf/water_rhf_energy_engine_compare.hfinp",
    "executable": "tests/mpi_smoke_compare.py",

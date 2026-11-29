@@ -38,6 +38,10 @@ ENERGY_RE = re.compile(r"(?:Total Energy|DFT Energy)\s*:?\s+([-+0-9Ee\.]+)")
 # "Total Energy" has no label and is ENERGY_RE's.
 CORR_RE = re.compile(r"Total (\S+) Energy\s*:?\s+([-+0-9Ee\.]+)")
 GRAD_RE = re.compile(r"Atom\s+\d+:\s+([-+0-9Ee\.]+)\s+([-+0-9Ee\.]+)\s+([-+0-9Ee\.]+)")
+# Vibrational frequency rows "[INF]  N  [irrep]  freq" and the ZPE (Hessian
+# displacements split across ranks, src/freq/hessian.cpp).
+FREQ_RE = re.compile(r"^\[INF\]\s+\d+\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?(-?\d+\.\d+)\s*$", re.MULTILINE)
+ZPE_RE = re.compile(r"Zero-point energy :\s+([-+0-9Ee\.]+)")
 
 
 def detect_serial_binary(template: str) -> str:
@@ -55,6 +59,8 @@ def parse_extra(output: str) -> list[float]:
     values = [float(v) for _, v in CORR_RE.findall(output)]
     for row in GRAD_RE.findall(output):
         values.extend(float(v) for v in row)
+    values.extend(float(v) for v in FREQ_RE.findall(output))
+    values.extend(float(v) for v in ZPE_RE.findall(output))
     return values
 
 

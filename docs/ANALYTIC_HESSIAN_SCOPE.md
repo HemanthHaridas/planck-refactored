@@ -48,9 +48,22 @@ speed up the analytic path's CPHF later.
    within a unique atom by its site stabilizer (the O of water needs only
    its z and the in-plane direction's partner); add it if a profile shows
    it.
-3. **Displacements in parallel** across MPI ranks (embarrassingly parallel;
-   the gradient code is MPI-aware). Not across OpenMP threads; each gradient
-   is already threaded.
+3. **Displacements in parallel across MPI ranks. Done 2026-11-29.**
+   `compute_hessian` stripes the symmetry-unique displacements round-robin
+   over ranks (`Mpi::Stripe`). Inside `Mpi::ScopedLocal` the compute layer's
+   communicator (`Mpi::comm()`) is `MPI_COMM_SELF`, so each rank runs whole
+   displaced gradients with the serial code path; one world allreduce
+   assembles the columns, then the symmetry images are filled. A failed
+   displacement is carried to that reduce as a flag, never returned early
+   (that would hang the other ranks). Every displacement now starts from the
+   reference density in both binaries (`planck-dft` used to chain from the
+   previous displacement), so the result does not depend on which rank ran
+   which displacement: frequencies and ZPE equal serial to every printed
+   digit (`water_rhf_freq_mpi_smoke` at 2/3 ranks, `h2_dft_freq_mpi_smoke` at
+   2/4). Dropping the allreduce fails the gate (checked by mutation). Not
+   across OpenMP threads; each gradient is already threaded. Ranks beyond
+   the displacement count sit idle: rank groups (displacements across groups,
+   the existing gradient stripe within) wait for a profile that wants both.
 
 Lever 1 was measured as asked (above). The repo has no 20–40-atom input, so
 the C1 fixture is cyclohexane with a fixed 0.05 Å distortion.
@@ -77,8 +90,10 @@ largest.
 
 ## Recommendation
 
-Levers 1 and 2 are done. Lever 1 buys little (1.04–1.14×) because gradients
-dominate; lever 2 cuts gradients by the orbit size on symmetric molecules
-and does nothing on C1. On C1 molecules, lever 3 (MPI across displacements)
-is the only cheap lever left. Decide between it and the analytic Hessian
-next.
+All three cheap levers are done. Lever 1 buys little (1.04–1.14×) because
+gradients dominate; lever 2 cuts gradients by the orbit size on symmetric
+molecules; lever 3 spreads the remaining 6·(unique atoms) gradients over
+ranks, which should approach linear up to that count since the
+displacements share nothing. The cluster speedup is not yet measured (a
+laptop cannot measure MPI scaling, `docs/HPC_MPI.md`). The analytic RHF
+Hessian is next only if single-node cost still matters.

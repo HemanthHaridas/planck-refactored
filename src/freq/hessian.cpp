@@ -9,6 +9,7 @@
 #include <Eigen/SVD>
 
 #include "base/tables.h"
+#include "base/mpi_env.h"
 #include "base/types.h"
 #include "basis/basis.h"
 #include "gradient/gradient.h"
@@ -215,16 +216,8 @@ void HartreeFock::Freq::vibrational_analysis(
 std::expected<HartreeFock::Freq::HessianResult, std::string>
 HartreeFock::Freq::compute_hessian(HartreeFock::Calculator &calc)
 {
-    // Warm start every displacement from the converged reference density,
-    // restored before each call. Never chain from the previous displacement:
-    // the +h and -h SCFs must start from the same density.
-    const Eigen::MatrixXd reference_alpha = calc._info._scf.alpha.density;
-    const Eigen::MatrixXd reference_beta = calc._info._scf.beta.density;
-    return compute_hessian(calc, [&](HartreeFock::Calculator &c)
-                           {
-                               c._info._scf.alpha.density = reference_alpha;
-                               c._info._scf.beta.density = reference_beta;
-                               return HartreeFock::Opt::run_scf_gradient(c, true); });
+    return compute_hessian(calc, [](HartreeFock::Calculator &c)
+                           { return HartreeFock::Opt::run_scf_gradient(c, true); });
 }
 
 std::expected<HartreeFock::Freq::HessianResult, std::string>
@@ -265,46 +258,70 @@ HartreeFock::Freq::compute_hessian(
     }
 
     const int n_disp = static_cast<int>(3 * unique_atoms.size());
+    const HartreeFock::Mpi::Stripe stripe; // over displacements, taken on the outer communicator
     HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Hessian :",
-                                 std::format("Semi-numerical (central differences, h = {:.4f} Bohr, {} evaluations, {} of {} atoms symmetry-unique)",
-                                             h, 2 * n_disp, unique_atoms.size(), N));
+                                 std::format("Semi-numerical (central differences, h = {:.4f} Bohr, {} evaluations, {} of {} atoms symmetry-unique{})",
+                                             h, 2 * n_disp, unique_atoms.size(), N,
+                                             stripe.size > 1 ? std::format(", split over {} ranks", stripe.size) : ""));
 
-    for (int jd = 0; jd < n_disp; ++jd)
+    // Warm start every displacement from the converged reference density,
+    // restored before each call. Never chain from the previous displacement:
+    // the +h and -h SCFs must start from the same density, and under MPI each
+    // rank sees a different sequence of displacements.
+    const Eigen::MatrixXd reference_alpha = calc._info._scf.alpha.density;
+    const Eigen::MatrixXd reference_beta = calc._info._scf.beta.density;
+    auto run_from_reference = [&]()
     {
-        const std::size_t atom = unique_atoms[static_cast<std::size_t>(jd / 3)];
-        const int j = static_cast<int>(atom) * 3 + jd % 3;
-        const int dir = j % 3;
+        calc._info._scf.alpha.density = reference_alpha;
+        calc._info._scf.beta.density = reference_beta;
+        return gradient_runner(calc);
+    };
 
-        const double x_orig = calc._molecule._standard(atom, dir);
+    // Under MPI each rank runs whole displacements alone (ScopedLocal) and one
+    // allreduce assembles the columns. A failure must not return before that
+    // reduce, or the other ranks hang in it: carry it as a flag.
+    // ponytail: round-robin over displacements; ranks beyond 2·(unique atoms)·3
+    // idle, and the per-gradient stripe would use them. Split ranks into
+    // groups only if a profile wants both.
+    std::string failure;
+    {
+        const HartreeFock::Mpi::ScopedLocal local;
+        for (int jd = 0; jd < n_disp && failure.empty(); ++jd)
+        {
+            if (!stripe.owns(static_cast<std::size_t>(jd)))
+                continue;
+            const std::size_t atom = unique_atoms[static_cast<std::size_t>(jd / 3)];
+            const int j = static_cast<int>(atom) * 3 + jd % 3;
+            const int dir = j % 3;
+            const double x_orig = calc._molecule._standard(atom, dir);
 
-        // Forward displacement
-        calc._molecule._standard(atom, dir) = x_orig + h;
-        auto g_fwd_res = gradient_runner(calc);
-        if (!g_fwd_res)
-            return std::unexpected(g_fwd_res.error());
-        Eigen::MatrixXd g_fwd = std::move(*g_fwd_res);
+            calc._molecule._standard(atom, dir) = x_orig + h;
+            auto g_fwd = run_from_reference();
+            calc._molecule._standard(atom, dir) = x_orig - h;
+            auto g_bck = g_fwd ? run_from_reference() : g_fwd;
+            calc._molecule._standard(atom, dir) = x_orig;
+            if (!g_bck)
+            {
+                failure = g_bck.error();
+                break;
+            }
 
-        // Backward displacement
-        calc._molecule._standard(atom, dir) = x_orig - h;
-        auto g_bck_res = gradient_runner(calc);
-        if (!g_bck_res)
-            return std::unexpected(g_bck_res.error());
-        Eigen::MatrixXd g_bck = std::move(*g_bck_res);
+            // Central difference: H[:,j] = (g_fwd - g_bck) / (2h), atom-major
+            for (std::size_t a = 0; a < N; ++a)
+                for (int k = 0; k < 3; ++k)
+                    result.hessian(static_cast<int>(a) * 3 + k, j) =
+                        ((*g_fwd)(static_cast<int>(a), k) - (*g_bck)(static_cast<int>(a), k)) / (2.0 * h);
 
-        // Restore
-        calc._molecule._standard(atom, dir) = x_orig;
-
-        // Central difference: H[:,j] = (g_fwd - g_bck) / (2h)
-        // Both g_fwd and g_bck are natoms×3; flatten atom-major
-        for (std::size_t a = 0; a < N; ++a)
-            for (int k = 0; k < 3; ++k)
-                result.hessian(static_cast<int>(a) * 3 + k, j) =
-                    (g_fwd(static_cast<int>(a), k) - g_bck(static_cast<int>(a), k)) / (2.0 * h);
-
-        if ((jd + 1) % std::max(1, n_disp / 5) == 0 || jd + 1 == n_disp)
-            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Hessian :",
-                                         std::format("  {}/{} displacements done", jd + 1, n_disp));
+            if ((jd + 1) % std::max(1, n_disp / 5) == 0 || jd + 1 == n_disp)
+                HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Hessian :",
+                                             std::format("  {}/{} displacements done", jd + 1, n_disp));
+        }
     }
+    double failed = failure.empty() ? 0.0 : 1.0;
+    HartreeFock::Mpi::allreduce_inplace(&failed, 1);
+    if (failed > 0.0)
+        return std::unexpected(failure.empty() ? std::string("Hessian displacement failed on another rank") : failure);
+    HartreeFock::Mpi::allreduce_inplace(result.hessian.data(), static_cast<std::size_t>(result.hessian.size()));
 
     for (std::size_t b = 0; b < N; ++b)
     {
@@ -325,7 +342,7 @@ HartreeFock::Freq::compute_hessian(
     // gradient on calc, and every caller (results JSON, properties) reads
     // those as the reference. One extra gradient out of 2·3N.
     calc.sync_coordinate_frames_from_standard();
-    if (auto reference = gradient_runner(calc); !reference)
+    if (auto reference = run_from_reference(); !reference)
         return std::unexpected("Hessian reference restoration failed: " + reference.error());
 
     // Run vibrational analysis

@@ -188,7 +188,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   `geomopt_grad_tol`.
 - **Frequencies:** semi-numerical Hessian from analytic gradients, with
   warm-started displaced SCFs, displacing only symmetry-unique atoms (the
-  rest from the point-group operations); geomopt+frequency; imaginary-mode following
+  rest from the point-group operations) and split across MPI ranks;
+  geomopt+frequency; imaginary-mode following
   (HF binary only, not under PCM).
 - One per-geometry routine (`Opt::run_scf_gradient`) serves the optimizer and
   the Hessian; `rebuild_basis_dependent_state` rebuilds the working basis at
@@ -245,7 +246,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **OpenMP** in ERI builds, transforms, the grid and XC phases, CC kernels,
   FCI and FCIQMC.
 - **MPI** (`planck-mpi`, `docs/HPC_MPI.md`): direct SCF, conventional ERI
-  builds for every engine, RI, and (T); gated by `*_mpi_smoke` cases at 2
+  builds for every engine, RI, (T) and Hessian displacements; gated by `*_mpi_smoke` cases at 2
   and 3 ranks.
 - **Results JSON** (`--json`) reports electronic, dispersion and solvation
   energies separately.
