@@ -120,8 +120,8 @@ checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
   (oracle), static α by CPHF/CPKS on the existing A + B operators, then the
   dipole and α carried through the Hessian displacement loop (symmetry fill
   and MPI stripe generalized to a property vector). IR first: it needs no
-  response. Open decision: install `pyscf-properties` as a reference, or
-  use PySCF finite-field values alone.
+  response. References: `pyscf-properties` (installed) for static α; IR
+  and Raman references by finite differences of PySCF dipoles and α.
 
 ### DFT
 

@@ -6,10 +6,17 @@ CCSDT, and selected DFT energies against PySCF.
 ## Requirements
 
 ```
-pip install pyscf
+pip install pyscf pyscf-properties
 ```
 
-PySCF 2.x is required. These scripts have no other dependencies beyond PySCF and the standard library.
+PySCF 2.x is required. `pyscf-properties` (0.1.0 in `tests/pyscf/.venv`,
+next to PySCF 2.15.0) supplies `pyscf.prop.polarizability`, the analytic
+static-polarizability reference for `docs/RAMAN_SCOPE.md`. Its RHF α matches
+a finite-field second difference to 1.9e-5 (h = 1e-3) on water/6-31G. It
+has no IR or Raman intensities, so those references are built by finite
+differences of PySCF dipoles and polarizabilities. Do not install
+`pyscf-dispersion` into this venv (see the D3 scripts). Otherwise the
+scripts need only PySCF and the standard library.
 
 ## Running
 

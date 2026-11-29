@@ -26,7 +26,7 @@ gains a per-displacement property vector (μ: 3, α: 6) beside the gradient.
 | Displacement loop with symmetry fill and MPI stripe | exists (`src/freq/hessian.cpp`), gradient only |
 | Electric-field term in H_core (finite-field oracle) | missing |
 | Polarizability, dipole derivatives, IR intensities, Raman activities | missing; nothing in `src/` mentions them |
-| Reference values | PySCF 2.15.0 in `tests/pyscf/.venv` has no `pyscf.prop` (`pyscf-properties` is a separate package); finite-field PySCF runs need nothing extra |
+| Reference values | `pyscf-properties` 0.1.0 installed in `tests/pyscf/.venv` (2026-11-29): `pyscf.prop.polarizability` for RHF/UHF/RKS/UKS static α (RHF water/6-31G matches finite field to 1.9e-5 at h = 1e-3; the module warns "under testing", so keep the finite-field gate too). It has no IR or Raman intensities (`pyscf.prop.freq` is frequencies only), so those references are finite differences of PySCF dipoles and α |
 
 ## Cost
 
@@ -96,7 +96,3 @@ claiming either.
 - PCM (needs the PCM response term in the CPHF operator), ROHF, MP2/CC
   polarizabilities, double hybrids. Each is refused by name.
 - Resonance Raman, ROA, hyper-Raman, and vibronic or anharmonic effects.
-- A user decision this scope needs: reference values from PySCF
-  finite-field runs alone, or install `pyscf-properties` (polarizability
-  and IR intensities) into `tests/pyscf/.venv` as a second, analytic
-  reference.
