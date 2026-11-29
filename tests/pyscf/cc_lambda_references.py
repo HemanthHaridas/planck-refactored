@@ -59,6 +59,20 @@ def ucc():
         print(f"  {name} rms {rms(x):.10e}")
 
 
+def _properties(mol, P):
+    """3e: unrelaxed dipole about the origin (a.u.) and the natural
+    occupations of the total AO density P, from S P S c = n S c."""
+    import scipy.linalg
+    r = mol.intor("int1e_r")
+    mu = mol.atom_charges() @ mol.atom_coords() - np.einsum("xpq,pq->x", r, P)
+    print(f"  dipole x {mu[0]:.10f} y {mu[1]:.10f} z {mu[2]:.10f} norm {np.linalg.norm(mu):.10f}")
+    S = mol.intor("int1e_ovlp")
+    n = scipy.linalg.eigh(S @ P @ S, S, eigvals_only=True)[::-1]
+    print(f"  total natural occupation sum {n.sum():.10f}")
+    for k, x in enumerate(n[:6], 1):
+        print(f"  total natural occupation {k} {x:.10f}")
+
+
 def rcc_density():
     """Unrelaxed RCCSD 1-RDM (3d): PySCF make_rdm1 from its own λ, in the MO
     basis, symmetrized; printed as Planck logs it (block rms, trace, natural
@@ -80,6 +94,8 @@ def rcc_density():
     print(f"  trace {np.trace(D):.10f}")
     for k, x in enumerate(np.linalg.eigvalsh(D)[::-1][:8], 1):
         print(f"  natural occupation {k} {x:.10f}")
+    C = mf.mo_coeff
+    _properties(mol, C @ D @ C.T)
 
 
 def ucc_density():
@@ -102,6 +118,7 @@ def ucc_density():
         print(f"  trace_{s} {np.trace(D):.10f}")
         for k, x in enumerate(np.linalg.eigvalsh(D)[::-1][:6], 1):
             print(f"  natural occupation {k}_{s} {x:.10f}")
+    _properties(mol, sum(C @ (0.5 * (D + D.T)) @ C.T for C, D in zip(mf.mo_coeff, Ds)))
 
 
 class _Terms:

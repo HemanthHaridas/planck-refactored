@@ -22,6 +22,7 @@
 #include "post_hf/cc/ccsd_t.h"
 #include "post_hf/cc/generated_arbitrary_runtime.h"
 #include "post_hf/cc/generated_kernel_registry.h"
+#include "post_hf/cc/rccgen.h"
 #include "post_hf/integrals.h"
 #include "post_hf/cc/solver_arbitrary.h"
 #include "io/logging.h"
@@ -30,6 +31,7 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <optional>
 
 namespace HartreeFock::Correlation::CC
 {
@@ -42,7 +44,8 @@ namespace HartreeFock::Correlation::CC
         bool try_restart_ucc_from_sidecar(
             HartreeFock::Calculator &calculator,
             ArbitraryOrderTensorCCState &state,
-            const std::string &tag)
+            const std::string &tag,
+            std::optional<ArbitraryOrderRCCAmplitudes> &lambda_seed)
         {
             const bool restart_requested =
                 calculator._scf._guess == HartreeFock::SCFGuess::ReadDensity ||
@@ -108,6 +111,20 @@ namespace HartreeFock::Correlation::CC
                 return false;
             }
 
+            const std::vector<Eigen::MatrixXd> C{
+                calculator._info._scf.alpha.mo_coefficients.leftCols(ref.n_occ_alpha + ref.n_virt_alpha),
+                calculator._info._scf.beta.mo_coefficients.leftCols(ref.n_occ_beta + ref.n_virt_beta)};
+            if (auto aligned = align_checkpoint_to_orbitals(*chk, C, calculator._overlap,
+                                                            {ref.n_occ_alpha, ref.n_occ_beta});
+                !aligned)
+            {
+                HartreeFock::Logger::logging(
+                    HartreeFock::LogLevel::Warning, tag,
+                    std::format("Ignoring CC amplitude checkpoint '{}': {}; cold-starting.",
+                                ccamp_path, aligned.error()));
+                return false;
+            }
+
             auto applied = seed_arbitrary_order_amplitudes(state, chk->amplitudes);
             if (!applied)
             {
@@ -123,6 +140,13 @@ namespace HartreeFock::Correlation::CC
                 std::format(
                     "Warm-started from CC amplitude checkpoint '{}' ({} sector(s), method '{}').",
                     ccamp_path, chk->amplitudes.sectors.size(), chk->meta.method));
+            if (chk->lambdas)
+            {
+                lambda_seed = std::move(chk->lambdas);
+                HartreeFock::Logger::logging(
+                    HartreeFock::LogLevel::Info, tag,
+                    std::format("Read λ from CC amplitude checkpoint '{}'.", ccamp_path));
+            }
             return true;
         }
     } // namespace
@@ -169,7 +193,8 @@ namespace HartreeFock::Correlation::CC
         // since seed_arbitrary_order_amplitudes matches an incoming sector to
         // its live counterpart by (rank, tag) and skips one with none -- so
         // this runs after ensure_amplitude_sectors, not before.
-        try_restart_ucc_from_sidecar(calculator, *state_res, "UCC[GENERATED] :");
+        std::optional<ArbitraryOrderRCCAmplitudes> lambda_seed;
+        try_restart_ucc_from_sidecar(calculator, *state_res, "UCC[GENERATED] :", lambda_seed);
 
         HartreeFock::Logger::logging(
             HartreeFock::LogLevel::Info, "UCC :",
@@ -242,10 +267,12 @@ namespace HartreeFock::Correlation::CC
             calculator._correlation_energy += *e_t;
         }
 
+        std::optional<GeneratedLambdaSolveResult> lam_res;
         if (calculator._scf._cc_lambda || calculator._scf._cc_density)
         {
             auto lam = solve_lambda_after_t(calculator, solve_res->state,
-                                            make_generated_lambda_kernels(rank, /*ucc=*/true), "UCC :");
+                                            make_generated_lambda_kernels(rank, /*ucc=*/true), "UCC :",
+                                            lambda_seed ? &*lambda_seed : nullptr);
             if (!lam)
                 return std::unexpected("run_uccgen: " + lam.error());
             if (calculator._scf._cc_density)
@@ -257,7 +284,15 @@ namespace HartreeFock::Correlation::CC
                 const auto &ref = solve_res->state.reference;
                 log_cc_one_particle_density((*D)[0], ref.n_occ_alpha, "_a", "UCC :");
                 log_cc_one_particle_density((*D)[1], ref.n_occ_beta, "_b", "UCC :");
+                const std::vector<Eigen::MatrixXd> C{
+                    calculator._info._scf.alpha.mo_coefficients.leftCols(ref.n_occ_alpha + ref.n_virt_alpha),
+                    calculator._info._scf.beta.mo_coefficients.leftCols(ref.n_occ_beta + ref.n_virt_beta)};
+                if (auto props = report_cc_density_properties(
+                        calculator, shell_pairs, *D, C, "U" + rcc_method_label(rank).substr(1), "UCC :");
+                    !props)
+                    return std::unexpected("run_uccgen: " + props.error());
             }
+            lam_res = std::move(*lam);
         }
 
         // U2: persist the converged sector amplitudes, mirroring run_rccgen's
@@ -279,8 +314,12 @@ namespace HartreeFock::Correlation::CC
                 .n_occ_beta = static_cast<std::uint64_t>(ref.n_occ_beta),
                 .n_virt_alpha = static_cast<std::uint64_t>(ref.n_virt_alpha),
                 .n_virt_beta = static_cast<std::uint64_t>(ref.n_virt_beta),
+                .mo_coefficients = {
+                    calculator._info._scf.alpha.mo_coefficients.leftCols(ref.n_occ_alpha + ref.n_virt_alpha),
+                    calculator._info._scf.beta.mo_coefficients.leftCols(ref.n_occ_beta + ref.n_virt_beta)},
             };
-            auto saved = save_cc_amplitudes(ccamp_path, solve_res->state.amplitudes, meta);
+            auto saved = save_cc_amplitudes(ccamp_path, solve_res->state.amplitudes, meta,
+                                            lam_res ? &lam_res->lambdas : nullptr);
             if (!saved)
                 HartreeFock::Logger::logging(
                     HartreeFock::LogLevel::Warning, "UCC :",

@@ -343,7 +343,7 @@ static std::expected<void, std::string> adapt_restart_spin_state(
 // IEEE-754 `double` layout. MAGIC/VERSION let us reject incompatible files
 // explicitly rather than silently interpreting foreign-endian data.
 static constexpr char MAGIC[8] = {'P', 'L', 'N', 'K', 'C', 'H', 'K', '\0'};
-static constexpr uint32_t VERSION = 8;
+static constexpr uint32_t VERSION = 9;
 
 static uint8_t encode_basis_type(HartreeFock::BasisType basis_type)
 {
@@ -535,6 +535,19 @@ std::expected<void, std::string> HartreeFock::Checkpoint::save(
     {
         write_pod<int32_t>(out, static_cast<int32_t>(active_start));
         write_pod<int32_t>(out, static_cast<int32_t>(active_count));
+    }
+
+    // ── v9: natural orbitals of a correlated 1-RDM (chkdump --natural) ───────
+    const bool has_natural =
+        calc._natural_orbitals.rows() == static_cast<Eigen::Index>(nb) &&
+        calc._natural_orbitals.cols() == calc._natural_occupations.size() &&
+        calc._natural_occupations.size() > 0;
+    write_pod<uint8_t>(out, static_cast<uint8_t>(has_natural ? 1 : 0));
+    if (has_natural)
+    {
+        write_string(out, calc._natural_orbital_method);
+        write_matrix(out, calc._natural_orbitals);
+        write_vector(out, calc._natural_occupations);
     }
 
     if (!out)

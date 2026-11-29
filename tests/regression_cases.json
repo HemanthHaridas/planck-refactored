@@ -6173,9 +6173,46 @@
    ]
   },
   {
+   "id": "water_rccsd_lambda_restart_631g",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_lambda_restart_631g.hfinp",
+   "_note": "λ in the .ccamp (docs/CC_LAMBDA_SCOPE.md, 3c): the setup seed writes t and λ; this guess-density restart seeds both, so Λ converges in about one iteration to the cold-start λ of water_rccsd_lambda_631g.",
+   "tags": [
+    "core",
+    "post_hf"
+   ],
+   "setup": {
+    "seed_input": "tests/inputs/regression/seeds/water_rccsd_lambda_restart_seed.hfinp"
+   },
+   "expected_exit_code": 0,
+   "contains": [
+    "Warm-started rank 2 from CC amplitude checkpoint",
+    "Read λ from CC amplitude checkpoint",
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l1",
+     "expected": 0.004679933426,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l2",
+     "expected": 0.024618462126,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_le",
+     "metric": "lambda_iterations",
+     "value": 2
+    }
+   ]
+  },
+  {
    "id": "water_rccsd_density_631g",
    "input": "tests/inputs/regression/post_hf/water_rccsd_density_631g.hfinp",
-   "_pyscf_reference": "PySCF 2.15.0 RCCSD make_rdm1 from its own λ, symmetrized, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py rcc_density, 2026-11-28). Block rms, trace and natural occupations do not depend on orbital phases or on how λ is parametrized. D_ov is gated explicitly: densities generated from canonical-Fock equations drop it with no error.",
+   "_pyscf_reference": "PySCF 2.15.0 RCCSD make_rdm1 from its own λ, symmetrized, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py rcc_density, 2026-11-28). Block rms, trace and natural occupations do not depend on orbital phases or on how λ is parametrized. D_ov is gated explicitly: densities generated from canonical-Fock equations drop it with no error. Dipole (a.u., origin 0) from the AO density and total natural occupations from S P S c = n S c (3e, 2026-11-29).",
    "tags": [
     "core",
     "post_hf"
@@ -6256,13 +6293,49 @@
      "metric": "cc_natural_occupation_8",
      "expected": 0.0175677713,
      "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_x",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_y",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_z",
+     "expected": -0.9917983673,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_sum",
+     "expected": 10.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_1",
+     "expected": 1.9999596401,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_6",
+     "expected": 0.0267669431,
+     "atol": 1e-09
     }
    ]
   },
   {
    "id": "oh_uccsd_density_631g",
    "input": "tests/inputs/regression/post_hf/oh_uccsd_density_631g.hfinp",
-   "_pyscf_reference": "PySCF 2.15.0 UCCSD make_rdm1 from its own λ, one matrix per spin in its own MO basis, symmetrized, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py ucc_density, 2026-11-28). D_ov is gated explicitly per spin.",
+   "_pyscf_reference": "PySCF 2.15.0 UCCSD make_rdm1 from its own λ, one matrix per spin in its own MO basis, symmetrized, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py ucc_density, 2026-11-28). D_ov is gated explicitly per spin. Dipole (a.u., origin 0) from the AO density and total natural occupations from S P S c = n S c (3e, 2026-11-29).",
    "tags": [
     "extended",
     "ucc",
@@ -6392,6 +6465,66 @@
      "type": "metric_close",
      "metric": "cc_natural_occupation_6_b",
      "expected": 0.0084222421,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_x",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_y",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_z",
+     "expected": 0.8058608882,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_sum",
+     "expected": 9.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_1",
+     "expected": 1.9999616122,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_2",
+     "expected": 1.9890103232,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_3",
+     "expected": 1.9824727899,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_4",
+     "expected": 1.9691034322,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_5",
+     "expected": 0.994096384,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_6",
+     "expected": 0.0288660991,
      "atol": 1e-09
     }
    ]

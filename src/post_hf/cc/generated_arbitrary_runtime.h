@@ -216,6 +216,12 @@ namespace HartreeFock::Correlation::CC
         ArbitraryOrderTensorCCState &state,
         const ArbitraryOrderRCCAmplitudes &seed);
 
+    // The same seed on a bare amplitude container (t or λ).
+    std::expected<void, std::string>
+    seed_amplitudes(
+        ArbitraryOrderRCCAmplitudes &target,
+        const ArbitraryOrderRCCAmplitudes &seed);
+
     // Gap B4: allocate the higher Sz sector amplitude blocks the kernel bundle
     // declares (`kernels.sector_tags`) onto an already-prepared state. `prepare`
     // runs before the bundle is known, so the state starts with no sectors; this
@@ -233,7 +239,8 @@ namespace HartreeFock::Correlation::CC
     // Λ with T frozen (docs/CC_LAMBDA_SCOPE.md, 3c): the Λ equations are
     // linear in λ, solved by the T solver's Jacobi/DIIS update against
     // denominators scaled by `diagonal_scale`. λ starts at zero, so the first
-    // step is the perturbative λ. Converged when the residual rms is below
+    // step is the perturbative λ, unless `initial_lambdas` (a λ from the
+    // .ccamp file) seeds it; blocks it lacks or misshapes stay zero. Converged when the residual rms is below
     // `tol_residual`. `state` holds the converged t.
     std::expected<GeneratedLambdaSolveResult, std::string>
     run_generated_lambda_iterations(
@@ -244,7 +251,8 @@ namespace HartreeFock::Correlation::CC
         double damping,
         bool use_diis,
         int diis_dim,
-        const std::string &log_tag);
+        const std::string &log_tag,
+        const ArbitraryOrderRCCAmplitudes *initial_lambdas = nullptr);
 
     // The `cc_lambda` step after a converged generated T solve, with the T
     // solver's settings, and the rms of each λ block logged. Fails if Λ does
@@ -256,7 +264,8 @@ namespace HartreeFock::Correlation::CC
         HartreeFock::Calculator &calculator,
         const ArbitraryOrderTensorCCState &state,
         const std::expected<GeneratedLambdaKernels, std::string> &kernels,
-        const std::string &tag);
+        const std::string &tag,
+        const ArbitraryOrderRCCAmplitudes *initial_lambdas = nullptr);
 
     // The unrelaxed MO 1-RDM at converged t and λ, in PySCF's convention
     // (E = Σ h D + ...), symmetrized, over the CC orbitals (occupied then

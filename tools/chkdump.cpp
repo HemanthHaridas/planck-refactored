@@ -6,6 +6,7 @@
 //   chkdump <file.hfchk> --density [output.cube]
 //   chkdump <file.hfchk> --mo N   [output.cube]
 //   chkdump <file.hfchk> --casscf-active [output_dir]
+//   chkdump <file.hfchk> --natural N [output.cube]   (natural orbital N, v9+)
 //       [--spin alpha|beta]   open-shell spin channel (UHF/ROHF; default: alpha)
 //       [--spacing F]         grid spacing in Bohr (default: 0.2)
 //       [--pad F]             padding around molecule in Bohr (default: 5.0)
@@ -218,6 +219,7 @@ struct CubeOptions
     int         mo_index   = 0;     // 1-indexed; 0 = not set
     bool        spin_beta  = false;
     bool        use_casscf = false;
+    bool        use_natural = false; // --natural N: natural orbital N
     double      spacing    = 0.2;   // Bohr
     double      pad        = 5.0;   // Bohr
     std::string out_path;
@@ -414,6 +416,7 @@ int main(int argc, char* argv[])
                      "  chkdump <file.hfchk> --density [output.cube]\n"
                      "  chkdump <file.hfchk> --mo N   [output.cube]\n"
                      "  chkdump <file.hfchk> --casscf-active [output_dir]\n"
+                     "  chkdump <file.hfchk> --natural N [output.cube]\n"
                      "      [--spin alpha|beta] [--spacing F] [--pad F] [--casscf]\n"
                      "      [--spin applies to UHF/ROHF MO cubes]\n";
         return EXIT_FAILURE;
@@ -443,6 +446,16 @@ int main(int argc, char* argv[])
                 return EXIT_FAILURE;
             }
             opts.cube_mode = true;
+        }
+        else if (arg == "--natural")
+        {
+            if (i + 1 >= argc || !parse_int(argv[++i], opts.mo_index) || opts.mo_index < 1)
+            {
+                std::cerr << "chkdump: --natural requires a positive integer\n";
+                return EXIT_FAILURE;
+            }
+            opts.cube_mode = true;
+            opts.use_natural = true;
         }
         else if (arg == "--spin")
         {
@@ -512,6 +525,11 @@ int main(int argc, char* argv[])
             return EXIT_FAILURE;
         }
     }
+    if (opts.use_natural && (opts.use_casscf || opts.spin_beta || opts.do_density))
+    {
+        std::cerr << "chkdump: --natural cannot be combined with --casscf, --spin or --density\n";
+        return EXIT_FAILURE;
+    }
     if (opts.do_casscf_active && opts.spin_beta)
     {
         std::cerr << "chkdump: --casscf-active only supports the CASSCF orbital set\n";
@@ -538,10 +556,10 @@ int main(int argc, char* argv[])
     }
 
     const uint32_t version = read_pod<uint32_t>(in);
-    if (version < 2 || version > 8)
+    if (version < 2 || version > 9)
     {
         std::cerr << "chkdump: unsupported checkpoint version " << version
-                  << " (expected 2–8)\n";
+                  << " (expected 2–9)\n";
         return EXIT_FAILURE;
     }
 
@@ -666,6 +684,20 @@ int main(int argc, char* argv[])
         }
     }
 
+    uint8_t has_natural = 0;
+    std::string natural_method;
+    Matrix natural_c, natural_occ;
+    if (version >= 9)
+    {
+        has_natural = read_pod<uint8_t>(in);
+        if (has_natural)
+        {
+            natural_method = read_string(in);
+            natural_c = read_matrix(in);
+            natural_occ = read_vector_as_matrix(in);
+        }
+    }
+
     if (!in)
     {
         std::cerr << "chkdump: I/O error while reading checkpoint\n";
@@ -692,10 +724,17 @@ int main(int argc, char* argv[])
             std::cerr << "chkdump: --spin beta: beta spin channel not available for RHF checkpoint\n";
             return EXIT_FAILURE;
         }
-        if (opts.mo_index > 0 && static_cast<uint64_t>(opts.mo_index) > nbasis)
+        if (!opts.use_natural && opts.mo_index > 0 && static_cast<uint64_t>(opts.mo_index) > nbasis)
         {
             std::cerr << "chkdump: --mo " << opts.mo_index
                       << " out of range [1, " << nbasis << "]\n";
+            return EXIT_FAILURE;
+        }
+        if (opts.use_natural &&
+            (!has_natural || opts.mo_index > static_cast<int>(natural_c.cols)))
+        {
+            std::cerr << "chkdump: --natural " << opts.mo_index << ": checkpoint has "
+                      << (has_natural ? natural_c.cols : 0) << " natural orbitals\n";
             return EXIT_FAILURE;
         }
         if (opts.use_casscf && !has_casscf_mos)
@@ -734,7 +773,8 @@ int main(int argc, char* argv[])
         }
 
         const Matrix& density_ref = (opts.do_density && is_uhf) ? total_density : alpha_density;
-        const Matrix& mo_c_ref    = opts.use_casscf ? casscf_mo_c :
+        const Matrix& mo_c_ref    = opts.use_natural ? natural_c :
+                                    opts.use_casscf ? casscf_mo_c :
                                     (opts.spin_beta  ? beta_mo_c   : alpha_mo_c);
 
         if (opts.do_casscf_active)
@@ -806,8 +846,9 @@ int main(int argc, char* argv[])
                 opts.out_path = s + "_density.cube";
             else
             {
-                const std::string spin_tag = opts.spin_beta ? "_beta" : "_alpha";
-                const std::string prefix   = opts.use_casscf ? "_casscf_mo" : "_mo";
+                const std::string spin_tag = opts.use_natural ? "" : opts.spin_beta ? "_beta" : "_alpha";
+                const std::string prefix   = opts.use_natural ? "_natural" :
+                                             opts.use_casscf ? "_casscf_mo" : "_mo";
                 opts.out_path = s + prefix + std::to_string(opts.mo_index) + spin_tag + ".cube";
             }
         }
@@ -831,6 +872,14 @@ int main(int argc, char* argv[])
         {
             comment1 = "Planck cube file - total electron density";
             comment2 = "Generated by chkdump from " + in_path;
+        }
+        else if (opts.use_natural)
+        {
+            std::ostringstream occ;
+            occ << std::fixed << std::setprecision(6) << natural_occ(opts.mo_index - 1, 0);
+            comment1 = "Planck cube file - " + natural_method + " natural orbital "
+                       + std::to_string(opts.mo_index);
+            comment2 = "Generated by chkdump from " + in_path + "  occ=" + occ.str();
         }
         else
         {
@@ -919,6 +968,7 @@ int main(int argc, char* argv[])
                      static_cast<long long>(has_casscf_active_densities));
     write_scalar_int(out, "Has CASSCF active orbitals",
                      static_cast<long long>(has_casscf_active_orbitals));
+    write_scalar_int(out, "Has natural orbitals", static_cast<long long>(has_natural));
     write_scalar_real(out, "SCF Energy", tot_energy);
     write_scalar_real(out, "Nuclear repulsion energy", nuc_rep);
 
@@ -954,6 +1004,13 @@ int main(int argc, char* argv[])
                          static_cast<long long>(casscf_active_start + 1));
         write_scalar_int(out, "Number of CASSCF active orbitals",
                          static_cast<long long>(casscf_active_count));
+    }
+
+    if (has_natural)
+    {
+        write_scalar_int(out, "Number of natural orbitals", static_cast<long long>(natural_c.cols));
+        write_real_array(out, "Natural orbital occupations", flatten_matrix(natural_occ));
+        write_real_array(out, "Natural orbital coefficients", flatten_matrix(natural_c));
     }
 
     write_real_array(out, "Total SCF Density", total_density_packed);

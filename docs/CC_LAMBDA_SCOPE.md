@@ -23,9 +23,9 @@ T frozen.
 | Λ kernels in Planck (3b) | done, RCC and UCC, any rank | emitted C++ text against the Python Λ residual ≤ 2e-15 relative, every block: RCC ranks 2–4, UCC ranks 2–3 |
 | Λ solver, T frozen (3c) | done, RCC and UCC | `water_rccsd_lambda_631g`, `oh_uccsd_lambda_631g`: every λ block's rms against PySCF, atol 1e-9 |
 | Rank-4 Λ solve (3c) | done, RCC | `h6_rccsdtq_lambda_sto3g`: every λ block (both rank-4 Sz sectors) against a numpy Λ-CCSDTQ, atol 1e-9 |
-| λ in the `.ccamp` file (3c) | open | |
+| λ in the `.ccamp` file (3c) | done, RCC and UCC | `water_rccsd_lambda_restart_631g`: a `guess density` restart converges T and Λ in one iteration each, to the cold-start λ; `planck-cc-amplitude-checkpoint`: λ round trip, T-only rewrite drops λ, v3 reads without λ, truncated λ errors, orbital rotation |
 | 1-RDM kernels and assembly in C++ (3d) | done, RCC and UCC; 2-RDM open | `water_rccsd_density_631g`, `oh_uccsd_density_631g`: block rms, traces and natural occupations against PySCF `make_rdm1`, atol 1e-9; `test_density_emit.py`: emitted text against the Python ∂L/∂f ≤ 1e-12, RCC and UCC ranks 2–3 |
-| Dipole, natural occupations and orbitals (3e) | open | |
+| Dipole, natural occupations and orbitals (3e) | done, RCC and UCC | `water_rccsd_density_631g`, `oh_uccsd_density_631g`: dipole and total natural occupations against PySCF `make_rdm1`, atol 1e-9; natural orbitals in the `.hfchk` (v9), `chkdump --natural N` |
 | ΛCCSD(T), CCSDT(Q)_Λ, analytic CC gradients (4) | separate decisions | |
 
 Python gates: `python/ccgen/tests/test_lambda_{equations,spatial,ucc,density,emit}.py`,
@@ -360,6 +360,34 @@ calls that helper (made generic over the error type, in
 the 20 passing CC regression cases are unchanged (the four failing ones are
 the known RCCSDT routing cases).
 
+### λ in the `.ccamp` file (3c)
+
+`.ccamp` version 4 (`cc_amplitude_checkpoint.{h,cpp}`) appends two blocks
+after the t sectors:
+
+- **Orbitals.** The MO coefficients t was solved in, one matrix per spin.
+- **λ.** `has_lambda`, then λ in t's layout (`by_rank`, sectors).
+  `save_cc_amplitudes` writes λ only when given one, so a T-only rewrite
+  leaves none behind. Versions 1–3 read with no λ.
+
+A `guess density` / `guess full` restart reads both. λ seeds the Λ solve
+(`initial_lambdas` in `run_generated_lambda_iterations`) only when the
+stored t also seeded T; blocks it lacks stay zero.
+
+- **Found on the way: restarts depended on SCF phases.** The SCF does not
+  return the same MO signs from a different start: a `guess density`
+  restart of water/6-31G flipped 7 of 13 columns against the `hcore` run
+  that wrote the file. The stored t then seeds a wrong guess, so a restart
+  took as many T iterations as a cold start (17). Plain t restarts had
+  this defect too; earlier one-iteration checks restarted along the same
+  SCF path. `align_checkpoint_to_orbitals` now rotates every occupied index
+  of t and λ by U_oo and every virtual by U_vv, with U = C_storedᵀ S C_now
+  per spin (for UCC, each axis's spin is its sector tag's letter). That
+  covers sign flips and rotations within degenerate sets. If U_oo or U_vv
+  is not orthogonal, the stored spaces differ from the current ones, and
+  the run cold-starts with a warning. With the rotation, T and Λ each
+  converge in one iteration.
+
 ### 1-RDM in Planck (3d)
 
 `cc_density .true.` in `%begin_scf` (implies `cc_lambda`) computes the
@@ -412,51 +440,47 @@ under UCC; the regression runner reads them as `cc_density_rms_D_*`,
   on every block rms, trace and the first six natural occupations of each
   spin at atol 1e-9 (`cc_lambda_references.py ucc_density`).
 
+### Properties (3e)
+
+`report_cc_density_properties` (`rccgen.cpp`, used by RCC and UCC) runs
+under `cc_density`. It builds the AO density P = Σ_s C_s D_s C_sᵀ, then:
+
+- logs the dipole about the origin (`_compute_multipole_moments_for_density`,
+  the SCF multipole code split to take a density);
+- solves S P S c = n S c for the natural orbitals of the total density,
+  sorted by descending occupation, and stores them on the `Calculator`.
+
+The post-HF checkpoint save writes them as a general natural-orbital block
+(`.hfchk` version 9: method label, coefficients, occupations). CASSCF could
+move its own blocks there. `chkdump --natural N` writes orbital N as a cube,
+and the fchk export carries the occupations and coefficients.
+
+Against PySCF on the same AO density (`cc_lambda_references.py`): water RCCSD
+dipole z −0.9917983673, OH UCCSD 0.8058608882, every printed digit; the total
+natural occupations match too. Read back through `chkdump`, the stored
+orbitals are S-orthonormal and sum to the electron count, to the fchk's
+8-digit print precision.
+
 ## Open
 
 - **Λ cost.** A Λ iteration is 2.7–3.0× a T iteration, and the ratio no
   longer grows with the basis (above). The next lever is building each
   sub-builder of a merge once per evaluation (63 of 170 calls repeat in
   Λ-CCSD); it applies to the T emit too.
-- **λ in the `.ccamp` file (3c).** The checkpoint stores only t
-  (`docs/CC_AMPLITUDE_CHECKPOINT.md`). λ is valid only for the t it was
-  solved at, so it goes in the same file:
-  - `CCAMP_VERSION` 4 appends an optional λ block: a count, then `by_rank`
-    and `sectors` through the existing `write_tensor` codec. A count of 0
-    means no λ, which is also how version 1–3 files read.
-  - Whoever rewrites t drops λ, so a stale λ cannot survive a new T solve.
-  - A restart seeds λ from the file when t also matched; otherwise λ starts
-    at zero.
-
-  Gates: a round trip with λ; a version-3 file reads with no λ; a T-only
-  rewrite of a file that had λ carries none; a `guess density` restart
-  converges Λ in about one iteration.
 - **Densities (3d), what is left.**
-  - The 2-RDM (∂L/∂v and the chain rule through f(h, g)), needed for the
-    energy identity and gradients.
+  - The 2-RDM: scoped in `docs/CC_TWO_RDM_SCOPE.md`. Kernels and gates
+    now; storage and contractions wait for the CC gradient, its only
+    consumer.
   - A rank-3 and rank-4 end-to-end density gate. The kernels are built and
     the rank-3 emit is gated against Python; no code has a CCSDT or CCSDTQ
     density, so the reference would be the numpy one (`rcc4`'s machinery)
     or FCI where CCSDTQ is exact.
-- **Properties (3e).** Unrelaxed dipole and natural occupations. Gates
-  through the regression runner: PySCF's RDMs, the energy identity, and,
-  from CCSDT up where no reference code is at hand, dE/dε by central
-  differences of the CC energy under an integral perturbation against
-  Σ Γ X.
-- **Natural orbitals in the `.hfchk` (3e, user request).** This is so that
-  `chkdump` can write them as cube files, like MOs.
-  - Diagonalize the total unrelaxed 1-RDM in the MO basis, back-transform
-    (C·U), sort by occupation.
-  - Store them as a general natural-orbital block (coefficients,
-    occupations, a method label) in checkpoint version 9, not as a
-    CC-specific block. CASSCF keeps its own v3/v5/v6 blocks today, and a
-    general block is what it would move to.
-  - `chkdump --natural N` writes orbital N as a cube; the occupations go in
-    the fchk export.
-
-  Gates: occupations against the eigenvalues of PySCF's CCSD `make_rdm1`;
-  Σ occupations = N electrons; the stored orbitals are S-orthonormal; a
-  cube of NO 1 matches one built from the same coefficients through `--mo`.
+- **Properties from rank 3 up.** No code has a CCSDT density to compare
+  against; the gate would be dE/dε by central differences of the CC energy
+  under a dipole perturbation against Σ D X.
+- **ESP and charges from the CC density.** `electrostatic_potential` takes
+  any AO density; it needs the CC AO density passed to the ESP report. The
+  result is the unrelaxed ESP, not the energy derivative.
 
 ## Step 4: consumers (each its own decision)
 

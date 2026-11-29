@@ -178,21 +178,21 @@ namespace HartreeFock::Correlation::CC
     }
 
     std::expected<void, std::string>
-    seed_arbitrary_order_amplitudes(
-        ArbitraryOrderTensorCCState &state,
+    seed_amplitudes(
+        ArbitraryOrderRCCAmplitudes &target,
         const ArbitraryOrderRCCAmplitudes &seed)
     {
-        if (seed.by_rank.size() > state.amplitudes.by_rank.size())
+        if (seed.by_rank.size() > target.by_rank.size())
             return std::unexpected(std::format(
                 "seed_arbitrary_order_amplitudes: seed has {} ranks but state holds {}.",
-                seed.by_rank.size(), state.amplitudes.by_rank.size()));
+                seed.by_rank.size(), target.by_rank.size()));
 
         for (std::size_t r = 0; r < seed.by_rank.size(); ++r)
         {
-            if (seed.by_rank[r].dims != state.amplitudes.by_rank[r].dims)
+            if (seed.by_rank[r].dims != target.by_rank[r].dims)
                 return std::unexpected(std::format(
                     "seed_arbitrary_order_amplitudes: rank-{} dim mismatch.", r + 1));
-            state.amplitudes.by_rank[r] = seed.by_rank[r];
+            target.by_rank[r] = seed.by_rank[r];
         }
 
         // C0: apply the seed's higher Sz sectors too. Before this, only
@@ -211,9 +211,9 @@ namespace HartreeFock::Correlation::CC
         for (const auto &[seed_key, seed_tensor] : seed.sectors)
         {
             const auto it = std::find_if(
-                state.amplitudes.sectors.begin(), state.amplitudes.sectors.end(),
+                target.sectors.begin(), target.sectors.end(),
                 [&](const auto &entry) { return entry.first == seed_key; });
-            if (it == state.amplitudes.sectors.end())
+            if (it == target.sectors.end())
                 continue; // live state has no matching sector; skip, do not fail
             if (it->second.dims != seed_tensor.dims)
                 continue; // shape mismatch on a sector alone should not abort
@@ -222,5 +222,13 @@ namespace HartreeFock::Correlation::CC
         }
 
         return {};
+    }
+
+    std::expected<void, std::string>
+    seed_arbitrary_order_amplitudes(
+        ArbitraryOrderTensorCCState &state,
+        const ArbitraryOrderRCCAmplitudes &seed)
+    {
+        return seed_amplitudes(state.amplitudes, seed);
     }
 } // namespace HartreeFock::Correlation::CC

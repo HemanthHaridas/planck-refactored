@@ -292,7 +292,8 @@ namespace HartreeFock::Correlation::CC
         double damping,
         bool use_diis,
         int diis_dim,
-        const std::string &log_tag)
+        const std::string &log_tag,
+        const ArbitraryOrderRCCAmplitudes *initial_lambdas)
     {
         if (max_iterations == 0)
             return std::unexpected("run_generated_lambda_iterations: max_iterations must be positive.");
@@ -317,6 +318,22 @@ namespace HartreeFock::Correlation::CC
             std::fill(t.data.begin(), t.data.end(), 0.0);
         for (auto &[key, t] : result.lambdas.sectors)
             std::fill(t.data.begin(), t.data.end(), 0.0);
+        if (initial_lambdas)
+        {
+            ArbitraryOrderRCCAmplitudes seed = *initial_lambdas;
+            if (seed.by_rank.size() > result.lambdas.by_rank.size())
+                seed.by_rank.resize(result.lambdas.by_rank.size());
+            if (auto applied = seed_amplitudes(result.lambdas, seed); !applied)
+            {
+                HartreeFock::Logger::logging(
+                    HartreeFock::LogLevel::Warning, log_tag,
+                    std::format("Stored λ does not fit ({}); starting Λ at zero.", applied.error()));
+                for (auto &t : result.lambdas.by_rank)
+                    std::fill(t.data.begin(), t.data.end(), 0.0);
+                for (auto &[key, t] : result.lambdas.sectors)
+                    std::fill(t.data.begin(), t.data.end(), 0.0);
+            }
+        }
 
         // Denominators scaled by c, per output. A sector gets its own entry,
         // since its c can differ from its rank's (RHF sectors otherwise fall
@@ -387,7 +404,8 @@ namespace HartreeFock::Correlation::CC
         HartreeFock::Calculator &calculator,
         const ArbitraryOrderTensorCCState &state,
         const std::expected<GeneratedLambdaKernels, std::string> &kernels,
-        const std::string &tag)
+        const std::string &tag,
+        const ArbitraryOrderRCCAmplitudes *initial_lambdas)
     {
         if (!kernels)
             return std::unexpected(kernels.error());
@@ -396,7 +414,7 @@ namespace HartreeFock::Correlation::CC
         auto res = run_generated_lambda_iterations(
             state, *kernels, max_iter, calculator._scf._tol_density, calculator._scf._cc_damping,
             calculator._scf._use_DIIS, static_cast<int>(std::max(2u, calculator._scf._DIIS_dim)),
-            tag + "[LAMBDA]");
+            tag + "[LAMBDA]", initial_lambdas);
         if (!res)
             return std::unexpected(res.error());
         if (!res->converged)

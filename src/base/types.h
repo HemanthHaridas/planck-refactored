@@ -1391,6 +1391,13 @@ namespace HartreeFock
         Eigen::MatrixXd _cas_mo_coefficients; // converged CASSCF MO coefficients [nb×nb] in the optimization basis
         Eigen::VectorXd _cas_root_energies;   // per-root total CASSCF energies (length nroots; empty for SS-CASSCF)
 
+        // Natural orbitals of a correlated 1-RDM (cc_density today), in the
+        // working AO basis, S-orthonormal, sorted by descending occupation.
+        // Written to the checkpoint (version 9) for chkdump --natural.
+        Eigen::MatrixXd _natural_orbitals;
+        Eigen::VectorXd _natural_occupations;
+        std::string _natural_orbital_method; // e.g. "RCCSD unrelaxed"
+
         // MP2 options and cached results. _mp2 is the input-driven option block.
         // _mp2_result caches the last applied MP2 kernel result (amplitudes,
         // active-orbital masks, spin-resolved correlation energies) so gradient

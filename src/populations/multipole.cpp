@@ -191,11 +191,8 @@ HartreeFock::ObaraSaika::_compute_multipole_moments(
     // the (2L+1)-per-shell spherical basis, so the Cartesian matrices are mapped to
     // the spherical basis with the same transform C used for S/H/ERI before the
     // density contraction. nbasis_cart sizes the integral build; nbasis the density.
-    const std::size_t nbasis_cart = calculator._shells.nbasis();
-    const std::size_t nbasis = calculator._shells.nbasis_sph();
-    const Eigen::Index nbasis_idx = static_cast<Eigen::Index>(nbasis);
+    const Eigen::Index nbasis_idx = static_cast<Eigen::Index>(calculator._shells.nbasis_sph());
     const auto &alpha_density = calculator._info._scf.alpha.density;
-
     if (alpha_density.rows() != nbasis_idx || alpha_density.cols() != nbasis_idx)
         return std::unexpected("alpha density matrix is not initialized for multipole analysis");
 
@@ -210,6 +207,23 @@ HartreeFock::ObaraSaika::_compute_multipole_moments(
             return std::unexpected("beta density matrix is not initialized for multipole analysis");
         total_density += beta_density;
     }
+
+    return _compute_multipole_moments_for_density(calculator, shell_pairs, total_density, origin);
+}
+
+std::expected<HartreeFock::MultipoleMoments, std::string>
+HartreeFock::ObaraSaika::_compute_multipole_moments_for_density(
+    const HartreeFock::Calculator &calculator,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    const Eigen::MatrixXd &total_density,
+    const Eigen::Vector3d &origin)
+{
+    // `total_density` is any spin-summed AO density in the working basis
+    // (the SCF one above, or a correlated density such as the CC 1-RDM).
+    const std::size_t nbasis_cart = calculator._shells.nbasis();
+    const Eigen::Index nbasis_idx = static_cast<Eigen::Index>(calculator._shells.nbasis_sph());
+    if (total_density.rows() != nbasis_idx || total_density.cols() != nbasis_idx)
+        return std::unexpected("multipole analysis: density does not match the working basis");
 
     HartreeFock::MultipoleMatrices matrices =
         _compute_multipole_matrices(shell_pairs, nbasis_cart, origin);

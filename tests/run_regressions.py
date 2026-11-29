@@ -154,6 +154,7 @@ COUNT_PATTERNS: dict[str, re.Pattern[str]] = {
 
 ITER_PATTERNS: dict[str, re.Pattern[str]] = {
     "scf_converged_iterations": re.compile(r"SCF Converged after\s+(\d+)\s+iterations"),
+    "lambda_iterations": re.compile(r"Λ converged in (\d+) iterations"),
 }
 
 HOMO_PATTERN = re.compile(
@@ -210,8 +211,17 @@ def extract_metrics(output: str) -> dict[str, Any]:
     # spin suffix: D_ov_a, trace_b, 3_a.
     for name, value in re.findall(r"CC density (rms D_\w+|trace\w*) = ([-+0-9Ee\.]+)", output):
         metrics["cc_density_" + name.replace(" ", "_")] = float(value)
-    for k, value in re.findall(r"CC natural occupation (\d+(?:_[ab])?) = ([-+0-9Ee\.]+)", output):
+    for k, value in re.findall(r"CC natural occupation (\d+(?:_[ab])?|sum) = ([-+0-9Ee\.]+)", output):
         metrics[f"cc_natural_occupation_{k}"] = float(value)
+    for k, value in re.findall(r"CC total natural occupation (\d+) = ([-+0-9Ee\.]+)", output):
+        metrics[f"cc_total_natural_occupation_{k}"] = float(value)
+    # 3e: "CC dipole (a.u.) x = .. y = .. z = .." and "CC dipole norm = ..".
+    m = re.findall(r"CC dipole \(a\.u\.\) x = (\S+)\s+y = (\S+)\s+z = (\S+)", output)
+    if m:
+        for axis, value in zip("xyz", m[-1]):
+            metrics[f"cc_dipole_{axis}"] = float(value)
+    for value in re.findall(r"CC dipole norm = ([-+0-9Ee\.]+)", output):
+        metrics["cc_dipole_norm"] = float(value)
 
     for key, pattern in COUNT_PATTERNS.items():
         metrics[key] = len(pattern.findall(output))
@@ -376,6 +386,10 @@ def run_setup(
     target_chk = checkpoint_path_for(repo_root / case["input"], executable)
     if seed_chk != target_chk:
         shutil.copyfile(seed_chk, target_chk)
+        # A CC restart also reads the .ccamp sidecar beside the checkpoint.
+        seed_ccamp = seed_chk.with_suffix(".ccamp")
+        if seed_ccamp.exists():
+            shutil.copyfile(seed_ccamp, target_chk.with_suffix(".ccamp"))
     return None
 
 

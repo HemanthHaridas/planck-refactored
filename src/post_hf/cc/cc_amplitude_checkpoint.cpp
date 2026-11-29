@@ -5,6 +5,8 @@
 #include <fstream>
 #include <format>
 
+#include <Eigen/Dense>
+
 namespace HartreeFock::Correlation::CC
 {
     namespace
@@ -17,7 +19,8 @@ namespace HartreeFock::Correlation::CC
         // layout comment for the full field list and the version-2 default
         // for n_by_rank (that file's own max_rank, not 0 -- see there for
         // why 0 would be a correctness regression on existing files).
-        constexpr std::uint32_t CCAMP_VERSION = 3;
+        // Version 4 appends an optional λ block (docs/CC_LAMBDA_SCOPE.md, 3c).
+        constexpr std::uint32_t CCAMP_VERSION = 4;
         constexpr std::uint32_t MAX_TAG_BYTES = 4096;
         constexpr std::uint32_t MAX_SECTORS = 1u << 20; // generous; real counts are floor(n/2)
         // A single rank tensor is o^r v^r doubles; cap the per-rank element count
@@ -122,12 +125,97 @@ namespace HartreeFock::Correlation::CC
                     return std::unexpected(r.error());
             return tensor;
         }
+
+        void write_matrix(std::ostream &out, const Eigen::MatrixXd &m)
+        {
+            const std::int64_t rows = m.rows(), cols = m.cols();
+            out.write(reinterpret_cast<const char *>(&rows), 8);
+            out.write(reinterpret_cast<const char *>(&cols), 8);
+            out.write(reinterpret_cast<const char *>(m.data()),
+                      static_cast<std::streamsize>(m.size() * sizeof(double)));
+        }
+
+        std::expected<Eigen::MatrixXd, std::string> read_matrix(std::istream &in)
+        {
+            std::int64_t rows = 0, cols = 0;
+            if (auto r = read_exact(in, reinterpret_cast<char *>(&rows), 8, "orbital rows"); !r)
+                return std::unexpected(r.error());
+            if (auto r = read_exact(in, reinterpret_cast<char *>(&cols), 8, "orbital cols"); !r)
+                return std::unexpected(r.error());
+            if (rows < 0 || cols < 0 || rows > (1 << 20) || cols > (1 << 20))
+                return std::unexpected("load_cc_amplitudes: orbital matrix shape is invalid.");
+            Eigen::MatrixXd m(rows, cols);
+            if (auto r = read_exact(in, reinterpret_cast<char *>(m.data()),
+                                    static_cast<std::size_t>(m.size()) * sizeof(double), "orbitals"); !r)
+                return std::unexpected(r.error());
+            return m;
+        }
+
+        // new[.., j, ..] = Σ_i M(i, j) old[.., i, ..] along `axis` (row-major).
+        void contract_axis(TensorND &t, int axis, const Eigen::MatrixXd &M)
+        {
+            std::size_t pre = 1, post = 1;
+            for (int k = 0; k < axis; ++k)
+                pre *= static_cast<std::size_t>(t.dims[k]);
+            for (std::size_t k = axis + 1; k < t.dims.size(); ++k)
+                post *= static_cast<std::size_t>(t.dims[k]);
+            const Eigen::Index n = t.dims[axis];
+            using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+            for (std::size_t p = 0; p < pre; ++p)
+            {
+                Eigen::Map<RowMat> block(t.data.data() + p * n * post, n, static_cast<Eigen::Index>(post));
+                block = (M.transpose() * block).eval();
+            }
+        }
+
+        void write_sectors(std::ostream &out, const ArbitraryOrderRCCAmplitudes &a)
+        {
+            const std::int32_t n_sectors = static_cast<std::int32_t>(a.sectors.size());
+            out.write(reinterpret_cast<const char *>(&n_sectors), 4);
+            for (const auto &[key, tensor] : a.sectors)
+            {
+                const std::int32_t rank_i32 = key.first;
+                out.write(reinterpret_cast<const char *>(&rank_i32), 4);
+                write_string(out, key.second);
+                write_tensor(out, tensor);
+            }
+        }
+
+        std::expected<void, std::string> read_sectors(
+            std::istream &in, ArbitraryOrderRCCAmplitudes &a, int max_rank, std::string_view label)
+        {
+            std::int32_t n_sectors = 0;
+            if (auto r = read_exact(in, reinterpret_cast<char *>(&n_sectors), 4,
+                                    std::format("{} n_sectors", label)); !r)
+                return r;
+            if (n_sectors < 0 || static_cast<std::uint32_t>(n_sectors) > MAX_SECTORS)
+                return std::unexpected(std::format(
+                    "load_cc_amplitudes: {} n_sectors {} is invalid.", label, n_sectors));
+            a.sectors.reserve(static_cast<std::size_t>(n_sectors));
+            for (int s = 0; s < n_sectors; ++s)
+            {
+                std::int32_t excitation_rank = 0;
+                if (auto r = read_exact(in, reinterpret_cast<char *>(&excitation_rank), 4,
+                                        std::format("{} sector {} rank", label, s)); !r)
+                    return r;
+                auto tag = read_string(in, std::format("{} sector {} tag", label, s));
+                if (!tag)
+                    return std::unexpected(tag.error());
+                auto tensor = read_tensor(
+                    in, std::format("{} sector ({},{})", label, excitation_rank, *tag), max_rank);
+                if (!tensor)
+                    return std::unexpected(tensor.error());
+                a.sectors.push_back({{excitation_rank, std::move(*tag)}, std::move(*tensor)});
+            }
+            return {};
+        }
     } // namespace
 
     std::expected<void, std::string> save_cc_amplitudes(
         const std::string &path,
         const ArbitraryOrderRCCAmplitudes &amplitudes,
-        const CCAmplitudeCheckpointMeta &meta)
+        const CCAmplitudeCheckpointMeta &meta,
+        const ArbitraryOrderRCCAmplitudes *lambdas)
     {
         // U0/U1: a UCC amplitude set has an empty by_rank by construction
         // (prepare_generated_ucc_state -- "No amplitudes at all: by_rank
@@ -144,10 +232,12 @@ namespace HartreeFock::Correlation::CC
         if (!out)
             return std::unexpected(std::format("save_cc_amplitudes: cannot open '{}' for writing.", path));
 
-        if (amplitudes.sectors.size() > MAX_SECTORS)
+        if (amplitudes.sectors.size() > MAX_SECTORS ||
+            (lambdas && lambdas->sectors.size() > MAX_SECTORS))
             return std::unexpected(std::format(
-                "save_cc_amplitudes: {} sectors exceeds limit {}.",
-                amplitudes.sectors.size(), MAX_SECTORS));
+                "save_cc_amplitudes: more than {} sectors.", MAX_SECTORS));
+        if (lambdas && lambdas->by_rank.size() > static_cast<std::size_t>(meta.max_rank))
+            return std::unexpected("save_cc_amplitudes: λ has more ranks than max_rank.");
 
         out.write(CCAMP_MAGIC, 8);
         out.write(reinterpret_cast<const char *>(&CCAMP_VERSION), 4);
@@ -175,18 +265,25 @@ namespace HartreeFock::Correlation::CC
         for (const TensorND &t : amplitudes.by_rank)
             write_tensor(out, t);
 
-        // C0: the sectors amplitudes.by_rank silently dropped. Same tensor
-        // codec as by_rank, keyed by (excitation_rank, tag) so the loader can
-        // route each block back to sector_tensor(rank, tag).
-        const std::int32_t n_sectors = static_cast<std::int32_t>(amplitudes.sectors.size());
-        out.write(reinterpret_cast<const char *>(&n_sectors), 4);
-        for (const auto &[key, tensor] : amplitudes.sectors)
+        // C0: the higher Sz sectors, keyed by (excitation_rank, tag).
+        write_sectors(out, amplitudes);
+
+        // Version 4: λ, valid only for the t above. A file without λ writes
+        // 0, so rewriting t always drops a λ solved at older t.
+        const std::int32_t n_orbital_sets = static_cast<std::int32_t>(meta.mo_coefficients.size());
+        out.write(reinterpret_cast<const char *>(&n_orbital_sets), 4);
+        for (const auto &C : meta.mo_coefficients)
+            write_matrix(out, C);
+
+        const std::int32_t has_lambda = lambdas ? 1 : 0;
+        out.write(reinterpret_cast<const char *>(&has_lambda), 4);
+        if (lambdas)
         {
-            const auto &[excitation_rank, tag] = key;
-            const std::int32_t rank_i32 = excitation_rank;
-            out.write(reinterpret_cast<const char *>(&rank_i32), 4);
-            write_string(out, tag);
-            write_tensor(out, tensor);
+            const std::int32_t n_lambda_by_rank = static_cast<std::int32_t>(lambdas->by_rank.size());
+            out.write(reinterpret_cast<const char *>(&n_lambda_by_rank), 4);
+            for (const TensorND &t : lambdas->by_rank)
+                write_tensor(out, t);
+            write_sectors(out, *lambdas);
         }
 
         if (!out)
@@ -313,37 +410,109 @@ namespace HartreeFock::Correlation::CC
         // at EOF, whatever bytes are there must parse as a valid n_sectors,
         // so a truncated version-2 sector block still errors as truncation
         // rather than silently reading as zero sectors.
-        if (in.peek() != std::char_traits<char>::eof())
-        {
-            std::int32_t n_sectors = 0;
-            if (auto r = read_exact(in, reinterpret_cast<char *>(&n_sectors), 4, "n_sectors"); !r)
+        if (version >= 4 || in.peek() != std::char_traits<char>::eof())
+            if (auto r = read_sectors(in, chk.amplitudes, max_rank, "t"); !r)
                 return std::unexpected(r.error());
-            if (n_sectors < 0 || static_cast<std::uint32_t>(n_sectors) > MAX_SECTORS)
+
+        // Version 4: the optional λ block. Versions 1-3 carry no λ.
+        if (version >= 4)
+        {
+            std::int32_t n_orbital_sets = 0;
+            if (auto r = read_exact(in, reinterpret_cast<char *>(&n_orbital_sets), 4, "n_orbital_sets"); !r)
+                return std::unexpected(r.error());
+            if (n_orbital_sets < 0 || n_orbital_sets > 2)
                 return std::unexpected(std::format(
-                    "load_cc_amplitudes: n_sectors {} is invalid.", n_sectors));
-
-            chk.amplitudes.sectors.reserve(static_cast<std::size_t>(n_sectors));
-            for (int s = 0; s < n_sectors; ++s)
+                    "load_cc_amplitudes: n_orbital_sets {} is invalid.", n_orbital_sets));
+            for (int s = 0; s < n_orbital_sets; ++s)
             {
-                std::int32_t excitation_rank = 0;
-                if (auto r = read_exact(in, reinterpret_cast<char *>(&excitation_rank), 4,
-                                        std::format("sector {} rank", s)); !r)
+                auto C = read_matrix(in);
+                if (!C)
+                    return std::unexpected(C.error());
+                chk.meta.mo_coefficients.push_back(std::move(*C));
+            }
+
+            std::int32_t has_lambda = 0;
+            if (auto r = read_exact(in, reinterpret_cast<char *>(&has_lambda), 4, "has_lambda"); !r)
+                return std::unexpected(r.error());
+            if (has_lambda != 0 && has_lambda != 1)
+                return std::unexpected(std::format(
+                    "load_cc_amplitudes: has_lambda {} is invalid.", has_lambda));
+            if (has_lambda == 1)
+            {
+                ArbitraryOrderRCCAmplitudes lam;
+                std::int32_t n_lambda_by_rank = 0;
+                if (auto r = read_exact(in, reinterpret_cast<char *>(&n_lambda_by_rank), 4,
+                                        "λ n_by_rank"); !r)
                     return std::unexpected(r.error());
-
-                auto tag = read_string(in, std::format("sector {} tag", s));
-                if (!tag)
-                    return std::unexpected(tag.error());
-
-                auto tensor = read_tensor(
-                    in, std::format("sector ({},{})", excitation_rank, *tag), max_rank);
-                if (!tensor)
-                    return std::unexpected(tensor.error());
-
-                chk.amplitudes.sectors.push_back(
-                    {{excitation_rank, std::move(*tag)}, std::move(*tensor)});
+                if (n_lambda_by_rank < 0 || n_lambda_by_rank > max_rank)
+                    return std::unexpected(std::format(
+                        "load_cc_amplitudes: λ n_by_rank {} is invalid for max_rank {}.",
+                        n_lambda_by_rank, max_rank));
+                for (int rank = 1; rank <= n_lambda_by_rank; ++rank)
+                {
+                    auto tensor = read_tensor(in, std::format("λ rank-{}", rank), max_rank);
+                    if (!tensor)
+                        return std::unexpected(tensor.error());
+                    lam.by_rank.push_back(std::move(*tensor));
+                }
+                if (auto r = read_sectors(in, lam, max_rank, "λ"); !r)
+                    return std::unexpected(r.error());
+                chk.lambdas = std::move(lam);
             }
         }
 
         return chk;
+    }
+
+    std::expected<void, std::string> align_checkpoint_to_orbitals(
+        CCAmplitudeCheckpoint &checkpoint,
+        const std::vector<Eigen::MatrixXd> &mo_coefficients,
+        const Eigen::MatrixXd &overlap,
+        const std::vector<int> &n_occ)
+    {
+        const auto &stored = checkpoint.meta.mo_coefficients;
+        if (stored.empty())
+            return {};
+        if (stored.size() != mo_coefficients.size() || n_occ.size() != stored.size())
+            return std::unexpected("stored and current orbital sets differ in number");
+
+        // Per spin: U_oo, U_vv. Each must be orthogonal, or the spaces moved.
+        std::vector<Eigen::MatrixXd> U_occ, U_vir;
+        for (std::size_t s = 0; s < stored.size(); ++s)
+        {
+            const Eigen::MatrixXd &Cs = stored[s], &Cn = mo_coefficients[s];
+            if (Cs.rows() != overlap.rows() || Cn.rows() != overlap.rows() || Cs.cols() != Cn.cols())
+                return std::unexpected("stored orbitals do not match the current basis");
+            const Eigen::MatrixXd U = Cs.transpose() * overlap * Cn;
+            const int no = n_occ[s], nv = static_cast<int>(U.cols()) - no;
+            U_occ.push_back(U.topLeftCorner(no, no));
+            U_vir.push_back(U.bottomRightCorner(nv, nv));
+            for (const Eigen::MatrixXd *B : {&U_occ.back(), &U_vir.back()})
+                if ((B->transpose() * *B - Eigen::MatrixXd::Identity(B->cols(), B->cols()))
+                        .cwiseAbs().maxCoeff() > 1e-6)
+                    return std::unexpected("the stored occupied or virtual space is not the current one");
+        }
+
+        const bool ucc = stored.size() == 2;
+        auto rotate = [&](TensorND &t, const std::string &tag)
+        {
+            const int order = static_cast<int>(t.dims.size()), rank = order / 2;
+            for (int k = 0; k < order; ++k)
+            {
+                const int s = ucc && k < static_cast<int>(tag.size()) && tag[k] == 'b' ? 1 : 0;
+                contract_axis(t, k, k < rank ? U_occ[s] : U_vir[s]);
+            }
+        };
+        auto rotate_set = [&](ArbitraryOrderRCCAmplitudes &a)
+        {
+            for (auto &t : a.by_rank)
+                rotate(t, "");
+            for (auto &[key, t] : a.sectors)
+                rotate(t, key.second);
+        };
+        rotate_set(checkpoint.amplitudes);
+        if (checkpoint.lambdas)
+            rotate_set(*checkpoint.lambdas);
+        return {};
     }
 } // namespace HartreeFock::Correlation::CC
