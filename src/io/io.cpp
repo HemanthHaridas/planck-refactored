@@ -1672,7 +1672,7 @@ namespace HartreeFock::IO
         return lookup_enum(_table, value, "Invalid CoordType : ");
     }
 
-    std::expected<void, std::string> _parse_geom(const std::vector<std::string> &lines, HartreeFock::OptionsGeometry &geom, HartreeFock::OptCoords &opt_coords, double &imag_follow_step, double &geomopt_grad_tol)
+    std::expected<void, std::string> _parse_geom(const std::vector<std::string> &lines, HartreeFock::OptionsGeometry &geom, HartreeFock::OptCoords &opt_coords, double &imag_follow_step, double &geomopt_grad_tol, Eigen::Vector3d &electric_field)
     {
         // (key, value) pairs
         const std::unordered_map<std::string, ParseHandler> _geom_map =
@@ -1739,6 +1739,25 @@ namespace HartreeFock::IO
                 continue;
             }
 
+            // electric_field Fx Fy Fz: uniform field in atomic units, input frame.
+            if (key == "electric_field")
+            {
+                std::string fy, fz, extra;
+                if (!(_iss >> fy >> fz) || (_iss >> extra))
+                    return std::unexpected("electric_field needs exactly three numbers (Fx Fy Fz, atomic units)");
+                try
+                {
+                    electric_field = {std::stod(value), std::stod(fy), std::stod(fz)};
+                }
+                catch (const std::exception &)
+                {
+                    return std::unexpected("electric_field components must be numbers, got: " + value + " " + fy + " " + fz);
+                }
+                if (!electric_field.allFinite())
+                    return std::unexpected("electric_field components must be finite");
+                continue;
+            }
+
             // Find the (key, value) pair
             if (auto it = _geom_map.find(key); it != _geom_map.end())
             {
@@ -1765,6 +1784,23 @@ namespace HartreeFock::IO
     static std::expected<void, std::string> validate_requested_methods(
         const HartreeFock::Calculator &calculator)
     {
+        if (calculator._molecule.has_electric_field())
+        {
+            // The field term has no nuclear gradient yet (it needs dipole
+            // derivative integrals), and a full restart reuses the checkpoint's
+            // H_core, which carries whatever field it was written with.
+            if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
+                return std::unexpected(
+                    "electric_field is currently available only for single-point energies; "
+                    "gradients, geometry optimization and frequencies in a field are not implemented.");
+            if (calculator._scf._guess == HartreeFock::SCFGuess::ReadFull)
+                return std::unexpected(
+                    "electric_field cannot be combined with guess full (the checkpoint's core "
+                    "Hamiltonian would be reused); use guess density.");
+            if (calculator._bsse._enabled)
+                return std::unexpected("electric_field is not supported with counterpoise (bsse).");
+        }
+
         if ((calculator._correlation == HartreeFock::PostHF::RCCGEN ||
              calculator._correlation == HartreeFock::PostHF::UCCGEN) &&
             calculator._calculation != HartreeFock::CalculationType::SinglePoint)
@@ -2409,7 +2445,7 @@ namespace HartreeFock::IO
         // geom
         if (auto it = _sections.find("geom"); it != _sections.end())
         {
-            if (auto res = _parse_geom(it->second, calculator._geometry, calculator._opt_coords, calculator._imag_follow_step, calculator._geomopt_grad_tol); !res)
+            if (auto res = _parse_geom(it->second, calculator._geometry, calculator._opt_coords, calculator._imag_follow_step, calculator._geomopt_grad_tol, calculator._molecule._electric_field); !res)
                 return std::unexpected(res.error());
         }
         else

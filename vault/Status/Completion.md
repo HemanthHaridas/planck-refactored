@@ -80,6 +80,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Properties:** Mulliken, Löwdin, Mayer bond orders (open shell with the
   correct factor of 2), dipole, quadrupole, ESP and fitted charges
   (Cartesian and spherical).
+- **Finite electric field** (`electric_field` in `%begin_geom`, a.u.):
+  single-point energies in both binaries, symmetry off. RHF, UHF, RKS and
+  UKS are gated (−dE/dF against the analytic dipole, `docs/RAMAN_SCOPE.md`
+  step 1). Post-HF methods read the same H_core but are not gated in a
+  field. No field gradients.
 
 ## Integrals
 

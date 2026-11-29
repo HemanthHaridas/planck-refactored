@@ -271,6 +271,26 @@ namespace HartreeFock
         unsigned int multiplicity = 1; // Spin multiplicity
         signed int charge = 0;         // Molecular charge
 
+        // Uniform external electric field (atomic units, input frame) for
+        // finite-field calculations. Enters H_core through _compute_potential
+        // (+F·r) and the nuclear energy through _compute_nuclear_repulsion
+        // (−F·Σ Z R), both about the coordinate origin the printed dipole
+        // uses, so E(F) = E(0) − μ·F − ½ F·α·F − ...
+        Eigen::Vector3d _electric_field = Eigen::Vector3d::Zero();
+        bool has_electric_field() const noexcept { return _electric_field.squaredNorm() > 0.0; }
+
+        // Why point-group symmetry must be off, or nullptr. Ghost atoms keep
+        // their real Z, so libmsym would treat them as nuclei and mix ghost and
+        // real centres; a field breaks the group and is given in the input frame.
+        const char *symmetry_blocker() const noexcept
+        {
+            if (has_ghost_atoms())
+                return "ghost atoms are present (counterpoise / BSSE)";
+            if (has_electric_field())
+                return "an external electric field is applied";
+            return nullptr;
+        }
+
         bool _symmetry = false; // Symmetry flag
         bool _is_bohr = false;
         bool standard_is_angstrom = false;
@@ -1576,6 +1596,10 @@ namespace HartreeFock
                     E_nuc += Za * Zb / std::sqrt(r2);
                 }
             }
+            // Nuclei in the external field: −F·Σ Z_A R_A (see _electric_field).
+            for (std::size_t a = 0; a < N; a++)
+                E_nuc -= _molecule.nuclear_charge(a) *
+                         _molecule._electric_field.dot(_molecule._standard.row(static_cast<Eigen::Index>(a)).transpose());
             _nuclear_repulsion = E_nuc;
             return {};
         }

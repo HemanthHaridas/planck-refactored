@@ -355,15 +355,20 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     }
     HartreeFock::Logger::blank();
 
-    // Ghost atoms (BSSE counterpoise) break the point group that libmsym would
-    // detect from the real nuclei: a symmetry-adapted basis built for the full
-    // group would mix ghost and real centers and corrupt the ERI reduction.
-    // Force symmetry off whenever any ghost is present.
-    if (calculator._molecule.has_ghost_atoms() && calculator._geometry._use_symm)
+    if (calculator._molecule.has_electric_field())
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Electric Field :",
+                                     std::format("({:.6f}, {:.6f}, {:.6f}) a.u., input frame, origin (0, 0, 0)",
+                                                 calculator._molecule._electric_field[0],
+                                                 calculator._molecule._electric_field[1],
+                                                 calculator._molecule._electric_field[2]));
+
+    // Ghost atoms and external fields break the point group libmsym would
+    // detect from the nuclei (Molecule::symmetry_blocker); force symmetry off.
+    if (const char *why = calculator._molecule.symmetry_blocker(); why && calculator._geometry._use_symm)
     {
         calculator._geometry._use_symm = false;
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "Symmetry Detection :",
-                                     "Disabled because ghost atoms are present (counterpoise / BSSE)");
+                                     std::string("Disabled because ") + why);
     }
 
     // Detect Symmetry

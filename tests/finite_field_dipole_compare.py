@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Finite-field gate: -dE/dF equals the printed analytic dipole.
+
+Runs the input at zero field (reading the analytic dipole from the results
+JSON) and at +/-h along each axis (`electric_field` in %begin_geom), and
+compares mu_k = -(E(+h e_k) - E(-h e_k)) / 2h with the analytic value.
+Checks the sign and origin of the field term in H_core and the nuclear
+energy (docs/RAMAN_SCOPE.md step 1). The binary (hartree-fock / planck-dft)
+is chosen from the presence of %begin_dft.
+
+The central difference leaves beta*h^2/6 (~1e-8 at h = 1e-4) and SCF noise
+~tol_energy/h, so the default tolerance is 2e-6 a.u.
+
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def run(binary: Path, text: str, workdir: Path, tag: str) -> dict:
+    inp = workdir / f"{tag}.hfinp"
+    out = workdir / f"{tag}.json"
+    inp.write_text(text, encoding="utf-8")
+    proc = subprocess.run([str(binary), str(inp), "--json", str(out)],
+                          capture_output=True, text=True, cwd=workdir)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stdout[-4000:])
+        sys.stderr.write(proc.stderr[-4000:])
+        raise SystemExit(f"{binary.name} failed on {tag} (exit {proc.returncode})")
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def with_field(template: str, field: tuple[float, float, float]) -> str:
+    line = "    electric_field {:.12e} {:.12e} {:.12e}\n".format(*field)
+    new, n = re.subn(r"(%begin_geom[^\n]*\n)", lambda m: m.group(1) + line, template, count=1)
+    if n != 1:
+        raise SystemExit("input has no %begin_geom section")
+    return new
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("--build-dir", type=Path,
+                        default=Path(__file__).resolve().parent.parent / "build")
+    parser.add_argument("--step", type=float, default=1.0e-4, help="field step h (a.u.)")
+    parser.add_argument("--atol", type=float, default=2.0e-6, help="tolerance on each dipole component (a.u.)")
+    args = parser.parse_args()
+
+    template = args.input.read_text(encoding="utf-8")
+    if re.search(r"^\s*electric_field\b", template, re.MULTILINE):
+        raise SystemExit("input already sets electric_field")
+    # A field turns symmetry off and stays in the input frame; the zero-field
+    # run must too, or its dipole is reported in the rotated standard frame.
+    template = re.sub(r"^\s*use_symm\s+\S+\s*\n", "", template, flags=re.MULTILINE)
+    template = re.sub(r"(%begin_geom[^\n]*\n)", r"\1    use_symm .false.\n", template, count=1)
+    binary = args.build_dir / ("planck-dft" if re.search(r"%begin_dft\b", template) else "hartree-fock")
+    if not binary.exists():
+        raise SystemExit(f"binary not found: {binary}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        worst = 0.0
+        # Zero field through the same code path (symmetry off) as the displaced runs.
+        ref = run(binary, with_field(template, (0.0, 0.0, 0.0)), work, "f0")
+        if "dipole_au" not in ref:
+            raise SystemExit("no dipole_au in the results JSON")
+        mu = ref["dipole_au"]
+        for k in range(3):
+            plus = [0.0, 0.0, 0.0]
+            plus[k] = args.step
+            minus = [0.0, 0.0, 0.0]
+            minus[k] = -args.step
+            e_p = run(binary, with_field(template, tuple(plus)), work, f"p{k}")["total_energy"]
+            e_m = run(binary, with_field(template, tuple(minus)), work, f"m{k}")["total_energy"]
+            fd = -(e_p - e_m) / (2.0 * args.step)
+            diff = abs(fd - mu[k])
+            worst = max(worst, diff)
+            print(f"mu_{'xyz'[k]}: analytic {mu[k]: .10f}  finite-field {fd: .10f}  |diff| {diff:.2e}")
+
+    print(f"max |diff| {worst:.2e} (tol {args.atol:.1e})")
+    if worst > args.atol:
+        print("FAIL")
+        return 1
+    print("PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

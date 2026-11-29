@@ -40,12 +40,24 @@ claiming either.
 
 ## Steps
 
-1. **Finite-field term.** An `electric_field Fx Fy Fz` keyword (a.u.)
-   adding F·r to the electronic H_core and −F·Σ Z_A R_A to the nuclear
-   energy, applied in the one place every H_core passes through (find it;
-   do not patch each caller). It is a feature in its own right and the
-   oracle for steps 2–3. Gate: −dE/dF by central differences equals the
-   printed analytic dipole (RHF, UHF, RKS, UKS).
+1. **Finite-field term. Done 2026-11-29.** `electric_field Fx Fy Fz` in
+   `%begin_geom` (a.u., input frame) is stored on `Molecule::_electric_field`.
+   `_compute_potential`, the one call every H_core build makes, adds
+   Σ F_k ⟨μ|r_k|ν⟩. `_compute_nuclear_repulsion` adds −F·Σ Z_A R_A. Both
+   are about the coordinate origin the printed dipole uses, so
+   E(F) = E(0) − μ·F − ½F·α·F for ions too. SAD atoms build a fresh
+   `Molecule`, so the guess never sees the field. A field switches symmetry
+   off through `Molecule::symmetry_blocker()`, now the one rule both drivers
+   apply (ghost atoms were the other reason, previously duplicated per
+   driver). `validate_requested_methods` refuses a field with any
+   non-single-point workflow (no field nuclear gradient yet), `guess full`
+   (it would reuse the checkpoint's H_core) and counterpoise. Gates
+   (`tests/finite_field_dipole_compare.py`, core): −dE/dF at h = 1e-4
+   equals the analytic dipole to ≤ 2.5e-8 a.u. on C1 H2O2 RHF (spherical
+   6-31G\*) and RKS/B3LYP, and on the charged, off-symmetric water cation
+   UHF and UKS/PBE. Independently, the field shifts the UHF water-cation
+   energy identically in PySCF (to 1.2e-11 Eh beyond an 8.4e-9 zero-field
+   basis offset).
 2. **Static polarizability, HF.** α_kl = −4 Σ_ai μ^k_ai U^l_ai (RHF; the
    UHF sum over spins without the 2), with A U^l = −μ^l_vo, through
    `OrbitalHessian`. Print the tensor, the isotropic value and the

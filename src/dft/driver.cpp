@@ -466,15 +466,21 @@ namespace DFT::Driver
                 return {};
             }
 
-            // Ghost atoms keep their real Z, so libmsym would treat them as
-            // nuclei and mix ghost and real centres (He + Gh(He) -> Dinfh, and
-            // the SCF diverges). Same rule as hf_driver.cpp.
-            if (calculator._molecule.has_ghost_atoms() && calculator._geometry._use_symm)
+            // Ghost atoms and external fields break the point group
+            // (Molecule::symmetry_blocker). Same rule as hf_driver.cpp.
+            if (calculator._molecule.has_electric_field())
+                HartreeFock::Logger::logging(
+                    HartreeFock::LogLevel::Info, "Electric Field :",
+                    std::format("({:.6f}, {:.6f}, {:.6f}) a.u., input frame, origin (0, 0, 0)",
+                                calculator._molecule._electric_field[0],
+                                calculator._molecule._electric_field[1],
+                                calculator._molecule._electric_field[2]));
+            if (const char *why = calculator._molecule.symmetry_blocker(); why && calculator._geometry._use_symm)
             {
                 calculator._geometry._use_symm = false;
                 HartreeFock::Logger::logging(
                     HartreeFock::LogLevel::Warning, "DFT Symmetry :",
-                    "Disabled because ghost atoms are present (counterpoise / BSSE)");
+                    std::string("Disabled because ") + why);
             }
 
             if (!options.use_symmetry || !calculator._geometry._use_symm)

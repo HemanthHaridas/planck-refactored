@@ -11,6 +11,7 @@
 #include "ecp.h"
 #include "hgp.h"
 #include "os.h"
+#include "populations/multipole.h"
 #include "rys.h"
 
 // Thin dispatch layer shared by SCF, DFT, gradients, and post-HF code. Callers
@@ -48,6 +49,14 @@ inline Eigen::MatrixXd _compute_potential(
     Eigen::MatrixXd V = _compute_nuclear_attraction(shell_pairs, basis.nbasis(), molecule, engine, sym_ops);
     if (!basis._ecps.empty())
         V += HartreeFock::ECP::_compute_ecp(basis);
+    if (molecule.has_electric_field())
+    {
+        // +F·r per electron, about the origin of the printed dipole. A field
+        // turns symmetry off (Molecule::symmetry_blocker), so no sym_ops here.
+        const auto D = HartreeFock::ObaraSaika::_compute_multipole_matrices(shell_pairs, basis.nbasis());
+        for (int k = 0; k < 3; ++k)
+            V += molecule._electric_field[k] * D.dipole[static_cast<std::size_t>(k)];
+    }
     return V;
 }
 

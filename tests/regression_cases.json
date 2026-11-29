@@ -2831,6 +2831,47 @@
    ]
   },
   {
+   "id": "h2o2_rhf_spherical_631gd_finite_field_dipole",
+   "input": "tests/inputs/regression/finite_field/h2o2_rhf_spherical_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "spherical"],
+   "_note": "Finite-field term (docs/RAMAN_SCOPE.md step 1): -dE/dF by central differences (h = 1e-4) equals the printed analytic dipole, which pins the sign and origin of +F.r in H_core and -F.sum(Z R) in the nuclear energy. Measured |diff| <= 2.5e-8 a.u. Independent check: the field shifts the UHF water-cation energy identically in PySCF 2.15.0 (F = (0.002, -0.001, 0.003), to 1.2e-11 Eh beyond the 8.4e-9 zero-field basis offset).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uhf_631g_finite_field_dipole",
+   "input": "tests/inputs/regression/finite_field/water_cation_uhf_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core"],
+   "_note": "Finite-field term (docs/RAMAN_SCOPE.md step 1): -dE/dF by central differences (h = 1e-4) equals the printed analytic dipole, which pins the sign and origin of +F.r in H_core and -F.sum(Z R) in the nuclear energy. Measured |diff| <= 2.5e-8 a.u. Independent check: the field shifts the UHF water-cation energy identically in PySCF 2.15.0 (F = (0.002, -0.001, 0.003), to 1.2e-11 Eh beyond the 8.4e-9 zero-field basis offset).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rks_b3lyp_631gd_finite_field_dipole",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "_note": "Finite-field term (docs/RAMAN_SCOPE.md step 1): -dE/dF by central differences (h = 1e-4) equals the printed analytic dipole, which pins the sign and origin of +F.r in H_core and -F.sum(Z R) in the nuclear energy. Measured |diff| <= 2.5e-8 a.u. Independent check: the field shifts the UHF water-cation energy identically in PySCF 2.15.0 (F = (0.002, -0.001, 0.003), to 1.2e-11 Eh beyond the 8.4e-9 zero-field basis offset).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uks_pbe_631g_finite_field_dipole",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "_note": "Finite-field term (docs/RAMAN_SCOPE.md step 1): -dE/dF by central differences (h = 1e-4) equals the printed analytic dipole, which pins the sign and origin of +F.r in H_core and -F.sum(Z R) in the nuclear energy. Measured |diff| <= 2.5e-8 a.u. Independent check: the field shifts the UHF water-cation energy identically in PySCF 2.15.0 (F = (0.002, -0.001, 0.003), to 1.2e-11 Eh beyond the 8.4e-9 zero-field basis offset).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uhf_field_gradient_rejected",
+   "input": "tests/inputs/regression/finite_field/water_cation_uhf_field_gradient_rejected.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core"],
+   "_note": "Boundary marker: electric_field runs single-point energies only (the field term has no nuclear gradient yet), so a gradient is refused by name.",
+   "expected_exit_code": 1,
+   "contains": ["electric_field is currently available only for single-point energies"]
+  },
+  {
    "id": "water_rhf_freq_mpi_smoke",
    "input": "tests/inputs/regression/geometry/water_freq_symmetry.hfinp",
    "executable": "tests/mpi_smoke_compare.py",
