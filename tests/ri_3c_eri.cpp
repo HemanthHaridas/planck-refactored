@@ -30,6 +30,7 @@ namespace
         Eigen::MatrixXd j3c;
         Eigen::VectorXd ao_overlap_diag;
         Eigen::VectorXd aux_overlap_diag;
+        Eigen::MatrixXd j2c; // the 2-center metric, Planck aux order
     };
 
     bool g_ok = true;
@@ -65,7 +66,8 @@ namespace
         const std::filesystem::path &basis_file,
         const std::filesystem::path &aux_file,
         const std::vector<std::string> &planck_ao_keys,
-        const std::vector<std::string> &planck_aux_keys)
+        const std::vector<std::string> &planck_aux_keys,
+        double omega = 0.0)
     {
         const auto root = repo_root();
         const auto python = root / "tests" / "pyscf" / ".venv" / "bin" / "python";
@@ -84,6 +86,7 @@ namespace
                 return std::unexpected("Cannot create PySCF JSON input.");
 
             js << "{\n";
+            js << "  \"omega\": " << omega << ",\n";
             js << "  \"basis_file\": \"" << basis_file.string() << "\",\n";
             js << "  \"aux_basis_file\": \"" << aux_file.string() << "\",\n";
             js << "  \"planck_ao_keys\": [\n";
@@ -158,6 +161,9 @@ namespace
                 static_cast<std::streamsize>(nao * sizeof(double)));
         in.read(reinterpret_cast<char *>(out.aux_overlap_diag.data()),
                 static_cast<std::streamsize>(naux * sizeof(double)));
+        out.j2c.resize(static_cast<Eigen::Index>(naux), static_cast<Eigen::Index>(naux));
+        in.read(reinterpret_cast<char *>(out.j2c.data()),
+                static_cast<std::streamsize>(naux * naux * sizeof(double)));
         if (!in)
             return std::unexpected("Failed reading PySCF export payload.");
         return out;
@@ -367,6 +373,46 @@ int main()
                      ", ref shell block = " + shell_ref);
             }
         }
+    }
+
+    // Attenuated kernels (range-separated exchange under RI-JK): erf and erfc
+    // 3-center tensors and metrics against PySCF's with mol.omega = ±ω. The
+    // erf recurrence scales every ρ by λ = ω²/(ω²+ρ), the 1/(2δ) cross term
+    // included (the HGP gotcha), so p- and d-shell aux functions on a
+    // polarized basis are what this needs to see.
+    for (const double omega : {0.0, 0.4, -0.4})
+    {
+        if (!g_ok)
+            break;
+        using HartreeFock::ERIKernel;
+        const ERIKernel kernel = omega > 0.0   ? ERIKernel::LongRange
+                                 : omega < 0.0 ? ERIKernel::ShortRange
+                                               : ERIKernel::Coulomb;
+        auto native3 = compute_3c_eri(calc, kernel, std::abs(omega));
+        auto native2 = HartreeFock::Correlation::RI::compute_2c_eri(*calc._ri_aux_basis, kernel, std::abs(omega));
+        auto ref = pyscf_reference_j3c(mol, basis_file, aux_file, planck_ao_keys, planck_aux_keys, omega);
+        if (!native3 || !native2 || !ref)
+        {
+            fail("omega " + std::to_string(omega) + ": build failed");
+            break;
+        }
+        // PySCF's Cartesian functions are not unit-normalized; Planck's are.
+        const Eigen::VectorXd ao_n = ref->ao_overlap_diag.cwiseSqrt().cwiseInverse();
+        const Eigen::VectorXd aux_n = ref->aux_overlap_diag.cwiseSqrt().cwiseInverse();
+        Eigen::MatrixXd ref3 = ref->j3c;
+        std::size_t row = 0;
+        for (std::size_t mu = 0; mu < calc._shells.nbasis(); ++mu)
+            for (std::size_t nu = 0; nu <= mu; ++nu, ++row)
+                ref3.row(static_cast<Eigen::Index>(row)) =
+                    (ref3.row(static_cast<Eigen::Index>(row)).array() * aux_n.transpose().array() *
+                     ao_n(mu) * ao_n(nu)).matrix();
+        const Eigen::MatrixXd ref2 = aux_n.asDiagonal() * ref->j2c * aux_n.asDiagonal();
+        const double d3 = (*native3 - ref3).cwiseAbs().maxCoeff();
+        const double d2 = (*native2 - ref2).cwiseAbs().maxCoeff();
+        std::cout << "omega " << omega << ": max |3c - PySCF| = " << d3
+                  << ", max |2c - PySCF| = " << d2 << " (2c max " << ref2.cwiseAbs().maxCoeff() << ")\n";
+        if (d3 > 1e-10 || d2 > 1e-10 * std::max(1.0, ref2.cwiseAbs().maxCoeff()))
+            fail("omega " + std::to_string(omega) + ": attenuated RI integrals differ from PySCF");
     }
 
     if (g_ok)

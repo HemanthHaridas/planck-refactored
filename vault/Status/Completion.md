@@ -451,6 +451,24 @@ historical design context, but they are no longer the source of truth for
 
 ### Recent fixes now considered landed
 
+- **Range-separated functionals with RI-JK, single points (2026-11-29,
+  `docs/RI_JK_ROUTINE.md` step 17).** The RI 3c/2c integrals take erf and
+  erfc kernels (ρ → λρ through the recurrence, cross term included), and each
+  exchange term is fitted in its own attenuated metric, split as PySCF splits
+  it. erf/erfc 3c and 2c equal PySCF to ≤ 5.7e-13 (`planck-ri-3c-eri`); HSE06,
+  CAM-B3LYP and water⁺ UKS CAM-B3LYP energies to ≤ 1.3e-10, ωB97 2.3e-9 (a
+  near-singular erf metric). Gradients, SOSCF and stability stay refused.
+  - **Exact-path fix:** pure long-range-corrected functionals (c_fr + c_sr =
+    0, e.g. ωB97) got no exact exchange; water/6-31G* ωB97 was −74.3401 against
+    PySCF's −76.3858. Gated by `water_rks_wb97_631gd`.
+
+- **λ in the `.ccamp` and unrelaxed CC properties (2026-11-29,
+  `docs/CC_LAMBDA_SCOPE.md` 3c, 3e).** `.ccamp` v4 stores λ and the orbitals
+  t was solved in; a restart rotates t and λ onto the current orbitals (SCF
+  phases differed between runs, so restarts had been no faster than a cold
+  start). `cc_density` logs the unrelaxed dipole and stores total natural
+  orbitals in the `.hfchk` (v9, `chkdump --natural N`). PySCF-gated.
+
 - **`ccsd(t)` runs the generated spatial RCCSD (2026-11-22,
   `docs/CCSD_T_SIZE_SCOPE.md`).** Re-timed at HEAD, 4 threads, the
   generated rank-2 RCCSD was 48–59× faster end to end than the hand-written

@@ -82,8 +82,9 @@ RI-JK for routine HF and DFT is no longer on this list: it is answered
 8. Spherical double-hybrid gradients, frozen-core PT2 in the gradient, RI-DH.
     Necessary if double hybrids are a headline feature; spherical first. Scope: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. D4 dispersion; D3(BJ) covers most uses. Scope: `docs/DISPERSION_D4_SCOPE.md`.
-10. Range-separated functionals with RI-JK (attenuated erf 2c/3c integrals);
-    refused by name today, and the exact path works. §2, DFT.
+10. Range-separated functionals with RI-JK. Single points landed 2026-11-29
+    (erf/erfc 2c/3c integrals, each term fitted in its own metric,
+    PySCF-gated); gradients, SOSCF and stability are still refused. §2, DFT.
 
 **Nice to have.** Imaginary-mode following in `planck-dft` and under PCM;
 HF-D3 and modified D3 damping; counterpoise-corrected gradients and N-body
@@ -147,10 +148,11 @@ further post-HF ghost-atom checks; RI under MPI step M2 (distribute the
   aug-cc-pVDZ needs 28 GB. Matrix-free TDDFT can reuse the KS stability (A+B)
   operators and their Davidson solver. Canonical orthogonalization is not
   needed yet (benzene aug-cc-pVTZ λ_min 7.7e-8, against a 1e-8 wall).
-- **Range-separated functionals with RI-JK.** `planck-dft` refuses them by
-  name: the RI 2c/3c integrals are Coulomb-kernel only. Needs attenuated
-  (erf) 2c/3c integrals and their derivatives (`docs/RI_JK_ROUTINE.md`, Not
-  in this scope).
+- **Range-separated functionals with RI-JK beyond single points.** Single
+  points work (`docs/RI_JK_ROUTINE.md` step 17). Gradients need the attenuated
+  3c/2c derivatives (`compute_3c_deriv_elem` / `compute_2c_deriv_elem` with
+  the same λ scaling); SOSCF and stability need the fitted orbital Hessian to
+  take the same exchange split. Both refused by name.
 - **PCM leftovers** (`docs/PCM_GEOMETRY.md`, now an answer; see
   Completion). Imaginary-mode following under PCM is rejected (the loops
   would carry the cavity, but no case gates it). Deferred from step 3:

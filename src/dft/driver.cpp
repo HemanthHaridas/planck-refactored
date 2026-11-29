@@ -3064,8 +3064,14 @@ namespace DFT::Driver
                 return std::unexpected("RI-JK SCF (scf_ri_jk) needs an auxiliary basis: set mp2_ri_basis.");
             if (functionals.has_double_hybrid_pt2)
                 return refuse("a double-hybrid functional");
-            if (functionals.has_range_separation)
-                return refuse("a range-separated functional (the RI integrals are Coulomb-kernel only)");
+            // Range-separated exchange: single points only for now (the
+            // attenuated 3c/2c derivatives, SOSCF and stability are not wired).
+            if (functionals.has_range_separation && calculator._calculation != HartreeFock::CalculationType::SinglePoint)
+                return refuse("a range-separated functional with " + workflow_label(calculator._calculation));
+            if (functionals.has_range_separation &&
+                (calculator._scf._scf_soscf_start > 0 || calculator._scf._scf_soscf_diis_tol > 0.0 ||
+                 calculator._scf._stability_check))
+                return refuse("a range-separated functional with SOSCF or stability analysis");
             // Gradients, geomopt and frequencies: the KS gradient takes the
             // fitted 2e term under RI (steps 15-16), Cartesian or spherical.
             const auto calc = calculator._calculation;
@@ -4751,7 +4757,12 @@ namespace DFT::Driver
         // omega straight to the fused loop.
 
         // RI-K is added in the working basis after the projection below.
-        if (!ri_j && std::abs(exact_exchange_coefficient) > 1.0e-14)
+        // Test the two coefficients, not their sum: a long-range-corrected
+        // functional (wB97, LC-wPBE) has c_fr = 1, c_sr = -1, sum zero, and
+        // its exchange K_full - K_erfc = K_erf is not zero. Guarding on the
+        // sum dropped it (water/6-31G* wB97 at -74.3401 instead of -76.3858).
+        if (!ri_j && (std::abs(full_range_exchange_coefficient) > 1.0e-14 ||
+                      std::abs(short_range_exchange_coefficient) > 1.0e-14))
         {
             if (calculator._scf._scf == HartreeFock::SCFType::UHF)
             {
@@ -4865,26 +4876,61 @@ namespace DFT::Driver
             potential.alpha += J;
             potential.beta += J;
 
-            const double c = full_range_exchange_coefficient;
-            if (std::abs(c) > 1.0e-14)
+            // Exchange as PySCF splits it under density fitting (dft/rks.py
+            // get_veff), each term fitted in its own attenuated metric:
+            //   K = c_fr K[1/r] + c_sr K[erfc]  (Planck's coefficients)
+            //     = c_sr' K[erfc] + c_lr' K[erf], c_lr' = c_fr, c_sr' = c_fr + c_sr.
+            // A global hybrid is one full-range term; a range-separated one is
+            // erfc alone (c_lr' = 0, HSE), erf alone (c_sr' = 0, LC), or
+            // c_sr' K[1/r] + (c_lr' - c_sr') K[erf]. Same operator as the exact
+            // path, but each fit differs, so this decides the RI energy.
+            const double c_lr = full_range_exchange_coefficient;
+            const double c_sr = full_range_exchange_coefficient + short_range_exchange_coefficient;
+            const double omega = xc_grid.range_separation_omega;
+            std::vector<std::pair<HartreeFock::ERIKernel, double>> terms;
+            const auto zero = [](double x) { return std::abs(x) <= 1.0e-14; };
+            if (zero(short_range_exchange_coefficient))
             {
-                const std::vector<Eigen::MatrixXd> unpacked = RI::build_ri_3index_unpacked(calculator);
+                if (!zero(c_lr))
+                    terms.push_back({HartreeFock::ERIKernel::Coulomb, c_lr});
+            }
+            else if (zero(c_lr))
+                terms.push_back({HartreeFock::ERIKernel::ShortRange, c_sr});
+            else if (zero(c_sr))
+                terms.push_back({HartreeFock::ERIKernel::LongRange, c_lr});
+            else
+            {
+                terms.push_back({HartreeFock::ERIKernel::Coulomb, c_sr});
+                terms.push_back({HartreeFock::ERIKernel::LongRange, c_lr - c_sr});
+            }
+
+            if (!terms.empty())
+            {
+                const Eigen::Index nw = Pa.rows();
+                Eigen::MatrixXd Ka = Eigen::MatrixXd::Zero(nw, nw), Kb = Ka;
+                for (const auto &[kernel, c] : terms)
+                {
+                    auto B = RI::ensure_ri_pair_factors(calculator, kernel, omega);
+                    if (!B)
+                        return std::unexpected("RI-JK: " + B.error());
+                    const std::vector<Eigen::MatrixXd> unpacked = RI::build_ri_3index_unpacked(calculator, **B);
+                    Ka.noalias() += c * RI::build_ri_k(calculator, Pa, &unpacked);
+                    if (uks)
+                        Kb.noalias() += c * RI::build_ri_k(calculator, calculator._info._scf.beta.density, &unpacked);
+                }
                 Eigen::MatrixXd Xa, Xb;
                 double energy = 0.0;
                 if (uks)
                 {
                     const Eigen::MatrixXd &Pb = calculator._info._scf.beta.density;
-                    const Eigen::MatrixXd Ka = RI::build_ri_k(calculator, Pa, &unpacked);
-                    const Eigen::MatrixXd Kb = RI::build_ri_k(calculator, Pb, &unpacked);
-                    Xa = -c * Ka;
-                    Xb = -c * Kb;
-                    energy = -0.5 * c * (density_trace_product(Pa, Ka) + density_trace_product(Pb, Kb));
+                    Xa = -Ka;
+                    Xb = -Kb;
+                    energy = -0.5 * (density_trace_product(Pa, Ka) + density_trace_product(Pb, Kb));
                 }
                 else
                 {
-                    const Eigen::MatrixXd K = RI::build_ri_k(calculator, Pa, &unpacked);
-                    Xa = Xb = -0.5 * c * K;
-                    energy = -0.25 * c * density_trace_product(Pa, K);
+                    Xa = Xb = -0.5 * Ka;
+                    energy = -0.25 * density_trace_product(Pa, Ka);
                 }
                 potential.exact_exchange_alpha += Xa;
                 potential.exact_exchange_beta += Xb;

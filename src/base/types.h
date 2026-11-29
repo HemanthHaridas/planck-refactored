@@ -1441,6 +1441,16 @@ namespace HartreeFock
         // not depend on the density, so the RI-JK Fock build reads them every
         // iteration instead of re-solving (docs/RI_JK_ROUTINE.md step 11).
         Eigen::MatrixXd _ri_pair_factors;
+        // The same factors for an attenuated kernel (erf or erfc of ω r12),
+        // each fitted in its own attenuated metric, for range-separated
+        // exchange (ensure_ri_pair_factors). Cleared with the caches above.
+        struct AttenuatedRIFactors
+        {
+            ERIKernel kernel = ERIKernel::Coulomb;
+            double omega = 0.0;
+            Eigen::MatrixXd factors;
+        };
+        std::deque<AttenuatedRIFactors> _ri_pair_factors_attenuated; // deque: references stay valid on push_back
         std::shared_ptr<Correlation::RI::MetricFactorization> _ri_metric_factor;
         // Geometry (_molecule._standard) the RI caches above were built against.
         // The aux basis / 2-center metric / 3-center tensor all sit on the atom

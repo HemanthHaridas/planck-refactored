@@ -44,7 +44,12 @@ namespace HartreeFock::Correlation::RI
     // Returns an (nfunctions × nfunctions) symmetric positive-semidefinite
     // matrix indexed by aux function (not shell). The Cartesian function
     // ordering within a shell matches the orbital basis convention.
-    std::expected<Eigen::MatrixXd, std::string> compute_2c_eri(const AuxBasis &aux);
+    // `kernel`/`omega` select an attenuated metric (erf or erfc of ω r12),
+    // as PySCF's range_coulomb does for range-separated exchange.
+    std::expected<Eigen::MatrixXd, std::string> compute_2c_eri(
+        const AuxBasis &aux,
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+        double omega = 0.0);
 
     // Factor the 2-center metric in the same spirit as PySCF's df.incore:
     // attempt a Cholesky factorization first, then fall back to an eigenvalue
@@ -64,7 +69,9 @@ namespace HartreeFock::Correlation::RI
     // spherical AO ordering after a Cartesian→spherical transform on both AO
     // legs; the auxiliary basis remains Cartesian.
     std::expected<Eigen::MatrixXd, std::string> compute_3c_eri(
-        const HartreeFock::Calculator &calculator);
+        const HartreeFock::Calculator &calculator,
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+        double omega = 0.0);
 
     // Analytic nuclear derivative of one contracted 3-center Cartesian element
     // (μ ν | Q) w.r.t. the three centers it sits on. Layout: [center][axis],
@@ -212,6 +219,17 @@ namespace HartreeFock::Correlation::RI
     // returns that cache, so it needs ensure_ri_3c_ready first.
     const Eigen::MatrixXd &build_ri_pair_factors(const HartreeFock::Calculator &calculator);
 
+    // Fitted pair factors for `kernel` at `omega`: the Coulomb cache above, or
+    // J_ω V_ω^{-1/2} with both the 3-center integrals and the metric
+    // attenuated (erf: LongRange, erfc: ShortRange), as PySCF's
+    // range_coulomb fits range-separated exchange. Built once per geometry
+    // and cached on the Calculator; the pointer stays valid until the RI
+    // caches are invalidated.
+    std::expected<const Eigen::MatrixXd *, std::string> ensure_ri_pair_factors(
+        HartreeFock::Calculator &calculator,
+        HartreeFock::ERIKernel kernel,
+        double omega);
+
     // Contract the packed-pair fitted factors into an MO block B_{(pq),Q},
     // rows indexed p*ncol_q + q over the columns of C_row / C_col. The AO-pair
     // packing (μ≥ν with the off-diagonal doubling) is unfolded here. Reused by
@@ -243,6 +261,10 @@ namespace HartreeFock::Correlation::RI
     // the raw 3-center tensor.
     std::vector<Eigen::MatrixXd> build_ri_3index_unpacked(
         const HartreeFock::Calculator &calculator);
+
+    // The same for given pair factors (e.g. ensure_ri_pair_factors').
+    std::vector<Eigen::MatrixXd> build_ri_3index_unpacked(
+        const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &pair_factors);
 
     // RI exchange K_{μν} = Σ_Q Σ_{λσ} B_{μλ,Q} B_{νσ,Q} D_{λσ}, via the two-step
     // H[Q] = B[Q] D ; K = Σ_Q H[Q] B[Q]ᵀ, using the unpacked per-aux matrices.

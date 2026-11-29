@@ -270,12 +270,16 @@ namespace
         const Eigen::Vector3d &A, double alpha,
         const Eigen::Vector3d &B, double beta,
         int lAx, int lAy, int lAz,
-        int lBx, int lBy, int lBz)
+        int lBx, int lBy, int lBz,
+        double omega = 0.0)
     {
         const double zeta = alpha + beta;
         const double rho = alpha * beta / zeta;
         const Eigen::Vector3d AB = A - B;
-        const double T = rho * AB.squaredNorm();
+        // erf(ω r)/r (ω > 0): every ρ in the recurrence becomes λρ and the
+        // seed gains √λ, λ = ω²/(ω² + ρ) (screened_kernel_data in os.cpp).
+        const double lam = omega > 0.0 ? omega * omega / (omega * omega + rho) : 1.0;
+        const double T = lam * rho * AB.squaredNorm();
 
         // Seed prefactor K = 2π^(5/2) / (αβ √(α+β)). This is the
         // (s|s) ERI scaling for two Gaussians of unit contraction coefficient.
@@ -284,7 +288,7 @@ namespace
         static const double TWO_PI_TO_5_2 =
             2.0 * std::numbers::pi * std::numbers::pi *
             std::sqrt(std::numbers::pi);
-        const double K = TWO_PI_TO_5_2 / (alpha * beta * std::sqrt(zeta));
+        const double K = std::sqrt(lam) * TWO_PI_TO_5_2 / (alpha * beta * std::sqrt(zeta));
 
         const int LA = lAx + lAy + lAz;
         const int LB = lBx + lBy + lBz;
@@ -297,9 +301,9 @@ namespace
         // Materialize the displacement before scaling so editor linters don't
         // trip over Eigen's expression-template operator* here.
         Eigen::Vector3d WmA = B - A;
-        WmA *= (beta / zeta);
+        WmA *= lam * (beta / zeta);
         const double inv_2alpha = 0.5 / alpha;
-        const double rho_over_alpha = rho / alpha; // (β/(α+β)) = ρ/α
+        const double rho_over_alpha = lam * rho / alpha; // (β/(α+β)) = ρ/α
 
         TwoCenterScratch scratch(lAx, lAy, lAz, lBx, lBy, lBz, LT);
         double F[4 * MAX_L + 1]; // one vector Boys call, bitwise = per-order loop
@@ -371,10 +375,10 @@ namespace
         // Same linter-safe pattern as WmA: keep this as a concrete Vector3d
         // before applying the scalar factor.
         Eigen::Vector3d WmB = A - B;
-        WmB *= (alpha / zeta);
+        WmB *= lam * (alpha / zeta);
         const double inv_2beta = 0.5 / beta;
-        const double rho_over_beta = rho / beta;
-        const double inv_2zeta = 0.5 / zeta;
+        const double rho_over_beta = lam * rho / beta;
+        const double inv_2zeta = lam * 0.5 / zeta;
 
         // Build B-side angular momentum against every lower-A intermediate so
         // the OS cross term can couple already-raised A quanta into B.
@@ -477,7 +481,8 @@ namespace
         const int lBx, const int lBy, const int lBz,
         const Eigen::Vector3d &AB,
         const Eigen::Vector3d &centerC, const double gamma,
-        const int lCx, const int lCy, const int lCz)
+        const int lCx, const int lCy, const int lCz,
+        const double omega = 0.0)
     {
         const int lABx = lAx + lBx;
         const int lABy = lAy + lBy;
@@ -488,10 +493,14 @@ namespace
 
         const double zetaAB = ppAB.zeta;
         const double delta = zetaAB + gamma;
-        const double rho = zetaAB * gamma / delta;
+        const double rho0 = zetaAB * gamma / delta;
+        // erf(ω r)/r (ω > 0): ρ → λρ everywhere, including the 1/(2δ) cross
+        // term (= ρ/(2 ζ γ)), and the seed gains √λ (see _2c_eri_primitive).
+        const double lam = omega > 0.0 ? omega * omega / (omega * omega + rho0) : 1.0;
+        const double rho = lam * rho0;
         const double inv_2zetaAB = 0.5 / zetaAB;
         const double inv_2gamma = 0.5 / gamma;
-        const double inv_2delta = 0.5 / delta;
+        const double inv_2delta = lam * 0.5 / delta;
         const double rho_over_zetaAB = rho / zetaAB;
         const double rho_over_gamma = rho / gamma;
 
@@ -500,14 +509,15 @@ namespace
 
         const double T = rho * PC.squaredNorm();
         const double prefac =
+            std::sqrt(lam) *
             ppAB.prefactor *
             (2.0 * std::numbers::pi / gamma) *
             std::sqrt(zetaAB / delta);
 
         Eigen::Vector3d WmP = centerC - P;
-        WmP *= (gamma / delta);
+        WmP *= lam * (gamma / delta);
         Eigen::Vector3d WmC = P - centerC;
-        WmC *= (zetaAB / delta);
+        WmC *= lam * (zetaAB / delta);
 
         ThreeCenterScratch scratch(lABx, lABy, lABz, lCx, lCy, lCz, LT);
         double F[4 * MAX_L + 1]; // one vector Boys call, bitwise = per-order loop
@@ -682,7 +692,24 @@ namespace
 
 namespace HartreeFock::Correlation::RI
 {
-    std::expected<Eigen::MatrixXd, std::string> compute_2c_eri(const AuxBasis &aux)
+    // A primitive under `kernel`: erf (long range) is the primitive at ω,
+    // erfc (short range) is Coulomb minus long range.
+    template <class Prim>
+    double kernel_primitive(HartreeFock::ERIKernel kernel, double omega, const Prim &prim)
+    {
+        switch (kernel)
+        {
+        case HartreeFock::ERIKernel::LongRange:
+            return omega > 0.0 ? prim(omega) : 0.0;
+        case HartreeFock::ERIKernel::ShortRange:
+            return omega > 0.0 ? prim(0.0) - prim(omega) : prim(0.0);
+        default:
+            return prim(0.0);
+        }
+    }
+
+    std::expected<Eigen::MatrixXd, std::string> compute_2c_eri(
+        const AuxBasis &aux, HartreeFock::ERIKernel kernel, double omega)
     {
         const std::size_t n = aux.nfunctions;
         Eigen::MatrixXd V = Eigen::MatrixXd::Zero(n, n);
@@ -743,11 +770,14 @@ namespace HartreeFock::Correlation::RI
                         {
                             for (Eigen::Index ib = 0; ib < expB.size(); ++ib)
                             {
-                                const double prim = _2c_eri_primitive(
-                                    shP._center, expA(ia),
-                                    shQ._center, expB(ib),
-                                    lAx, lAy, lAz,
-                                    lBx, lBy, lBz);
+                                const double prim = kernel_primitive(kernel, omega, [&](double w)
+                                {
+                                    return _2c_eri_primitive(
+                                        shP._center, expA(ia),
+                                        shQ._center, expB(ib),
+                                        lAx, lAy, lAz,
+                                        lBx, lBy, lBz, w);
+                                });
                                 val += coefA(ia) * coefB(ib) *
                                        normPA(ia) * normPB(ib) *
                                        prim;
@@ -859,6 +889,7 @@ namespace HartreeFock::Correlation::RI
         calculator._ri_metric_factor.reset();
         calculator._ri_j3c.resize(0, 0);
         calculator._ri_pair_factors.resize(0, 0);
+        calculator._ri_pair_factors_attenuated.clear();
         calculator._ri_cache_geometry = geom;
     }
 
@@ -931,7 +962,7 @@ namespace HartreeFock::Correlation::RI
     }
 
     std::expected<Eigen::MatrixXd, std::string> compute_3c_eri(
-        const HartreeFock::Calculator &calculator)
+        const HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega)
     {
         if (!calculator._mp2.use_ri && !calculator._scf._ri_jk)
             return std::unexpected("compute_3c_eri: RI is disabled (set mp2_use_ri or scf_ri_jk).");
@@ -979,13 +1010,16 @@ namespace HartreeFock::Correlation::RI
                                      shellC._coefficients(ic) *
                                      shellC._normalizations(ic) *
                                      normC *
-                                     _3c_eri_primitive(
-                                         ppAB,
-                                         spAB.A._cartesian[0], spAB.A._cartesian[1], spAB.A._cartesian[2],
-                                         spAB.B._cartesian[0], spAB.B._cartesian[1], spAB.B._cartesian[2],
-                                         spAB.R,
-                                         shellC._center, shellC._primitives(ic),
-                                         lCx, lCy, lCz);
+                                     kernel_primitive(kernel, omega, [&](double w)
+                                     {
+                                         return _3c_eri_primitive(
+                                             ppAB,
+                                             spAB.A._cartesian[0], spAB.A._cartesian[1], spAB.A._cartesian[2],
+                                             spAB.B._cartesian[0], spAB.B._cartesian[1], spAB.B._cartesian[2],
+                                             spAB.R,
+                                             shellC._center, shellC._primitives(ic),
+                                             lCx, lCy, lCz, w);
+                                     });
                         }
                     }
                     j3c_cart(static_cast<Eigen::Index>(row),
@@ -1669,6 +1703,61 @@ namespace HartreeFock::Correlation::RI
         return imat;
     }
 
+    // B = J V^{-1/2}: the same metric factor the gradient's X uses.
+    // Rows are independent, so under MPI each rank fits its own AO pairs
+    // and the sum over ranks completes B; serial takes the whole matrix.
+    Eigen::MatrixXd fit_pair_factors(const Eigen::MatrixXd &j3c, const MetricFactorization &metric)
+    {
+        const auto fit = [&](const Eigen::MatrixXd &rows) -> Eigen::MatrixXd
+        {
+            if (metric.method == MetricFactorization::Method::Eigen)
+                return rows * metric.transform.transpose();
+            Eigen::MatrixXd t = rows.transpose();
+            metric.transform.triangularView<Eigen::Lower>().solveInPlace(t);
+            return t.transpose();
+        };
+        const HartreeFock::Mpi::Stripe stripe;
+        if (stripe.size == 1)
+            return fit(j3c);
+        std::vector<Eigen::Index> mine;
+        for (Eigen::Index r = 0; r < j3c.rows(); ++r)
+            if (stripe.owns(static_cast<std::size_t>(r)))
+                mine.push_back(r);
+        const Eigen::MatrixXd part = fit(j3c(mine, Eigen::all));
+        Eigen::MatrixXd B = Eigen::MatrixXd::Zero(j3c.rows(), part.cols());
+        B(mine, Eigen::all) = part;
+        sum_over_ranks(B);
+        return B;
+    }
+
+    std::expected<const Eigen::MatrixXd *, std::string> ensure_ri_pair_factors(
+        HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega)
+    {
+        if (auto ready = ensure_ri_3c_ready(calculator); !ready)
+            return std::unexpected(ready.error());
+        if (kernel == HartreeFock::ERIKernel::Coulomb ||
+            (kernel == HartreeFock::ERIKernel::ShortRange && omega <= 0.0))
+            return &calculator._ri_pair_factors;
+        if (omega <= 0.0)
+            return std::unexpected("ensure_ri_pair_factors: a long-range kernel needs omega > 0.");
+        for (const auto &entry : calculator._ri_pair_factors_attenuated)
+            if (entry.kernel == kernel && entry.omega == omega)
+                return &entry.factors;
+
+        auto metric = compute_2c_eri(*calculator._ri_aux_basis, kernel, omega);
+        if (!metric)
+            return std::unexpected("ensure_ri_pair_factors: " + metric.error());
+        auto factor = factorize_2c_metric(*metric, calculator._mp2.ri_lindep);
+        if (!factor)
+            return std::unexpected("ensure_ri_pair_factors: " + factor.error());
+        auto j3c = compute_3c_eri(calculator, kernel, omega);
+        if (!j3c)
+            return std::unexpected("ensure_ri_pair_factors: " + j3c.error());
+        calculator._ri_pair_factors_attenuated.push_back(
+            {.kernel = kernel, .omega = omega, .factors = fit_pair_factors(*j3c, *factor)});
+        return &calculator._ri_pair_factors_attenuated.back().factors;
+    }
+
     std::expected<void, std::string> ensure_ri_3c_ready(
         HartreeFock::Calculator &calculator)
     {
@@ -1691,34 +1780,7 @@ namespace HartreeFock::Correlation::RI
         if (calculator._ri_pair_factors.rows() == calculator._ri_j3c.rows())
             return {};
 
-        // B = J V^{-1/2}: the same metric factor the gradient's X uses.
-        // Rows are independent, so under MPI each rank fits its own AO pairs
-        // and the sum over ranks completes B; serial takes the whole matrix.
-        const Eigen::MatrixXd &j3c = calculator._ri_j3c;
-        const auto &metric = *calculator._ri_metric_factor;
-        const auto fit = [&](const Eigen::MatrixXd &rows) -> Eigen::MatrixXd
-        {
-            if (metric.method == MetricFactorization::Method::Eigen)
-                return rows * metric.transform.transpose();
-            Eigen::MatrixXd t = rows.transpose();
-            metric.transform.triangularView<Eigen::Lower>().solveInPlace(t);
-            return t.transpose();
-        };
-        const HartreeFock::Mpi::Stripe stripe;
-        if (stripe.size == 1)
-            calculator._ri_pair_factors = fit(j3c);
-        else
-        {
-            std::vector<Eigen::Index> mine;
-            for (Eigen::Index r = 0; r < j3c.rows(); ++r)
-                if (stripe.owns(static_cast<std::size_t>(r)))
-                    mine.push_back(r);
-            const Eigen::MatrixXd part = fit(j3c(mine, Eigen::all));
-            Eigen::MatrixXd B = Eigen::MatrixXd::Zero(j3c.rows(), part.cols());
-            B(mine, Eigen::all) = part;
-            sum_over_ranks(B);
-            calculator._ri_pair_factors = std::move(B);
-        }
+        calculator._ri_pair_factors = fit_pair_factors(calculator._ri_j3c, *calculator._ri_metric_factor);
         return {};
     }
 
@@ -1834,7 +1896,12 @@ namespace HartreeFock::Correlation::RI
     std::vector<Eigen::MatrixXd> build_ri_3index_unpacked(
         const HartreeFock::Calculator &calculator)
     {
-        const Eigen::MatrixXd &pair_factors = build_ri_pair_factors(calculator);
+        return build_ri_3index_unpacked(calculator, build_ri_pair_factors(calculator));
+    }
+
+    std::vector<Eigen::MatrixXd> build_ri_3index_unpacked(
+        const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &pair_factors)
+    {
         const Eigen::Index nb =
             static_cast<Eigen::Index>(calculator.working_nbasis());
         const Eigen::Index naux = pair_factors.cols();

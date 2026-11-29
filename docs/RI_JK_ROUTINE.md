@@ -21,7 +21,8 @@ With a JKFIT set the fitting error is ≤ 2.2e-5 Eh per atom
 RIFIT set.
 
 **Refused by name**, each for a stated reason: range-separated functionals
-(the RI integrals are Coulomb-kernel only), double hybrids, TDDFT, PCM and
+beyond single points (step 17: the attenuated derivatives, SOSCF and
+stability are not wired), double hybrids, TDDFT, PCM and
 counterpoise with RI-JK in `planck-dft`; PCM derivatives with RI-JK in
 `hartree-fock`; full point-group symmetry; and a correlated gradient on RI-JK
 orbitals (its HF-reference terms would also have to be fitted).
@@ -413,8 +414,9 @@ the exchange under `scf_ri_jk`: one `build_ri_3index_unpacked` shared by the
 spins, `build_ri_k` unscaled, and the direct path's prefactors and energy
 unchanged (RKS −½c K with E = −¼c tr(P K); UKS −c K_σ per spin with
 E = −½c Σ_σ tr(P_σ K_σ)). The direct exchange is skipped under RI.
-`validate_ri_jk_support` admits global hybrids and refuses range-separated
-functionals by name: the RI 2c/3c integrals are Coulomb-kernel only.
+`validate_ri_jk_support` admits global hybrids and, until step 17, refused
+range-separated functionals by name: the RI 2c/3c integrals were
+Coulomb-kernel only.
 
 | Case (B3LYP, 6-31G*, def2-universal-JKFIT, 150 × 590) | PySCF RI | exact | Planck |
 |---|---|---|---|
@@ -424,7 +426,7 @@ functionals by name: the RI 2c/3c integrals are Coulomb-kernel only.
 
 Gated by `water_rks_b3lyp_rijk_631gd` (was `water_rks_b3lyp_rijk_rejected`),
 `water_cation_uks_b3lyp_rijk_631gd`, `h2o2_rks_b3lyp_rijk_631gd` and the
-marker `water_rks_hse06_rijk_rejected`.
+marker `water_rks_hse06_rijk_rejected` (now `_gradient_rejected`, step 17).
 
 ### 14. KS SOSCF and stability use the fitted operator
 
@@ -512,6 +514,60 @@ the RI-MP2 gradient itself was off. Once that was fixed
 (`docs/RI_MP2_GRADIENT_RESPONSE.md`) the refusal was removed; the
 spherical FD gates read 1.1e-7 / 1.5e-7.
 
+### 17. Range-separated RI-K, single points
+
+The RI 3c and 2c primitives take ω (`_3c_eri_primitive`,
+`_2c_eri_primitive`). Under erf(ω r)/r every ρ in the recurrence becomes λρ
+with λ = ω²/(ω² + ρ), the 1/(2δ) cross term included, and the seed gains √λ:
+the same scaling `screened_kernel_data` applies in the 4-center engines. erfc
+is Coulomb minus erf, per primitive (`kernel_primitive`). `compute_3c_eri` and
+`compute_2c_eri` take `(kernel, ω)`, and `ensure_ri_pair_factors` fits each
+attenuated kernel in its own attenuated metric (J_ω V_ω^{-1/2}), cached per
+geometry next to the Coulomb factors.
+
+The KS build splits exchange as PySCF does under density fitting (`dft/rks.py`
+`get_veff`, `DF.range_coulomb`). With Planck's K = c_fr K[1/r] + c_sr K[erfc]:
+
+| Functional class | Fitted terms |
+|---|---|
+| global hybrid (c_sr = 0) | c_fr K[1/r] |
+| erfc only (c_fr = 0, HSE) | c_sr K[erfc] |
+| erf only (c_fr + c_sr = 0, LC) | c_fr K[erf] |
+| both (CAM, ωB97X) | (c_fr + c_sr) K[1/r] − c_sr K[erf] |
+
+Every row is the same operator as the exact path, but each fit differs, so
+the split decides the RI energy.
+
+Integrals: `planck-ri-3c-eri` now also compares the erf and erfc 3c tensors
+and metrics with PySCF's (`mol.omega = ±0.4`, cc-pVDZ / cc-pVDZ-RIFIT):
+≤ 2.6e-13 and ≤ 5.7e-13. Dropping λ from the 1/(2δ) term fails it by 0.53.
+
+| Case (6-31G*, def2-universal-JKFIT, 150 × 590) | PySCF RI | Planck − PySCF |
+|---|---|---|
+| water RKS HSE06 (erfc) | −76.3251853573 | 1.3e-10 |
+| water RKS CAM-B3LYP (1/r + erf) | −76.3726981874 | 2e-11 |
+| water RKS ωB97 (erf) | −76.3858472664 | 2.3e-9 |
+| water⁺ UKS CAM-B3LYP | −75.9119215357 | 2.5e-11 |
+
+The HSE06 gap is the functional: Planck's exact-integral energy is the same
+1.2e-10 from PySCF's (libxc 7.0.0 against 7.1.2). The ωB97 gap is the fit:
+its erf metric is near-singular (both codes drop modes below 1e-7 and keep
+one at 1.1e-7), which amplifies the 1e-13 integral differences; at lindep
+1e-6 in both codes it is 4.2e-9. Gated by `water_rks_{hse06,camb3lyp,wb97}_rijk_631gd`
+and `water_cation_uks_camb3lyp_rijk_631gd`, ωB97 at 5e-9.
+
+**Found on the way: exact-path LC functionals had no exact exchange.** The KS
+build guarded exact exchange on c_fr + c_sr, which is 0 for a pure
+long-range-corrected functional (ωB97, LC-ωPBE: c_fr = 1, c_sr = −1) whose
+exchange K[1/r] − K[erfc] = K[erf] is not. Water/6-31G* ωB97 came out at
+−74.3401040601 instead of PySCF's −76.3858233593. Now each coefficient is
+tested; `water_rks_wb97_631gd` gates it (Planck −76.3858233593). No earlier
+case used a functional with c_sr = −c_fr.
+
+Still refused under RI-JK with range separation: gradients (the attenuated
+3c/2c derivatives), SOSCF and stability (the fitted orbital Hessian is
+Coulomb-only). Marker `water_rks_hse06_rijk_gradient_rejected`.
+
 ## Not done
 
 Nothing in this scope. A separate `scf_ri_basis` keyword was decided against
@@ -522,8 +578,9 @@ Nothing in this scope. A separate `scf_ri_basis` keyword was decided against
 Each is a new capability, not a gap in routine RI-JK, and is tracked in
 `vault/Status/Open Work.md`:
 
-- **Attenuated (range-separated) RI-K**, so range-separated functionals can
-  use RI-JK; refused by name until then.
+- **Range-separated RI-JK beyond single points**: the attenuated 3c/2c
+  derivatives (gradients, geomopt, frequencies) and the attenuated fitted
+  orbital Hessian (SOSCF, stability); refused by name until then.
 - **RI double hybrids (RI-DH, O9)**: the RI-JK half and the streamed
   derivative contraction it needs are in place.
 - **Full-symmetry RI-JK** (symmetry-orbit folding) and COSX/seminumerical

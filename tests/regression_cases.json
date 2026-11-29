@@ -1482,8 +1482,30 @@
    ]
   },
   {
-   "id": "water_rks_hse06_rijk_rejected",
-   "input": "tests/inputs/regression/ri/water_rks_hse06_rijk_rejected.hfinp",
+   "id": "water_rks_wb97_631gd",
+   "input": "tests/inputs/regression/dft/water_rks_wb97_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "dft"
+   ],
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS, wB97, 6-31G* from Planck's GBS, unpruned 150 x 590 grid, exact integrals (tests/pyscf/ri_jk_dft_references.py E_exact): -76.3858233593. A long-range-corrected functional, c_fr = 1, c_sr = -1: the KS build skipped exact exchange whenever c_fr + c_sr = 0 and gave -74.3401040601 until 2026-11-29.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.3858233593,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_rks_hse06_rijk_631gd",
+   "input": "tests/inputs/regression/ri/water_rks_hse06_rijk_631gd.hfinp",
    "executable": "planck-dft",
    "tags": [
     "core",
@@ -1491,10 +1513,106 @@
     "ri",
     "dft"
    ],
-   "_note": "Boundary marker (docs/RI_JK_ROUTINE.md step 13): the RI 2c/3c integrals are Coulomb-kernel only, so range-separated functionals are refused under scf_ri_jk.",
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit(), def2-universal-JKFIT and 6-31G* from Planck's GBS, unpruned 150 x 590 grid (tests/pyscf/ri_jk_dft_references.py): -76.3251853573 (exact -76.3251741074). The erfc exchange term alone, fitted in the erfc metric. Planck is 1.3e-10 off, the same as its exact-integral gap to PySCF (libxc 7.0.0 against 7.1.2 HSE06).",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.3251853573,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_rks_camb3lyp_rijk_631gd",
+   "input": "tests/inputs/regression/ri/water_rks_camb3lyp_rijk_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "ri",
+    "dft"
+   ],
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit(), def2-universal-JKFIT and 6-31G* from Planck's GBS, unpruned 150 x 590 grid (tests/pyscf/ri_jk_dft_references.py): -76.3726981874 (exact -76.3726843167). 0.19 K[1/r] + 0.46 K[erf], each in its own metric.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.3726981874,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_rks_wb97_rijk_631gd",
+   "input": "tests/inputs/regression/ri/water_rks_wb97_rijk_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "ri",
+    "dft"
+   ],
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit(), def2-universal-JKFIT and 6-31G* from Planck's GBS, unpruned 150 x 590 grid (tests/pyscf/ri_jk_dft_references.py): -76.3858472664 (exact -76.3858233593). K[erf] alone, omega 0.4. Planck is 2.3e-9 off although its erf integrals equal PySCF's to 3e-13 (planck-ri-3c-eri): the erf metric is near-singular (kept modes from 1.1e-7, lindep 1e-7), which amplifies integral roundoff; at lindep 1e-6 in both codes the gap is 4.2e-9. Hence atol 5e-9.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.3858472664,
+     "atol": 5e-09
+    }
+   ]
+  },
+  {
+   "id": "water_cation_uks_camb3lyp_rijk_631gd",
+   "input": "tests/inputs/regression/ri/water_cation_uks_camb3lyp_rijk_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "ri",
+    "dft"
+   ],
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit(), def2-universal-JKFIT and 6-31G* from Planck's GBS, unpruned 150 x 590 grid (tests/pyscf/ri_jk_dft_references.py): -75.9119215357 (exact -75.9119055214). UKS: per-spin K from the same two fits.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -75.9119215357,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_rks_hse06_rijk_gradient_rejected",
+   "input": "tests/inputs/regression/ri/water_rks_hse06_rijk_gradient_rejected.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "ri",
+    "dft"
+   ],
+   "_note": "Boundary marker (docs/RI_JK_ROUTINE.md): range-separated exchange under scf_ri_jk runs single points only (attenuated 3c/2c derivatives not wired), so a gradient is refused by name. Was water_rks_hse06_rijk_rejected (all range separation refused).",
    "expected_exit_code": 1,
    "contains": [
-    "not a range-separated functional"
+    "not a range-separated functional with"
    ]
   },
   {
