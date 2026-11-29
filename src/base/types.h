@@ -905,6 +905,7 @@ namespace HartreeFock
 
         bool _print_orbitals = false;    // Print MO energies and coefficients
         bool _print_populations = false; // Print Mulliken populations
+        bool _polarizability = false;    // Compute the static SCF polarizability (CPHF)
         bool _print_geometry = true;     // Print molecular geometry
         bool _print_basis_info = true;   // Print basis set information
         bool _print_matrices = false;    // Print SCF matrices (S, H, F, etc.)
@@ -1403,6 +1404,9 @@ namespace HartreeFock
         // for the JSON results dump. _have_multipole guards whether it's valid.
         MultipoleMoments _multipole;
         bool _have_multipole = false;
+        // Static SCF polarizability (a.u.), when requested; for the JSON dump.
+        Eigen::Matrix3d _polarizability = Eigen::Matrix3d::Zero();
+        bool _have_polarizability = false;
 
         // CASSCF / RASSCF results
         OptionsActiveSpace _active_space;     // active space specification

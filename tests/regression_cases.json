@@ -2872,6 +2872,141 @@
    "contains": ["electric_field is currently available only for single-point energies"]
   },
   {
+   "id": "h2o2_rhf_spherical_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/h2o2_rhf_spherical_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "spherical"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "Static SCF polarizability (docs/RAMAN_SCOPE.md step 2): the analytic CPHF tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component. Measured |diff| <= 4.4e-5 a.u. (gamma h^2 truncation).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uhf_631g_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/water_cation_uhf_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "Static SCF polarizability (docs/RAMAN_SCOPE.md step 2): the analytic CPHF tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component. Measured |diff| <= 4.4e-5 a.u. (gamma h^2 truncation).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rhf_spherical_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/h2o2_rhf_spherical_631gd_polarizability.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "spherical"],
+   "_note": "Static SCF polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py): isotropic 10.18597907, anisotropy 8.73117613 a.u.; every tensor element agrees to the 8 printed decimals.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 10.18597907, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 8.73117613, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_uhf_631g_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/water_cation_uhf_631g_polarizability.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core"],
+   "_note": "Static SCF polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py): isotropic 2.90608562, anisotropy 1.46698673 a.u.; every tensor element agrees to the 8 printed decimals.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 2.90608562, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.46698673, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "h2o2_rks_b2plyp_polarizability_rejected",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b2plyp_polarizability_rejected.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "Boundary marker: a double-hybrid polarizability needs the PT2 response, not CPKS (docs/RAMAN_SCOPE.md step 3); planck-dft refuses it by name.",
+   "expected_exit_code": 1,
+   "contains": ["polarizability is not available for double-hybrid functionals"]
+  },
+  {
+   "id": "h2o2_rks_svwn_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_svwn_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability by CPKS (docs/RAMAN_SCOPE.md step 3): the analytic tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component, on the fine grid. Measured |diff| <= 5.5e-5 a.u.; halving h cuts the B3LYP residual 4.42e-5 -> 1.10e-5 (exactly 4x: pure gamma h^2 truncation, no kernel error).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rks_b3lyp_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability by CPKS (docs/RAMAN_SCOPE.md step 3): the analytic tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component, on the fine grid. Measured |diff| <= 5.5e-5 a.u.; halving h cuts the B3LYP residual 4.42e-5 -> 1.10e-5 (exactly 4x: pure gamma h^2 truncation, no kernel error).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uks_pbe_631g_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability by CPKS (docs/RAMAN_SCOPE.md step 3): the analytic tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component, on the fine grid. Measured |diff| <= 5.5e-5 a.u.; halving h cuts the B3LYP residual 4.42e-5 -> 1.10e-5 (exactly 4x: pure gamma h^2 truncation, no kernel error).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uks_camb3lyp_631g_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_camb3lyp_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability by CPKS (docs/RAMAN_SCOPE.md step 3): the analytic tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component, on the fine grid. Measured |diff| <= 5.5e-5 a.u.; halving h cuts the B3LYP residual 4.42e-5 -> 1.10e-5 (exactly 4x: pure gamma h^2 truncation, no kernel error).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rks_svwn_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_svwn_631gd_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "KS static polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py) on the same unpruned 150 x 590 grid: isotropic 10.15189584, anisotropy 7.11597396 a.u.; every element agrees to the 8 printed decimals (on the default fine grid the gap is 4e-6 to 6e-5, all grid).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 10.15189584, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 7.11597396, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "h2o2_rks_b3lyp_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_631gd_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "KS static polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py) on the same unpruned 150 x 590 grid: isotropic 10.20898334, anisotropy 7.47986278 a.u.; every element agrees to the 8 printed decimals (on the default fine grid the gap is 4e-6 to 6e-5, all grid).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 10.20898334, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 7.47986278, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_uks_pbe_631g_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_631g_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "KS static polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py) on the same unpruned 150 x 590 grid: isotropic 3.03815871, anisotropy 1.57467966 a.u.; every element agrees to the 8 printed decimals (on the default fine grid the gap is 4e-6 to 6e-5, all grid).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.03815871, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.57467966, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_uks_camb3lyp_631g_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_camb3lyp_631g_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "KS static polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py) on the same unpruned 150 x 590 grid: isotropic 2.98115699, anisotropy 1.56118555 a.u.; every element agrees to the 8 printed decimals (on the default fine grid the gap is 4e-6 to 6e-5, all grid).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 2.98115699, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.56118555, "atol": 1e-7}
+   ]
+  },
+  {
    "id": "water_rhf_freq_mpi_smoke",
    "input": "tests/inputs/regression/geometry/water_freq_symmetry.hfinp",
    "executable": "tests/mpi_smoke_compare.py",

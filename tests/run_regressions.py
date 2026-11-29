@@ -119,6 +119,9 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     "soscf_last_gradient": re.compile(
         r"^\[INF\] SOSCF :\s*step at iter \d+:\s*\|g\|=([-+0-9Ee\.]+)", re.MULTILINE),
     "zero_point_energy_eh": re.compile(r"Zero-point energy\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    # Static polarizability report (src/populations/polarizability.cpp).
+    "polarizability_isotropic": re.compile(r"Isotropic :\s+([-+0-9Ee\.]+) a\.u\."),
+    "polarizability_anisotropy": re.compile(r"Anisotropy :\s+([-+0-9Ee\.]+) a\.u\."),
     "point_group": re.compile(r"(?:Point Group\s*:\s*|Detected point group\s+)([A-Za-z0-9_+\-]+)"),
     "stability_real_internal": re.compile(
         r"RHF -> RHF \(real, internal\)\s+λ_min\s*=\s*([-+0-9Ee\.]+)"

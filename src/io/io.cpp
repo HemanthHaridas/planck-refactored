@@ -545,6 +545,15 @@ namespace HartreeFock::IO
                          return std::unexpected(parsed.error());
                      output._print_populations = *parsed;
                      return std::expected<void, std::string>{};
+                 }},
+
+                {"polarizability", [&output](const std::string &value) -> std::expected<void, std::string>
+                 {
+                     auto parsed = toBool(value);
+                     if (!parsed)
+                         return std::unexpected(parsed.error());
+                     output._polarizability = *parsed;
+                     return std::expected<void, std::string>{};
                  }}};
 
         for (const std::string line : lines)
@@ -1799,6 +1808,18 @@ namespace HartreeFock::IO
                     "Hamiltonian would be reused); use guess density.");
             if (calculator._bsse._enabled)
                 return std::unexpected("electric_field is not supported with counterpoise (bsse).");
+        }
+
+        if (calculator._output._polarizability)
+        {
+            // docs/RAMAN_SCOPE.md: SCF (CPHF, step 2) and KS (CPKS, step 3)
+            // single points; double hybrids are refused in planck-dft.
+            if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
+                return std::unexpected("polarizability is currently available only for single-point calculations.");
+            if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
+                return std::unexpected("polarizability is not supported for ROHF (no ROHF orbital Hessian).");
+            if (calculator._solvation._model != HartreeFock::SolvationModel::None)
+                return std::unexpected("polarizability is not supported with PCM (the CPHF operator has no PCM response).");
         }
 
         if ((calculator._correlation == HartreeFock::PostHF::RCCGEN ||

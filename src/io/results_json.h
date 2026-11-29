@@ -90,6 +90,8 @@ namespace HartreeFock::IO
             out << ",\n  \"dipole_au\": " << vec(m.total_dipole);
             out << ",\n  \"quadrupole_au\": " << mat_rows(m.total_quadrupole);
         }
+        if (calc._have_polarizability)
+            out << ",\n  \"polarizability_au\": " << mat_rows(calc._polarizability);
         out << "\n}\n";
 
         if (!out)

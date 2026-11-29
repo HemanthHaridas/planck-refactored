@@ -85,6 +85,13 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   UKS are gated (−dE/dF against the analytic dipole, `docs/RAMAN_SCOPE.md`
   step 1). Post-HF methods read the same H_core but are not gated in a
   field. No field gradients.
+- **Static polarizability** (`polarizability .true.`): RHF and UHF by
+  CPHF on the SCF's own orbital Hessian, RKS and UKS by CPKS on the
+  spin-conserving KS (A + B) (LDA, GGA, global and range-separated
+  hybrids). HF is gated Cartesian and spherical, KS Cartesian only (the KS
+  operator lifts spherical inputs, ungated here). Equal to `pyscf-properties` to every
+  printed digit (KS on the same grid) and to dipole finite differences.
+  Not ROHF, PCM or double hybrids.
 
 ## Integrals
 

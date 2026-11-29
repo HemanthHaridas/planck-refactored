@@ -115,11 +115,10 @@ checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
 
 ### Spectroscopy
 
-- **IR intensities and Raman spectra** (`docs/RAMAN_SCOPE.md`). Neither a
-  polarizability nor dipole derivatives exist. The finite-field term (the
-  oracle) landed 2026-11-29. Next: static α by CPHF/CPKS on the existing
-  A + B operators, then the
-  dipole and α carried through the Hessian displacement loop (symmetry fill
+- **IR intensities and Raman spectra** (`docs/RAMAN_SCOPE.md`). No dipole
+  derivatives exist yet. The finite-field term (the oracle) and the static
+  polarizability for RHF, UHF, RKS and UKS (CPHF/CPKS) landed 2026-11-29.
+  Next: the dipole and α carried through the Hessian displacement loop (symmetry fill
   and MPI stripe generalized to a property vector). IR first: it needs no
   response. References: `pyscf-properties` (installed) for static α; IR
   and Raman references by finite differences of PySCF dipoles and α.

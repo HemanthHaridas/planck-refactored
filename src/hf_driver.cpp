@@ -28,6 +28,7 @@
 #include "opt/geomopt.h"
 #include "populations/esp.h"
 #include "populations/multipole.h"
+#include "populations/polarizability.h"
 #include "populations/population.h"
 #include "post_hf/casscf.h"
 #include "post_hf/cc.h"
@@ -1153,6 +1154,8 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         pcm_state ? &pcm_state->surface_points : nullptr,
         esp_apparent_charges ? &*esp_apparent_charges : nullptr);
     log_multipole_report(calculator, shellpairs);
+    if (calculator._output._polarizability)
+        HartreeFock::Properties::log_polarizability_report(calculator, shellpairs);
 
     // ── FCIDUMP export ────────────────────────────────────────────────────────
     // Independent of the post-HF method: when an output path is configured, hand

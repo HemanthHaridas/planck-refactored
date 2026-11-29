@@ -58,15 +58,41 @@ claiming either.
    UHF and UKS/PBE. Independently, the field shifts the UHF water-cation
    energy identically in PySCF (to 1.2e-11 Eh beyond an 8.4e-9 zero-field
    basis offset).
-2. **Static polarizability, HF.** α_kl = −4 Σ_ai μ^k_ai U^l_ai (RHF; the
-   UHF sum over spins without the 2), with A U^l = −μ^l_vo, through
-   `OrbitalHessian`. Print the tensor, the isotropic value and the
-   anisotropy, and write them to the results JSON. Gates: Planck
-   finite-field second differences of the energy (step 1) and PySCF
-   finite-field, water and C1 H2O2, Cartesian and spherical.
-3. **Static polarizability, KS.** The same solve with the KS A + B. Gates
-   as step 2, for an LDA, a GGA, B3LYP and a range-separated hybrid. Under
-   RI-JK it uses the fitted operator (as SOSCF does).
+2. **Static polarizability, HF. Done 2026-11-29.** `polarizability .true.`
+   in `%begin_control` (`Properties::compute_scf_polarizability`,
+   `src/populations/polarizability.cpp`). Three CPHF solves through
+   `solve_rhf_cphf` / `solve_uhf_cphf`, the SCF's own `OrbitalHessian`, so
+   RI-JK runs use the fitted operator. With A U^l = −(D_l)_vo:
+   α_kl = −4 Σ_ai (D_k)_ai U^l_ai (RHF), −2 Σ_σ Σ_ai (D_k^σ)_ai U^{l,σ}_ai
+   (UHF). It prints the tensor (SCF frame), the isotropic mean and the
+   anisotropy, and writes `polarizability_au` to the results JSON. It is
+   refused for DFT (step 3), ROHF, PCM and non-single-point runs. Gates:
+   every component equals central differences of the analytic dipole at
+   h = 1e-3 to ≤ 4.4e-5 a.u. (the γh² truncation), on C1 H2O2 RHF
+   (spherical 6-31G\*) and the charged water cation UHF. Every element
+   equals `pyscf-properties` to the 8 printed decimals
+   (`tests/pyscf/polarizability_references.py`; pinned through the
+   isotropic value and the anisotropy at 1e-7). The finite-field gate
+   compares against dipole differences, not energy second differences: a
+   first difference, about 100× more accurate at the same step.
+3. **Static polarizability, KS. Done 2026-11-29.** The same keyword in
+   `planck-dft`. One assembly, `Properties::polarizability_from_response`,
+   takes a spin-resolved response solver. The SCF path passes CPHF; the KS
+   path (`compute_ks_polarizability`) passes GMRES on the spin-conserving
+   KS (A + B). That operator has the HF orbital Hessian's convention, so
+   A U = −(D_l)_vo holds unchanged. RKS solves the stacked α/β system with
+   equal right-hand sides (U^α = U^β). The operator comes from
+   `build_spin_conserving_ks_hessian`, now the one construction behind RKS
+   and UKS stability as well (each had its own copy). For RKS it owns the
+   polarized libxc handles behind stable pointers. RI-JK runs use the
+   fitted operator. Double hybrids are refused (they need the PT2
+   response). Gates: dipole finite differences at h = 1e-3 on the `fine`
+   grid to ≤ 5.5e-5 a.u. for RKS LDA (Slater + VWN5) and B3LYP on C1 H2O2,
+   and UKS PBE and CAM-B3LYP on the water cation. Halving h cuts the B3LYP
+   residual 4.42e-5 → 1.10e-5, exactly 4×, so it is truncation, not a
+   kernel error. On the same unpruned 150 × 590 grid every element equals
+   `pyscf-properties` to the 8 printed decimals. On `fine` the gap is
+   4e-6–6e-5, all grid.
 4. **IR intensities.** The Hessian loop carries the dipole of each
    displaced SCF. ∂μ/∂x is finite differenced (atomic polar tensors),
    projected onto the normal modes, and reported in km/mol. Symmetry fill

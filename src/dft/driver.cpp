@@ -5,6 +5,7 @@
 #include "post_hf/ri/ri_eri.h"
 #include "dispersion.h"
 #include "ks_orbital_hessian.h"
+#include "response_gmres.h"
 #include "tddft_exchange.h"
 #include "uks_level_shift.h"
 #include "post_hf/casscf/aug-hessian.h"
@@ -22,6 +23,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <sstream>
@@ -41,6 +43,7 @@
 #include "opt/geomopt.h"
 #include "populations/esp.h"
 #include "populations/multipole.h"
+#include "populations/polarizability.h"
 #include "post_hf/integrals.h"
 #include "post_hf/mp2.h"
 #include "basis/spherical.h"
@@ -3120,6 +3123,10 @@ namespace DFT::Driver
             const HartreeFock::Calculator &calculator,
             const InitializedFunctionals &functionals,const Options &options)
         {
+            // A double-hybrid polarizability needs the PT2 response, not CPKS.
+            if (calculator._output._polarizability && functionals.has_double_hybrid_pt2)
+                return std::unexpected("polarizability is not available for double-hybrid functionals "
+                                       "(it needs the PT2 response; only the KS CPKS part exists).");
             if (calculator._calculation == HartreeFock::CalculationType::SinglePoint)
                 return {};
 
@@ -3714,6 +3721,143 @@ namespace DFT::Driver
             return std::pair<double, Eigen::VectorXd>{eig->eigenvalues(k), eig->eigenvectors.col(k)};
         }
 
+        // The spin-conserving KS orbital Hessian (A + B) at the converged
+        // reference, on packed rotations [alpha (a*n_alpha + i) | beta]. A UKS
+        // reference uses its own spins; an RKS one is the same operator at the
+        // closed-shell point (C_a = C_b, P_a = P_b = P/2) with polarized libxc
+        // handles, which this object owns behind stable pointers. The one
+        // construction behind KS stability (both references) and the KS
+        // polarizability (CPKS). `op` is empty when there are no rotations.
+        struct SpinConservingKsHessian
+        {
+            std::unique_ptr<DFT::XC::Functional> x_pol, c_pol; // RKS only
+            std::function<Eigen::VectorXd(const Eigen::VectorXd &)> op;
+            int n_alpha = 0, n_beta = 0, nva = 0, nvb = 0;
+            Eigen::VectorXd diagonal; // orbital-energy differences, the preconditioner
+        };
+
+        std::expected<SpinConservingKsHessian, std::string> build_spin_conserving_ks_hessian(
+            HartreeFock::Calculator &calculator,
+            const PreparedSystem &prepared,
+            const InitializedFunctionals &functionals)
+        {
+            const auto &scf = calculator._info._scf;
+            const bool restricted = calculator._scf._scf != HartreeFock::SCFType::UHF;
+            const int n_electrons = calculator._molecule.total_nuclear_charge() - calculator._molecule.charge;
+            const int n_unpaired = static_cast<int>(calculator._molecule.multiplicity) - 1;
+            if (restricted && n_electrons % 2 != 0)
+                return std::unexpected("closed-shell reference required.");
+            SpinConservingKsHessian h;
+            h.n_alpha = (n_electrons + n_unpaired) / 2;
+            h.n_beta = (n_electrons - n_unpaired) / 2;
+            if (h.n_alpha <= 0 || h.n_beta < 0)
+                return std::unexpected("needs at least one alpha electron.");
+            const auto &Ca = scf.alpha.mo_coefficients;
+            const auto &Cb = restricted ? scf.alpha.mo_coefficients : scf.beta.mo_coefficients;
+            const auto &ea = scf.alpha.mo_energies;
+            const auto &eb = restricted ? scf.alpha.mo_energies : scf.beta.mo_energies;
+            h.nva = static_cast<int>(Ca.cols()) - h.n_alpha;
+            h.nvb = static_cast<int>(Cb.cols()) - h.n_beta;
+            if (h.nva * h.n_alpha + h.nvb * h.n_beta == 0)
+                return h;
+
+            auto xc_grid = evaluate_current_density_and_xc(
+                calculator, prepared, functionals.exchange, functionals.correlation);
+            if (!xc_grid)
+                return std::unexpected("XC evaluation failed: " + xc_grid.error());
+
+            DFT::Driver::UksOrbitalHessianInputs h_in;
+            if (restricted)
+            {
+                // The polarized kernel needs polarized libxc handles (as RKS TDDFT).
+                auto x_pol = DFT::XC::Functional::create(calculator._dft._exchange_id, DFT::XC::Spin::Polarized);
+                auto c_pol = DFT::XC::Functional::create(calculator._dft._correlation_id, DFT::XC::Spin::Polarized);
+                if (!x_pol || !c_pol)
+                    return std::unexpected("polarized functional initialization failed: " +
+                                           (x_pol ? c_pol.error() : x_pol.error()));
+                h.x_pol = std::make_unique<DFT::XC::Functional>(std::move(*x_pol));
+                h.c_pol = std::make_unique<DFT::XC::Functional>(std::move(*c_pol));
+                h_in.alpha_density = 0.5 * scf.alpha.density; // RKS stores the total density
+                h_in.beta_density = h_in.alpha_density;
+                h_in.x_functional = h.x_pol.get();
+                h_in.c_functional = h.c_pol.get();
+            }
+            else
+            {
+                h_in.alpha_density = scf.alpha.density;
+                h_in.beta_density = scf.beta.density;
+                h_in.x_functional = &functionals.exchange;
+                h_in.c_functional = &functionals.correlation;
+            }
+            h_in.basis = &calculator._shells;
+            h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
+            h_in.shell_pairs = &prepared.shell_pairs;
+            h_in.molecular_grid = &prepared.molecular_grid;
+            h_in.ao_grid = &prepared.dense_ao();
+            h_in.Ca_occ = Ca.leftCols(h.n_alpha);
+            h_in.Ca_virt = Ca.rightCols(h.nva);
+            h_in.Cb_occ = Cb.leftCols(h.n_beta);
+            h_in.Cb_virt = Cb.rightCols(h.nvb);
+            h_in.eps_a = ea;
+            h_in.eps_b = eb;
+            h_in.engine = calculator._integral._engine;
+            h_in.tol_eri = calculator._integral._tol_eri;
+            h_in.sym_ops = calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr;
+            h_in.full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient;
+            h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
+            h_in.range_separation_omega = xc_grid->range_separation_omega;
+            auto op = DFT::Driver::build_uks_orbital_hessian_op(h_in);
+            if (!op)
+                return std::unexpected(op.error());
+            h.op = std::move(*op);
+            h.diagonal.resize(h.nva * h.n_alpha + h.nvb * h.n_beta);
+            h.diagonal << DFT::Driver::orbital_energy_difference_diagonal(ea, h.n_alpha),
+                DFT::Driver::orbital_energy_difference_diagonal(eb, h.n_beta);
+            return h;
+        }
+
+        // Static KS polarizability by CPKS (docs/RAMAN_SCOPE.md step 3): the
+        // same assembly as the SCF path (Properties::polarizability_from_response)
+        // with the spin-conserving KS (A + B), solved by GMRES. The operator has
+        // the HF orbital Hessian's convention (first-order Fock = A U), so
+        // A U = -(D_l)_vo here too. RKS solves the stacked system with equal
+        // right-hand sides, so U^alpha = U^beta.
+        std::expected<Eigen::Matrix3d, std::string> compute_ks_polarizability(
+            HartreeFock::Calculator &calculator,
+            const PreparedSystem &prepared,
+            const InitializedFunctionals &functionals)
+        {
+            auto h = build_spin_conserving_ks_hessian(calculator, prepared, functionals);
+            if (!h)
+                return std::unexpected("KS response: " + h.error());
+            if (!h->op)
+                return std::unexpected("no occupied-virtual rotations.");
+            const int nova = h->nva * h->n_alpha, novb = h->nvb * h->n_beta;
+            const DFT::Response::Action action =
+                [&](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string> { return h->op(x); };
+            const HartreeFock::Properties::SpinResponseSolver solve =
+                [&](const Eigen::MatrixXd &Da, const Eigen::MatrixXd &Db)
+                -> std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
+            {
+                // Packed a-major: element (a, i) at a*n_occ + i, i.e. the
+                // column-major storage of the n_occ x n_virt transpose.
+                Eigen::VectorXd b(nova + novb);
+                const Eigen::MatrixXd Dat = Da.transpose(), Dbt = Db.transpose();
+                b << -Eigen::Map<const Eigen::VectorXd>(Dat.data(), nova),
+                    -Eigen::Map<const Eigen::VectorXd>(Dbt.data(), novb);
+                auto x = DFT::Response::gmres(action, b, h->diagonal, 1e-10);
+                if (!x)
+                    return std::unexpected("CPKS: " + x.error());
+                if (!x->converged)
+                    return std::unexpected(std::format("CPKS: GMRES did not converge (iterations={}, residual={:.3e}).",
+                                                       x->iterations, x->true_residuals.back()));
+                Eigen::MatrixXd Ua = Eigen::Map<const Eigen::MatrixXd>(x->x.data(), h->n_alpha, h->nva).transpose();
+                Eigen::MatrixXd Ub = Eigen::Map<const Eigen::MatrixXd>(x->x.data() + nova, h->n_beta, h->nvb).transpose();
+                return std::pair{std::move(Ua), std::move(Ub)};
+            };
+            return HartreeFock::Properties::polarizability_from_response(calculator, prepared.shell_pairs, solve);
+        }
+
         // UKS internal (spin-conserving) stability: lowest eigenvalue of the UKS
         // orbital Hessian (A + B), the operator UKS SOSCF uses, by Davidson.
         // Same convention as the UHF analysis (SCF::analyze_uhf_stability).
@@ -3740,42 +3884,12 @@ namespace DFT::Driver
                 return HartreeFock::SCF::StabilityReport{};
             }
 
-            auto xc_grid = evaluate_current_density_and_xc(
-                calculator, prepared, functionals.exchange, functionals.correlation);
-            if (!xc_grid)
-                return std::unexpected("UKS stability: XC evaluation failed: " + xc_grid.error());
-
-            DFT::Driver::UksOrbitalHessianInputs h_in;
-            h_in.basis = &calculator._shells;
-            h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
-            h_in.shell_pairs = &prepared.shell_pairs;
-            h_in.molecular_grid = &prepared.molecular_grid;
-            h_in.ao_grid = &prepared.dense_ao();
-            h_in.alpha_density = scf.alpha.density;
-            h_in.beta_density = scf.beta.density;
-            h_in.Ca_occ = scf.alpha.mo_coefficients.leftCols(n_alpha);
-            h_in.Ca_virt = scf.alpha.mo_coefficients.rightCols(nva);
-            h_in.Cb_occ = scf.beta.mo_coefficients.leftCols(n_beta);
-            h_in.Cb_virt = scf.beta.mo_coefficients.rightCols(nvb);
-            h_in.eps_a = scf.alpha.mo_energies;
-            h_in.eps_b = scf.beta.mo_energies;
-            h_in.x_functional = &functionals.exchange;
-            h_in.c_functional = &functionals.correlation;
-            h_in.engine = calculator._integral._engine;
-            h_in.tol_eri = calculator._integral._tol_eri;
-            h_in.sym_ops = calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr;
-            h_in.full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient;
-            h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
-            h_in.range_separation_omega = xc_grid->range_separation_omega;
-            auto h_op_res = DFT::Driver::build_uks_orbital_hessian_op(h_in);
-            if (!h_op_res)
-                return std::unexpected("UKS stability: " + h_op_res.error());
-            const auto &h_op = *h_op_res;
-
+            auto h = build_spin_conserving_ks_hessian(calculator, prepared, functionals);
+            if (!h)
+                return std::unexpected("UKS stability: " + h.error());
+            const auto &h_op = h->op;
             const int nova = nva * n_alpha, novb = nvb * n_beta;
-            Eigen::VectorXd diagonal(nova + novb);
-            diagonal << DFT::Driver::orbital_energy_difference_diagonal(scf.alpha.mo_energies, n_alpha),
-                DFT::Driver::orbital_energy_difference_diagonal(scf.beta.mo_energies, n_beta);
+            const Eigen::VectorXd &diagonal = h->diagonal;
             auto root = lowest_hessian_root("UKS", nova + novb, diagonal, h_op);
             if (!root)
                 return std::unexpected("UKS stability: " + root.error());
@@ -3815,40 +3929,9 @@ namespace DFT::Driver
                 return HartreeFock::SCF::StabilityReport{};
             }
 
-            auto xc_grid = evaluate_current_density_and_xc(
-                calculator, prepared, functionals.exchange, functionals.correlation);
-            if (!xc_grid)
-                return std::unexpected("RKS stability: XC evaluation failed: " + xc_grid.error());
-            // The polarized kernel needs polarized libxc handles (as RKS TDDFT).
-            auto x_pol = DFT::XC::Functional::create(calculator._dft._exchange_id, DFT::XC::Spin::Polarized);
-            auto c_pol = DFT::XC::Functional::create(calculator._dft._correlation_id, DFT::XC::Spin::Polarized);
-            if (!x_pol || !c_pol)
-                return std::unexpected("RKS stability: polarized functional initialization failed: " +
-                                       (x_pol ? c_pol.error() : x_pol.error()));
-
-            DFT::Driver::UksOrbitalHessianInputs h_in;
-            h_in.basis = &calculator._shells;
-            h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
-            h_in.shell_pairs = &prepared.shell_pairs;
-            h_in.molecular_grid = &prepared.molecular_grid;
-            h_in.ao_grid = &prepared.dense_ao();
-            h_in.alpha_density = 0.5 * scf.alpha.density; // RKS stores the total density
-            h_in.beta_density = h_in.alpha_density;
-            h_in.Ca_occ = h_in.Cb_occ = scf.alpha.mo_coefficients.leftCols(nocc);
-            h_in.Ca_virt = h_in.Cb_virt = scf.alpha.mo_coefficients.rightCols(nvirt);
-            h_in.eps_a = h_in.eps_b = scf.alpha.mo_energies;
-            h_in.x_functional = &*x_pol;
-            h_in.c_functional = &*c_pol;
-            h_in.engine = calculator._integral._engine;
-            h_in.tol_eri = calculator._integral._tol_eri;
-            h_in.sym_ops = calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr;
-            h_in.full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient;
-            h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
-            h_in.range_separation_omega = xc_grid->range_separation_omega;
-            auto uks_op = DFT::Driver::build_uks_orbital_hessian_op(h_in);
+            auto uks_op = build_spin_conserving_ks_hessian(calculator, prepared, functionals);
             if (!uks_op)
                 return std::unexpected("RKS stability: " + uks_op.error());
-
             const int nov = nocc * nvirt;
             const Eigen::VectorXd diagonal = DFT::Driver::orbital_energy_difference_diagonal(scf.alpha.mo_energies, nocc);
             HartreeFock::SCF::StabilityReport report;
@@ -3858,7 +3941,7 @@ namespace DFT::Driver
                 {
                     Eigen::VectorXd xx(2 * nov);
                     xx << x, beta_sign * x;
-                    return Eigen::VectorXd((*uks_op)(xx).head(nov));
+                    return Eigen::VectorXd(uks_op->op(xx).head(nov));
                 };
                 const bool singlet = beta_sign > 0.0;
                 auto root = lowest_hessian_root(singlet ? "RKS singlet" : "RKS triplet", nov, diagonal, channel_op);
@@ -3963,6 +4046,10 @@ namespace DFT::Driver
                         HartreeFock::LogLevel::Warning, "Stability :",
                         "Wavefunction is unstable. Set 'stability_follow true' to follow the lowest mode.");
             }
+
+            if (calculator._output._polarizability && result->converged)
+                HartreeFock::Properties::log_polarizability(
+                    calculator, compute_ks_polarizability(calculator, *prepared, functionals), "KS (CPKS)");
 
             if (auto correction = apply_post_ks_double_hybrid_correction(
                     calculator,
