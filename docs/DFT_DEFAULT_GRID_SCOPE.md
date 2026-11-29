@@ -318,7 +318,9 @@ Planck to three digits. `pyscf-nwchem@fine`, with larger outer bands, is
 Tracked in `vault/Status/Open Work.md`, item 4:
 - **A user-facing name for the tight preset.** An anthracene 6-31G pass, if
   wanted first, needs a machine with ≥ 12 GB (146 basis functions, ~1.7 M
-  points, ~6 GB of AO blocks).
+  points, ~6 GB of AO blocks). The input and the audit command are in
+  `tests/inputs/exploratory/dft_grid/anthracene_b3lyp_631g_ultrafine_gradient.hfinp`.
+  The same run decides the V5 question below.
 - **DH auto-select.** `validate_qualified_uks_dh_grid` would select the
   tight preset instead of refusing an unqualified grid. The UKS DH gradient
   must first be re-qualified on `@ultrafine`, because V4's qualification does
@@ -327,4 +329,10 @@ Tracked in `vault/Status/Open Work.md`, item 4:
 Not needed unless a measurement asks for them:
 - AO screening stage 2: port the dense consumers to blocks, sort points
   spatially (22 % fewer AO entries on water12), prescreen shells by extent.
-- A V5 policy, if a system larger than naphthalene fails `@ultrafine`.
+- **A V5 pruning policy**, only if a system larger than naphthalene fails
+  the tight tier at `@ultrafine`. The STO-3G trend says anthracene 6-31G
+  would still pass with ~2× margin (~7.3e-7), so nothing measured asks for
+  it yet. It would be its own scope, qualified under the
+  `docs/DFT_GRID_CONVERGENCE.md` protocol on aromatic and cluster fixtures:
+  the two families where V4's pruning failed, and which V4's
+  single-small-molecule selection never saw.

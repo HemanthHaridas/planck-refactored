@@ -1,0 +1,67 @@
+# Tight-tier grid check past naphthalene (docs/DFT_DEFAULT_GRID_SCOPE.md, "What
+# this leaves open"): does pyscf-nwchem-2.13@ultrafine keep the B3LYP gradient's
+# orientation noise <= 1.5e-6 Ha/Bohr on anthracene in 6-31G? A failure is what
+# would open a V5 pruning policy; a pass lets the tight preset be named.
+# STO-3G gave 3.1e-7; scaled by naphthalene's 6-31G/STO-3G ratio (2.3x) the
+# expectation is ~7.3e-7.
+#
+# Off-laptop: ~1.7 M points, 146 basis functions, ~6 GB of AO blocks; needs
+# >= 12 GB. This file is the audit's own input at the input orientation, for a
+# single run; the measurement is the four-orientation audit:
+#   python3 tests/dft_grid_orientation_audit.py --cases anthracene_b3lyp \
+#       --basis 6-31g --settings pyscf-nwchem-2.13@ultrafine \
+#       --json tests/benchmarks/dft/grid_orientation/anthracene_631g_ultrafine.json
+%begin_control
+    basis       6-31g
+    calculation gradient
+    verbosity   normal
+    basis_type  cartesian
+%end_control
+%begin_scf
+    scf_type    rhf
+    guess       sad
+    max_cycles  200
+    tol_energy  1.0e-10
+    tol_density 1.0e-10
+    save_checkpoint .false.
+%end_scf
+%begin_dft
+    grid        ultrafine
+    grid_policy pyscf-nwchem-2.13
+    exchange    b3lyp
+    correlation lyp
+    print_grid_summary .true.
+%end_dft
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+%begin_coords
+24
+0 1
+C 0.000 1.400 0.0
+C 0.000 -1.400 0.0
+C 1.212 0.700 0.0
+C 1.212 -0.700 0.0
+C -1.212 0.700 0.0
+C -1.212 -0.700 0.0
+C 2.424 1.400 0.0
+C 2.424 -1.400 0.0
+C -2.424 1.400 0.0
+C -2.424 -1.400 0.0
+C 3.636 0.700 0.0
+C 3.636 -0.700 0.0
+C -3.636 0.700 0.0
+C -3.636 -0.700 0.0
+H 0.000 2.480 0.0
+H 0.000 -2.480 0.0
+H 2.424 2.480 0.0
+H 2.424 -2.480 0.0
+H -2.424 2.480 0.0
+H -2.424 -2.480 0.0
+H 4.571 1.240 0.0
+H 4.571 -1.240 0.0
+H -4.571 1.240 0.0
+H -4.571 -1.240 0.0
+%end_coords
