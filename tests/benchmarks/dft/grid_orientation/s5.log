@@ -1,0 +1,16 @@
+case                   policy@grid                   max|dg| Ha/Bohr  max|dE| Eh    points pts/atom   wall s  peak GB
+water4_b3lyp           pyscf-nwchem-2.13@fine              2.254e-07   1.757e-07    360232    30019     2.56     0.72
+water4_b3lyp           legacy@normal                       1.315e-03   1.252e-03     90152     7512     1.17     0.18
+water12_b3lyp          pyscf-nwchem-2.13@fine              2.251e-07   5.376e-07   1080696    30019    26.24     2.60
+water12_b3lyp          legacy@normal                       1.318e-03   3.847e-03    270456     7512    11.01     0.60
+case                   policy@grid                                    max|dE| Eh    points pts/atom   wall s  peak GB
+water4_b3lyp           pyscf-nwchem-2.13@fine                          1.757e-07    360232    30019     1.72     0.72
+water4_b3lyp           legacy@normal                                   1.252e-03     90152     7512     0.86     0.17
+water12_b3lyp          pyscf-nwchem-2.13@fine                          5.376e-07   1080696    30019    15.55     2.60
+water12_b3lyp          legacy@normal                                   3.847e-03    270456     7512     7.28     0.60
+case                   policy@grid                   max|dg| Ha/Bohr  max|dE| Eh    points pts/atom   wall s  peak GB
+water4_b3lyp           pyscf-nwchem-2.13@fine              1.977e-07   9.921e-08    360232    30019    29.15     1.95
+water4_b3lyp           legacy@normal                       1.783e-03   1.846e-04     90152     7512    27.03     0.50
+case                   policy@grid                                    max|dE| Eh    points pts/atom   wall s  peak GB
+water4_b3lyp           pyscf-nwchem-2.13@fine                          9.921e-08    360232    30019    26.34     1.95
+water4_b3lyp           legacy@normal                                   1.846e-04     90152     7512    22.45     0.49

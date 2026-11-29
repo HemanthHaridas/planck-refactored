@@ -1,0 +1,50 @@
+[
+ {
+  "case": "water4_b3lyp",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 12,
+  "points": 360232,
+  "wall_mean_s": 2.109025343749977,
+  "peak_max_bytes": 724403136,
+  "max_dE": 1.7574825506017078e-07,
+  "max_dg": 2.253657497928302e-07
+ },
+ {
+  "case": "water4_b3lyp",
+  "policy": "legacy",
+  "grid": "normal",
+  "mode": "gradient",
+  "natoms": 12,
+  "points": 90152,
+  "wall_mean_s": 1.000868708500093,
+  "peak_max_bytes": 166887952,
+  "max_dE": 0.0012519110526341137,
+  "max_dg": 0.0013152981759686315
+ },
+ {
+  "case": "water12_b3lyp",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 36,
+  "points": 1080696,
+  "wall_mean_s": 18.018438656249828,
+  "peak_max_bytes": 2596227424,
+  "max_dE": 5.376233502829564e-07,
+  "max_dg": 2.2506996943602586e-07
+ },
+ {
+  "case": "water12_b3lyp",
+  "policy": "legacy",
+  "grid": "normal",
+  "mode": "gradient",
+  "natoms": 36,
+  "points": 270456,
+  "wall_mean_s": 9.007272114249986,
+  "peak_max_bytes": 604341112,
+  "max_dE": 0.0038470333551003932,
+  "max_dg": 0.001317984962842523
+ }
+]

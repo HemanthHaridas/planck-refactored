@@ -33,8 +33,9 @@ with system size (benzene → naphthalene doubles it).
 - **Default: `pyscf-nwchem-2.13@fine` is the only candidate.** It passes
   the default tier on every fixture with ≥ 9× margin. Nothing at `normal`
   level passes: the two cheapest settings fail naphthalene. Its frequencies
-  move ≤ 0.28 cm⁻¹ with orientation (S4, pass mark 1). Open: cost at size
-  (S5).
+  move ≤ 0.28 cm⁻¹ with orientation (S4, pass mark 1). It costs 1.8–2.1×
+  `legacy@normal` in 6-31G\* and 1.15× in cc-pVTZ (S5, after threading the
+  grid build), inside the ~2× bound. Chosen as the default (S6); open: S8.
 - **Tight preset: `pyscf-nwchem-2.13@ultrafine`.** It meets 1.5e-6 on
   benzene (4.9e-7) and naphthalene (8.2e-7) with fewer points than V4,
   which misses naphthalene (3.0e-6). Its noise does not grow from
@@ -239,15 +240,42 @@ mode in cm⁻¹ (printed to 0.01). Raw rows: `s4_h2o2_opt.{json,log}`.
 - `legacy@normal` moves the torsion by 61 cm⁻¹ (and its frequencies by
   13 cm⁻¹ against the other two), the same failure as its gradients.
 
-**S5, cost at size.** `pyscf-nwchem@fine` against `legacy@normal` on water4
-and water12 (6-31G\*) and water4 cc-pVTZ: SCF and gradient wall time and
-peak. A run that does not fit in 8 GiB is recorded as "does not run", not
-left to swap.
+**S5, cost at size: done 2026-11-29.** `pyscf-nwchem-2.13@fine` costs
+1.8–2.1× `legacy@normal` in 6-31G\* and 1.15× in cc-pVTZ, after the
+grid build was threaded (below). B3LYP, 8 threads, water molecules 3 Å
+apart; wall is the mean over the four orientations, peak the largest.
+Everything fit in 8 GiB (a budget from water1/water2 probes predicted
+≤ 3.3 GB). Raw rows: `s5b.log`, `s5b_{631gd,ccpvtz}_{gradient,energy}.json`
+(threaded build) and `s5.log`, `s5_*.json` (serial build).
+
+| Case | Run | `@fine` | `legacy@normal` | ratio | serial build | peak `@fine` / legacy |
+|---|---|---:|---:|---:|---:|---:|
+| water4 6-31G\* | energy | 1.50 s | 0.83 s | 1.81× | 2.00× | 0.72 / 0.17 GB |
+| water4 6-31G\* | gradient | 2.11 s | 1.00 s | 2.11× | 2.19× | 0.72 / 0.17 GB |
+| water12 6-31G\* | energy | 11.64 s | 6.37 s | 1.83× | 2.14× | 2.60 / 0.60 GB |
+| water12 6-31G\* | gradient | 18.02 s | 9.01 s | 2.00× | 2.38× | 2.60 / 0.60 GB |
+| water4 cc-pVTZ | energy | 24.78 s | 21.54 s | 1.15× | 1.17× | 1.94 / 0.51 GB |
+| water4 cc-pVTZ | gradient | 30.07 s | 26.20 s | 1.15× | 1.08× | 1.93 / 0.50 GB |
+
+- **The grid build was the serial half of the gap.** Profiling the water12
+  gradient (`sample`, 8 threads), `MakeMolecularGrid` took ~7 s of wall at
+  `@fine` (0.8 s legacy) on one thread while the other seven waited; that
+  was ~50 k of the ~50 k extra idle thread-samples. J/K cost the same at
+  both settings, and the threaded XC phases added ~3.5 s. The Becke weights
+  (O(natoms²) per point) now run over points in parallel
+  (`src/dft/base/grid.h`); output is identical to the serial build at 1
+  and 8 threads. Water12 `@fine` 26.2 → 18.0 s, legacy 11.0 → 9.0 s.
+- The ratio is a small-basis effect: with nb = 260 (cc-pVTZ, Cartesian)
+  J and K dominate and 4× the points add ~15 %.
+- The same rows give max|Δg| 2.3e-7 (`@fine`) against 1.3e-3 (legacy), and
+  2.0e-7 against 1.8e-3 in cc-pVTZ.
+- **The next lever** is the XC phases themselves: S7b's spatial point
+  sorting cuts the kept AO fraction on water12 from 0.27 to 0.21 (~22 %
+  fewer entries in density, XC matrix and XC gradient). Not needed for S6.
 
 **S6, choose.**
-- Default: `pyscf-nwchem-2.13@fine` if it passes S4 and costs ≤ ~2× legacy
-  `normal` at water12. Otherwise record the trade-off and pick explicitly;
-  no cheaper setting passes.
+- Default: **`pyscf-nwchem-2.13@fine`, chosen 2026-11-29.** It passes S4
+  and costs 1.83× (energy) / 2.00× (gradient) legacy `normal` at water12.
 - Tight preset: a user-facing name for `pyscf-nwchem-2.13@ultrafine`,
   replacing V4 in that role. If a 6-31G anthracene pass is wanted before
   naming it, run it on a machine with ≥ 12 GB (146 basis functions,

@@ -44,8 +44,9 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    the default tier (≤ 3e-5) with ~10× margin; `pyscf-nwchem-2.13@ultrafine`
    meets the tight tier (≤ 1.5e-6), which V4 misses on naphthalene. S4 done
    2026-11-29: `@fine` frequencies move ≤ 0.28 cm⁻¹ with orientation on an
-   optimized H2O2 (legacy 61 cm⁻¹). Next: S5 (cost at water12), the S6
-   choice, S8 migration (re-pin every moved DFT reference, `--suite all`),
+   optimized H2O2 (legacy 61 cm⁻¹). S5 done: with the grid build now
+   threaded, `@fine` costs 1.8–2.1× legacy in 6-31G\* and 1.15× in
+   cc-pVTZ. S6 chosen: `pyscf-nwchem-2.13@fine` becomes the default. Next: S8 migration (re-pin every moved DFT reference, `--suite all`),
    S9 (DH auto-select, after re-qualifying the UKS DH gradient on the new
    tight preset). `docs/DFT_DEFAULT_GRID_SCOPE.md`.
 5. **CI running green.** CI runs again: since 2026-11-29 both jobs build

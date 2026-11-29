@@ -1,0 +1,26 @@
+[
+ {
+  "case": "water4_b3lyp",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 12,
+  "points": 360232,
+  "wall_mean_s": 30.07063662500002,
+  "peak_max_bytes": 1931577168,
+  "max_dE": 9.92065452010138e-08,
+  "max_dg": 1.9767253268184598e-07
+ },
+ {
+  "case": "water4_b3lyp",
+  "policy": "legacy",
+  "grid": "normal",
+  "mode": "gradient",
+  "natoms": 12,
+  "points": 90152,
+  "wall_mean_s": 26.19567371874996,
+  "peak_max_bytes": 499401472,
+  "max_dE": 0.00018456626509077978,
+  "max_dg": 0.0017831002890803687
+ }
+]
