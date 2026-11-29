@@ -176,16 +176,17 @@ is `thread_local`; the signature is unchanged, so the DH callers
 
 ## Not done
 
-- **The profile of what remains** was done as S2 of the joint plan
-  (`DFT_DEFAULT_GRID_SCOPE.md`), and led to S2b (blocked XC matrix).
-- **X4, stream the SCF's AO arrays: superseded by AO screening** (S7 of
-  the joint plan, 2026-11-19). The stored arrays are now kept per 128-point
+- **The profile of what remains** was done in `DFT_DEFAULT_GRID_SCOPE.md`
+  ("Where the time and memory go"), and led to the fixed-order blocked XC
+  matrix.
+- **X4, stream the SCF's AO arrays: superseded by AO screening**
+  (`DFT_DEFAULT_GRID_SCOPE.md`, 2026-11-19). The stored arrays are now kept per 128-point
   block with only the significant AO columns (`ScreenedAOGrid`), which the
   density, XC matrix and this gradient read directly. Water12
   `legacy@fine` went from 48.5 s / 4.8 GB to 15.5 s / 1.37 GB with
   unchanged printed results. The dense consumers (SOSCF, stability, TDDFT
   kernel, DH paths) still read dense arrays, built from the blocks on first
-  use; porting them is S7b.
+  use; porting them is AO screening stage 2.
 - **The DH paths' own per-point loops** (`dh_pt2_gradient.cpp`,
   `udh_xc_ii*.cpp`). They gain from X3b but are not restructured.
 - **Grid construction** stays serial. The SCF XC build was already threaded

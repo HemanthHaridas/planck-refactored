@@ -368,7 +368,7 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 | Area | Files |
 |---|---|
 | Driver | `driver.{h,cpp}` (`DFT::Driver::prepare` / `run`): KS-SCF, hybrids, PCM, TDDFT, SOSCF, double hybrids, gradient and workflow dispatch; `main.cpp` |
-| Grid | `base/grid.h`, `radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `angular.h` (Lebedev), Becke partition; versioned pruning policies (`legacy`, `g4-3-v4`) |
+| Grid | `base/grid.h`, `radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
 | libxc | `base/wrapper.h`: functional metadata (hybrid, range-separated, double hybrid, coefficients) |
 | AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |
 | Gradients | `dft_gradient.{h,cpp}`: XC nuclear gradient including Becke-weight motion |

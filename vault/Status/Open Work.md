@@ -39,16 +39,13 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    workflow refusing meta-GGA by name: the KS gradient picks its terms by
    `vsigma.cols()` and would otherwise drop the τ term silently. Then
    gradients, the response kernel, VV10. `docs/META_GGA_SCOPE.md`.
-4. **Default DFT grid qualified for gradients.** At `legacy` the gradient
-   depends on orientation at 4–13e-4 Ha/Bohr. `pyscf-nwchem-2.13@fine` passes
-   the default tier (≤ 3e-5) with ~10× margin; `pyscf-nwchem-2.13@ultrafine`
-   meets the tight tier (≤ 1.5e-6), which V4 misses on naphthalene. S4 done
-   2026-11-29: `@fine` frequencies move ≤ 0.28 cm⁻¹ with orientation on an
-   optimized H2O2 (legacy 61 cm⁻¹). S5 done: with the grid build now
-   threaded, `@fine` costs 1.8–2.1× legacy in 6-31G\* and 1.15× in
-   cc-pVTZ. S6 chosen: `pyscf-nwchem-2.13@fine` becomes the default. Next: S8 migration (re-pin every moved DFT reference, `--suite all`),
-   S9 (DH auto-select, after re-qualifying the UKS DH gradient on the new
-   tight preset). `docs/DFT_DEFAULT_GRID_SCOPE.md`.
+4. **Default DFT grid qualified for gradients: closed 2026-11-29.** The
+   default is `pyscf-nwchem-2.13@fine` (gradient orientation noise ≤ 3.1e-6
+   Ha/Bohr, ≥ 9× under the default tier; legacy was 4–13e-4), and every
+   DFT pin on it is a PySCF value. Answer: `docs/DFT_DEFAULT_GRID_SCOPE.md`.
+   Left: a user-facing name for the tight preset
+   (`pyscf-nwchem-2.13@ultrafine`), then DH auto-select, which first needs
+   the UKS DH gradient re-qualified on that preset.
 5. **CI running green: closed 2026-11-29.** Run 46226099698 (`847b23c6`):
    both jobs build, 93/93 unit tests, core 186/186. Answer:
    `docs/CI.md`. Callgraph Profiling (`callgraph.yml`) is still
@@ -207,7 +204,7 @@ checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
 
 None of these blocks correctness. Take each up only with a current profile.
 
-- **DFT:** S7b AO screening stage 2 (port the dense consumers, spatial
+- **DFT:** AO screening stage 2 (port the dense consumers, spatial
   sorting, shell prescreening; `docs/DFT_DEFAULT_GRID_SCOPE.md`); a joint
   J+K pass (J and K are ~41 % of a naphthalene B3LYP gradient run).
 - **SCF and ERI kernels** (`docs/ERI_KERNEL_VS_LIBCINT.md`,

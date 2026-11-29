@@ -116,16 +116,16 @@
    "expected_exit_code": 0,
    "contains": [
     "ESP Charges (Connolly) :",
-    "1       O       8             -0.70025559",
-    "2       H       1              0.35011235",
-    "3       H       1              0.35014324",
+    "1       O       8             -0.70025675",
+    "2       H       1              0.35011293",
+    "3       H       1              0.35014382",
     "ESP Grid Points :             1012"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.2893278688,
+     "expected": -75.2893391573,
      "atol": 1e-07
     }
    ]
@@ -191,15 +191,15 @@
    "expected_exit_code": 0,
    "contains": [
     "the fit is to the TOTAL in-solvent potential",
-    "1       O       8              0.00458807",
-    "2       H       1             -0.00230017",
-    "3       H       1             -0.00228790"
+    "1       O       8              0.00458809",
+    "2       H       1             -0.00230018",
+    "3       H       1             -0.00228791"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.295580056,
+     "expected": -75.2955913317,
      "atol": 1e-07
     }
    ]
@@ -4639,7 +4639,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -1.1654184107,
+     "expected": -1.1654184101,
      "atol": 1e-06
     }
    ],
@@ -4663,7 +4663,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.80973558374832,
+     "expected": -75.80987827410000,
      "atol": 1e-09
     },
     {
@@ -4692,7 +4692,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.2894365556365,
+     "expected": -76.2895884316000,
      "atol": 1e-09
     }
    ],
@@ -4719,7 +4719,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.37790080626966,
+     "expected": -76.37804744330001,
      "atol": 1e-09
     },
     {
@@ -4751,7 +4751,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.30154128641203,
+     "expected": -76.30166609870000,
      "atol": 1e-09
     },
     {
@@ -4783,7 +4783,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.83722431703502,
+     "expected": -75.83724416190000,
      "atol": 1e-09
     },
     {
@@ -4809,14 +4809,14 @@
    "contains": [
     "UKS -> UKS (spin-conserving, internal)",
     "[UNSTABLE]",
-    "Re-converged after follow: E = -75.9126471254 Eh",
+    "Re-converged after follow: E = -75.9126406581 Eh",
     "[stable]"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.9126471254,
+     "expected": -75.9126406582,
      "atol": 1e-08
     }
    ]
@@ -4835,7 +4835,7 @@
    "expected_exit_code": 0,
    "contains": [
     "UKS -> UKS (spin-conserving, internal)",
-    "λ_min = +6.927",
+    "λ_min = +6.924",
     "[stable]"
    ],
    "not_contains": [
@@ -4846,7 +4846,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.8691301978,
+     "expected": -75.8691440231,
      "atol": 1e-08
     }
    ]
@@ -4873,19 +4873,19 @@
     {
      "type": "metric_close",
      "metric": "stability_rks_internal",
-     "expected": 0.3367296,
+     "expected": 0.3367221729,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "stability_rks_triplet",
-     "expected": 0.2817728,
+     "expected": 0.2817649523,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.3251576281,
+     "expected": -76.3251769533,
      "atol": 1e-08
     }
    ]
@@ -4905,26 +4905,26 @@
     "RKS -> UKS (triplet, external)",
     "[UNSTABLE]",
     "Following RHF→UHF triplet instability",
-    "Re-converged after follow: E = -0.9302662713 Eh",
+    "Re-converged after follow: E = -0.9303000743 Eh",
     "UKS -> UKS (spin-conserving, internal)"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "stability_rks_internal",
-     "expected": 0.9301766,
+     "expected": 0.9301607137,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "stability_rks_triplet",
-     "expected": -0.1448062,
+     "expected": -0.1448208115,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -0.9302662713,
+     "expected": -0.9303000743,
      "atol": 1e-08
     }
    ]
@@ -4943,26 +4943,26 @@
     "RKS -> UKS (triplet, external)",
     "[UNSTABLE]",
     "Following RHF→UHF triplet instability",
-    "Re-converged after follow: E = -0.9377524499 Eh",
+    "Re-converged after follow: E = -0.9377675638 Eh",
     "UKS -> UKS (spin-conserving, internal)"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "stability_rks_internal",
-     "expected": 0.8647756,
+     "expected": 0.8647607807,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "stability_rks_triplet",
-     "expected": -0.2230623,
+     "expected": -0.2230804643,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -0.9377524499,
+     "expected": -0.9377675638,
      "atol": 1e-08
     }
    ]
@@ -4998,7 +4998,7 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 25.5194502,
+     "expected": 25.5194499817,
      "atol": 0.001
     }
    ],
@@ -5034,7 +5034,7 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 16.6114488,
+     "expected": 16.6114486484,
      "atol": 0.001
     }
    ],
@@ -5065,25 +5065,25 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -74.8423097227,
+     "expected": -74.8423097562,
      "atol": 1e-05
     },
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 3.18897226,
+     "expected": 3.1889685123,
      "atol": 0.01
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 3.7383647,
+     "expected": 3.7383656290,
      "atol": 0.01
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 7.23995077,
+     "expected": 7.2398426196,
      "atol": 0.01
     }
    ]
@@ -5113,13 +5113,13 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -74.8423097227,
+     "expected": -74.8423097562,
      "atol": 1e-05
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 3.7383647,
+     "expected": 3.7383656259,
      "atol": 0.01
     }
    ]
@@ -5144,25 +5144,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.6737501,
+     "expected": 11.6737518476,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 13.9865099,
+     "expected": 13.9865151338,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.5135334,
+     "expected": 14.5135340804,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 17.8803925,
+     "expected": 17.8803934076,
      "atol": 0.0001
     }
    ]
@@ -5186,25 +5186,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.7278211,
+     "expected": 11.7278228606,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 13.9950126,
+     "expected": 13.9950179088,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.6539379,
+     "expected": 14.6539385714,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 17.9782649,
+     "expected": 17.9782657185,
      "atol": 0.0001
     }
    ]
@@ -5245,25 +5245,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.851367,
+     "expected": 11.8513569715,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 14.1345242,
+     "expected": 14.1345051736,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.8228534,
+     "expected": 14.8228561125,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 18.0786336,
+     "expected": 18.0786352342,
      "atol": 0.0005
     }
    ]
@@ -5285,25 +5285,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 9.8613957,
+     "expected": 9.8613860808,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 12.2240713,
+     "expected": 12.2240754624,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 12.7939598,
+     "expected": 12.7939481582,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 14.6310737,
+     "expected": 14.6310759683,
      "atol": 0.0005
     }
    ]
@@ -5325,25 +5325,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.7792602,
+     "expected": 11.7792616277,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 14.0890894,
+     "expected": 14.0890936907,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.6108765,
+     "expected": 14.6108771468,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 17.9912125,
+     "expected": 17.9912132345,
      "atol": 0.0005
     }
    ]
@@ -5365,25 +5365,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.9295228,
+     "expected": 11.9295220969,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 14.1645962,
+     "expected": 14.1647059816,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.9190625,
+     "expected": 14.9190485089,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 18.2402648,
+     "expected": 18.2402585247,
      "atol": 0.0005
     }
    ]
@@ -5406,19 +5406,19 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 2.9514402,
+     "expected": 2.9513959043,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 3.4832863,
+     "expected": 3.4832858271,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 7.0447881,
+     "expected": 7.0448342159,
      "atol": 0.0005
     }
    ]
@@ -5460,7 +5460,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -0.4675325874,
+     "expected": -0.4675325880,
      "atol": 1e-06
     }
    ],
@@ -5491,7 +5491,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -1.1546214623,
+     "expected": -1.1546215926,
      "atol": 1e-06
     }
    ],
@@ -5524,7 +5524,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -1.1490390569,
+     "expected": -1.1490390565,
      "atol": 1e-06
     }
    ],
@@ -5552,7 +5552,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -74.8423100229,
+     "expected": -74.8423097562,
      "atol": 1e-05
     }
    ],
@@ -5582,7 +5582,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.2068700295,
+     "expected": -75.2068691911,
      "atol": 1e-06
     }
    ],
@@ -8793,7 +8793,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.4067826755,
+     "expected": -76.4067924477,
      "atol": 1e-08
     }
    ]
@@ -8823,7 +8823,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.865833968,
+     "expected": -75.8658400625,
      "atol": 1e-08
     }
    ]
@@ -8855,7 +8855,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.4067826755,
+     "expected": -76.4067924477,
      "atol": 1e-08
     }
    ]
@@ -8875,7 +8875,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.3780274825,
+     "expected": -76.3780473762,
      "atol": 1e-09
     }
    ],

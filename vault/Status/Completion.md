@@ -214,8 +214,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Grids** (`docs/DFT_GRID_CONVERGENCE.md`, `DFT_DEFAULT_GRID_SCOPE.md`):
   Treutler–Ahlrichs radial (PySCF level table), Lebedev angular, Becke
   partition (threaded), versioned pruning policies (`legacy`,
-  `pyscf-nwchem-2.13`, `g4-3-v4`). The default is still `legacy@normal`;
-  `pyscf-nwchem-2.13@fine` is chosen to replace it.
+  `pyscf-nwchem-2.13`, `g4-3-v4`). The default is `pyscf-nwchem-2.13@fine`
+  (switched from `legacy@normal` 2026-11-29). It is PySCF's level-5 grid
+  point for point, so every DFT pin on the default policy is a PySCF value
+  (`tests/pyscf/default_grid_references.py`).
 - **AO screening per 128-point block** cuts the AO arrays to what each block
   needs (water12: 27 % kept).
 - **D3 dispersion** (`docs/DISPERSION_D3.md`): BJ and zero damping, with

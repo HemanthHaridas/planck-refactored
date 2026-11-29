@@ -76,10 +76,11 @@ radial-index fraction, so the outer shells get the fewest points. That is
 where Rydberg density lives.
 
 This is the same decision as `docs/DFT_DEFAULT_GRID_SCOPE.md`: `legacy` is
-not qualified, and `g4-3-v4` is. Rydberg states are a second, independent
-reason to migrate the default. No separate fix is needed. Until the default
-moves, Rydberg inputs should set `grid_policy g4-3-v4` with
-`grid_radial_points 135`.
+not qualified. Rydberg states were a second, independent reason to migrate
+the default, which moved to `pyscf-nwchem-2.13@fine` on 2026-11-29. Its
+outer shells have not been measured on Rydberg states yet; until they are,
+Rydberg inputs should keep `grid_policy g4-3-v4` with
+`grid_radial_points 135`, the setting measured above.
 
 ## Finding 2: linear dependence, which is not a problem yet
 

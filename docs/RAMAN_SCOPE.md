@@ -180,8 +180,9 @@ measured yet; step 5 measures them.
   lead it.
 - **DFT grid noise.** Finite differences of α inherit the grid's
   orientation noise, as the frequencies do. Raman on `legacy` grids
-  inherits the 4–13e-4 Ha/Bohr gradient noise. Gate DFT Raman on
-  `pyscf-nwchem-2.13@fine` (`docs/DFT_DEFAULT_GRID_SCOPE.md`).
+  inherits the 4–13e-4 Ha/Bohr gradient noise. The default grid is
+  `pyscf-nwchem-2.13@fine` since 2026-11-29 (`docs/DFT_DEFAULT_GRID_SCOPE.md`), so DFT Raman gates need no grid override, and their PySCF
+  references use the same grid.
 
 ## Not in this scope
 

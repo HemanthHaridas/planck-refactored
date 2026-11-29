@@ -93,9 +93,30 @@ def build_molecule(spec: dict[str, Any]) -> gto.Mole:
     return mol
 
 
-def grid_level(name: str) -> int:
+def pyscf_xc(dft_section: dict[str, str]) -> tuple[str, float]:
+    """Planck's exchange/correlation pair as (PySCF xc string, PT2 scale).
+
+    Combined functionals ignore Planck's correlation slot (CLAUDE.md, Hybrid
+    XC); a libxc XC id names the combined functional directly."""
+    exchange = dft_section["exchange"].strip().lower()
+    correlation = dft_section.get("correlation", "").strip().lower()
+    combined = {"b3lyp": "b3lyp", "pbe0": "pbe0", "pbeh": "pbe0", "hse06": "hse06",
+                "hyb_gga_xc_cam_b3lyp": "camb3lyp", "hyb_gga_xc_wb97x": "wb97x"}
+    if exchange == "b2plyp":
+        return "0.53*HF + 0.47*B88, 0.73*LYP", 0.27
+    if exchange in combined:
+        return combined[exchange], 0.0
+    exchange = {"lda": "slater"}.get(exchange, exchange)
+    correlation = {"vwn": "vwn5"}.get(correlation, correlation)
+    return f"{exchange},{correlation}", 0.0
+
+
+def grid_level(name: str | None) -> int:
     # Planck's presets are PySCF levels 1/3/5/7 (RAD_GRIDS in src/dft/base/radial.h);
-    # with grid_policy pyscf-nwchem-2.13 the two grids are point-for-point equal.
+    # with grid_policy pyscf-nwchem-2.13 (the default) the two grids are
+    # point-for-point equal. None is Planck's default quality, fine.
+    if name is None:
+        name = "fine"
     return {
         "coarse": 1,
         "normal": 3,

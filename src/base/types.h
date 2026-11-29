@@ -701,7 +701,7 @@ namespace HartreeFock
 
     struct OptionsDFT
     {
-        DFTGridQuality _grid = DFTGridQuality::Normal;
+        DFTGridQuality _grid = DFTGridQuality::Fine;
         // 0 preserves preset pruning. A supported Lebedev size uses that
         // many points on EVERY radial shell, without light-atom reduction.
         // Radial quadrature and Becke partitioning are unchanged.
@@ -710,9 +710,10 @@ namespace HartreeFock
         // fixes one radial shell count for every atom, for controlled radial
         // convergence studies; it never changes during SCF or displacements.
         int _grid_radial_points = 0;
-        // Versioned angular schedule. `legacy` is the production-compatible
-        // default; the remaining names are explicit G3 audit candidates.
-        std::string _grid_policy = "legacy";
+        // Versioned angular schedule. The default with `fine` is the only
+        // setting whose gradient orientation noise passes the default tier
+        // (docs/DFT_DEFAULT_GRID_SCOPE.md); `legacy` stays selectable by name.
+        std::string _grid_policy = "pyscf-nwchem-2.13";
         XCExchangeFunctional _exchange = XCExchangeFunctional::PBE;
         XCCorrelationFunctional _correlation = XCCorrelationFunctional::PBE;
         int _exchange_id = 0;    // 0 => resolve from _exchange through libxc
