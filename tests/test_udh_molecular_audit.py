@@ -126,7 +126,7 @@ class U10WiringTests(unittest.TestCase):
         self.assertNotIn("diis_alpha", driver)
         self.assertNotIn("diis_beta", driver)
         self.assertIn("std::max(error_alpha.norm(), error_beta.norm()) / static_cast<double>(nbasis)", driver)
-        shared = (ROOT/"src/base/types.h").read_text()
+        shared = (ROOT/"src/base/diis_coefficients.h").read_text()
         self.assertIn("G /= gram_scale", shared)
         self.assertIn("errors[i]->array() / error_scale", shared)
 

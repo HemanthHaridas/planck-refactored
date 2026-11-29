@@ -2,7 +2,7 @@
  "cases": [
   {
    "id": "h2_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_h2.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_h2.hfinp",
    "tags": [
     "smoke",
     "core"
@@ -286,7 +286,7 @@
   },
   {
    "id": "lih_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_lih.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_lih.hfinp",
    "tags": [
     "core"
    ],
@@ -317,7 +317,7 @@
   },
   {
    "id": "hf_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_hf.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_hf.hfinp",
    "tags": [
     "core"
    ],
@@ -348,7 +348,7 @@
   },
   {
    "id": "water_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_water.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_water.hfinp",
    "tags": [
     "smoke",
     "core"
@@ -1909,7 +1909,7 @@
   },
   {
    "id": "nh3_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_nh3.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_nh3.hfinp",
    "tags": [
     "core"
    ],
@@ -1940,7 +1940,7 @@
   },
   {
    "id": "ch4_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_ch4.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_ch4.hfinp",
    "tags": [
     "core"
    ],
@@ -2131,7 +2131,7 @@
   },
   {
    "id": "dihydrogen_rmp2_ccpvdz",
-   "input": "inputs/examples/hf/mp2_validation/dihydrogen.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/dihydrogen.hfinp",
    "tags": [
     "smoke",
     "core"
@@ -2168,7 +2168,7 @@
   },
   {
    "id": "he_rmp2_no_virtual_expected_failure",
-   "input": "inputs/examples/hf/mp2_validation/val_he.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_he.hfinp",
    "tags": [
     "smoke",
     "core"
@@ -9860,7 +9860,7 @@
     "ecp",
     "casscf"
    ],
-   "_pyscf_reference": "PySCF 2.13.0 CASSCF(2,2) (H-I sigma/sigma*), cart=False, basis and ECP from Planck's GBS (tests/pyscf/def2_ecp_post_hf_references.py 2 2): E -297.2376744586. Planck -297.2376744585 (1e-10).",
+   "_pyscf_reference": "PySCF 2.13.0 CASSCF(2,2) (H-I sigma/sigma*), cart=False, basis and ECP from Planck's GBS (tests/pyscf/def2_ecp_post_hf_references.py 2 2): E -297.2376744586. Planck -297.2376744586 at tol_mcscf_grad 1e-8 (the default 1e-5 stopped one macro early, 1.2e-9 off on CI Linux).",
    "expected_exit_code": 0,
    "contains": [
     "CASSCF Total Energy"

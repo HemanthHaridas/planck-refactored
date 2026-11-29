@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -127,33 +128,28 @@ std::expected<HartreeFock::Basis, std::string> HartreeFock::BasisFunctions::read
     // build the block-diagonal Cartesian→spherical transform C at the end so the driver
     // can map AO quantities into the (2L+1)-per-shell spherical basis.
 
-    // Try the path as given first; if that fails, retry with the filename
-    // component lowercased (supports both case-preserving names like
-    // "cc-pVDZ" and the all-lowercase convention used by built-in bases).
-    auto make_lowercase_path = [](const std::string &path) -> std::string
-    {
-        const auto sep = path.rfind('/');
-        if (sep == std::string::npos)
-        {
-            std::string lower = path;
-            std::transform(lower.begin(), lower.end(), lower.begin(),
-                           [](unsigned char c)
-                           { return std::tolower(c); });
-            return lower;
-        }
-        std::string name = path.substr(sep + 1);
-        std::transform(name.begin(), name.end(), name.begin(),
-                       [](unsigned char c)
-                       { return std::tolower(c); });
-        return path.substr(0, sep + 1) + name;
-    };
-
+    // Try the path as given first; if that fails, look in its directory for a
+    // file whose name matches case-insensitively ("cc-pvdz" finds "cc-pVDZ").
+    // A case-insensitive file system (macOS) does this itself; Linux does not.
     std::ifstream file(file_name);
     if (!file)
     {
-        const std::string lower_path = make_lowercase_path(file_name);
-        if (lower_path != file_name)
-            file.open(lower_path);
+        const std::filesystem::path wanted(file_name);
+        auto lower = [](std::string s)
+        {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c)
+                           { return std::tolower(c); });
+            return s;
+        };
+        const std::string key = lower(wanted.filename().string());
+        std::error_code ec;
+        const auto dir = wanted.has_parent_path() ? wanted.parent_path() : std::filesystem::path(".");
+        for (const auto &entry : std::filesystem::directory_iterator(dir, ec))
+            if (lower(entry.path().filename().string()) == key)
+            {
+                file.open(entry.path());
+                break;
+            }
     }
     if (!file)
     {

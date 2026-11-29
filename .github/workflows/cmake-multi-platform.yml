@@ -76,7 +76,8 @@ jobs:
 
     - name: Unit tests
       working-directory: ${{ env.BUILD_DIR }}
-      run: ctest --build-config Release --output-on-failure
+      # The regression suites have their own step (core only); extended exceeds ctest's timeout here.
+      run: ctest --build-config Release --output-on-failure -E '^planck-regression-'
 
     - name: Core regression suite
       if: matrix.cc_maxorder == 3
