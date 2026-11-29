@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from pyscf import gto
+from pyscf.gto.basis import parse_gaussian
 
 
 def parse_bool(value: str) -> bool:
@@ -56,35 +57,48 @@ def parse_input_file(path: Path) -> dict[str, Any]:
     return parsed
 
 
+BASIS_DIR = Path(__file__).resolve().parents[2] / "basis-sets"
+BOHR_ANGSTROM = 0.529177210903  # Planck's CODATA 2018 (src/base/tables.h)
+
+
+def planck_basis_file(name: str) -> Path:
+    # Planck matches basis file names case-insensitively.
+    for path in BASIS_DIR.iterdir():
+        if path.name.lower() == name.lower():
+            return path
+    raise FileNotFoundError(f"no basis file '{name}' in {BASIS_DIR}")
+
+
 def build_molecule(spec: dict[str, Any]) -> gto.Mole:
+    # Planck's own GBS and CODATA 2018 Bohr: PySCF's built-in basis sets and
+    # Bohr constant leave 1e-8-scale offsets that look like Planck defects.
     control = spec["control"]
     geom = spec["geom"]
     coords = spec["coords"]
-    basis_name = control["basis"].lower()
-    basis_aliases = {
-        "cc-pvdz-unc": "cc-pvdz",
-    }
+    gbs = str(planck_basis_file(control["basis"]))
 
     mol = gto.Mole()
     mol.atom = "\n".join(
         f"{symbol} {xyz[0]:.10f} {xyz[1]:.10f} {xyz[2]:.10f}"
         for symbol, xyz in coords["atoms"]
     )
-    mol.basis = basis_aliases.get(basis_name, control["basis"])
+    mol.basis = {symbol: parse_gaussian.load(gbs, symbol) for symbol, _ in coords["atoms"]}
     mol.charge = coords["charge"]
     mol.spin = coords["multiplicity"] - 1
     mol.cart = control.get("basis_type", "cartesian").lower() == "cartesian"
     mol.symmetry = parse_bool(geom.get("use_symm", ".false."))
-    mol.unit = "Bohr" if geom.get("coord_units", "angstrom").lower() == "bohr" else "Angstrom"
+    mol.unit = "Bohr" if geom.get("coord_units", "angstrom").lower() == "bohr" else BOHR_ANGSTROM
     mol.verbose = 0
     mol.build()
     return mol
 
 
 def grid_level(name: str) -> int:
+    # Planck's presets are PySCF levels 1/3/5/7 (RAD_GRIDS in src/dft/base/radial.h);
+    # with grid_policy pyscf-nwchem-2.13 the two grids are point-for-point equal.
     return {
-        "coarse": 0,
-        "normal": 1,
-        "fine": 3,
-        "ultrafine": 5,
-    }.get(name.lower(), 1)
+        "coarse": 1,
+        "normal": 3,
+        "fine": 5,
+        "ultrafine": 7,
+    }[name.lower()]
