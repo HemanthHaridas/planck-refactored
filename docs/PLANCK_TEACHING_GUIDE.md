@@ -8756,8 +8756,10 @@ H_{ij} = \frac{\partial^2 E}{\partial X_i \partial X_j}
 \]
 
 with step size \(h\) (default \(5 \times 10^{-3}\) Bohr, stored in
-`_hessian_step`). This requires \(2 \times 3N\) SCF+gradient calculations.
-The symmetry of the Hessian is enforced by averaging \((H_{ij} + H_{ji})/2\).
+`_hessian_step`). Done naively this needs \(2 \times 3N\) SCF+gradient
+calculations; the next subsections show how Planck needs fewer and runs them
+in parallel. The symmetry of the Hessian is enforced by averaging
+\((H_{ij} + H_{ji})/2\).
 
 Each displaced point needs exactly what one geometry-optimization step needs:
 rebuild the basis and the PCM cavity, run the SCF, run MP2 if requested, and
@@ -8771,12 +8773,93 @@ loops each "compute the energy and gradient here", a feature added to one is
 silently missing from the other.
 
 The one difference is the starting guess. The optimizer warm-starts each SCF
-from the previous step's density. The Hessian starts cold, so the \(+h\) and
-\(-h\) SCFs begin from the same guess. RMP2 and UMP2 frequencies match PySCF
-to every printed digit, in Cartesian and spherical bases. The reference takes
-central differences of PySCF's analytic MP2 gradient at the same \(h\). The
-cost is \(6N\) MP2 gradients, each with its own SCF and Z-vector solve, so MP2
-frequencies are for small molecules.
+from the previous step's density. The Hessian starts every displaced SCF from
+the converged **reference** density, restored before each call, and never from
+the previous displacement. Two reasons. The \(+h\) and \(-h\) SCFs must start
+from the same density, or the central difference picks up the difference in
+where they started. And under MPI (below) each rank sees a different sequence
+of displacements, so chaining would make the answer depend on the rank count.
+
+RMP2 and UMP2 frequencies match PySCF to every printed digit, in Cartesian and
+spherical bases. The reference takes central differences of PySCF's analytic
+MP2 gradient at the same \(h\).
+
+### Where the Cost Goes
+
+The warm start was expected to buy 2–4×. It bought 1.04× on an 18-atom C1
+cyclohexane/6-31G (186 → 179 s) and 1.14× on the small regression cases. Two
+measurements explain it. A 0.005 Bohr displacement leaves the starting density
+about \(10^{-3}\) off, so DIIS still needs about 14 iterations (down from 20) to
+reach \(10^{-10}\). And SCF iterations were only 14 % of the run; the analytic
+gradients were the rest. **Frequency cost is gradient cost**, so the only
+levers that matter remove gradients or run them side by side.
+
+### Symmetry-Unique Displacements
+
+A point-group operation \(R\) maps the molecule onto itself, carrying atom
+\(a\) to an image atom \(\sigma(a)\). Write \(\mathbf D_R\) for its \(3N \times
+3N\) Cartesian representation: it moves atom \(a\)'s block of three
+coordinates to atom \(\sigma(a)\) and rotates it by the \(3\times 3\) matrix
+\(\mathbf R\). The energy is invariant, so gradients transform like
+displacements,
+
+\[
+\mathbf g(\mathbf D_R \mathbf x) = \mathbf D_R\, \mathbf g(\mathbf x),
+\qquad\text{hence}\qquad
+\mathbf H = \mathbf D_R \mathbf H \mathbf D_R^{T}.
+\]
+
+Write \(\mathbf H_{:,a}\) for the three columns of atom \(a\). Displacing atom
+\(a\) along \(\boldsymbol\delta\) changes the gradient by \(\mathbf
+H_{:,a}\boldsymbol\delta\); its image is a displacement \(\mathbf R
+\boldsymbol\delta\) of atom \(b = \sigma(a)\), which changes the gradient by
+\(\mathbf D_R \mathbf H_{:,a}\boldsymbol\delta\). So the image atom's columns
+need no displacement of their own:
+
+\[
+\mathbf H_{:,b} = \mathbf D_R\, \mathbf H_{:,a}\, \mathbf R^{T}.
+\]
+
+`compute_hessian` therefore displaces one atom per symmetry orbit and fills
+the rest after the loop. `Symmetry::cartesian_symmetry_operations`
+(`src/symmetry/vibrational_symmetry.cpp`) builds \(\mathbf D_R\) for every
+operation of the **full** group from libmsym, on `_standard`, the frame the
+Hessian displaces (mode labels use only an Abelian subgroup; the Hessian needs
+the full group, because CH\(_4\)'s four hydrogens are related only by \(C_3\)
+and \(S_4\)). It returns nothing when symmetry is off, the group is C\(_1\) or
+linear, or an operation fails to map the geometry, and then every atom is
+displaced. CH\(_4\) (T\(_d\)) needs 12 gradients instead of 30, NH\(_3\)
+(C\(_{3v}\)) 12 instead of 24, water 12 instead of 18; a C\(_1\) molecule
+gains nothing. CH\(_4\)'s frequencies equal the `use_symm .false.` run, which
+displaces every atom, to every printed digit.
+
+A further saving is left on the table: within a unique atom, the directions
+its own site symmetry relates are still all displaced (the oxygen of water
+sits on the \(C_2\) axis). The code marks it with a `ponytail:` comment.
+
+### Displacements Across MPI Ranks
+
+The displaced gradients share nothing, so they are split round-robin across
+MPI ranks. The interesting part is that each gradient is *itself*
+MPI-distributed: the direct Fock build, the DFT grid and the conventional ERI
+build all stripe their work over ranks. Inside `Mpi::ScopedLocal` the compute
+layer's communicator `Mpi::comm()` (`src/base/mpi_env.h`) is
+`MPI_COMM_SELF`, so those stripes see one rank and each rank runs whole
+gradients with the serial code path. One world allreduce of the \(9N^2\)
+Hessian then assembles the columns, and the symmetry images are filled
+after it. Every kernel reaches MPI only through `mpi_env.h`, which is what
+makes this switch one line.
+
+One rule follows from how MPI fails. A displacement that errors must not
+return before that allreduce, or the other ranks wait in it forever (a missing
+collective shows up as a hang, not an error). The failure is carried to the
+reduce as a flag instead. The result is bitwise equal to the serial run at 2,
+3 and 4 ranks; dropping the allreduce makes the gate fail, which was checked by
+deleting it.
+
+An analytic Hessian is the next step if one node's cost still matters; see
+`docs/ANALYTIC_HESSIAN_SCOPE.md`. It pays only if all \(3N\) coupled-perturbed
+right-hand sides share one pass over the integrals.
 
 ### Mass-Weighting and Eckart Projection
 
@@ -8820,7 +8903,8 @@ E_{ZPE} = \frac{1}{2}\sum_{k=1}^{3N-6} h\nu_k
 \]
 
 Vibrational symmetry labels are assigned in `src/symmetry/vibrational_symmetry.cpp`
-by projecting each normal mode onto the SAO blocks and determining its irrep.
+by applying each operation's \(\mathbf D_R\) to a normal mode and matching the
+resulting characters against the irreps of the largest Abelian subgroup.
 
 ---
 
@@ -10567,6 +10651,92 @@ Q_xy = 1.5 * raw_xy;          // off-diagonal scaled by 3/2
 
 Both the dipole and quadrupole moments use the nuclear frame origin \(\mathbf{o} = \mathbf{0}\) (atomic units) as passed by `log_multipole_report` in `src/hf_driver.cpp:63`.
 
+### A Uniform Electric Field
+
+**Theory**
+
+A uniform field \(\mathbf F\) couples to every charge as \(-q\,\mathbf F\cdot\mathbf r\). Electrons carry \(q = -1\) and nuclei \(q = Z_A\), so the Hamiltonian gains
+
+\[
+\hat H(\mathbf F) = \hat H(0) + \sum_i \mathbf F\cdot\mathbf r_i - \sum_A Z_A\, \mathbf F\cdot\mathbf R_A = \hat H(0) - \hat{\boldsymbol\mu}\cdot\mathbf F .
+\]
+
+The energy then expands as
+
+\[
+E(\mathbf F) = E(0) - \boldsymbol\mu\cdot\mathbf F - \tfrac12\, \mathbf F\cdot\boldsymbol\alpha\cdot\mathbf F - \dots,
+\qquad
+\mu_k = -\frac{\partial E}{\partial F_k},\quad
+\alpha_{kl} = -\frac{\partial^2 E}{\partial F_k\,\partial F_l} = \frac{\partial \mu_k}{\partial F_l}.
+\]
+
+The first is the dipole of the previous subsection (Hellmann–Feynman: the SCF is variational, so \(\partial E/\partial F_k\) needs no orbital response). The second, the static dipole **polarizability**, does need it; it is the next subsection.
+
+**Code path**
+
+`electric_field Fx Fy Fz` in `%begin_geom` (a.u., input frame) is stored on `Molecule::_electric_field`. The electronic term is the one-electron operator \(\sum_k F_k \langle\mu|r_k|\nu\rangle\), the dipole integrals above; it is added in `_compute_potential` (`src/integrals/base.h`), the one call every H_core build makes (both drivers, the geometry rebuild, counterpoise). The nuclear term \(-\mathbf F\cdot\sum_A Z_A\mathbf R_A\) is a constant added to the nuclear energy in `_compute_nuclear_repulsion`. Two details matter:
+
+- **The origin.** For an ion the dipole depends on the origin, so the field term must use the same one as the printed dipole, the coordinate origin. Otherwise \(-\partial E/\partial F\) and the printed dipole disagree by charge × offset.
+- **The guess.** SAD atoms are built from a fresh `Molecule`, so the atomic guess never sees the field. Only the molecular SCF does.
+
+A field breaks the point group and is given in the input frame, so it turns symmetry off. That decision lives in one place, `Molecule::symmetry_blocker()`, which both drivers call (ghost atoms are the other reason; each driver used to carry its own copy of that check). Gradients in a field, `guess full` (which would reuse a checkpoint's H_core built for some other field) and counterpoise are refused by name.
+
+**How it is checked**
+
+`tests/finite_field_dipole_compare.py` runs the input at \(\pm h\) along each axis and compares \(-[E(+h\,\hat e_k) - E(-h\,\hat e_k)]/2h\) with the analytic dipole. At \(h = 10^{-4}\) they agree to \(\le 2.5\times10^{-8}\) a.u. for RHF (spherical), UHF, RKS and UKS. The charged water cation is in the set on purpose: it is the case that would expose a wrong origin. The check is internal, so it cannot see a sign error made consistently in both the field term and the dipole. PySCF closes that hole: the field shifts the UHF water-cation energy by the same amount in both codes, to \(10^{-11}\) Eh.
+
+### Static Polarizability: Coupled-Perturbed HF and KS
+
+**Theory**
+
+Differentiate the SCF in the field. The occupied orbitals mix with the virtuals, \(\mathbf C_o(\mathbf F) = \mathbf C_o + \mathbf C_v \mathbf U + \dots\), and the first-order density for a field along \(l\) is
+
+\[
+\mathbf P^{(l)} = \mathbf C_v \mathbf U^{l} \mathbf C_o^{T} + \mathbf C_o \mathbf U^{l\,T} \mathbf C_v^{T} \quad\text{(per spin)}.
+\]
+
+Stationarity of the perturbed SCF (the occupied–virtual Fock block stays zero) gives the coupled-perturbed equations
+
+\[
+(\epsilon_a - \epsilon_i)\, U^{l}_{ai} + \big[\mathbf G(\mathbf P^{(l)})\big]_{ai} = -(D_l)_{ai},
+\qquad\text{i.e.}\qquad
+\mathbf A\,\mathbf U^{l} = -(\mathbf D_l)_{vo},
+\]
+
+where \(\mathbf D_l\) are the dipole integrals in the MO basis and \(\mathbf G\) is the two-electron response: \(\mathbf J - \tfrac12\mathbf K\) for RHF, \(\mathbf J - \mathbf K^{\sigma}\) per spin for UHF, and for Kohn–Sham the Coulomb term, the scaled exact exchange and the XC kernel \(f_{xc}\) contracted with the trial density. \(\mathbf A\) is the orbital Hessian \(\mathbf A + \mathbf B\) of the stability analysis (Section 6) and SOSCF, applied matrix-free: one Fock build per action. Since \(\mu_k = -\mathrm{tr}(\mathbf P\mathbf D_k) + \dots\),
+
+\[
+\alpha_{kl} = -\mathrm{tr}\big(\mathbf D_k \mathbf P^{(l)}\big) = -2\sum_{\sigma}\sum_{ai} (D^{\sigma}_k)_{ai}\, U^{l,\sigma}_{ai}.
+\]
+
+A closed shell is the special case of equal spins: the field is a singlet perturbation, so \(\mathbf U^{\alpha} = \mathbf U^{\beta}\) and the prefactor becomes \(-4\). Three solves (one per field direction) give the whole tensor.
+
+**Code path**
+
+`polarizability .true.` in `%begin_control`, in either binary. One function assembles \(\boldsymbol\alpha\), `Properties::polarizability_from_response` (`src/populations/polarizability.cpp`). It forms the dipole integrals in the working basis, projects them per spin, and calls a **response solver** it is handed for each field direction. The two methods differ only in that solver:
+
+- **HF** (`compute_scf_polarizability`): `solve_rhf_cphf` / `solve_uhf_cphf`, GMRES on the SCF's own `OrbitalHessian`, the same operator as the MP2 Z-vector. Under RI-JK it is the fitted operator.
+- **KS** (`compute_ks_polarizability`, `src/dft/driver.cpp`): GMRES on the spin-conserving KS \(\mathbf A + \mathbf B\) with the analytic \(f_{xc}\) kernel (LDA, GGA, global and range-separated hybrids). RKS solves the stacked \(\alpha/\beta\) system with equal right-hand sides. The operator comes from `build_spin_conserving_ks_hessian`, which the RKS and UKS stability analyses use too.
+
+The lesson is the same one as the frequency loop's: the stability analyses and the polarizability all need "the KS orbital Hessian at the converged reference", and when the stability code had two hand-built copies of it, the polarizability would have needed a third. Instead there is one builder, which for RKS also owns the polarized libxc handles the operator points to (behind `unique_ptr`, so moving the result does not leave dangling pointers).
+
+The report prints the tensor, the isotropic mean \(\bar\alpha = \tfrac13\mathrm{tr}\,\boldsymbol\alpha\) and the anisotropy
+
+\[
+\Delta\alpha = \sqrt{\tfrac12\big[(\alpha_{xx}-\alpha_{yy})^2 + (\alpha_{yy}-\alpha_{zz})^2 + (\alpha_{zz}-\alpha_{xx})^2 + 6(\alpha_{xy}^2+\alpha_{yz}^2+\alpha_{xz}^2)\big]},
+\]
+
+and writes `polarizability_au` to the results JSON. ROHF, PCM, double hybrids (their polarizability needs the PT2 response) and non-single-point runs are refused.
+
+**How it is checked**
+
+Two independent references, and why each is there:
+
+- **Finite field, against the analytic dipole.** \(\alpha_{kl} \approx [\mu_k(+h\,\hat e_l) - \mu_k(-h\,\hat e_l)]/2h\). Differencing the analytic dipole is a *first* difference, about 100× more accurate at the same step than a second difference of the energy. At \(h = 10^{-3}\) every component agrees to \(\le 5.5\times10^{-5}\) a.u. Is that residual truncation or a kernel bug? Halve the step: truncation falls as \(h^2\), a bug does not. For B3LYP it falls \(4.42\times10^{-5} \to 1.10\times10^{-5}\), exactly 4×.
+- **`pyscf-properties`.** Every element agrees to all 8 printed decimals for HF, LDA, B3LYP, PBE and CAM-B3LYP, Cartesian and spherical (6-31G\*; plain 6-31G has no \(d\) shells, so its spherical and Cartesian sets coincide and would test nothing). For KS this holds only on the same grid, the unpruned \(150\times590\) grid of the reference. On Planck's default `fine` grid the two codes differ by \(4\times10^{-6}\)–\(6\times10^{-5}\) a.u., all of it grid. A KS property compared across codes is a comparison of grids first.
+
+The polarizability is the first half of Raman intensities, which need \(\partial\boldsymbol\alpha/\partial Q\) along each normal mode; `docs/RAMAN_SCOPE.md` carries the plan to compute \(\boldsymbol\alpha\) at every displaced geometry of the frequency loop above.
+
 ### RMP2 Natural Orbitals
 
 **Theory**
@@ -10953,6 +11123,8 @@ driver.cpp
 | L-BFGS optimizer | `src/opt/geomopt.cpp` | `run_geomopt` |
 | Internal coordinates | `src/opt/intcoords.cpp` | Wilson B matrix |
 | Semi-numerical Hessian | `src/freq/hessian.cpp` | `compute_hessian` |
+| Full-group Cartesian operations \(\mathbf D_R\) | `src/symmetry/vibrational_symmetry.cpp` | `cartesian_symmetry_operations` |
+| Rank-local compute layer (Hessian displacements over MPI) | `src/base/mpi_env.h` | `Mpi::comm`, `Mpi::ScopedLocal` |
 | Vibrational analysis | `src/freq/hessian.cpp` | `vibrational_analysis` |
 | Vibrational symmetry | `src/symmetry/vibrational_symmetry.cpp` | mode irrep assignment |
 | Checkpoint I/O | `src/io/checkpoint.cpp` | `HartreeFock::Checkpoint::save`, `HartreeFock::Checkpoint::load` |
@@ -10982,6 +11154,9 @@ driver.cpp
 | Mayer bond orders | `src/populations/bond-order.cpp` | `mayer_bond_order_analysis` |
 | Dipole / quadrupole AO integrals | `src/populations/multipole.cpp` | `os_1d_moments`, `_compute_multipole_matrices` |
 | Multipole moments (traceless) | `src/populations/multipole.cpp` | `_compute_multipole_moments` |
+| Uniform electric field in H_core / nuclear energy | `src/integrals/base.h`, `src/base/types.h` | `_compute_potential`, `_compute_nuclear_repulsion`, `Molecule::symmetry_blocker` |
+| Static polarizability (assembly, CPHF) | `src/populations/polarizability.cpp` | `polarizability_from_response`, `compute_scf_polarizability` |
+| Static polarizability (CPKS), KS orbital Hessian | `src/dft/driver.cpp` | `compute_ks_polarizability`, `build_spin_conserving_ks_hessian` |
 | RMP2 natural orbitals | `src/post_hf/mp2.cpp` | `rmp2_make_natural_orbitals` |
 | AO symmetry representation | `src/symmetry/mo_symmetry.cpp` | `build_ao_transform`, `sop_to_matrix`, `angular_coeff` |
 | MO irrep labels | `src/symmetry/mo_symmetry.cpp` | `assign_mo_symmetry` |
@@ -11040,7 +11215,10 @@ driver.cpp
 | FCIQMC (`correlation fciqmc`) | Complete (shift and projected estimators with blocked error bars, initiator option, fixed-seed reproducibility; reproduces exact FCI on N2/STO-3G, gated by `n2_fciqmc_sto3g`) |
 | CASSCF / RASSCF | Complete |
 | Geometry optimization (RHF/UHF/ROHF/RMP2/UMP2) | Complete |
-| Semi-numerical Hessian | Complete |
+| Semi-numerical Hessian | Complete. Every displaced SCF starts from the reference density; only symmetry-unique atoms are displaced (image columns from \(\mathbf H_{:,b} = \mathbf D_R \mathbf H_{:,a}\mathbf R^T\), full point group); under `planck-mpi` the displacements are split across ranks, bitwise equal to serial (Section 21) |
+| Finite electric field (`electric_field`) | Complete for single-point energies in both binaries; symmetry off; \(-\partial E/\partial F\) gated against the analytic dipole for RHF/UHF/RKS/UKS. No field gradients; post-HF energies in a field read the same H_core but are not gated |
+| Static dipole polarizability (`polarizability`) | Complete for RHF/UHF (CPHF) and RKS/UKS (CPKS: LDA, GGA, global and range-separated hybrids), Cartesian and spherical; equal to `pyscf-properties` to every printed digit (KS on the same grid). ROHF, PCM and double hybrids refused (Section 25) |
+| IR intensities and Raman activities | Not implemented; planned on the frequency loop (`docs/RAMAN_SCOPE.md`) |
 | Harmonic vibrational analysis | Complete |
 | Checkpoint save/restart | Complete |
 | CC amplitude checkpoint (`.ccamp` sidecar) | Complete for generated RCC (`cc3`-`cc6`), generated UCC, and hand-written RCCSD (projected to the spatial layout); a later run warm-starts from it, including across ranks |
