@@ -62,9 +62,13 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
 7. **Cheaper frequencies.** Semi-numerical frequencies work; cost is gradient
    cost (warm-starting the displaced SCFs gave 1.04×). Symmetry-unique
    atoms and displacements across MPI ranks landed 2026-11-29 (CH4 30 → 12
-   gradients; MPI bitwise equal to serial). Next: measure the MPI speedup on
-   a cluster, then an analytic RHF Hessian if still needed.
-   `docs/ANALYTIC_HESSIAN_SCOPE.md`.
+   gradients; MPI bitwise equal to serial; `docs/FREQUENCY_COST.md`). Next:
+   measure the MPI speedup on a cluster. The analytic RHF Hessian is scoped
+   (`docs/ANALYTIC_HESSIAN_SCOPE.md`): 1e and ERI second derivatives,
+   derivative Fock matrices, 3N CPHF, then the deciding step, a
+   multi-density Fock build so all right-hand sides share one integral pass
+   per CPHF iteration; without it the analytic route is ~2×, no better than
+   MPI across displacements.
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
    PT2, RI-DH (O9). `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /
@@ -108,6 +112,16 @@ checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
   the keyword.
 
 ## 2. Capability gaps
+
+### Spectroscopy
+
+- **IR intensities and Raman spectra** (`docs/RAMAN_SCOPE.md`). Neither a
+  polarizability nor dipole derivatives exist. Plan: a finite-field term
+  (oracle), static α by CPHF/CPKS on the existing A + B operators, then the
+  dipole and α carried through the Hessian displacement loop (symmetry fill
+  and MPI stripe generalized to a property vector). IR first: it needs no
+  response. Open decision: install `pyscf-properties` as a reference, or
+  use PySCF finite-field values alone.
 
 ### DFT
 

@@ -1,99 +1,133 @@
-# How should Planck make frequencies cheaper on large systems?
+# What does an analytic RHF Hessian need in Planck, and when does it beat the semi-numerical one?
 
-Scope, opened 2026-11-10. Nothing here is built. It expires when the work
-lands; rewrite it then as the answer. Status lives in
-`vault/Status/Open Work.md` (priority 8).
+Scope, opened 2026-11-29. Nothing here is built. It expires when the work
+lands; rewrite it then as the answer. Status lives in `vault/Status/`. It
+builds on `docs/FREQUENCY_COST.md`, which made the semi-numerical Hessian as
+cheap as it gets without second derivatives.
 
-## The state
+## Why, and the bar it has to clear
 
-Frequencies are semi-numerical: central differences of analytic gradients,
-6N gradient evaluations (`src/freq/hessian.cpp`; the DFT driver does the
-same). Each displaced point rebuilds the basis and resets the SCF state,
-serially, one displacement after another. Since 2026-11-12 the HF SCF at
-each displacement starts from the reference density (lever 1, below);
-`planck-dft` starts from the previous displacement's density.
+The semi-numerical Hessian costs 6U gradients (U symmetry-unique atoms),
+each a warm-started SCF of about 14 Fock builds plus one gradient pass:
+about **84U Fock builds + 6U gradient passes**, split across MPI ranks. An
+analytic RHF Hessian replaces that with:
 
-The question is "frequencies are too slow on large systems", and an analytic
-Hessian is one answer, not the only one. Do the cheap ones first; they also
-speed up the analytic path's CPHF later.
+- one pass of second-derivative integrals contracted with P⊗P,
+- one pass of first-derivative integrals scattered into 3N derivative Fock
+  matrices, and
+- 3U coupled-perturbed HF solves, each about 10–15 orbital-Hessian actions.
 
-## Cheap levers, in order
+Done naively, one Fock build per action and per coordinate, the CPHF part
+is 30–45U Fock builds. Add the integral passes and that is at best a 2×
+win, which MPI across displacements already matches on a few nodes. **The
+analytic route pays only if all 3U right-hand sides share one pass over the
+integrals per CPHF iteration (a multi-density Fock build).** Then an
+iteration costs about one Fock build, the whole Hessian costs roughly
+15 Fock builds + a few gradient passes regardless of N, and the gap grows
+linearly with system size. The scope is ordered around that.
 
-1. **Warm start each displaced SCF. Done for HF, 2026-11-12; measured
-   1.04×.** `compute_hessian` restores the reference α/β density before
-   every displacement and calls `run_scf_gradient(c, true)`. Never chain
-   from the previous displacement: +h and −h must start from the same
-   density. The 2–4× expected here was wrong on both counts:
-   - **Iterations:** 19–20 → 14 per displaced SCF (C1 cyclohexane/6-31G,
-     18 atoms), not "a few". A 0.005 Bohr displacement leaves the start
-     density ~1e-3 off, and DIIS still needs ~10 iterations to reach 1e-10.
-   - **Share:** SCF iterations are 26 of 186 s there (14 %); the gradients
-     are the rest. Wall time 186.2 → 179.3 s (1.04×). On the 12 small HF
-     frequency regression cases, 12.8 → 11.2 s (1.14×).
+It also removes the step-size noise floor: grid-orientation and SCF
+convergence noise in finite differences of gradients (`docs/DFT_DEFAULT_GRID_SCOPE.md`
+S4 measured it for DFT).
 
-   Frequencies are unchanged to every printed digit on all 12 cases and to
-   1e-8 cm⁻¹ on cyclohexane. **So HF frequency cost is gradient cost;** only
-   levers that remove or spread gradients (2, 3, an analytic Hessian) can
-   move it.
-2. **Symmetry-unique displacements. Done 2026-11-29, atoms only.**
-   `compute_hessian` displaces one atom per symmetry orbit and fills each
-   image atom b = R(a) from H = D_R H D_Rᵀ: `H[:, b] = D_R H[:, a] Rᵀ`.
-   `Symmetry::cartesian_symmetry_operations` builds D_R for every operation
-   of the full group (libmsym, on `_standard`); it returns nothing when
-   symmetry is off, C1 or linear, which leaves the full loop. Both binaries
-   go through it. Gradients: CH4/Td 30 → 12, NH3/C3v 24 → 12, water 18 → 12;
-   unchanged on Cs/C1. CH4 frequencies equal the `use_symm .false.` run to
-   every printed digit (gate `ch4_td_freq_symmetry_sto3g`); all 20
-   frequency regression cases pass unchanged. Not done: dropping directions
-   within a unique atom by its site stabilizer (the O of water needs only
-   its z and the in-plane direction's partner); add it if a profile shows
-   it.
-3. **Displacements in parallel across MPI ranks. Done 2026-11-29.**
-   `compute_hessian` stripes the symmetry-unique displacements round-robin
-   over ranks (`Mpi::Stripe`). Inside `Mpi::ScopedLocal` the compute layer's
-   communicator (`Mpi::comm()`) is `MPI_COMM_SELF`, so each rank runs whole
-   displaced gradients with the serial code path; one world allreduce
-   assembles the columns, then the symmetry images are filled. A failed
-   displacement is carried to that reduce as a flag, never returned early
-   (that would hang the other ranks). Every displacement now starts from the
-   reference density in both binaries (`planck-dft` used to chain from the
-   previous displacement), so the result does not depend on which rank ran
-   which displacement: frequencies and ZPE equal serial to every printed
-   digit (`water_rhf_freq_mpi_smoke` at 2/3 ranks, `h2_dft_freq_mpi_smoke` at
-   2/4). Dropping the allreduce fails the gate (checked by mutation). Not
-   across OpenMP threads; each gradient is already threaded. Ranks beyond
-   the displacement count sit idle: rank groups (displacements across groups,
-   the existing gradient stripe within) wait for a profile that wants both.
+## The formula, and the reference implementation to follow
 
-Lever 1 was measured as asked (above). The repo has no 20–40-atom input, so
-the C1 fixture is cyclohexane with a fixed 0.05 Å distortion.
+RHF (Pople, Krishnan, Schlegel, Binkley 1979; PySCF `hessian/rhf.py`):
 
-## The analytic RHF Hessian, if still needed
+The Hessian is two parts:
 
-What it needs, none of which exists:
+- **Explicit** (orbitals held fixed): Σ P h^{xy} + ½ Σ P P (μν||λσ)^{xy}
+  − Σ W S^{xy} + V_nn^{xy}. This is the gradient differentiated once more
+  with P and W frozen.
+- **Response**: the orbital response U^x to each coordinate x, from the
+  CPHF equations A U^x = −(F^x − ε S^x)_vo. Its occupied–occupied block is
+  fixed by orthonormality, U^x_ij = −½ S^x_ij. The response contracted with
+  the derivative Fock F^y and S^y gives the second part.
 
-- **Second-derivative integrals**: overlap, kinetic, nuclear attraction
-  (including the operator-centre terms) and ERI second derivatives. The OS
-  derivative machinery (`_compute_eri_deriv_elem`) is first order only. This
-  is the bulk of the work, and the ERI part is the expensive part.
-- **3N CPHF solves** for the orbital response to each nuclear coordinate.
-  `solve_rhf_cphf` and the matrix-free `OrbitalHessian` exist; the
-  RHS (S^x, F^x in the MO basis) does not.
-- Assembly: Hellmann-Feynman second derivatives + response + overlap terms.
+Take the exact assembly, signs and occupied–occupied terms term by term from
+PySCF's `partial_hess_elec`, `make_h1`, `solve_mo1` and `hess_elec`. PySCF
+2.15.0 is in `tests/pyscf/.venv` with `hessian.RHF`.
 
-Gate: PySCF `hessian.RHF` on water and C1 H2O2, every Hessian element, and
-the frequencies of every RHF frequency regression case.
+## What exists, and what does not
 
-UHF, DFT (adds the XC second derivative and grid response) and PCM each
-follow as their own step. The DFT case is the one users would want and the
-largest.
+| Piece | Exists | Missing |
+|---|---|---|
+| 1e first derivatives | `_compute_1e_deriv_A` (S, T), `_compute_nuclear_deriv_{A,C}` (V) per shell pair, contracted into the gradient | as 3N AO matrices S^x, h^x |
+| 1e second derivatives | — | S^{xy}, T^{xy}, V^{xy} contracted with P and W |
+| ERI first derivatives | `_compute_eri_deriv_elem` (OS, HGP via `compute_eri_deriv_dispatch`), contracted with P⊗P in the gradient | scattered into 3N derivative Fock matrices G^x[P] |
+| ERI second derivatives | the AM-shift construction (`wceri_A/B/C` weighting a generic `_os_eri_primitive` at shifted angular momentum) | the doubly shifted, doubly weighted version |
+| CPHF | `solve_rhf_cphf` (GMRES, one RHS), matrix-free `OrbitalHessian` (one Fock build per action) | 3N right-hand sides; a multi-density Fock build |
+| Symmetry and MPI over coordinates | `cartesian_symmetry_operations`, the D_R column fill, `Mpi::Stripe` / `ScopedLocal` in `compute_hessian` | reuse for the response columns |
+| Oracle | the semi-numerical Hessian, bitwise-stable across ranks | — |
 
-## Recommendation
+Second derivatives of the nuclear-attraction operator centre follow from
+translational invariance per nucleus (∂_C = −(∂_A + ∂_B) on the
+one-nucleus integral), so every V^{xy} term comes from A/B shifts. No
+C-centre second-derivative kernel is needed.
 
-All three cheap levers are done. Lever 1 buys little (1.04–1.14×) because
-gradients dominate; lever 2 cuts gradients by the orbit size on symmetric
-molecules; lever 3 spreads the remaining 6·(unique atoms) gradients over
-ranks, which should approach linear up to that count since the
-displacements share nothing. The cluster speedup is not yet measured (a
-laptop cannot measure MPI scaling, `docs/HPC_MPI.md`). The analytic RHF
-Hessian is next only if single-node cost still matters.
+## Steps
+
+Each step has its own oracle before anything is assembled. Cartesian RHF,
+no ECP, no PCM, no RI until step 8.
+
+1. **1e derivative matrices.** S^x and h^x as 3N AO matrices, plus the 1e
+   explicit Hessian Σ P h^{xy} − Σ W S^{xy}. Oracle: central differences of
+   the 1e matrices and of the 1e gradient terms at fixed P and W
+   (`planck-hessian-1e`, C1 H2O2 so no component is zero by symmetry).
+2. **ERI second derivatives contracted with P⊗P** (Coulomb and exchange
+   patterns), OS first, by the same AM-shift construction as the gradient.
+   Correctness first; the gradient's own history
+   (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`) is the template for the later
+   block kernel. Oracle: FD of the gradient's 2e term at fixed AO density.
+3. **Derivative Fock matrices** G^x[P] in one pass over derivative quartets
+   (3N·nb² memory). Oracle: FD of `two_electron_fock(P)` at fixed P with
+   the basis moved.
+4. **3N CPHF solves.** The right-hand side (F^x − ε S^x)_ai with the
+   occupied–occupied S^x terms. First as 3N calls of `solve_rhf_cphf`.
+   Oracle: the assembled Hessian (step 5); there is no cheaper one for U^x.
+5. **Assembly and driver.** `hessian analytic` in `%begin_geom` (default
+   stays semi-numerical until step 7 measures a win). It returns into the
+   same `HessianResult` / `vibrational_analysis`. Gates: PySCF
+   `hessian.RHF` on water and C1 H2O2, every Hessian element to ~1e-7
+   Ha/Bohr²; Planck's semi-numerical Hessian on every RHF frequency case to
+   ~1e-5 (its step-size error).
+6. **Reuse the cheap levers.** Response columns only for symmetry-unique
+   atoms (the explicit part is cheap and computed whole; image columns
+   come from D_R exactly as now). CPHF solves striped over ranks with
+   `Mpi::Stripe` + `ScopedLocal`, as the displacements are today. Gate:
+   symmetry on vs off, MPI vs serial, bitwise.
+7. **Multi-density Fock build**, the step that decides the scope. A fused
+   quartet loop that contracts k densities per integral (J and K), used by
+   a block CPHF (all 3U right-hand sides per iteration). Gate: equals k
+   single-density builds to roundoff. Then measure analytic against
+   semi-numerical on C1 cyclohexane/6-31G (the `FREQUENCY_COST.md`
+   fixture) and on a 30–40-atom molecule. Flip the default only if it wins
+   single-node and at equal ranks. The same build would serve the
+   TDDFT/stability matrix-free operators.
+8. **Spherical, ECP and RI.** Spherical by the existing lift
+   (`to_cartesian` at the integral skin, as the gradients do); ECP through
+   libecpint's second derivatives (`ECPIntegrator::compute_hessian`
+   contracts with a density; the U^x matrices need its derivative
+   integrals). RI-JK needs 3c/2c second derivatives. Each is refused by
+   name until it lands.
+
+## Ruled out or deferred, with reasons
+
+- **Analytic Hessians for MP2 and CC.** They need second-order response
+  (Z-vector on top of U^x). The semi-numerical route stays their path.
+- **A naive 3N-sequential CPHF as the end state.** At about 2× it does not
+  beat MPI across displacements; step 7 is not optional.
+- **Storing ERI second derivatives.** They are contracted on the fly; the
+  9N² result is the only output.
+- **Starting from DFT**, although it is what users run. It adds the XC
+  second derivatives, f_xc in the response (the KS stability analytic f_xc
+  product exists, `docs/KS_STABILITY.md`) and grid-weight derivatives. Do
+  it after RHF proves the multi-density path.
+
+## Not in this scope
+
+- UHF (the UHF `OrbitalHessian` exists; it is the next scope after RHF),
+  RKS/UKS, PCM, ROHF.
+- IR and Raman intensities: semi-numerical on the displacement loop first
+  (`docs/RAMAN_SCOPE.md`); analytic dipole and polarizability derivatives
+  come almost free once U^x exists, as a follow-up.

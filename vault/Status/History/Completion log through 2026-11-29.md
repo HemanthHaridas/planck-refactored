@@ -855,7 +855,7 @@ historical design context, but they are no longer the source of truth for
     exact integrals silently (`water_rks_pbe_rijk_rejected`).
 
 - **HF frequency SCFs warm-start from the reference density (2026-11-12,
-  `docs/ANALYTIC_HESSIAN_SCOPE.md` lever 1).** 19–20 → 14 iterations per
+  `docs/FREQUENCY_COST.md` lever 1).** 19–20 → 14 iterations per
   displaced SCF, but only 1.04× on C1 cyclohexane/6-31G (SCF is 14 % of the
   run) and 1.14× on the 12 HF frequency cases; frequencies unchanged. HF
   frequency cost is gradient cost.
