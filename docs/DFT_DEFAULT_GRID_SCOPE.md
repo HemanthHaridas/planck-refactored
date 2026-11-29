@@ -32,8 +32,9 @@ with system size (benzene → naphthalene doubles it).
 
 - **Default: `pyscf-nwchem-2.13@fine` is the only candidate.** It passes
   the default tier on every fixture with ≥ 9× margin. Nothing at `normal`
-  level passes: the two cheapest settings fail naphthalene. Open: frequency
-  noise (S4) and cost at size (S5).
+  level passes: the two cheapest settings fail naphthalene. Its frequencies
+  move ≤ 0.28 cm⁻¹ with orientation (S4, pass mark 1). Open: cost at size
+  (S5).
 - **Tight preset: `pyscf-nwchem-2.13@ultrafine`.** It meets 1.5e-6 on
   benzene (4.9e-7) and naphthalene (8.2e-7) with fewer points than V4,
   which misses naphthalene (3.0e-6). Its noise does not grow from
@@ -216,18 +217,27 @@ question; it is tracked in the vault's performance list.
 
 ## Open work, in order
 
-**S4, frequency noise.** H2O2 B3LYP/6-31G\* frequencies at four
-orientations, compared directly (no rotating back). Pass mark ≤ 1 cm⁻¹.
-- **An optimized fixture first.** At the unoptimized audit geometry, legacy
-  `normal` frequencies move by up to 37.7 cm⁻¹ with orientation: residual
-  forces leak into the projected Hessian. Optimize H2O2 with V4 and
-  `geomopt_grad_tol 1.5e-5`, add it to `CASES` as `h2o2_b3lyp_opt`, and use
-  that one geometry for every setting.
-- **Control:** V4 must be ≤ ~0.1 cm⁻¹; otherwise the remaining noise is the
-  fixture or the FD step.
-- **Then** `pyscf-nwchem@fine` and `legacy@normal`. Report the torsion
-  (~350 cm⁻¹) separately: its curvature is small, so gradient noise is the
-  largest fraction of it.
+**S4, frequency noise: done 2026-11-29.** `pyscf-nwchem-2.13@fine` passes
+(≤ 1 cm⁻¹), `legacy@normal` fails on every mode. Fixture `h2o2_b3lyp_opt`:
+H2O2 B3LYP/6-31G\* optimized with V4 at 135 shells and `geomopt_grad_tol
+1.5e-5` (16 steps, final max|g| 1.35e-5, E −151.5332138122). Frequencies at
+the input orientation and three rotations, compared directly; max |Δν| per
+mode in cm⁻¹ (printed to 0.01). Raw rows: `s4_h2o2_opt.{json,log}`.
+
+| Setting | torsion 349 | 958 | 1331 | 1470 | 3706 | 3709 | points | wall/run |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `g4-3-v4` (control) | 0.20 | 0.02 | 0.05 | 0.04 | 0.02 | 0.03 | 322 k | 18.7 s |
+| `pyscf-nwchem-2.13@fine` | 0.28 | 0.02 | 0.03 | 0.02 | 0.02 | 0.03 | 133 k | 8.0 s |
+| `legacy@normal` | 61.46 | 3.99 | 11.10 | 12.12 | 3.85 | 2.66 | 35 k | 3.9 s |
+
+- Off the torsion, V4 meets the ~0.1 cm⁻¹ control and `pyscf-nwchem@fine`
+  matches it to the print precision.
+- The torsion is 0.20 (V4) and 0.28 (`@fine`) with 2.4× different point
+  counts, so it is set mostly by the fixture's leftover force and the FD step
+  on a soft mode, not by the grid. Not investigated further: both are 3.5×
+  under the pass mark.
+- `legacy@normal` moves the torsion by 61 cm⁻¹ (and its frequencies by
+  13 cm⁻¹ against the other two), the same failure as its gradients.
 
 **S5, cost at size.** `pyscf-nwchem@fine` against `legacy@normal` on water4
 and water12 (6-31G\*) and water4 cc-pVTZ: SCF and gradient wall time and

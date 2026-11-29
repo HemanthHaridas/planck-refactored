@@ -42,8 +42,9 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
 4. **Default DFT grid qualified for gradients.** At `legacy` the gradient
    depends on orientation at 4–13e-4 Ha/Bohr. `pyscf-nwchem-2.13@fine` passes
    the default tier (≤ 3e-5) with ~10× margin; `pyscf-nwchem-2.13@ultrafine`
-   meets the tight tier (≤ 1.5e-6), which V4 misses on naphthalene. Next: S4
-   (frequency noise on an optimized H2O2), S5 (cost at water12), the S6
+   meets the tight tier (≤ 1.5e-6), which V4 misses on naphthalene. S4 done
+   2026-11-29: `@fine` frequencies move ≤ 0.28 cm⁻¹ with orientation on an
+   optimized H2O2 (legacy 61 cm⁻¹). Next: S5 (cost at water12), the S6
    choice, S8 migration (re-pin every moved DFT reference, `--suite all`),
    S9 (DH auto-select, after re-qualifying the UKS DH gradient on the new
    tight preset). `docs/DFT_DEFAULT_GRID_SCOPE.md`.

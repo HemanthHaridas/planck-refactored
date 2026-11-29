@@ -27,6 +27,12 @@ H2O2 = """O 0.000000 0.700000 -0.050000
 O 0.020000 -0.710000 0.040000
 H 0.880000 0.900000 0.420000
 H -0.650000 -0.950000 0.780000"""
+# H2O2 optimized for S4 frequencies: B3LYP/6-31G*, g4-3-v4 at 135 radial shells,
+# geomopt_grad_tol 1.5e-5 (final max|g| 1.35e-5, E -151.5332138122).
+H2O2_OPT = """O -0.00937883 0.70095684 0.02915563
+O 0.04801379 -0.75261948 0.08415398
+H 0.88231323 0.91256542 0.35792522
+H -0.67094819 -0.92090278 0.71876517"""
 BENZENE = """C 0.000000 1.395000 0.000000
 C 1.208105 0.697500 0.000000
 C 1.208105 -0.697500 0.000000
@@ -103,6 +109,7 @@ WATER4 = water_chain(4, 3.0)
 CASES = {
     'h2o2_pbe': (H2O2, 0, 1, 'rhf', 'pbe', 'pbe'),
     'h2o2_b3lyp': (H2O2, 0, 1, 'rhf', 'b3lyp', 'lyp'),
+    'h2o2_b3lyp_opt': (H2O2_OPT, 0, 1, 'rhf', 'b3lyp', 'lyp'),
     'h2o2_hse06': (H2O2, 0, 1, 'rhf', 'hse06', 'pbe'),
     'h2o2_cation_uks_pbe': (H2O2, 1, 2, 'uhf', 'pbe', 'pbe'),
     'benzene_b3lyp': (BENZENE, 0, 1, 'rhf', 'b3lyp', 'lyp'),
@@ -245,7 +252,9 @@ def measure(exe, case, policy, grid, basis, extra, mode, threads):
     if mode == 'gradient':
         row['max_dg'] = max(abs(a - b) for r in runs for ga, gb in zip(r['grad'], ref['grad']) for a, b in zip(ga, gb))
     if mode == 'frequency':
-        row['max_dnu'] = max(abs(a - b) for r in runs for a, b in zip(r['freqs'], ref['freqs']))
+        row['dnu_per_mode'] = [max(abs(r['freqs'][k] - ref['freqs'][k]) for r in runs)
+                               for k in range(len(ref['freqs']))]
+        row['max_dnu'] = max(row['dnu_per_mode'])
         row['freqs'] = ref['freqs']
     return row
 

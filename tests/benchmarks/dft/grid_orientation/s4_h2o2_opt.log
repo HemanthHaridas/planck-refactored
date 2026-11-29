@@ -1,0 +1,4 @@
+case                   policy@grid                     max|dnu| cm-1  max|dE| Eh    points pts/atom   wall s  peak GB
+h2o2_b3lyp_opt         g4-3-v4@normal                          0.200   7.961e-09    322080    80520    18.69     0.46
+h2o2_b3lyp_opt         pyscf-nwchem-2.13@fine                  0.280   1.453e-08    133036    33259     8.01     0.17
+h2o2_b3lyp_opt         legacy@normal                          61.460   2.286e-05     35180     8795     3.91     0.06
