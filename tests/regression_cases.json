@@ -4271,6 +4271,28 @@
    ]
   },
   {
+   "id": "ch4_td_freq_symmetry_sto3g",
+   "input": "tests/inputs/regression/geometry/ch4_td_freq_symmetry_sto3g.hfinp",
+   "tags": [
+    "core"
+   ],
+   "_note": "Symmetry-unique displacements (src/freq/hessian.cpp): only C and one H are displaced (12 gradients, not 30) and the other three H columns come from the Td operations, including C3 and S4. Expected values are the same input run with use_symm .false. (every atom displaced): 1684.31 x3, 1906.30 x2, 3491.95, 3750.09 x3.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Point Group :                 Td",
+    "12 evaluations, 2 of 5 atoms symmetry-unique"
+   ],
+   "checks": [
+    {"type": "metric_close", "metric": "vib_freq_1", "expected": 1684.31, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_3", "expected": 1684.31, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_4", "expected": 1906.30, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_5", "expected": 1906.30, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_6", "expected": 3491.95, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_7", "expected": 3750.09, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_9", "expected": 3750.09, "atol": 0.02}
+   ]
+  },
+  {
    "id": "water_freq_symmetry",
    "input": "tests/inputs/regression/geometry/water_freq_symmetry.hfinp",
    "tags": [

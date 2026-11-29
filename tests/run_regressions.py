@@ -100,18 +100,13 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     # "  N         freq" (no symmetry) and 3-col "  N  Irrep  freq" (with
     # symmetry, e.g. inside a geomopt+freq run); the optional irrep group
     # tolerates both.
-    "vib_freq_1": re.compile(
-        r"^\[INF\]\s+1\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
-        re.MULTILINE,
-    ),
-    "vib_freq_2": re.compile(
-        r"^\[INF\]\s+2\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
-        re.MULTILINE,
-    ),
-    "vib_freq_3": re.compile(
-        r"^\[INF\]\s+3\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
-        re.MULTILINE,
-    ),
+    **{
+        f"vib_freq_{n}": re.compile(
+            rf"^\[INF\]\s+{n}\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
+            re.MULTILINE,
+        )
+        for n in range(1, 13)
+    },
     # Orbital-gradient norm at a DFT SOSCF step ("DFT SOSCF : step at iter N:
     # |g|=..." for RKS, "DFT UKS SOSCF : ..." for UKS). MULTILINE + last-match
     # => the FINAL SOSCF-window step, so a metric_le on this asserts the window

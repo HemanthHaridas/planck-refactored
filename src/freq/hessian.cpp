@@ -239,13 +239,40 @@ HartreeFock::Freq::compute_hessian(
     HessianResult result;
     result.hessian = Eigen::MatrixXd::Zero(n3, n3);
 
-    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Hessian :",
-                                 std::format("Semi-numerical (central differences, h = {:.4f} Bohr, {} evaluations)",
-                                             h, 2 * n3));
-
-    for (int j = 0; j < n3; ++j)
+    // Displace one atom per symmetry orbit. Every other atom b = R(a) gets its
+    // columns from H = D_R H D_Rᵀ: H[:, b] = D_R H[:, a] Rᵀ. Built before the
+    // loop, on the reference geometry (the runner moves the frames).
+    // ponytail: atoms only; the site stabilizer could also drop directions
+    // within a unique atom (e.g. the O of water), add if it shows in a profile.
+    const std::vector<Eigen::MatrixXd> ops =
+        HartreeFock::Symmetry::cartesian_symmetry_operations(calc);
+    std::vector<int> source_atom(N, -1), source_op(N, -1);
+    std::vector<std::size_t> unique_atoms;
+    for (std::size_t a = 0; a < N; ++a)
     {
-        const std::size_t atom = static_cast<std::size_t>(j / 3);
+        if (source_atom[a] >= 0)
+            continue;
+        unique_atoms.push_back(a);
+        source_atom[a] = static_cast<int>(a);
+        for (std::size_t r = 0; r < ops.size(); ++r)
+            for (std::size_t b = 0; b < N; ++b)
+                if (source_atom[b] < 0 &&
+                    ops[r].block<3, 3>(3 * static_cast<int>(b), 3 * static_cast<int>(a)).norm() > 0.5)
+                {
+                    source_atom[b] = static_cast<int>(a);
+                    source_op[b] = static_cast<int>(r);
+                }
+    }
+
+    const int n_disp = static_cast<int>(3 * unique_atoms.size());
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Hessian :",
+                                 std::format("Semi-numerical (central differences, h = {:.4f} Bohr, {} evaluations, {} of {} atoms symmetry-unique)",
+                                             h, 2 * n_disp, unique_atoms.size(), N));
+
+    for (int jd = 0; jd < n_disp; ++jd)
+    {
+        const std::size_t atom = unique_atoms[static_cast<std::size_t>(jd / 3)];
+        const int j = static_cast<int>(atom) * 3 + jd % 3;
         const int dir = j % 3;
 
         const double x_orig = calc._molecule._standard(atom, dir);
@@ -274,9 +301,20 @@ HartreeFock::Freq::compute_hessian(
                 result.hessian(static_cast<int>(a) * 3 + k, j) =
                     (g_fwd(static_cast<int>(a), k) - g_bck(static_cast<int>(a), k)) / (2.0 * h);
 
-        if ((j + 1) % std::max(1, n3 / 5) == 0 || j + 1 == n3)
+        if ((jd + 1) % std::max(1, n_disp / 5) == 0 || jd + 1 == n_disp)
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Hessian :",
-                                         std::format("  {}/{} displacements done", j + 1, n3));
+                                         std::format("  {}/{} displacements done", jd + 1, n_disp));
+    }
+
+    for (std::size_t b = 0; b < N; ++b)
+    {
+        if (source_op[b] < 0)
+            continue;
+        const int a = source_atom[b];
+        const Eigen::MatrixXd &D = ops[static_cast<std::size_t>(source_op[b])];
+        const Eigen::Matrix3d R = D.block<3, 3>(3 * static_cast<int>(b), 3 * a);
+        result.hessian.middleCols<3>(3 * static_cast<int>(b)) =
+            D * result.hessian.middleCols<3>(3 * a) * R.transpose();
     }
 
     // Symmetrise to remove numerical noise

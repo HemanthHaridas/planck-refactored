@@ -187,7 +187,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
 - **Frequencies:** semi-numerical Hessian from analytic gradients, with
-  warm-started displaced SCFs; geomopt+frequency; imaginary-mode following
+  warm-started displaced SCFs, displacing only symmetry-unique atoms (the
+  rest from the point-group operations); geomopt+frequency; imaginary-mode following
   (HF binary only, not under PCM).
 - One per-geometry routine (`Opt::run_scf_gradient`) serves the optimizer and
   the Hessian; `rebuild_basis_dependent_state` rebuilds the working basis at

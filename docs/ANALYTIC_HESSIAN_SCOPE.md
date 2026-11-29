@@ -35,11 +35,19 @@ speed up the analytic path's CPHF later.
    1e-8 cm⁻¹ on cyclohexane. **So HF frequency cost is gradient cost;** only
    levers that remove or spread gradients (2, 3, an analytic Hessian) can
    move it.
-2. **Symmetry-unique displacements.** Displace only symmetry-inequivalent
-   atoms/directions and build the rest of the Hessian by the point-group
-   operations (`symmetry/` already has the operations and
-   `vibrational_symmetry`). Up to |G|× fewer gradients on symmetric
-   molecules; nothing on C1.
+2. **Symmetry-unique displacements. Done 2026-11-29, atoms only.**
+   `compute_hessian` displaces one atom per symmetry orbit and fills each
+   image atom b = R(a) from H = D_R H D_Rᵀ: `H[:, b] = D_R H[:, a] Rᵀ`.
+   `Symmetry::cartesian_symmetry_operations` builds D_R for every operation
+   of the full group (libmsym, on `_standard`); it returns nothing when
+   symmetry is off, C1 or linear, which leaves the full loop. Both binaries
+   go through it. Gradients: CH4/Td 30 → 12, NH3/C3v 24 → 12, water 18 → 12;
+   unchanged on Cs/C1. CH4 frequencies equal the `use_symm .false.` run to
+   every printed digit (gate `ch4_td_freq_symmetry_sto3g`); all 20
+   frequency regression cases pass unchanged. Not done: dropping directions
+   within a unique atom by its site stabilizer (the O of water needs only
+   its z and the in-plane direction's partner); add it if a profile shows
+   it.
 3. **Displacements in parallel** across MPI ranks (embarrassingly parallel;
    the gradient code is MPI-aware). Not across OpenMP threads; each gradient
    is already threaded.
@@ -69,6 +77,8 @@ largest.
 
 ## Recommendation
 
-Lever 1 is done and buys little (1.04–1.14×) because gradients dominate. On
-C1 molecules, lever 3 (MPI across displacements) is the only cheap lever
-left. Decide between it and the analytic Hessian next.
+Levers 1 and 2 are done. Lever 1 buys little (1.04–1.14×) because gradients
+dominate; lever 2 cuts gradients by the orbit size on symmetric molecules
+and does nothing on C1. On C1 molecules, lever 3 (MPI across displacements)
+is the only cheap lever left. Decide between it and the analytic Hessian
+next.
