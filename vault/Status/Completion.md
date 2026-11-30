@@ -142,6 +142,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   exchange term differentiated in its own attenuated fit; step 18).
 - **RI-JK SOSCF and stability** use the fitted operator, attenuated fits
   included.
+- **RI kernels** (`docs/RI_KERNEL_PERFORMANCE.md`): the 3c/2c integrals and
+  derivatives run on the HGP block kernels (erf/erfc included); the RI-JK
+  assembly, metric solves and spherical transforms are threaded and
+  thread-count invariant. Benzene RI-JK gradient 7.79 → 0.77 s.
 - **RI-MP2** energies, gradients, geomopt and frequencies, Cartesian and
   spherical. The pair density stays factored (no nao⁴ object); the
   CPHF uses the SCF's own operator. FD-gated at 3e-7 Ha/Bohr.

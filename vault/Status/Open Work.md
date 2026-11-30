@@ -245,8 +245,11 @@ None of these blocks correctness. Take each up only with a current profile.
   Phase C, derivative block fallbacks, Phase E last.
 - **RI-JK and BLAS** (`docs/ERI_FOCK_BLAS_SCOPE.md`): the unpacked `B_Q`
   rebuilt every Fock build (~8 %); B1 optional `USE_BLAS`; B3 deferred.
-- **Gradients** (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`): RI shell-block
-  3c/2c kernels, block density screening, stored-ERI UMP2 response.
+- **Gradients** (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`): block density
+  screening, stored-ERI UMP2 response.
+- **RI kernels** (`docs/RI_KERNEL_PERFORMANCE.md`): the 3c/2c kernels are
+  done (K1-K4, 2026-11-30); what is left is RI-K exploiting B_Q sparsity on
+  extended systems, its own scope, and the deferred 3c screening (K2).
 - **Post-HF MPI** (`docs/HPC_MPI.md`, `docs/CC_MPI_SCOPE.md`): CC M0 ((T)
   across ranks), M1 (split the CCSD residual), M2 (split memory, only when a
   node saturates); RI M2 (`docs/RI_MPI_SCOPE.md`); the hand-written

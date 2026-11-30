@@ -634,5 +634,5 @@ Each is a new capability, not a gap in routine RI-JK, and is tracked in
 - **Full-symmetry RI-JK** (symmetry-orbit folding) and COSX/seminumerical
   exchange.
 - **The rest of the speed work** in `docs/ERI_FOCK_BLAS_SCOPE.md` (B1 BLAS,
-  B2 RI-K from C_occ) and RI shell-block 3c/2c kernels
-  (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`).
+  B2 RI-K from C_occ). The RI 3c/2c kernels are done
+  (`docs/RI_KERNEL_PERFORMANCE.md`).
