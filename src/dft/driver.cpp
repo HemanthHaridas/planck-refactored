@@ -3053,11 +3053,10 @@ namespace DFT::Driver
             return {};
         }
 
-        // RI-JK in planck-dft (docs/RI_JK_ROUTINE.md steps 12-15): the
-        // fitted J and K replace the direct ones for pure and global-hybrid
-        // functionals.
-        // Everything that would still build exact J or K, or differentiate the
-        // energy, is refused by name until its step lands.
+        // RI-JK in planck-dft (docs/RI_JK_ROUTINE.md steps 12-17): the
+        // fitted J and K replace the direct ones for pure, global-hybrid and
+        // range-separated functionals.
+        // Everything that would still build exact J or K is refused by name.
         std::expected<void, std::string> validate_ri_jk_support(
             const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals)
         {
@@ -3065,24 +3064,17 @@ namespace DFT::Driver
                 return {};
             const auto refuse = [](const std::string &what) -> std::expected<void, std::string>
             {
-                return std::unexpected("RI-JK (scf_ri_jk) in planck-dft supports pure and global-hybrid "
-                                       "functionals, derivatives, SOSCF and stability, not " + what +
+                return std::unexpected("RI-JK (scf_ri_jk) in planck-dft supports pure, global-hybrid and "
+                                       "range-separated functionals, derivatives, SOSCF and stability, not " + what +
                                        ". Disable RI-JK (scf_ri_jk false).");
             };
             if (calculator._mp2.ri_basis_name.empty())
                 return std::unexpected("RI-JK SCF (scf_ri_jk) needs an auxiliary basis: set mp2_ri_basis.");
             if (functionals.has_double_hybrid_pt2)
                 return refuse("a double-hybrid functional");
-            // Range-separated exchange: single points only for now (the
-            // attenuated 3c/2c derivatives, SOSCF and stability are not wired).
-            if (functionals.has_range_separation && calculator._calculation != HartreeFock::CalculationType::SinglePoint)
-                return refuse("a range-separated functional with " + workflow_label(calculator._calculation));
-            if (functionals.has_range_separation &&
-                (calculator._scf._scf_soscf_start > 0 || calculator._scf._scf_soscf_diis_tol > 0.0 ||
-                 calculator._scf._stability_check))
-                return refuse("a range-separated functional with SOSCF or stability analysis");
             // Gradients, geomopt and frequencies: the KS gradient takes the
-            // fitted 2e term under RI (steps 15-16), Cartesian or spherical.
+            // fitted 2e term under RI (steps 15-17), Cartesian or spherical,
+            // each exchange term in its own (attenuated) fit.
             const auto calc = calculator._calculation;
             const bool derivative =
                 calc == HartreeFock::CalculationType::Gradient ||
@@ -4955,7 +4947,7 @@ namespace DFT::Driver
         // stored working densities and is added after the projection above,
         // never before it. K is unscaled from build_ri_k; the prefactors and
         // the energy are the direct path's (-1/2 c for RKS, -c per spin for
-        // UKS). Range separation is refused by validate_ri_jk_support.
+        // UKS), range-separated terms included (step 17).
         if (ri_j)
         {
             namespace RI = HartreeFock::Correlation::RI;
@@ -4969,39 +4961,16 @@ namespace DFT::Driver
             potential.alpha += J;
             potential.beta += J;
 
-            // Exchange as PySCF splits it under density fitting (dft/rks.py
-            // get_veff), each term fitted in its own attenuated metric:
-            //   K = c_fr K[1/r] + c_sr K[erfc]  (Planck's coefficients)
-            //     = c_sr' K[erfc] + c_lr' K[erf], c_lr' = c_fr, c_sr' = c_fr + c_sr.
-            // A global hybrid is one full-range term; a range-separated one is
-            // erfc alone (c_lr' = 0, HSE), erf alone (c_sr' = 0, LC), or
-            // c_sr' K[1/r] + (c_lr' - c_sr') K[erf]. Same operator as the exact
-            // path, but each fit differs, so this decides the RI energy.
-            const double c_lr = full_range_exchange_coefficient;
-            const double c_sr = full_range_exchange_coefficient + short_range_exchange_coefficient;
-            const double omega = xc_grid.range_separation_omega;
-            std::vector<std::pair<HartreeFock::ERIKernel, double>> terms;
-            const auto zero = [](double x) { return std::abs(x) <= 1.0e-14; };
-            if (zero(short_range_exchange_coefficient))
-            {
-                if (!zero(c_lr))
-                    terms.push_back({HartreeFock::ERIKernel::Coulomb, c_lr});
-            }
-            else if (zero(c_lr))
-                terms.push_back({HartreeFock::ERIKernel::ShortRange, c_sr});
-            else if (zero(c_sr))
-                terms.push_back({HartreeFock::ERIKernel::LongRange, c_lr});
-            else
-            {
-                terms.push_back({HartreeFock::ERIKernel::Coulomb, c_sr});
-                terms.push_back({HartreeFock::ERIKernel::LongRange, c_lr - c_sr});
-            }
-
+            // Exchange as PySCF splits it under density fitting, each term
+            // fitted in its own attenuated metric (RI::ri_exchange_terms).
+            const auto terms = RI::ri_exchange_terms(
+                full_range_exchange_coefficient, short_range_exchange_coefficient,
+                xc_grid.range_separation_omega);
             if (!terms.empty())
             {
                 const Eigen::Index nw = Pa.rows();
                 Eigen::MatrixXd Ka = Eigen::MatrixXd::Zero(nw, nw), Kb = Ka;
-                for (const auto &[kernel, c] : terms)
+                for (const auto &[kernel, c, omega] : terms)
                 {
                     auto B = RI::ensure_ri_pair_factors(calculator, kernel, omega);
                     if (!B)

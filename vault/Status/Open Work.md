@@ -75,11 +75,9 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /
    mctc-lib build next to simple-dftd3 and a PySCF reference on macOS arm64.
    `docs/DISPERSION_D4_SCOPE.md`.
-10. **Range-separated RI-JK beyond single points.** Single points landed
-    2026-11-29 (`docs/RI_JK_ROUTINE.md` step 17). Gradients need the
-    attenuated 3c/2c derivatives (`compute_{3c,2c}_deriv_elem` with the same
-    λ scaling); SOSCF and stability need the fitted orbital Hessian to take
-    the same exchange split. Both refused by name.
+10. **Range-separated RI-JK beyond single points: closed 2026-11-30.**
+    Gradients, geomopt, SOSCF and stability through the attenuated fits.
+    Answer: `docs/RI_JK_ROUTINE.md` step 18.
 
 **Nice to have.** Imaginary-mode following in `planck-dft` and under PCM;
 HF-D3 and modified D3 damping; counterpoise gradients and N-body
@@ -96,7 +94,7 @@ close, by their dependency chains (2026-11-29). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 10. RS RI-JK beyond single points | nothing | attenuated 3c/2c derivatives (gradients) and the fitted orbital Hessian's exchange split (SOSCF, stability), independent of each other |
+| 1 | 10. RS RI-JK beyond single points | — | **closed 2026-11-30** (`docs/RI_JK_ROUTINE.md` step 18) |
 | 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
 | 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
 | 4 | 3. Meta-GGA | nothing (the qualified grid landed) | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |

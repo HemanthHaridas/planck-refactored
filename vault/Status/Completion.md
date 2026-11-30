@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 
 What Planck can do today and how each piece is validated. What remains is in
 `vault/Status/Open Work.md`. How each piece landed (the dated log, with its
@@ -24,7 +24,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | SCF | RHF, UHF, ROHF; DIIS, SOSCF (not ROHF), level shift; stability analysis and following (not ROHF); SAD and H_core guesses; checkpoint restart and cross-basis projection |
 | Integrals | OS, HGP, Rys and Auto engines, direct and conventional; full point-group ERI reduction; ECPs through libecpint; deterministic at any thread count |
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
-| RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability; range-separated RI-JK single points only |
+| RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
 | MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical; ROMP2 energies; no frozen-core gradients |
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF from RHF or ROHF; FCIQMC (validated through N2/STO-3G) |
@@ -44,7 +44,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 186 cases, plus `smoke` and `extended`. The four
+  `core` 220 cases, plus `smoke` and `extended`. The four
   `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
@@ -138,8 +138,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   auxiliary basis follows `basis_type`. Equal to PySCF density fitting to
   every printed digit.
 - **RI-JK derivatives:** HF and KS gradients, geomopt and frequencies,
-  Cartesian and spherical. Range-separated RI-JK is single points only.
-- **RI-JK SOSCF and stability** use the fitted operator.
+  Cartesian and spherical, range-separated functionals included (each
+  exchange term differentiated in its own attenuated fit; step 18).
+- **RI-JK SOSCF and stability** use the fitted operator, attenuated fits
+  included.
 - **RI-MP2** energies, gradients, geomopt and frequencies, Cartesian and
   spherical. The pair density stays factored (no nao⁴ object); the
   CPHF uses the SCF's own operator. FD-gated at 3e-7 Ha/Bohr.

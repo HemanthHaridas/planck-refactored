@@ -1474,6 +1474,8 @@ namespace HartreeFock
             ERIKernel kernel = ERIKernel::Coulomb;
             double omega = 0.0;
             Eigen::MatrixXd factors;
+            // The attenuated metric they were fitted in (the gradient needs V_ω^{-1}).
+            std::shared_ptr<Correlation::RI::MetricFactorization> metric;
         };
         std::deque<AttenuatedRIFactors> _ri_pair_factors_attenuated; // deque: references stay valid on push_back
         std::shared_ptr<Correlation::RI::MetricFactorization> _ri_metric_factor;

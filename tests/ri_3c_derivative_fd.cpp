@@ -460,6 +460,98 @@ int main()
             fail("packed dV/dR disagrees with the metric FD (>1e-7)");
     }
 
+    // ── Attenuated kernels (docs/RI_JK_ROUTINE.md step 18) ────────────────────
+    // erf (LongRange) and erfc (ShortRange) at ω = 0.4: the 3c μ-derivative
+    // and the 2c P-derivative against FD of the attenuated tensors, plus the
+    // per-element translational sum, over p/d elements so both the raise and
+    // the lowering term run under the λ-scaled recurrence.
+    for (const auto kernel : {HartreeFock::ERIKernel::LongRange, HartreeFock::ERIKernel::ShortRange})
+    {
+        namespace RI = HartreeFock::Correlation::RI;
+        const double omega = 0.4;
+        const char *name = kernel == HartreeFock::ERIKernel::LongRange ? "erf" : "erfc";
+        const auto at = [&](int a, int c, double d)
+        {
+            Eigen::MatrixXd g = geom;
+            g(a, c) += d;
+            return make_calc(root, g);
+        };
+        HartreeFock::Calculator calc = make_calc(root, geom);
+        const auto shell_pairs = build_shellpairs(calc._shells);
+        const auto &aux = *calc._ri_aux_basis;
+
+        int checked3 = 0;
+        double worst3 = 0.0;
+        for (const auto &sp : shell_pairs)
+        {
+            if (checked3 >= 6) break;
+            const unsigned aMu = sp.A._shell->_atom_index;
+            if (sp.A._cartesian.sum() == 0 || aMu == sp.B._shell->_atom_index) continue;
+            for (std::size_t K = 0; K < aux.shells.size() && checked3 < 6; ++K)
+            {
+                const auto &sh = aux.shells[K];
+                if (sh._atom_index == aMu || static_cast<int>(sh._shell) == 0) continue;
+                const auto comp = HartreeFock::BasisFunctions::_cartesian_shell_order(
+                    static_cast<unsigned>(sh._shell))[0];
+                const std::size_t hi = std::max(sp.A._index, sp.B._index), lo = std::min(sp.A._index, sp.B._index);
+                const auto r = static_cast<Eigen::Index>(hi * (hi + 1) / 2 + lo);
+                const auto d = RI::compute_3c_deriv_elem(
+                    sp, sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2],
+                    sp.B._cartesian[0], sp.B._cartesian[1], sp.B._cartesian[2],
+                    sh, comp[0], comp[1], comp[2], kernel, omega);
+                for (int q = 0; q < 3; ++q)
+                {
+                    auto cp = at(static_cast<int>(aMu), q, delta), cm = at(static_cast<int>(aMu), q, -delta);
+                    auto Jp = RI::compute_3c_eri(cp, kernel, omega), Jm = RI::compute_3c_eri(cm, kernel, omega);
+                    if (!Jp || !Jm) { fail(std::string(name) + " compute_3c_eri failed"); return 1; }
+                    const double fd = ((*Jp)(r, static_cast<Eigen::Index>(aux.offsets[K])) -
+                                       (*Jm)(r, static_cast<Eigen::Index>(aux.offsets[K]))) / (2.0 * delta);
+                    worst3 = std::max(worst3, std::abs(d[q] - fd));
+                    if (std::abs(d[q] + d[3 + q] + d[6 + q]) > 1e-9)
+                        fail(std::string(name) + " 3c: Σ_center ≠ 0 (axis " + std::to_string(q) + ")");
+                }
+                ++checked3;
+            }
+        }
+
+        // 2c: a p/d aux pair on different atoms; P's derivative against FD.
+        int checked2 = 0;
+        double worst2 = 0.0;
+        for (std::size_t P = 0; P < aux.shells.size() && checked2 < 4; ++P)
+        {
+            const auto &shP = aux.shells[P];
+            if (static_cast<int>(shP._shell) == 0) continue;
+            for (std::size_t Q = 0; Q < aux.shells.size() && checked2 < 4; ++Q)
+            {
+                const auto &shQ = aux.shells[Q];
+                if (shQ._atom_index == shP._atom_index) continue;
+                const auto cP = HartreeFock::BasisFunctions::_cartesian_shell_order(static_cast<unsigned>(shP._shell))[0];
+                const auto cQ = HartreeFock::BasisFunctions::_cartesian_shell_order(static_cast<unsigned>(shQ._shell))[0];
+                const auto d = RI::compute_2c_deriv_elem(shP, cP[0], cP[1], cP[2], shQ, cQ[0], cQ[1], cQ[2], kernel, omega);
+                for (int q = 0; q < 3; ++q)
+                {
+                    auto cp = at(static_cast<int>(shP._atom_index), q, delta);
+                    auto cm = at(static_cast<int>(shP._atom_index), q, -delta);
+                    auto Vp = RI::compute_2c_eri(*cp._ri_aux_basis, kernel, omega);
+                    auto Vm = RI::compute_2c_eri(*cm._ri_aux_basis, kernel, omega);
+                    if (!Vp || !Vm) { fail(std::string(name) + " compute_2c_eri failed"); return 1; }
+                    const auto rP = static_cast<Eigen::Index>(aux.offsets[P]), cQi = static_cast<Eigen::Index>(aux.offsets[Q]);
+                    const double fd = ((*Vp)(rP, cQi) - (*Vm)(rP, cQi)) / (2.0 * delta);
+                    worst2 = std::max(worst2, std::abs(d[q] - fd));
+                    if (std::abs(d[q] + d[3 + q]) > 1e-9)
+                        fail(std::string(name) + " 2c: Σ_center ≠ 0 (axis " + std::to_string(q) + ")");
+                }
+                ++checked2;
+            }
+        }
+        std::cout << "  " << name << " (omega 0.4): 3c " << checked3 << " elements, worst |Δ| = " << worst3
+                  << "; 2c " << checked2 << " elements, worst |Δ| = " << worst2 << '\n';
+        if (checked3 == 0 || checked2 == 0)
+            fail(std::string(name) + ": no elements checked");
+        if (worst3 > 1e-7 || worst2 > 1e-7)
+            fail(std::string(name) + " analytic derivative disagrees with FD (>1e-7)");
+    }
+
     if (g_ok)
         std::cout << "PASS: ri_3c_derivative_fd\n";
     return g_ok ? 0 : 1;

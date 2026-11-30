@@ -15,40 +15,53 @@ namespace DFT::Driver
         using HartreeFock::BasisFunctions::mos_to_cartesian;
 
         // Fitted J/K response for one symmetric working-basis trial density
-        // (docs/RI_JK_ROUTINE.md step 14). The unpacked factors are built
-        // once per operator; the RI builders take and return working-basis
-        // matrices, so the caller packs them with the working MOs.
+        // (docs/RI_JK_ROUTINE.md steps 14, 17). The exchange is the SCF's own
+        // term split (RI::ri_exchange_terms), each term from its own fit; the
+        // unpacked factors are built once per operator. The RI builders take
+        // and return working-basis matrices, so the caller packs them with the
+        // working MOs.
         struct RiResponse
         {
             const HartreeFock::Calculator *calc = nullptr;
-            std::shared_ptr<const std::vector<Eigen::MatrixXd>> unpacked;
-
-            static RiResponse make(const HartreeFock::Calculator *calc, double exchange)
+            struct Term
             {
-                RiResponse r{calc, nullptr};
-                if (calc && exchange != 0.0)
-                    r.unpacked = std::make_shared<const std::vector<Eigen::MatrixXd>>(
-                        HartreeFock::Correlation::RI::build_ri_3index_unpacked(*calc));
+                double coefficient = 0.0;
+                std::shared_ptr<const std::vector<Eigen::MatrixXd>> unpacked;
+            };
+            std::vector<Term> exchange;
+
+            static std::expected<RiResponse, std::string> make(const HartreeFock::Calculator *calc,
+                                                               double c_fr, double c_sr, double omega)
+            {
+                namespace RI = HartreeFock::Correlation::RI;
+                RiResponse r{calc, {}};
+                if (!calc)
+                    return r;
+                if (calc->_ri_pair_factors.size() == 0)
+                    return std::unexpected("orbital Hessian: RI-JK cache is not ready");
+                for (const auto &t : RI::ri_exchange_terms(c_fr, c_sr, omega))
+                {
+                    const RI::RIFit fit = RI::find_ri_fit(*calc, t.kernel, t.omega);
+                    if (!fit.factors)
+                        return std::unexpected("orbital Hessian: the attenuated RI fit is not ready");
+                    r.exchange.push_back({t.coefficient, std::make_shared<const std::vector<Eigen::MatrixXd>>(
+                                                             RI::build_ri_3index_unpacked(*calc, *fit.factors))});
+                }
                 return r;
             }
             Eigen::MatrixXd J(const Eigen::MatrixXd &D) const
             {
                 return HartreeFock::Correlation::RI::build_ri_j(*calc, D);
             }
+            // Σ_t c_t K_t(D): the full exact-exchange response, already scaled.
             Eigen::MatrixXd K(const Eigen::MatrixXd &D) const
             {
-                return HartreeFock::Correlation::RI::build_ri_k(*calc, D, unpacked.get());
+                Eigen::MatrixXd K = Eigen::MatrixXd::Zero(D.rows(), D.cols());
+                for (const auto &t : exchange)
+                    K.noalias() += t.coefficient * HartreeFock::Correlation::RI::build_ri_k(*calc, D, t.unpacked.get());
+                return K;
             }
         };
-
-        std::expected<void, std::string> check_ri(const HartreeFock::Calculator *ri, double c_sr)
-        {
-            if (ri && c_sr != 0.0)
-                return std::unexpected("orbital Hessian: RI-JK has no short-range (attenuated) exchange");
-            if (ri && ri->_ri_pair_factors.size() == 0)
-                return std::unexpected("orbital Hessian: RI-JK cache is not ready");
-            return {};
-        }
 
         std::expected<void, std::string> check_mo_rows(const HartreeFock::Basis &basis,
                                                        std::initializer_list<const Eigen::MatrixXd *> mos)
@@ -64,11 +77,13 @@ namespace DFT::Driver
     build_ks_orbital_hessian_op(const KsOrbitalHessianInputs &in_working)
     {
         KsOrbitalHessianInputs in = in_working;
-        if (auto ok = check_ri(in.ri, in.short_range_exchange_coefficient); !ok)
-            return std::unexpected(ok.error());
         // Working-basis MOs for the RI response, before the Cartesian lift.
         const Eigen::MatrixXd Co_w = in.C_occ, Cv_w = in.C_virt;
-        const RiResponse ri = RiResponse::make(in.ri, in.full_range_exchange_coefficient);
+        auto ri_made = RiResponse::make(in.ri, in.full_range_exchange_coefficient,
+                                        in.short_range_exchange_coefficient, in.range_separation_omega);
+        if (!ri_made)
+            return std::unexpected(ri_made.error());
+        const RiResponse ri = std::move(*ri_made);
         if (spherical(in.basis))
         {
             if (auto ok = check_mo_rows(*in.basis, {&in.C_occ, &in.C_virt}); !ok)
@@ -103,8 +118,8 @@ namespace DFT::Driver
                 const Eigen::MatrixXd d1w = Cv_w * xm * Co_w.transpose();
                 const Eigen::MatrixXd dpw = d1w + d1w.transpose();
                 Eigen::MatrixXd djk = ri.J(dpw);
-                if (in.full_range_exchange_coefficient != 0.0)
-                    djk.noalias() -= 0.5 * in.full_range_exchange_coefficient * ri.K(dpw);
+                if (!ri.exchange.empty())
+                    djk.noalias() -= 0.5 * ri.K(dpw);
                 return diag.cwiseProduct(x) + in.kernel_scale * (
                     pack_hessian_vector_product_cphf_order(djk, Co_w, Cv_w) +
                     pack_hessian_vector_product_cphf_order(*dvxc, in.C_occ, in.C_virt));
@@ -132,10 +147,12 @@ namespace DFT::Driver
     build_uks_orbital_hessian_op(const UksOrbitalHessianInputs &in_working)
     {
         UksOrbitalHessianInputs in = in_working;
-        if (auto ok = check_ri(in.ri, in.short_range_exchange_coefficient); !ok)
-            return std::unexpected(ok.error());
         const Eigen::MatrixXd Cao_w = in.Ca_occ, Cav_w = in.Ca_virt, Cbo_w = in.Cb_occ, Cbv_w = in.Cb_virt;
-        const RiResponse ri = RiResponse::make(in.ri, in.full_range_exchange_coefficient);
+        auto ri_made = RiResponse::make(in.ri, in.full_range_exchange_coefficient,
+                                        in.short_range_exchange_coefficient, in.range_separation_omega);
+        if (!ri_made)
+            return std::unexpected(ri_made.error());
+        const RiResponse ri = std::move(*ri_made);
         if (spherical(in.basis))
         {
             if (auto ok = check_mo_rows(*in.basis, {&in.Ca_occ, &in.Ca_virt, &in.Cb_occ, &in.Cb_virt}); !ok)
@@ -184,11 +201,10 @@ namespace DFT::Driver
                 const Eigen::MatrixXd dPa_w = ea + ea.transpose(), dPb_w = eb + eb.transpose();
                 Eigen::MatrixXd Ga = ri.J(dPa_w + dPb_w);
                 Eigen::MatrixXd Gb = Ga;
-                const double c = in.full_range_exchange_coefficient;
-                if (c != 0.0)
+                if (!ri.exchange.empty())
                 {
-                    Ga.noalias() -= c * ri.K(dPa_w);
-                    Gb.noalias() -= c * ri.K(dPb_w);
+                    Ga.noalias() -= ri.K(dPa_w);
+                    Gb.noalias() -= ri.K(dPb_w);
                 }
                 Eigen::VectorXd out(nova + novb);
                 out.head(nova) = diag_a.cwiseProduct(x.head(nova)) +

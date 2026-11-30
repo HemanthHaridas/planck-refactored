@@ -256,7 +256,8 @@ static std::expected<Eigen::MatrixXd, std::string> compute_closed_shell_gradient
     const Eigen::MatrixXd &W,
     GammaFn &&gamma_fn,
     HartreeFock::Gradient::WavefunctionGradientBreakdown *breakdown = nullptr,
-    double ri_exchange_coefficient = 1.0)
+    const std::vector<HartreeFock::Correlation::RI::RIExchangeTerm> &ri_exchange =
+        {{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}})
 {
     // Shared restricted-reference gradient builder:
     //   core/Pulay + nucleus-position attraction + 2e contraction + Vnn.
@@ -300,7 +301,7 @@ static std::expected<Eigen::MatrixXd, std::string> compute_closed_shell_gradient
         // docs/RI_JK_ROUTINE.md; P here is the Cartesian lift).
         const Eigen::MatrixXd half = 0.5 * calc._info._scf.alpha.density;
         auto ri = HartreeFock::Correlation::RI::build_ri_scf_two_electron_gradient(
-            calc, half, half, ri_exchange_coefficient);
+            calc, half, half, ri_exchange);
         if (!ri)
             return std::unexpected(ri.error());
         two_electron = *ri;
@@ -438,15 +439,20 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_rks_g
     {
         return 2.0 * P(ii, jj) * P(kk, ll) - cx_total * P(ii, kk) * P(jj, ll);
     };
+    // Under RI-JK every exchange term, range-separated included, is
+    // differentiated in its own fit (docs/RI_JK_ROUTINE.md step 17).
+    const auto ri_exchange = HartreeFock::Correlation::RI::ri_exchange_terms(
+        exchange_kernel.full_range_exchange_coefficient, exchange_kernel.short_range_exchange_coefficient,
+        exchange_kernel.range_separation_omega);
     WavefunctionGradientBreakdown breakdown;
     auto grad = compute_closed_shell_gradient_from_density(
-        calc, shell_pairs, P, W, gamma_fn, &breakdown, cx_total);
+        calc, shell_pairs, P, W, gamma_fn, &breakdown, ri_exchange);
     if (!grad)
         return grad;
 
     Eigen::MatrixXd long_range = Eigen::MatrixXd::Zero(calc._molecule.natoms, 3);
     const double cx_short = exchange_kernel.short_range_exchange_coefficient;
-    if (std::abs(cx_short) > 1.0e-14)
+    if (std::abs(cx_short) > 1.0e-14 && !calc._scf._ri_jk)
     {
         auto long_range_exchange = compute_closed_shell_exchange_kernel_gradient(
             calc,
@@ -813,11 +819,13 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uks_g
     };
     if (calc._scf._ri_jk)
     {
-        // RI-JK: the fitted operator's 2e term for the same Gamma
-        // (docs/RI_JK_ROUTINE.md step 15). Range separation is refused
-        // under RI, so cx_total is the full-range fraction.
+        // RI-JK: the fitted operator's 2e term for the same Gamma, each
+        // exchange term in its own fit (docs/RI_JK_ROUTINE.md steps 15, 17).
         auto ri = HartreeFock::Correlation::RI::build_ri_scf_two_electron_gradient(
-            calc, calc._info._scf.alpha.density, calc._info._scf.beta.density, cx_total); // working basis
+            calc, calc._info._scf.alpha.density, calc._info._scf.beta.density, // working basis
+            HartreeFock::Correlation::RI::ri_exchange_terms(
+                exchange_kernel.full_range_exchange_coefficient,
+                exchange_kernel.short_range_exchange_coefficient, exchange_kernel.range_separation_omega));
         if (!ri)
             return std::unexpected(ri.error());
         two_electron = *ri;
@@ -836,7 +844,7 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uks_g
         Eigen::MatrixXd::Zero(natoms, 3);
 
     const double cx_short = exchange_kernel.short_range_exchange_coefficient;
-    if (std::abs(cx_short) > 1.0e-14)
+    if (std::abs(cx_short) > 1.0e-14 && !calc._scf._ri_jk) // RI: in its own fit above
     {
         auto long_range_gamma = [&P_a, &P_b, cx_short](std::size_t ii, std::size_t jj,
                                                        std::size_t kk, std::size_t ll) -> double

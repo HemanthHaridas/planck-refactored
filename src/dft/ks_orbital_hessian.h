@@ -41,8 +41,8 @@ namespace DFT::Driver
         double kernel_scale = 2.0;
         // RI-JK (docs/RI_JK_ROUTINE.md step 14): non-null means the J and
         // K responses come from the fitted operator, built in the working basis
-        // from the working MOs, as the RI-JK SCF does. Needs a primed RI cache;
-        // full-range exchange only (range separation is refused under RI).
+        // from the working MOs, as the RI-JK SCF does, range-separated exchange
+        // included (step 17). Needs the RI caches the SCF primed.
         const HartreeFock::Calculator *ri = nullptr;
     };
 

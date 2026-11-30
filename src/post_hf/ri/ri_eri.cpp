@@ -1045,7 +1045,8 @@ namespace HartreeFock::Correlation::RI
         int lAx, int lAy, int lAz,
         int lBx, int lBy, int lBz,
         const HartreeFock::Shell &shellC,
-        int lCx, int lCy, int lCz)
+        int lCx, int lCy, int lCz,
+        HartreeFock::ERIKernel kernel, double omega)
     {
         std::array<double, 9> result{}; // zero-initialized
 
@@ -1093,10 +1094,11 @@ namespace HartreeFock::Correlation::RI
                              shellC._coefficients(ic) *
                              shellC._normalizations(ic) *
                              normC *
-                             _3c_eri_primitive(
-                                 ppAB, ax, ay, az, bx, by, bz, spAB.R,
-                                 shellC._center, shellC._primitives(ic),
-                                 cx, cy, cz);
+                             kernel_primitive(kernel, omega, [&](double w)
+                                              { return _3c_eri_primitive(
+                                                    ppAB, ax, ay, az, bx, by, bz, spAB.R,
+                                                    shellC._center, shellC._primitives(ic),
+                                                    cx, cy, cz, w); });
                 }
             }
             return value;
@@ -1164,7 +1166,8 @@ namespace HartreeFock::Correlation::RI
         // Stripe must sum its result over ranks; Stripe{0, 1} visits all.
         template <typename Fn>
         std::expected<void, std::string> for_each_3c_deriv(
-            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb, double omega = 0.0)
         {
             if (!calculator._ri_aux_basis)
                 return std::unexpected("RI 3-center derivative: RI auxiliary basis is not loaded.");
@@ -1192,7 +1195,7 @@ namespace HartreeFock::Correlation::RI
                             spAB,
                             spAB.A._cartesian[0], spAB.A._cartesian[1], spAB.A._cartesian[2],
                             spAB.B._cartesian[0], spAB.B._cartesian[1], spAB.B._cartesian[2],
-                            shellC, amC[0], amC[1], amC[2]);
+                            shellC, amC[0], amC[1], amC[2], kernel, omega);
                         fn(K, static_cast<Eigen::Index>(hi * (hi + 1) / 2 + lo),
                            static_cast<Eigen::Index>(aux_col),
                            spAB.A._shell->_atom_index, spAB.B._shell->_atom_index, atomC, d);
@@ -1209,7 +1212,8 @@ namespace HartreeFock::Correlation::RI
         // for_each_3c_deriv: fn writes only K-owned storage.
         template <typename Fn>
         std::expected<void, std::string> for_each_2c_deriv(
-            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb, double omega = 0.0)
         {
             if (!calculator._ri_aux_basis)
                 return std::unexpected("RI 2-center derivative: RI auxiliary basis is not loaded.");
@@ -1238,7 +1242,7 @@ namespace HartreeFock::Correlation::RI
                                shP._atom_index, shQ._atom_index,
                                compute_2c_deriv_elem(
                                    shP, compP[p][0], compP[p][1], compP[p][2],
-                                   shQ, compQ[q][0], compQ[q][1], compQ[q][2]));
+                                   shQ, compQ[q][0], compQ[q][1], compQ[q][2], kernel, omega));
                 }
             }
             return {};
@@ -1276,7 +1280,8 @@ namespace HartreeFock::Correlation::RI
 
     std::array<double, 6> compute_2c_deriv_elem(
         const HartreeFock::Shell &shellP, int lPx, int lPy, int lPz,
-        const HartreeFock::Shell &shellQ, int lQx, int lQy, int lQz)
+        const HartreeFock::Shell &shellQ, int lQx, int lQy, int lQz,
+        HartreeFock::ERIKernel kernel, double omega)
     {
         std::array<double, 6> result{};
 
@@ -1303,10 +1308,11 @@ namespace HartreeFock::Correlation::RI
                              shellP._coefficients(ip) * shellQ._coefficients(iq) *
                              shellP._normalizations(ip) * shellQ._normalizations(iq) *
                              normP * normQ *
-                             _2c_eri_primitive(
-                                 shellP._center, shellP._primitives(ip),
-                                 shellQ._center, shellQ._primitives(iq),
-                                 px, py, pz, qx, qy, qz);
+                             kernel_primitive(kernel, omega, [&](double w)
+                                              { return _2c_eri_primitive(
+                                                    shellP._center, shellP._primitives(ip),
+                                                    shellQ._center, shellQ._primitives(iq),
+                                                    px, py, pz, qx, qy, qz, w); });
                 }
             }
             return value;
@@ -1379,7 +1385,9 @@ namespace HartreeFock::Correlation::RI
         const HartreeFock::Calculator &calculator,
         const Eigen::MatrixXd &gamma3,
         const Eigen::MatrixXd &x_proj,
-        bool bra_prefolded)
+        bool bra_prefolded,
+        HartreeFock::ERIKernel kernel,
+        double omega)
     {
         // gamma3 and x_proj live in the working (fitted) space: working AO
         // pairs × fitted aux functions, spherical when the run is. The
@@ -1472,7 +1480,8 @@ namespace HartreeFock::Correlation::RI
                     out(static_cast<Eigen::Index>(atomB), q) += g * d[1 * 3 + q];
                     out(static_cast<Eigen::Index>(atomC), q) += g * d[2 * 3 + q];
                 }
-            });
+            },
+            kernel, omega);
         if (!ok3)
             return std::unexpected(ok3.error());
 
@@ -1491,7 +1500,8 @@ namespace HartreeFock::Correlation::RI
                     out(static_cast<Eigen::Index>(atomP), a) += g * d[0 * 3 + a];
                     out(static_cast<Eigen::Index>(atomQ), a) += g * d[1 * 3 + a];
                 }
-            });
+            },
+            kernel, omega);
         if (!ok2)
             return std::unexpected(ok2.error());
 
@@ -1506,27 +1516,26 @@ namespace HartreeFock::Correlation::RI
 
     namespace
     {
-        // X = J V^{-1} in packed (μ≥ν) pair × aux form. B = J V^{-1/2} is the
-        // fitted pair factors; one more V^{-1/2} gives X. Built from the metric
-        // factorization the same way build_ri_pair_factors applies V^{-1/2}.
-        Eigen::MatrixXd build_ri_x_pair_factors(const HartreeFock::Calculator &calculator)
+        // X = J V^{-1} in packed (μ≥ν) pair × aux form, from the fitted pair
+        // factors B = J V^{-1/2} and the metric they were fitted in: one more
+        // V^{-1/2}, applied the way fit_pair_factors applies the first.
+        Eigen::MatrixXd x_pair_factors(const Eigen::MatrixXd &B, const MetricFactorization &metric)
         {
-            const Eigen::MatrixXd &J = calculator._ri_j3c;
-            const auto &metric = *calculator._ri_metric_factor;
+            // Pruned transform T with V^{-1} = Tᵀ T on the kept modes, B = J Tᵀ.
             if (metric.method == MetricFactorization::Method::Eigen)
-            {
-                // Pruned transform T with V^{-1} = Tᵀ T on the kept modes.
-                const Eigen::MatrixXd &T = metric.transform;
-                return (J * T.transpose()) * T;
-            }
-            // Cholesky V = L Lᵀ: Xᵀ = L^{-T} (L^{-1} Jᵀ), two triangular solves.
+                return B * metric.transform;
+            // Cholesky V = L Lᵀ, B = J L^{-T}: Xᵀ = L^{-T} Bᵀ, a triangular solve.
             // Never form V^{-1}: a Cartesian JKFIT metric has cond ~1e12 and the
             // explicit inverse put the RI-JK gradient 2e-6 Ha/Bohr off its own
             // energy FD (water, def2-universal-JKFIT); the solves match it.
-            const auto L = metric.transform.triangularView<Eigen::Lower>();
-            Eigen::MatrixXd Xt = L.solve(J.transpose());
-            L.transpose().solveInPlace(Xt);
+            Eigen::MatrixXd Xt = B.transpose();
+            metric.transform.triangularView<Eigen::Lower>().transpose().solveInPlace(Xt);
             return Xt.transpose(); // packed pair × aux
+        }
+
+        Eigen::MatrixXd build_ri_x_pair_factors(const HartreeFock::Calculator &calculator)
+        {
+            return x_pair_factors(calculator._ri_pair_factors, *calculator._ri_metric_factor);
         }
     }
 
@@ -1619,56 +1628,113 @@ namespace HartreeFock::Correlation::RI
         const HartreeFock::Calculator &calculator,
         const Eigen::MatrixXd &Pa,
         const Eigen::MatrixXd &Pb,
-        double exchange_coefficient)
+        const std::vector<RIExchangeTerm> &exchange)
     {
         // Working-basis densities: the fitted factors X are in the working
         // basis, and build_ri_two_electron_gradient lifts to Cartesian.
         const auto n = static_cast<Eigen::Index>(calculator.working_nbasis());
         const Eigen::Index npair = n * (n + 1) / 2;
-        if (!calculator._ri_metric_factor || calculator._ri_j3c.rows() != npair)
+        if (!calculator._ri_metric_factor || calculator._ri_pair_factors.rows() != npair)
             return std::unexpected("RI-JK gradient: the RI cache is not ready for this basis.");
         if (Pa.rows() != n || Pa.cols() != n || Pb.rows() != n || Pb.cols() != n)
             return std::unexpected("RI-JK gradient: density size does not match the AO basis.");
 
         // build_ri_two_electron_gradient returns ½ Σ G d(μν|λσ)_fit for the
-        // three-index density of G; the SCF term is ¼ Σ Γ d, so G = Γ/2:
-        //   G = Pt⊗Pt − k (Pa·Pa + Pb·Pb)
+        // three-index density of G; the SCF term is ¼ Σ Γ d, so G = Γ/2. Per
+        // fit (Coulomb, then each attenuated exchange kernel) with its own X:
+        //   G = Pt⊗Pt [Coulomb fit only] − k (Pa·Pa + Pb·Pb)
         //   gamma3_{μν,Q} = Σ_λσ G_{μν,λσ} X_{λσ,Q}
         //                 = Pt_μν c_Q − k (Pa X[Q] Pa + Pb X[Q] Pb)_μν,
         //   c_Q = Σ_λσ Pt_λσ X_{λσ,Q}  (full λσ sum: packed with weight 2).
-        const Eigen::MatrixXd X = build_ri_x_pair_factors(calculator); // packed × naux
-        const Eigen::Index naux = X.cols();
         const Eigen::MatrixXd Pt = Pa + Pb;
         const bool same_spin = (&Pa == &Pb) || (Pa.array() == Pb.array()).all();
-
-        Eigen::VectorXd pt_packed(npair);
-        for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
-            for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                pt_packed(r) = (mu == nu ? 1.0 : 2.0) * Pt(mu, nu);
-        const Eigen::RowVectorXd c = pt_packed.transpose() * X;
-
-        // ponytail: Pσ X[Q] Pσ is nb³ per aux function; from C_occ it would be
-        // nb²·n_occ (B2 in docs/ERI_FOCK_BLAS_SCOPE.md does that for RI-K).
-        const HartreeFock::Mpi::Stripe stripe;
-        Eigen::MatrixXd gamma3 = Eigen::MatrixXd::Zero(npair, naux);
-#pragma omp parallel for schedule(dynamic)
-        for (Eigen::Index Q = 0; Q < naux; ++Q)
+        const auto fit_gradient = [&](const Eigen::MatrixXd &X, double k, bool coulomb,
+                                      HartreeFock::ERIKernel kernel, double omega)
         {
-            if (!stripe.owns(static_cast<std::size_t>(Q)))
+            const Eigen::Index naux = X.cols();
+            Eigen::RowVectorXd c = Eigen::RowVectorXd::Zero(naux);
+            if (coulomb)
+            {
+                Eigen::VectorXd pt_packed(npair);
+                for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                        pt_packed(r) = (mu == nu ? 1.0 : 2.0) * Pt(mu, nu);
+                c = pt_packed.transpose() * X;
+            }
+
+            // ponytail: Pσ X[Q] Pσ is nb³ per aux function; from C_occ it would be
+            // nb²·n_occ (B2 in docs/ERI_FOCK_BLAS_SCOPE.md does that for RI-K).
+            const HartreeFock::Mpi::Stripe stripe;
+            Eigen::MatrixXd gamma3 = Eigen::MatrixXd::Zero(npair, naux);
+#pragma omp parallel for schedule(dynamic)
+            for (Eigen::Index Q = 0; Q < naux; ++Q)
+            {
+                if (!stripe.owns(static_cast<std::size_t>(Q)))
+                    continue;
+                Eigen::MatrixXd XQ(n, n);
+                for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                        XQ(mu, nu) = XQ(nu, mu) = X(r, Q);
+                Eigen::MatrixXd K = Eigen::MatrixXd::Zero(n, n);
+                if (k != 0.0)
+                    K = same_spin ? Eigen::MatrixXd(2.0 * Pa * XQ * Pa)
+                                  : Eigen::MatrixXd(Pa * XQ * Pa + Pb * XQ * Pb);
+                for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                        gamma3(r, Q) = Pt(mu, nu) * c(Q) - k * K(mu, nu);
+            }
+            sum_over_ranks(gamma3);
+            return build_ri_two_electron_gradient(calculator, gamma3, X, false, kernel, omega);
+        };
+
+        double k_coulomb = 0.0;
+        for (const auto &t : exchange)
+            if (t.kernel == HartreeFock::ERIKernel::Coulomb)
+                k_coulomb += t.coefficient;
+        auto two_e = fit_gradient(build_ri_x_pair_factors(calculator), k_coulomb, true,
+                                  HartreeFock::ERIKernel::Coulomb, 0.0);
+        if (!two_e)
+            return two_e;
+        for (const auto &t : exchange)
+        {
+            if (t.kernel == HartreeFock::ERIKernel::Coulomb)
                 continue;
-            Eigen::MatrixXd XQ(n, n);
-            for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
-                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                    XQ(mu, nu) = XQ(nu, mu) = X(r, Q);
-            const Eigen::MatrixXd K = same_spin
-                                          ? Eigen::MatrixXd(2.0 * Pa * XQ * Pa)
-                                          : Eigen::MatrixXd(Pa * XQ * Pa + Pb * XQ * Pb);
-            for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
-                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                    gamma3(r, Q) = Pt(mu, nu) * c(Q) - exchange_coefficient * K(mu, nu);
+            const RIFit fit = find_ri_fit(calculator, t.kernel, t.omega);
+            if (!fit.factors || !fit.metric)
+                return std::unexpected("RI-JK gradient: the attenuated RI fit is not ready at this geometry.");
+            auto part = fit_gradient(x_pair_factors(*fit.factors, *fit.metric), t.coefficient, false,
+                                     t.kernel, t.omega);
+            if (!part)
+                return part;
+            *two_e += *part;
         }
-        sum_over_ranks(gamma3);
-        return build_ri_two_electron_gradient(calculator, gamma3, X);
+        return two_e;
+    }
+
+    std::vector<RIExchangeTerm> ri_exchange_terms(double c_fr, double c_sr, double omega)
+    {
+        using K = HartreeFock::ERIKernel;
+        const auto zero = [](double x) { return std::abs(x) <= 1.0e-14; };
+        const double c_total = c_fr + c_sr; // the short-range (erfc) weight in PySCF's split
+        if (zero(c_sr))
+            return zero(c_fr) ? std::vector<RIExchangeTerm>{} : std::vector<RIExchangeTerm>{{K::Coulomb, c_fr, 0.0}};
+        if (zero(c_fr))
+            return {{K::ShortRange, c_total, omega}};
+        if (zero(c_total))
+            return {{K::LongRange, c_fr, omega}};
+        return {{K::Coulomb, c_total, 0.0}, {K::LongRange, c_fr - c_total, omega}};
+    }
+
+    RIFit find_ri_fit(const HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega)
+    {
+        if (kernel == HartreeFock::ERIKernel::Coulomb ||
+            (kernel == HartreeFock::ERIKernel::ShortRange && omega <= 0.0))
+            return {calculator._ri_pair_factors.size() ? &calculator._ri_pair_factors : nullptr,
+                    calculator._ri_metric_factor.get()};
+        for (const auto &entry : calculator._ri_pair_factors_attenuated)
+            if (entry.kernel == kernel && entry.omega == omega)
+                return {&entry.factors, entry.metric.get()};
+        return {};
     }
 
     Eigen::MatrixXd build_ri_imat_from_pair_blocks(
@@ -1754,7 +1820,8 @@ namespace HartreeFock::Correlation::RI
         if (!j3c)
             return std::unexpected("ensure_ri_pair_factors: " + j3c.error());
         calculator._ri_pair_factors_attenuated.push_back(
-            {.kernel = kernel, .omega = omega, .factors = fit_pair_factors(*j3c, *factor)});
+            {.kernel = kernel, .omega = omega, .factors = fit_pair_factors(*j3c, *factor),
+             .metric = std::make_shared<MetricFactorization>(std::move(*factor))});
         return &calculator._ri_pair_factors_attenuated.back().factors;
     }
 
