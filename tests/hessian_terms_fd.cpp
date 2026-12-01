@@ -21,6 +21,7 @@
 // Every displaced geometry re-reads the basis, so the shells move with their
 // atom. HESSIAN_FD_H overrides the step (default 1e-3 Bohr).
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <expected>
@@ -231,8 +232,15 @@ int main()
             }
         return g;
     };
+    const auto t0 = std::chrono::steady_clock::now();
     const Eigen::MatrixXd H2 =
         HartreeFock::ObaraSaika::_compute_eri_hessian(f0->pairs, z.size(), f0->ao_atom, P, 1.0, tol_eri);
+    const auto t1 = std::chrono::steady_clock::now();
+    const Eigen::VectorXd g2_0 = g2_at(R);
+    const auto t2 = std::chrono::steady_clock::now();
+    std::cout << std::format("[TIME] ERI Hessian {:.2f} s (threaded); per-component 2e gradient {:.2f} s (serial)\n",
+                             std::chrono::duration<double>(t1 - t0).count(),
+                             std::chrono::duration<double>(t2 - t1).count());
     double w2 = 0, s2 = 0;
     for (Eigen::Index a = 0; a < R.rows(); ++a)
         for (int q = 0; q < 3; ++q)
