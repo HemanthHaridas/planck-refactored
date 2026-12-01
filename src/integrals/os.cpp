@@ -1980,6 +1980,228 @@ std::array<double, 3> HartreeFock::ObaraSaika::_compute_nuclear_deriv_C_xyz(
     return dV;
 }
 
+// ─── 1e second derivatives (docs/ANALYTIC_HESSIAN_SCOPE.md step 5) ───────────
+//
+// The AM shift rule, D_q φ_a = 2ζ φ_{a+q} − a_q φ_{a−q} (ζ the primitive's
+// exponent), applied twice. Shifts commute, so the order does not matter.
+
+namespace
+{
+    struct Shifted
+    {
+        double coef;
+        std::array<int, 3> l;
+    };
+
+    // D_q on a primitive with angular momentum l and exponent ζ: one or two terms.
+    inline int shift_terms(const std::array<int, 3> &l, int q, double zeta, Shifted out[2])
+    {
+        std::array<int, 3> up = l;
+        ++up[q];
+        out[0] = {2.0 * zeta, up};
+        if (l[q] == 0)
+            return 1;
+        std::array<int, 3> dn = l;
+        --dn[q];
+        out[1] = {-static_cast<double>(l[q]), dn};
+        return 2;
+    }
+
+    // D_p D_q on one primitive: up to four terms.
+    inline int shift2_terms(const std::array<int, 3> &l, int p, int q, double zeta, Shifted out[4])
+    {
+        Shifted first[2], second[2];
+        const int n1 = shift_terms(l, q, zeta, first);
+        int n = 0;
+        for (int a = 0; a < n1; ++a)
+        {
+            const int n2 = shift_terms(first[a].l, p, zeta, second);
+            for (int b = 0; b < n2; ++b)
+                out[n++] = {first[a].coef * second[b].coef, second[b].l};
+        }
+        return n;
+    }
+} // namespace
+
+std::array<double, 18> HartreeFock::ObaraSaika::_compute_1e_deriv2_AA(const HartreeFock::ShellPair &sp)
+{
+    const std::array<int, 3> lA = {sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2]};
+    const std::array<int, 3> lB = {sp.B._cartesian[0], sp.B._cartesian[1], sp.B._cartesian[2]};
+    std::array<double, 18> out{};
+    for (const auto &pp : sp.primitive_pairs)
+    {
+        const double hiz = pp.inv_zeta * 0.5;
+        const double w = pp.prefactor * pp.coeff_product;
+        for (int p = 0; p < 3; ++p)
+            for (int q = p; q < 3; ++q)
+            {
+                Shifted t[4];
+                const int n = shift2_terms(lA, p, q, pp.alpha, t);
+                double S = 0.0, T = 0.0;
+                for (int k = 0; k < n; ++k)
+                {
+                    auto [s, tk] = _st_raw(hiz, pp.pA, pp.pB, pp.beta, t[k].l[0], t[k].l[1], t[k].l[2],
+                                           lB[0], lB[1], lB[2]);
+                    S += t[k].coef * s;
+                    T += t[k].coef * tk;
+                }
+                out[3 * p + q] += w * S;
+                out[9 + 3 * p + q] += w * T;
+            }
+    }
+    for (int p = 0; p < 3; ++p)
+        for (int q = 0; q < p; ++q)
+            out[3 * p + q] = out[3 * q + p], out[9 + 3 * p + q] = out[9 + 3 * q + p];
+    return out;
+}
+
+std::array<double, 27> HartreeFock::ObaraSaika::_compute_nuclear_deriv2(
+    const HartreeFock::ShellPair &sp, const Eigen::Vector3d &C, double Z)
+{
+    const std::array<int, 3> lA = {sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2]};
+    const std::array<int, 3> lB = {sp.B._cartesian[0], sp.B._cartesian[1], sp.B._cartesian[2]};
+    const double ABx = sp.R[0], ABy = sp.R[1], ABz = sp.R[2];
+    std::array<double, 27> out{}; // AA[9], AB[9], BB[9]
+    const auto V = [&](const HartreeFock::PrimitivePair &pp, const std::array<int, 3> &a, const std::array<int, 3> &b)
+    { return _os_nuclear_primitive(pp, a[0], a[1], a[2], b[0], b[1], b[2], ABx, ABy, ABz, C); };
+    for (const auto &pp : sp.primitive_pairs)
+    {
+        const double w = -Z * pp.coeff_product; // V carries −Z, as the first derivatives
+        for (int p = 0; p < 3; ++p)
+            for (int q = 0; q < 3; ++q)
+            {
+                if (q >= p)
+                {
+                    Shifted t[4];
+                    int n = shift2_terms(lA, p, q, pp.alpha, t);
+                    double aa = 0.0;
+                    for (int k = 0; k < n; ++k)
+                        aa += t[k].coef * V(pp, t[k].l, lB);
+                    out[3 * p + q] += w * aa;
+                    n = shift2_terms(lB, p, q, pp.beta, t);
+                    double bb = 0.0;
+                    for (int k = 0; k < n; ++k)
+                        bb += t[k].coef * V(pp, lA, t[k].l);
+                    out[18 + 3 * p + q] += w * bb;
+                }
+                Shifted ta[2], tb[2];
+                const int na = shift_terms(lA, p, pp.alpha, ta);
+                const int nb = shift_terms(lB, q, pp.beta, tb);
+                double ab = 0.0;
+                for (int i = 0; i < na; ++i)
+                    for (int j = 0; j < nb; ++j)
+                        ab += ta[i].coef * tb[j].coef * V(pp, ta[i].l, tb[j].l);
+                out[9 + 3 * p + q] += w * ab;
+            }
+    }
+    for (int p = 0; p < 3; ++p)
+        for (int q = 0; q < p; ++q)
+            out[3 * p + q] = out[3 * q + p], out[18 + 3 * p + q] = out[18 + 3 * q + p];
+    return out;
+}
+
+HartreeFock::ObaraSaika::OneElectronFirstDerivatives HartreeFock::ObaraSaika::_compute_1e_first_derivatives(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t nbasis,
+    const HartreeFock::Molecule &mol, const std::vector<int> &ao_atom)
+{
+    const std::size_t ncoord = 3 * mol.natoms;
+    OneElectronFirstDerivatives d;
+    d.S.assign(ncoord, Eigen::MatrixXd::Zero(nbasis, nbasis));
+    d.h.assign(ncoord, Eigen::MatrixXd::Zero(nbasis, nbasis));
+    // Every (i, j) writes only its own two elements, so pairs thread freely.
+#pragma omp parallel for schedule(dynamic, 16)
+    for (std::size_t k = 0; k < shell_pairs.size(); ++k)
+    {
+        const auto &sp = shell_pairs[k];
+        const std::size_t i = sp.A._index, j = sp.B._index;
+        const int ai = ao_atom[i], aj = ao_atom[j];
+        const HartreeFock::ShellPair swapped(sp.B, sp.A);
+        // S and T depend on A − B only: ∂_B = −∂_A.
+        const auto dST = _compute_1e_deriv_A(sp);
+        const auto dVi = _compute_nuclear_deriv_A_elem(sp, mol);
+        const auto dVj = _compute_nuclear_deriv_A_elem(swapped, mol);
+        const auto put = [&](std::size_t x, double s, double h)
+        {
+            d.S[x](i, j) += s, d.h[x](i, j) += h;
+            if (i != j)
+                d.S[x](j, i) += s, d.h[x](j, i) += h;
+        };
+        for (int q = 0; q < 3; ++q)
+        {
+            put(3 * ai + q, dST[q], dST[q + 3] + dVi[q]);
+            put(3 * aj + q, -dST[q], -dST[q + 3] + dVj[q]);
+        }
+        for (std::size_t n = 0; n < mol.natoms; ++n)
+        {
+            const Eigen::Vector3d C = mol._standard.row(static_cast<Eigen::Index>(n)).transpose();
+            const auto dVc = _compute_nuclear_deriv_C_xyz(sp, C, mol.nuclear_charge(n));
+            for (int q = 0; q < 3; ++q)
+                put(3 * n + q, 0.0, dVc[q]);
+        }
+    }
+    return d;
+}
+
+Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_1e_hessian(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, const HartreeFock::Molecule &mol,
+    const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, const Eigen::MatrixXd &W)
+{
+    const Eigen::Index ncoord = static_cast<Eigen::Index>(3 * mol.natoms);
+    // Fixed bins summed in order: independent of the thread count.
+    constexpr std::size_t kBins = 64;
+    std::vector<Eigen::MatrixXd> bins(kBins, Eigen::MatrixXd::Zero(ncoord, ncoord));
+#pragma omp parallel for schedule(dynamic)
+    for (std::size_t bin = 0; bin < kBins; ++bin)
+    {
+        Eigen::MatrixXd &H = bins[bin];
+        const auto add = [&](Eigen::Index a, Eigen::Index b, const Eigen::Matrix3d &M)
+        { H.block<3, 3>(3 * a, 3 * b) += M; };
+        for (std::size_t k = bin; k < shell_pairs.size(); k += kBins)
+        {
+            const auto &sp = shell_pairs[k];
+            const std::size_t i = sp.A._index, j = sp.B._index;
+            const Eigen::Index ai = ao_atom[i], aj = ao_atom[j];
+            // Upper-triangle pairs stand for (i, j) and (j, i); P, W, h^{xy}
+            // and S^{xy} are symmetric in (i, j).
+            const double f = i == j ? 1.0 : 2.0;
+            const double pij = f * 0.5 * (P(i, j) + P(j, i)), wij = f * 0.5 * (W(i, j) + W(j, i));
+
+            // S and T: only the AA block; AB = −AA, BB = AA.
+            const auto st = _compute_1e_deriv2_AA(sp);
+            Eigen::Matrix3d M;
+            for (int p = 0; p < 3; ++p)
+                for (int q = 0; q < 3; ++q)
+                    M(p, q) = pij * st[9 + 3 * p + q] - wij * st[3 * p + q];
+            add(ai, ai, M), add(aj, aj, M), add(ai, aj, -M), add(aj, ai, -M);
+
+            // V per nucleus n: ∂_C = −(∂_A + ∂_B).
+            for (std::size_t n = 0; n < mol.natoms; ++n)
+            {
+                const Eigen::Vector3d C = mol._standard.row(static_cast<Eigen::Index>(n)).transpose();
+                const auto v = _compute_nuclear_deriv2(sp, C, mol.nuclear_charge(n));
+                Eigen::Matrix3d AA, AB, BB;
+                for (int p = 0; p < 3; ++p)
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        AA(p, q) = pij * v[3 * p + q];
+                        AB(p, q) = pij * v[9 + 3 * p + q];
+                        BB(p, q) = pij * v[18 + 3 * p + q];
+                    }
+                const Eigen::Matrix3d AC = -(AA + AB), BC = -(AB.transpose() + BB);
+                const Eigen::Matrix3d CC = AA + AB + AB.transpose() + BB;
+                const Eigen::Index c = static_cast<Eigen::Index>(n);
+                add(ai, ai, AA), add(ai, aj, AB), add(aj, ai, AB.transpose()), add(aj, aj, BB);
+                add(ai, c, AC), add(c, ai, AC.transpose()), add(aj, c, BC), add(c, aj, BC.transpose());
+                add(c, c, CC);
+            }
+        }
+    }
+    Eigen::MatrixXd H = Eigen::MatrixXd::Zero(ncoord, ncoord);
+    for (const auto &b : bins)
+        H += b;
+    return H;
+}
+
 // ─── Public: ERI derivatives for one contracted (μν|λσ) quartet ──────────────
 //
 // AM shift rule applied to each of the four centres.

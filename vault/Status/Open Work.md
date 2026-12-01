@@ -75,8 +75,9 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    batched integral pass, batched orbital-Hessian actions and a block GMRES
    (one action per iteration instead of two) landed, then the batched,
    threaded KS f_xc kernel (step 4); HF Raman fell from 3.7× to 1.7× a
-   frequency run, RKS B3LYP from 15× to 2.8×. Part A is done. Next: part B,
-   the Hessian, from step 5 (1e derivative matrices).
+   frequency run, RKS B3LYP from 15× to 2.8×. Part A is done. Part B: step 5
+   (1e derivative matrices and the explicit 1e Hessian, FD-gated) done.
+   Next: step 6, ERI second derivatives contracted with P⊗P.
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
    PT2, RI-DH (O9). `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /

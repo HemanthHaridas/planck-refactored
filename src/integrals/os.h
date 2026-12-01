@@ -241,6 +241,38 @@ namespace HartreeFock
             const HartreeFock::ShellPair &sp,
             const Eigen::Vector3d &C, double Z);
 
+        // ── Analytic Hessian, 1e terms (docs/ANALYTIC_HESSIAN_SCOPE.md step 5) ──
+
+        // d²S/dA_p dA_q [0..8] and d²T/dA_p dA_q [9..17] of one contracted pair,
+        // both derivatives on the bra centre, row-major (p, q). S and T depend
+        // on A − B only, so the AB block is the negative and BB the same.
+        std::array<double, 18> _compute_1e_deriv2_AA(const HartreeFock::ShellPair &sp);
+
+        // The nuclear attraction of one nucleus (charge Z at C, the −Z included)
+        // differentiated twice on the basis centres: AA [0..8], AB [9..17]
+        // (∂A_p ∂B_q), BB [18..26]. The operator centre follows from
+        // ∂_C = −(∂_A + ∂_B).
+        std::array<double, 27> _compute_nuclear_deriv2(
+            const HartreeFock::ShellPair &sp, const Eigen::Vector3d &C, double Z);
+
+        // S^x and h^x = T^x + V^x for every nuclear coordinate x = 3·atom + dir,
+        // Cartesian AO basis, full symmetric matrices. ao_atom[μ] is the atom of
+        // AO μ. No ECP term.
+        struct OneElectronFirstDerivatives
+        {
+            std::vector<Eigen::MatrixXd> S, h;
+        };
+        OneElectronFirstDerivatives _compute_1e_first_derivatives(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t nbasis,
+            const HartreeFock::Molecule &mol, const std::vector<int> &ao_atom);
+
+        // The explicit 1e Hessian Σ_μν P_μν h^{xy}_μν − Σ_μν W_μν S^{xy}_μν
+        // (3N × 3N) for the AO density P and energy-weighted density W, the
+        // gradient's 1e terms differentiated once more at fixed P and W.
+        Eigen::MatrixXd _compute_1e_hessian(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, const HartreeFock::Molecule &mol,
+            const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, const Eigen::MatrixXd &W);
+
         // Returns flat array of ERI derivatives for one (μν|λσ) contracted quartet.
         // Layout: [cen*3 + dir], cen∈{0=A,1=B,2=C,3=D}, dir∈{0,1,2}
         std::array<double, 12> _compute_eri_deriv_elem(

@@ -23,7 +23,7 @@ of it. If part A does not deliver its speedup, part B does not start.
 | 3 | Polarizability and Raman on the block solve, re-timed | done 2026-12-01: RHF Raman 3.7× → 1.7× a frequency run, RKS 15× → 8.2× |
 | 4 | KS: batched J/K and f_xc actions for CPKS | done 2026-12-01: RKS Raman 8.2× → 2.8× a frequency run |
 | **B. Analytic RHF Hessian** | | |
-| 5 | 1e derivative matrices | not started |
+| 5 | 1e derivative matrices | done 2026-12-01 |
 | 6 | ERI second derivatives contracted with P⊗P | not started |
 | 7 | Derivative Fock matrices G^x[P] | not started |
 | 8 | 3N CPHF on the block solve | not started |
@@ -233,6 +233,36 @@ no ECP, no PCM, no RI until step 11.
    explicit Hessian Σ P h^{xy} − Σ W S^{xy}. Oracle: central differences of
    the 1e matrices and of the 1e gradient terms at fixed P and W
    (`planck-hessian-1e`, C1 H2O2 so no component is zero by symmetry).
+
+   **Done.** In `src/integrals/os.cpp`, next to the first-derivative kernels:
+   - `_compute_1e_deriv2_AA`: d²S and d²T with both derivatives on the bra
+     centre. S and T depend on A − B only, so AB = −AA and BB = AA, and
+     this one block is all they need.
+   - `_compute_nuclear_deriv2`: the nuclear attraction of one nucleus,
+     blocks AA, AB and BB. The operator-centre blocks follow from
+     ∂_C = −(∂_A + ∂_B): CC = AA + AB + ABᵀ + BB, AC = −(AA + AB),
+     BC = −(ABᵀ + BB). No C-centre second-derivative kernel.
+   - Both apply the AM shift rule D_q φ_a = 2ζ φ_{a+q} − a_q φ_{a−q} twice to
+     the existing primitive kernels (`_st_raw`, `_os_nuclear_primitive`).
+   - `_compute_1e_first_derivatives`: S^x and h^x = T^x + V^x for every
+     coordinate, assembled from the existing first-derivative kernels.
+   - `_compute_1e_hessian`: Σ P h^{xy} − Σ W S^{xy} (3N × 3N), threaded over
+     fixed bins summed in order.
+
+   Gate (`planck-hessian-1e`, C1 H2O2 / Cartesian 6-31G\*, d shells so the
+   shifts reach L = 4, five-point FD at h = 1e-3 Bohr):
+
+   | Check | max \|FD − analytic\|, relative |
+   |---|---|
+   | S^x vs FD of S | 1.1e-12 |
+   | h^x vs FD of T + V | 1.3e-11 |
+   | 1e Hessian vs FD of the 1e gradient | 2.3e-12 |
+   | Hessian symmetry | 7e-17 |
+   | Translational invariance (rows sum to 0 over atoms) | 8e-16 |
+
+   Mutation check: dropping the cross terms from CC fails the FD check at
+   relative error 31 and breaks translational invariance. No ECP term yet
+   (step 11); the nuclear repulsion Hessian joins at assembly (step 9).
 6. **ERI second derivatives contracted with P⊗P** (Coulomb and exchange
    patterns), OS first, by the same AM-shift construction as the gradient.
    Correctness first; the gradient's own history
