@@ -24,9 +24,13 @@ namespace HartreeFock::Properties
     //   RHF: α_kl = −4 Σ_ai (D_k)_ai U^l_ai
     //   UHF: α_kl = −2 Σ_σ Σ_ai (D_k^σ)_ai U^{l,σ}_ai
     // The first-order rotations (U^α, U^β), each n_virt × n_occ, solving
-    // A U = −(D_l)_vo for one field direction l given its per-spin (D_l)_vo.
-    using SpinResponseSolver = std::function<std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>(
-        const Eigen::MatrixXd &D_alpha_vo, const Eigen::MatrixXd &D_beta_vo)>;
+    // A U = −(D_l)_vo for every field direction l at once, given the
+    // per-spin (D_l)_vo of each: one block solve, so an operator that batches
+    // its actions (OrbitalHessian::apply) pays one integral pass per
+    // iteration for all directions.
+    using SpinResponseSolver =
+        std::function<std::expected<std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>>, std::string>(
+            const std::vector<Eigen::MatrixXd> &D_alpha_vo, const std::vector<Eigen::MatrixXd> &D_beta_vo)>;
 
     // α from any linear-response solver: the one assembly the SCF (CPHF) and
     // KS (CPKS) paths share. A restricted reference passes equal spins (the
@@ -45,15 +49,22 @@ namespace HartreeFock::Properties
     // [U; W], solved by GMRES with the orbital-gap diagonal on both halves; α
     // then assembles from U exactly as the static α (ω = 0 gives W = 0 and
     // the static equations). The actions act on packed a-major rotations,
-    // spin-stacked [α | β]; `restricted` means one block with U^β = U^α.
+    // spin-stacked [α | β], one vector per column; `restricted` means one
+    // block with U^β = U^α. `minus` is unused by the static solver.
+    using BatchResponseAction = std::function<std::expected<Eigen::MatrixXd, std::string>(const Eigen::MatrixXd &)>;
     struct ResponsePair
     {
-        std::function<std::expected<Eigen::VectorXd, std::string>(const Eigen::VectorXd &)> plus;  // (A + B)
-        std::function<std::expected<Eigen::VectorXd, std::string>(const Eigen::VectorXd &)> minus; // (A − B)
-        Eigen::VectorXd diagonal; // e_a − e_i
+        BatchResponseAction plus;  // (A + B)
+        BatchResponseAction minus; // (A − B)
+        Eigen::VectorXd diagonal;  // e_a − e_i
         int n_occ_a = 0, n_virt_a = 0, n_occ_b = 0, n_virt_b = 0;
         bool restricted = false;
     };
+    // A single-vector operator as a batch action, one call per column.
+    BatchResponseAction column_by_column(
+        std::function<std::expected<Eigen::VectorXd, std::string>(const Eigen::VectorXd &)> op);
+    // (A + B) U = −D_vo, the static response.
+    SpinResponseSolver static_response_solver(const ResponsePair &pair);
     SpinResponseSolver frequency_response_solver(const ResponsePair &pair, double omega);
 
     // The SCF's α: static, or at the laser frequency when `laser_wavelength`

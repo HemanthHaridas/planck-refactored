@@ -467,6 +467,75 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::SCF::exchange_matrix(
                                            integral_ops(calc)));
 }
 
+std::expected<std::vector<Eigen::MatrixXd>, std::string> HartreeFock::SCF::fock_batch(
+    const HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    std::span<const HartreeFock::Integrals::FockChannel> channels)
+{
+    const std::size_t nw = calc.working_nbasis();
+    if (calc._scf._ri_jk)
+    {
+        // ponytail: one fitted J and K per channel; no shared pass. The fitted
+        // build is already cheap; batch it if a profile says so.
+        if (calc._ri_pair_factors.size() == 0)
+            return std::unexpected("fock_batch: RI-JK cache is not ready.");
+        std::vector<Eigen::MatrixXd> unpacked;
+        for (const auto &c : channels)
+            if (c.Pk && unpacked.empty())
+                unpacked = HartreeFock::Correlation::RI::build_ri_3index_unpacked(calc);
+        std::vector<Eigen::MatrixXd> out;
+        out.reserve(channels.size());
+        for (const auto &c : channels)
+        {
+            Eigen::MatrixXd G = Eigen::MatrixXd::Zero(nw, nw);
+            if (c.Pj)
+                G += c.cj * HartreeFock::Correlation::RI::build_ri_j(calc, *c.Pj);
+            if (c.Pk)
+                G += c.ck * HartreeFock::Correlation::RI::build_ri_k(calc, *c.Pk, &unpacked);
+            out.push_back(std::move(G));
+        }
+        return out;
+    }
+    // Lift each distinct density once (to_cartesian is the identity in
+    // Cartesian mode), keyed by address: channels often share one.
+    std::vector<std::pair<const Eigen::MatrixXd *, Eigen::MatrixXd>> lifted;
+    const auto lift = [&](const Eigen::MatrixXd *D) -> std::expected<const Eigen::MatrixXd *, std::string>
+    {
+        if (!D)
+            return nullptr;
+        for (const auto &[key, M] : lifted)
+            if (key == D)
+                return &M;
+        auto L = HartreeFock::BasisFunctions::to_cartesian(calc._shells, *D);
+        if (!L)
+            return std::unexpected(L.error());
+        lifted.emplace_back(D, std::move(*L));
+        return &lifted.back().second;
+    };
+    lifted.reserve(2 * channels.size()); // stable addresses
+    std::vector<HartreeFock::Integrals::FockChannel> cart(channels.begin(), channels.end());
+    for (auto &c : cart)
+    {
+        auto Pj = lift(c.Pj);
+        auto Pk = lift(c.Pk);
+        if (!Pj || !Pk)
+            return std::unexpected(!Pj ? Pj.error() : Pk.error());
+        c.Pj = *Pj;
+        c.Pk = *Pk;
+    }
+    auto G = _compute_2e_fock_batch(shell_pairs, cart, calc._shells.nbasis(), calc._integral._engine,
+                                    HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
+                                    integral_ops(calc));
+    for (auto &M : G)
+    {
+        auto W = HartreeFock::BasisFunctions::to_working(calc._shells, M);
+        if (!W)
+            return std::unexpected(W.error());
+        M = std::move(*W);
+    }
+    return G;
+}
+
 bool HartreeFock::SCF::is_converged(
     const HartreeFock::OptionsSCF &scf_options,
     const IterationMetrics &metrics,

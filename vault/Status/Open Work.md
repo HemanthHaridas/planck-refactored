@@ -70,11 +70,12 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    derivative Fock matrices, 3N CPHF, and the deciding step, a
    multi-density Fock build so all right-hand sides share one integral pass
    per CPHF iteration; without it the analytic route is ~2×, no better than
-   MPI across displacements. **In progress, step 7 first (2026-12-01):** the
-   batched integral pass landed (`_compute_2e_fock_batch`, gated on every
-   engine). Next: batched orbital-Hessian actions and a block CPHF, used
-   first by the polarizability/Raman solves. Also found: the response GMRES
-   spends two operator actions per iteration where one suffices.
+   MPI across displacements. **In progress, rescoped 2026-12-01:** part A, a
+   block response solve, comes first (steps 1–4), then the Hessian (5–11). The
+   batched integral pass, batched orbital-Hessian actions and a block GMRES
+   (one action per iteration instead of two) landed; HF Raman fell from
+   3.7× to 1.7× a frequency run, RKS from 15× to 8.2×. Next: step 4,
+   batched KS J/K and f_xc actions.
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
    PT2, RI-DH (O9). `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /
@@ -103,7 +104,7 @@ the table). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 7. Cheaper frequencies | nothing (only the MPI speedup measurement needs a cluster) | **in progress**: multi-density J/K build + block CPHF, first used by the polarizability/Raman solves (re-time against `docs/IR_RAMAN_SPECTRA.md` Cost) → analytic RHF Hessian steps 1–5 → flip the default only on a measured win (`docs/ANALYTIC_HESSIAN_SCOPE.md`) |
+| 1 | 7. Cheaper frequencies | nothing (only the MPI speedup measurement needs a cluster) | **in progress**: multi-density J/K build + block CPHF, first used by the polarizability/Raman solves (re-time against `docs/IR_RAMAN_SPECTRA.md` Cost) → analytic RHF Hessian steps 5–9 → flip the default only on a measured win (`docs/ANALYTIC_HESSIAN_SCOPE.md`) |
 | 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
 | 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
 | 4 | 3. Meta-GGA | nothing (the qualified grid landed) | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |

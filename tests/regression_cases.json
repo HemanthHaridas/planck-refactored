@@ -2910,7 +2910,7 @@
    "tags": ["core", "dft"],
    "_note": "Boundary marker: a double-hybrid polarizability needs the PT2 response, not CPKS (docs/IR_RAMAN_SPECTRA.md step 3); planck-dft refuses it by name.",
    "expected_exit_code": 1,
-   "contains": ["polarizability is not available for double-hybrid functionals"]
+   "contains": ["polarizability and raman are not available for double-hybrid functionals"]
   },
   {
    "id": "h2o2_rks_svwn_631gd_polarizability_finite_field",

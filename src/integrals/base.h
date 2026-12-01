@@ -256,7 +256,7 @@ _compute_2e_k_direct(const std::vector<HartreeFock::ShellPair> &shell_pairs,
 // Several densities from one direct quartet traversal: one output per channel,
 // out_c = cj J[Pj] + ck K[Pk] in raw orbit units (fock_accumulate.h,
 // FockChannel). Every integral is computed once for all channels, which is
-// what a block response solve needs (docs/ANALYTIC_HESSIAN_SCOPE.md step 7).
+// what a block response solve needs (docs/ANALYTIC_HESSIAN_SCOPE.md step 1).
 inline std::vector<Eigen::MatrixXd>
 _compute_2e_fock_batch(const std::vector<HartreeFock::ShellPair> &shell_pairs,
                        std::span<const HartreeFock::Integrals::FockChannel> channels,

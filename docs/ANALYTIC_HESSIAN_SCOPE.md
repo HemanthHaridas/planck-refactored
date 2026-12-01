@@ -1,27 +1,37 @@
-# What does an analytic RHF Hessian need in Planck, and when does it beat the semi-numerical one?
+# Block response, then an analytic RHF Hessian: what does each need, and when does the Hessian beat the semi-numerical one?
 
-Scope, opened 2026-11-29. It expires when the work lands; rewrite it then
-as the answer. Status lives in `vault/Status/`. It builds on
-`docs/FREQUENCY_COST.md`, which made the semi-numerical Hessian as cheap as
-it gets without second derivatives.
+Scope, opened 2026-11-29, rescoped 2026-12-01. It expires when the work
+lands; rewrite it then as the answer. Status lives in `vault/Status/`. It
+builds on `docs/FREQUENCY_COST.md`, which made the semi-numerical Hessian as
+cheap as it gets without second derivatives.
 
-**Order changed 2026-12-01: step 7 first.** The multi-density Fock build
-decides whether this scope pays, and it has users before any Hessian
-integral exists. The polarizability and Raman solves run three field
-directions per solve (`docs/IR_RAMAN_SPECTRA.md`, Cost: Raman is 3.7× a
-frequency run for RHF and 15× for RKS B3LYP). So step 7 is built first and
-measured on those solves, then steps 1–5 follow.
+**Why two parts, in this order.** The analytic Hessian pays only if its
+coupled-perturbed solves share one integral pass for all right-hand sides
+(below). That shared pass, a block response solve, does not need any
+Hessian integral, and it has users today. Polarizability and Raman solve
+three field directions per solve, one after another, and Raman pays that
+at every displaced geometry: 3.7× a frequency run for RHF and 15× for RKS
+B3LYP (`docs/IR_RAMAN_SPECTRA.md`, Cost). So part A builds the block
+response and measures it on those solves. Part B builds the Hessian on top
+of it. If part A does not deliver its speedup, part B does not start.
 
-Progress on step 7:
+| Step | What | State |
+|---|---|---|
+| **A. Block response** | | |
+| 1 | Batched integral pass | done 2026-12-01 (`1b6c3487`) |
+| 2 | Batched orbital-Hessian actions and block GMRES | done 2026-12-01 |
+| 3 | Polarizability and Raman on the block solve, re-timed | done 2026-12-01: RHF Raman 3.7× → 1.7× a frequency run, RKS 15× → 8.2× |
+| 4 | KS: batched J/K and f_xc actions for CPKS | next |
+| **B. Analytic RHF Hessian** | | |
+| 5 | 1e derivative matrices | not started |
+| 6 | ERI second derivatives contracted with P⊗P | not started |
+| 7 | Derivative Fock matrices G^x[P] | not started |
+| 8 | 3N CPHF on the block solve | not started |
+| 9 | Assembly, driver, and the measurement that decides the default | not started |
+| 10 | Symmetry-unique columns and MPI | not started |
+| 11 | Spherical, ECP and RI | not started |
 
-| Part | State |
-|---|---|
-| Batched integral pass (`_compute_2e_fock_batch`) | done 2026-12-01 |
-| Batched orbital-Hessian actions and block CPHF | next |
-| Polarizability/Raman on the block solve, re-timed | after that |
-| KS: batched f_xc kernel action for CPKS | after the HF measurement |
-
-## Why, and the bar it has to clear
+## Why, and the bar the Hessian has to clear
 
 The semi-numerical Hessian costs 6U gradients (U symmetry-unique atoms),
 each a warm-started SCF of about 14 Fock builds plus one gradient pass:
@@ -37,16 +47,120 @@ Done naively, one Fock build per action and per coordinate, the CPHF part
 is 30–45U Fock builds. Add the integral passes and that is at best a 2×
 win, which MPI across displacements already matches on a few nodes. **The
 analytic route pays only if all 3U right-hand sides share one pass over the
-integrals per CPHF iteration (a multi-density Fock build).** Then an
-iteration costs about one Fock build, the whole Hessian costs roughly
-15 Fock builds + a few gradient passes regardless of N, and the gap grows
-linearly with system size. The scope is ordered around that.
+integrals per CPHF iteration.** Then an iteration costs about one Fock
+build, the whole Hessian costs roughly 15 Fock builds + a few gradient
+passes regardless of N, and the gap grows linearly with system size.
 
 It also removes the step-size noise floor: grid-orientation and SCF
 convergence noise in finite differences of gradients (`docs/DFT_DEFAULT_GRID_SCOPE.md`
 S4 measured it for DFT).
 
-## The formula, and the reference implementation to follow
+## Part A: block response
+
+### 1. Batched integral pass (done)
+
+A batch is a list of channels `FockChannel {Pj, cj, Pk, ck}`
+(`src/integrals/fock_accumulate.h`), each giving one output
+`cj·J[Pj] + ck·K[Pk]`. It is one more terminal-accumulate mode of the
+shared fused loop (`fused_fock_build`, `dens.channels`), so every engine,
+screening rule, symmetry mode, the dense digestion and the MPI reduce come
+with it. Every existing mode is a fixed channel set (RHF `{P, 1, P, −½}`,
+UHF `{Pt, 1, Pσ, −1}`, raw J, raw K), and the single-density paths are
+unchanged.
+
+- Entries: `_compute_2e_fock_batch` (`src/integrals/base.h`) over
+  `_compute_2e_fock_batch{,_auto}_direct` in OS, HGP and Rys.
+- Gate (`planck-fock-accumulate`, `check_batch_builders`): each channel
+  equals its single-density build (RHF combined, raw J, both UHF spins, and
+  raw K of an antisymmetric density), on OS, HGP, Rys and Auto, water
+  STO-3G and 6-31G\*, with and without integral-symmetry ops. Most channels
+  are bitwise equal; the rest agree to ≤ 3.3e-15.
+- One batched pass with one channel performs the same floating-point
+  operations as the combined RHF and UHF builds: the same `(c·P)·v`
+  products, dense weights ½·c_j and ¼·c_k, and the same bin count below
+  nb ≈ 720.
+
+### 2. Batched orbital-Hessian actions and block GMRES
+
+- `SCF::fock_batch` (`src/scf/scf.cpp`): channels in the working basis,
+  each distinct density lifted to Cartesian once, outputs lowered back.
+  Under RI-JK each channel is built from the fitted J and K, with no shared
+  pass (the fitted build is already cheap).
+- `OrbitalHessian::apply(X)` and `minus(X)`: (A + B) and (A − B) on every
+  column of X in one `fock_batch`. The single-vector actions are their
+  one-column case, so the MP2 Z-vector and SOSCF go through the same code.
+- `DFT::Response::gmres_batch` (`src/dft/response_gmres.h`): k restarted,
+  right-preconditioned GMRES solves in lockstep, one batched action per
+  iteration for all active columns.
+
+**GMRES spent two actions per iteration.** `DFT::Response::gmres` applies
+the operator to each new Krylov direction and then again to the updated
+iterate, to check the true residual. A is linear, so
+A·x = A·x_start + (A·directions)·y from products it already has. The block
+solver computes the residual that way and spends a fresh action only to
+confirm a column that passes. If the confirmed residual fails (drift), the
+column restarts from it. Every CPHF, CPKS and polarizability solve paid
+about 2× the actions it needed. The double-hybrid Z-vector keeps `gmres`
+and its fresh-action check on purpose, and it is untouched.
+
+Gates: the MP2 gradient and SOSCF regression cases, which now run the
+single-vector actions through the batch, and every static and dynamic
+polarizability case (pinned to 1e-7) all pass. Bitwise equality of the
+non-RI cases, expected from the argument in step 1, was not checked
+separately; RI cases may move at roundoff, since `build_ri_j − ½ build_ri_k`
+replaces `build_ri_fock_rhf`.
+
+### 3. Polarizability and Raman on the block solve
+
+`polarizability_from_response` hands all three field directions to one
+solver call (`SpinResponseSolver` takes k right-hand sides).
+`static_response_solver` and `frequency_response_solver` both run
+`gmres_batch`. HF passes the batched `OrbitalHessian`.
+
+Gates: the 16 spectroscopy cases and every polarizability case unchanged.
+Measurement: re-time `water_rhf_ir_raman_631gd` and
+`water_rks_b3lyp_ir_raman_631gd` against the Cost table in
+`docs/IR_RAMAN_SPECTRA.md` (1.16 s and 89.1 s with Raman, 0.31 s and 6.0 s
+without). RHF should approach ~1.5–2× a frequency run.
+
+Result (water 6-31G\*, 18 displacements, `docs/IR_RAMAN_SPECTRA.md` Cost):
+
+| Case | Raman before | Raman after | Ratio to frequency + IR |
+|---|---|---|---|
+| RHF | 1.16 s | 0.56 s | 3.7× → 1.7× |
+| RKS B3LYP, 150 × 590 | 89.1 s | 51.8 s | 15× → 8.2× |
+
+RHF reached the ~1.5–2× the shared pass predicted. KS gained only from the
+halved GMRES action count, since its operator is not batched yet (step 4).
+
+Gates: all 74 spectroscopy, polarizability, MP2-gradient, MP2
+geometry/frequency and SOSCF cases pass. One of them,
+`h2o2_rks_b2plyp_polarizability_rejected`, failed first on a stale expected
+message (the Raman commit had reworded the refusal) and was updated.
+
+Left for later: the dynamic solve applies (A + B) and (A − B) as two
+batched passes per iteration; one pass could carry both channel sets.
+
+### 4. KS: batched J/K and f_xc actions
+
+KS runs on the same block solver, but its operator
+(`build_spin_conserving_ks_hessian`) still acts on one vector, applied
+column by column (`Properties::column_by_column`). It gets the halved
+action count from step 2, not the shared pass. The 15× KS Raman ratio is
+the CPKS solve: one α on the 150 × 590 grid costs ~3.7 s against 0.78 s for
+the SCF. That cost has two parts:
+
+- J and K of the trial densities, which batch through `fock_batch` as HF
+  does;
+- the f_xc kernel action on the grid, which needs its own batching (AO
+  values on each grid block read once for all densities).
+
+Step 4 measures how the CPKS time splits between them after step 3, then
+batches whichever dominates.
+
+## Part B: analytic RHF Hessian
+
+### The formula, and the reference implementation to follow
 
 RHF (Pople, Krishnan, Schlegel, Binkley 1979; PySCF `hessian/rhf.py`):
 
@@ -64,7 +178,7 @@ Take the exact assembly, signs and occupied–occupied terms term by term from
 PySCF's `partial_hess_elec`, `make_h1`, `solve_mo1` and `hess_elec`. PySCF
 2.15.0 is in `tests/pyscf/.venv` with `hessian.RHF`.
 
-## What exists, and what does not
+### What exists, and what does not
 
 | Piece | Exists | Missing |
 |---|---|---|
@@ -72,7 +186,7 @@ PySCF's `partial_hess_elec`, `make_h1`, `solve_mo1` and `hess_elec`. PySCF
 | 1e second derivatives | — | S^{xy}, T^{xy}, V^{xy} contracted with P and W |
 | ERI first derivatives | `_compute_eri_deriv_elem` (OS, HGP via `compute_eri_deriv_dispatch`), contracted with P⊗P in the gradient | scattered into 3N derivative Fock matrices G^x[P] |
 | ERI second derivatives | the AM-shift construction (`wceri_A/B/C` weighting a generic `_os_eri_primitive` at shifted angular momentum) | the doubly shifted, doubly weighted version |
-| CPHF | `solve_rhf_cphf` (GMRES, one RHS), matrix-free `OrbitalHessian` (one Fock build per action) | 3N right-hand sides; a multi-density Fock build |
+| CPHF | the block solve of part A (`OrbitalHessian::apply`, `gmres_batch`) | 3N right-hand sides from F^x and S^x |
 | Symmetry and MPI over coordinates | `cartesian_symmetry_operations`, the D_R column fill, `Mpi::Stripe` / `ScopedLocal` in `compute_hessian` | reuse for the response columns |
 | Oracle | the semi-numerical Hessian, bitwise-stable across ranks | — |
 
@@ -81,102 +195,77 @@ translational invariance per nucleus (∂_C = −(∂_A + ∂_B) on the
 one-nucleus integral), so every V^{xy} term comes from A/B shifts. No
 C-centre second-derivative kernel is needed.
 
-## Steps
+### Steps
 
 Each step has its own oracle before anything is assembled. Cartesian RHF,
-no ECP, no PCM, no RI until step 8.
+no ECP, no PCM, no RI until step 11.
 
-1. **1e derivative matrices.** S^x and h^x as 3N AO matrices, plus the 1e
+5. **1e derivative matrices.** S^x and h^x as 3N AO matrices, plus the 1e
    explicit Hessian Σ P h^{xy} − Σ W S^{xy}. Oracle: central differences of
    the 1e matrices and of the 1e gradient terms at fixed P and W
    (`planck-hessian-1e`, C1 H2O2 so no component is zero by symmetry).
-2. **ERI second derivatives contracted with P⊗P** (Coulomb and exchange
+6. **ERI second derivatives contracted with P⊗P** (Coulomb and exchange
    patterns), OS first, by the same AM-shift construction as the gradient.
    Correctness first; the gradient's own history
    (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`) is the template for the later
    block kernel. Oracle: FD of the gradient's 2e term at fixed AO density.
-3. **Derivative Fock matrices** G^x[P] in one pass over derivative quartets
-   (3N·nb² memory). Oracle: FD of `two_electron_fock(P)` at fixed P with
-   the basis moved.
-4. **3N CPHF solves.** The right-hand side (F^x − ε S^x)_ai with the
-   occupied–occupied S^x terms. First as 3N calls of `solve_rhf_cphf`.
-   Oracle: the assembled Hessian (step 5); there is no cheaper one for U^x.
-5. **Assembly and driver.** `hessian analytic` in `%begin_geom` (default
-   stays semi-numerical until step 7 measures a win). It returns into the
-   same `HessianResult` / `vibrational_analysis`. Gates: PySCF
-   `hessian.RHF` on water and C1 H2O2, every Hessian element to ~1e-7
-   Ha/Bohr²; Planck's semi-numerical Hessian on every RHF frequency case to
-   ~1e-5 (its step-size error).
-6. **Reuse the cheap levers.** Response columns only for symmetry-unique
-   atoms (the explicit part is cheap and computed whole; image columns
-   come from D_R exactly as now). CPHF solves striped over ranks with
-   `Mpi::Stripe` + `ScopedLocal`, as the displacements are today. Gate:
-   symmetry on vs off, MPI vs serial, bitwise.
-7. **Multi-density Fock build**, the step that decides the scope. A fused
-   quartet loop that contracts k densities per integral (J and K), used by
-   a block CPHF (all 3U right-hand sides per iteration). Gate: equals k
-   single-density builds to roundoff. Then measure analytic against
-   semi-numerical on C1 cyclohexane/6-31G (the `FREQUENCY_COST.md`
-   fixture) and on a 30–40-atom molecule. Flip the default only if it wins
-   single-node and at equal ranks. The same build would serve the
-   TDDFT/stability matrix-free operators.
-
-   **Built: the batched integral pass.** A batch is a list of channels
-   `FockChannel {Pj, cj, Pk, ck}` (`src/integrals/fock_accumulate.h`), each
-   giving one output `cj·J[Pj] + ck·K[Pk]`. It is one more terminal
-   accumulate mode of the shared fused loop (`fused_fock_build`, `dens.channels`),
-   so every engine, screening rule, symmetry mode, the dense digestion and
-   the MPI reduce come with it. Every existing mode is a fixed channel set
-   (RHF `{P, 1, P, −½}`, UHF `{Pt, 1, Pσ, −1}`, raw J, raw K), and the
-   single-density paths are unchanged.
-   - Entries: `_compute_2e_fock_batch` (`src/integrals/base.h`) over
-     `_compute_2e_fock_batch{,_auto}_direct` in OS, HGP and Rys.
-   - Gate (`planck-fock-accumulate`, `check_batch_builders`): each channel
-     equals its single-density build (RHF combined, raw J, both UHF spins,
-     and raw K of an antisymmetric density), on OS, HGP, Rys and Auto,
-     water STO-3G and 6-31G\*, with and without integral-symmetry ops. Most
-     channels are bitwise equal; the rest agree to ≤ 3.3e-15.
-   - One batched pass with one channel performs the same floating-point
-     operations as today's combined RHF and UHF builds (the same `(c·P)·v`
-     products, dense weights ½·c_j and ¼·c_k, and bin count below
-     nb ≈ 720). So routing the orbital Hessian's single actions through it
-     should leave the MP2 Z-vector and SOSCF bitwise unchanged; to be
-     checked when that lands.
-
-   **Found on the way: GMRES spends two actions per iteration.**
-   `DFT::Response::gmres` (`src/dft/response_gmres.h`) applies the operator
-   to each new Krylov direction and then again to the updated iterate, to
-   check the true residual. Since A is linear, A·x = A·x_start +
-   (A·directions)·y from products it already has, so the second action is
-   needed only to confirm convergence at the end. Every CPHF, CPKS and
-   polarizability solve currently pays about 2× the actions it needs. The
-   block CPHF solver computes the residual from stored products and
-   confirms once. The double-hybrid Z-vector keeps the fresh-action check
-   on purpose, and it is untouched.
-8. **Spherical, ECP and RI.** Spherical by the existing lift
-   (`to_cartesian` at the integral skin, as the gradients do); ECP through
-   libecpint's second derivatives (`ECPIntegrator::compute_hessian`
-   contracts with a density; the U^x matrices need its derivative
-   integrals). RI-JK needs 3c/2c second derivatives. Each is refused by
-   name until it lands.
+7. **Derivative Fock matrices** G^x[P] in one pass over derivative quartets
+   (3N·nb² memory). This is the step-1 idea on derivative integrals: 3N
+   outputs read off each derivative quartet. Oracle: FD of
+   `two_electron_fock(P)` at fixed P with the basis moved.
+8. **3N CPHF on the block solve.** The right-hand side (F^x − ε S^x)_ai
+   with the occupied–occupied S^x terms, all 3U columns through
+   `gmres_batch` on `OrbitalHessian::apply`. Oracle: the assembled Hessian
+   (step 9); there is no cheaper one for U^x.
+9. **Assembly, driver and the decision.** `hessian analytic` in
+   `%begin_geom`, returning into the same `HessianResult` /
+   `vibrational_analysis`.
+   - Gates: PySCF `hessian.RHF` on water and C1 H2O2, every Hessian
+     element to ~1e-7 Ha/Bohr²; Planck's semi-numerical Hessian on every
+     RHF frequency case to ~1e-5 (its step-size error).
+   - Measurement: analytic against semi-numerical on C1 cyclohexane/6-31G
+     (the `FREQUENCY_COST.md` fixture) and on a 30–40-atom molecule.
+   - The default stays semi-numerical unless analytic wins single-node and
+     at equal ranks.
+10. **Symmetry-unique columns and MPI.** Response columns only for
+    symmetry-unique atoms (the explicit part is cheap and computed whole;
+    image columns come from D_R exactly as now). CPHF column blocks
+    striped over ranks with `Mpi::Stripe` + `ScopedLocal`, as the
+    displacements are today. Gate: symmetry on vs off, MPI vs serial,
+    bitwise.
+11. **Spherical, ECP and RI.** Spherical by the existing lift
+    (`to_cartesian` at the integral skin, as the gradients do); ECP through
+    libecpint's second derivatives (`ECPIntegrator::compute_hessian`
+    contracts with a density; the U^x matrices need its derivative
+    integrals). RI-JK needs 3c/2c second derivatives. Each is refused by
+    name until it lands.
 
 ## Ruled out or deferred, with reasons
 
+- **Building the Hessian integrals first** (the original order). The
+  shared pass decides whether the Hessian pays, and it can be measured on
+  the polarizability and Raman solves before any second-derivative
+  integral exists.
+- **A naive 3N-sequential CPHF as the end state.** At about 2× it does not
+  beat MPI across displacements; part A is not optional.
+- **A true block Krylov method** (one shared subspace for all right-hand
+  sides). Lockstep independent solves already share every integral pass,
+  which is where the cost is; a shared subspace saves iterations only when
+  the right-hand sides are nearly dependent, and it complicates
+  per-column convergence.
 - **Analytic Hessians for MP2 and CC.** They need second-order response
   (Z-vector on top of U^x). The semi-numerical route stays their path.
-- **A naive 3N-sequential CPHF as the end state.** At about 2× it does not
-  beat MPI across displacements; step 7 is not optional.
 - **Storing ERI second derivatives.** They are contracted on the fly; the
   9N² result is the only output.
-- **Starting from DFT**, although it is what users run. It adds the XC
-  second derivatives, f_xc in the response (the KS stability analytic f_xc
-  product exists, `docs/KS_STABILITY.md`) and grid-weight derivatives. Do
-  it after RHF proves the multi-density path.
+- **Starting the Hessian from DFT**, although it is what users run. It
+  adds the XC second derivatives, f_xc in the response (the KS stability
+  analytic f_xc product exists, `docs/KS_STABILITY.md`) and grid-weight
+  derivatives. Do it after RHF proves the shared-pass route. Step 4 covers
+  KS only for the response solves.
 
 ## Not in this scope
 
-- UHF (the UHF `OrbitalHessian` exists; it is the next scope after RHF),
-  RKS/UKS, PCM, ROHF.
-- IR and Raman intensities: semi-numerical on the displacement loop first
-  (`docs/IR_RAMAN_SPECTRA.md`); analytic dipole and polarizability derivatives
-  come almost free once U^x exists, as a follow-up.
+- UHF Hessian (the UHF `OrbitalHessian` exists and batches already; it is
+  the next scope after RHF), RKS/UKS Hessians, PCM, ROHF.
+- Analytic dipole and polarizability derivatives. Once U^x exists they come
+  almost free, as a follow-up to `docs/IR_RAMAN_SPECTRA.md`.

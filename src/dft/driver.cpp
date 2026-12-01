@@ -3852,45 +3852,22 @@ namespace DFT::Driver
                 return std::unexpected("KS response: " + h.error());
             if (!h->op)
                 return std::unexpected("no occupied-virtual rotations.");
-            const int nova = h->nva * h->n_alpha, novb = h->nvb * h->n_beta;
-            if (const double omega = HartreeFock::Properties::laser_frequency(calculator); omega > 0.0)
-            {
-                // Dynamic α(ω): the same (A + B) and its (A − B) partner
-                // (docs/IR_RAMAN_SPECTRA.md step 6). Stacked α/β even for RKS.
-                HartreeFock::Properties::ResponsePair pair;
-                const auto plus = h->op, minus = h->minus;
-                pair.plus = [plus](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string>
-                { return plus(x); };
-                pair.minus = [minus](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string>
-                { return minus(x); };
-                pair.diagonal = h->diagonal;
-                pair.n_occ_a = h->n_alpha, pair.n_virt_a = h->nva, pair.n_occ_b = h->n_beta, pair.n_virt_b = h->nvb;
-                return HartreeFock::Properties::polarizability_from_response(
-                    calculator, prepared.shell_pairs, HartreeFock::Properties::frequency_response_solver(pair, omega));
-            }
-            const DFT::Response::Action action =
-                [&](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string> { return h->op(x); };
-            const HartreeFock::Properties::SpinResponseSolver solve =
-                [&](const Eigen::MatrixXd &Da, const Eigen::MatrixXd &Db)
-                -> std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
-            {
-                // Packed a-major: element (a, i) at a*n_occ + i, i.e. the
-                // column-major storage of the n_occ x n_virt transpose.
-                Eigen::VectorXd b(nova + novb);
-                const Eigen::MatrixXd Dat = Da.transpose(), Dbt = Db.transpose();
-                b << -Eigen::Map<const Eigen::VectorXd>(Dat.data(), nova),
-                    -Eigen::Map<const Eigen::VectorXd>(Dbt.data(), novb);
-                auto x = DFT::Response::gmres(action, b, h->diagonal, 1e-10);
-                if (!x)
-                    return std::unexpected("CPKS: " + x.error());
-                if (!x->converged)
-                    return std::unexpected(std::format("CPKS: GMRES did not converge (iterations={}, residual={:.3e}).",
-                                                       x->iterations, x->true_residuals.back()));
-                Eigen::MatrixXd Ua = Eigen::Map<const Eigen::MatrixXd>(x->x.data(), h->n_alpha, h->nva).transpose();
-                Eigen::MatrixXd Ub = Eigen::Map<const Eigen::MatrixXd>(x->x.data() + nova, h->n_beta, h->nvb).transpose();
-                return std::pair{std::move(Ua), std::move(Ub)};
-            };
-            return HartreeFock::Properties::polarizability_from_response(calculator, prepared.shell_pairs, solve);
+            // Stacked α/β even for RKS (equal right-hand sides). The KS
+            // operator acts on one vector, so the block solve applies it
+            // column by column.
+            // ponytail: no shared integral pass for KS yet; batch the J/K and
+            // f_xc actions when CPKS is the bottleneck (ANALYTIC_HESSIAN_SCOPE step 4).
+            HartreeFock::Properties::ResponsePair pair;
+            pair.plus = HartreeFock::Properties::column_by_column(h->op);
+            if (h->minus)
+                pair.minus = HartreeFock::Properties::column_by_column(h->minus);
+            pair.diagonal = h->diagonal;
+            pair.n_occ_a = h->n_alpha, pair.n_virt_a = h->nva, pair.n_occ_b = h->n_beta, pair.n_virt_b = h->nvb;
+            const double omega = HartreeFock::Properties::laser_frequency(calculator);
+            return HartreeFock::Properties::polarizability_from_response(
+                calculator, prepared.shell_pairs,
+                omega > 0.0 ? HartreeFock::Properties::frequency_response_solver(pair, omega)
+                            : HartreeFock::Properties::static_response_solver(pair));
         }
 
         // UKS internal (spin-conserving) stability: lowest eigenvalue of the UKS

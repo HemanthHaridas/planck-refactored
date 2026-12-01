@@ -1,5 +1,6 @@
 #include "populations/polarizability.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
@@ -10,8 +11,6 @@
 #include "io/logging.h"
 #include "populations/multipole.h"
 #include "post_hf/orbital_hessian.h"
-#include "post_hf/rhf_response.h"
-#include "post_hf/uhf_response.h"
 
 std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::polarizability_from_response(
     HartreeFock::Calculator &calculator,
@@ -50,15 +49,20 @@ std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::polarizabil
         Db[static_cast<std::size_t>(k)] = vo(Cb, n_beta, *w);
     }
 
+    // All three directions in one block solve.
+    auto U = solve(std::vector<Eigen::MatrixXd>(Da.begin(), Da.end()),
+                   std::vector<Eigen::MatrixXd>(Db.begin(), Db.end()));
+    if (!U)
+        return std::unexpected("polarizability: " + U.error());
+    if (U->size() != 3)
+        return std::unexpected("polarizability: the response solver returned the wrong number of directions.");
     Eigen::Matrix3d alpha = Eigen::Matrix3d::Zero();
     for (int l = 0; l < 3; ++l)
     {
-        auto U = solve(Da[static_cast<std::size_t>(l)], Db[static_cast<std::size_t>(l)]);
-        if (!U)
-            return std::unexpected("polarizability: " + U.error());
+        const auto &[Ua, Ub] = (*U)[static_cast<std::size_t>(l)];
         for (int k = 0; k < 3; ++k)
-            alpha(k, l) = -2.0 * ((Da[static_cast<std::size_t>(k)].array() * U->first.array()).sum() +
-                                  (Db[static_cast<std::size_t>(k)].array() * U->second.array()).sum());
+            alpha(k, l) = -2.0 * ((Da[static_cast<std::size_t>(k)].array() * Ua.array()).sum() +
+                                  (Db[static_cast<std::size_t>(k)].array() * Ub.array()).sum());
     }
 
     // Exactly symmetric in exact arithmetic; the solver tolerance (1e-10)
@@ -74,57 +78,125 @@ double HartreeFock::Properties::laser_frequency(const HartreeFock::Calculator &c
     return lambda > 0.0 ? 1.0e7 / lambda * CM_INV_TO_HARTREE : 0.0;
 }
 
+namespace
+{
+    // Packed a-major: element (a, i) at a*n_occ + i, the column-major storage
+    // of the n_occ × n_virt transpose; spins stacked [α | β], β absent when
+    // restricted. Column l holds −(D_l)_vo.
+    Eigen::MatrixXd pack_rhs(const HartreeFock::Properties::ResponsePair &pair,
+                             const std::vector<Eigen::MatrixXd> &Da, const std::vector<Eigen::MatrixXd> &Db)
+    {
+        const Eigen::Index nova = static_cast<Eigen::Index>(pair.n_virt_a) * pair.n_occ_a;
+        const Eigen::Index novb = pair.restricted ? 0 : static_cast<Eigen::Index>(pair.n_virt_b) * pair.n_occ_b;
+        Eigen::MatrixXd B(nova + novb, static_cast<Eigen::Index>(Da.size()));
+        for (std::size_t l = 0; l < Da.size(); ++l)
+        {
+            const Eigen::MatrixXd Dat = Da[l].transpose();
+            B.col(static_cast<Eigen::Index>(l)).head(nova) = -Eigen::Map<const Eigen::VectorXd>(Dat.data(), nova);
+            if (novb)
+            {
+                const Eigen::MatrixXd Dbt = Db[l].transpose();
+                B.col(static_cast<Eigen::Index>(l)).tail(novb) = -Eigen::Map<const Eigen::VectorXd>(Dbt.data(), novb);
+            }
+        }
+        return B;
+    }
+
+    std::pair<Eigen::MatrixXd, Eigen::MatrixXd> unpack_rotation(const HartreeFock::Properties::ResponsePair &pair,
+                                                                const double *x)
+    {
+        Eigen::MatrixXd Ua = Eigen::Map<const Eigen::MatrixXd>(x, pair.n_occ_a, pair.n_virt_a).transpose();
+        if (pair.restricted)
+            return {Ua, Ua};
+        const Eigen::Index nova = static_cast<Eigen::Index>(pair.n_virt_a) * pair.n_occ_a;
+        Eigen::MatrixXd Ub = Eigen::Map<const Eigen::MatrixXd>(x + nova, pair.n_occ_b, pair.n_virt_b).transpose();
+        return {std::move(Ua), std::move(Ub)};
+    }
+} // namespace
+
+HartreeFock::Properties::BatchResponseAction HartreeFock::Properties::column_by_column(
+    std::function<std::expected<Eigen::VectorXd, std::string>(const Eigen::VectorXd &)> op)
+{
+    return [op = std::move(op)](const Eigen::MatrixXd &X) -> std::expected<Eigen::MatrixXd, std::string>
+    {
+        Eigen::MatrixXd Y(X.rows(), X.cols());
+        for (Eigen::Index c = 0; c < X.cols(); ++c)
+        {
+            auto y = op(X.col(c));
+            if (!y)
+                return std::unexpected(y.error());
+            Y.col(c) = *y;
+        }
+        return Y;
+    };
+}
+
+HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::static_response_solver(const ResponsePair &pair)
+{
+    return [pair](const std::vector<Eigen::MatrixXd> &Da, const std::vector<Eigen::MatrixXd> &Db)
+               -> std::expected<std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>>, std::string>
+    {
+        const Eigen::MatrixXd B = pack_rhs(pair, Da, Db);
+        if (pair.diagonal.size() != B.rows())
+            return std::unexpected("static response: operator size does not match the rotations.");
+        auto solve = DFT::Response::gmres_batch(pair.plus, B, pair.diagonal, 1e-10);
+        if (!solve)
+            return std::unexpected("static response: " + solve.error());
+        if (!solve->converged)
+            return std::unexpected(std::format(
+                "static response: GMRES did not converge (iterations={}, residual={:.3e}).",
+                *std::max_element(solve->iterations.begin(), solve->iterations.end()),
+                *std::max_element(solve->residuals.begin(), solve->residuals.end())));
+        std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>> U;
+        for (Eigen::Index l = 0; l < B.cols(); ++l)
+            U.push_back(unpack_rotation(pair, solve->x.col(l).data()));
+        return U;
+    };
+}
+
 HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::frequency_response_solver(
     const ResponsePair &pair, double omega)
 {
-    return [pair, omega](const Eigen::MatrixXd &Da, const Eigen::MatrixXd &Db)
-               -> std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
+    return [pair, omega](const std::vector<Eigen::MatrixXd> &Da, const std::vector<Eigen::MatrixXd> &Db)
+               -> std::expected<std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>>, std::string>
     {
-        // Packed a-major: element (a, i) at a*n_occ + i, the column-major
-        // storage of the n_occ × n_virt transpose.
-        const Eigen::Index nova = static_cast<Eigen::Index>(pair.n_virt_a) * pair.n_occ_a;
-        const Eigen::Index novb = pair.restricted ? 0 : static_cast<Eigen::Index>(pair.n_virt_b) * pair.n_occ_b;
-        const Eigen::Index n = nova + novb;
+        const Eigen::MatrixXd Bu = pack_rhs(pair, Da, Db);
+        const Eigen::Index n = Bu.rows();
         if (pair.diagonal.size() != n)
             return std::unexpected("dynamic response: operator size does not match the rotations.");
-        Eigen::VectorXd b = Eigen::VectorXd::Zero(2 * n);
-        const Eigen::MatrixXd Dat = Da.transpose();
-        b.head(nova) = -Eigen::Map<const Eigen::VectorXd>(Dat.data(), nova);
-        if (novb)
+        Eigen::MatrixXd B = Eigen::MatrixXd::Zero(2 * n, Bu.cols());
+        B.topRows(n) = Bu;
+        // ponytail: (A + B) and (A − B) are two batched passes per iteration;
+        // one pass could carry both channel sets.
+        const BatchResponseAction action =
+            [&](const Eigen::MatrixXd &X) -> std::expected<Eigen::MatrixXd, std::string>
         {
-            const Eigen::MatrixXd Dbt = Db.transpose();
-            b.segment(nova, novb) = -Eigen::Map<const Eigen::VectorXd>(Dbt.data(), novb);
-        }
-        const DFT::Response::Action action =
-            [&](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string>
-        {
-            auto p = pair.plus(x.head(n));
+            auto p = pair.plus(X.topRows(n));
             if (!p)
                 return std::unexpected(p.error());
-            auto m = pair.minus(x.tail(n));
+            auto m = pair.minus(X.bottomRows(n));
             if (!m)
                 return std::unexpected(m.error());
-            Eigen::VectorXd y(2 * n);
-            y.head(n) = *p - omega * x.tail(n);
-            y.tail(n) = *m - omega * x.head(n);
-            return y;
+            Eigen::MatrixXd Y(2 * n, X.cols());
+            Y.topRows(n) = *p - omega * X.bottomRows(n);
+            Y.bottomRows(n) = *m - omega * X.topRows(n);
+            return Y;
         };
         Eigen::VectorXd diag(2 * n);
         diag << pair.diagonal, pair.diagonal;
-        auto solve = DFT::Response::gmres(action, b, diag, 1e-10, 40, 400);
+        auto solve = DFT::Response::gmres_batch(action, B, diag, 1e-10, 40, 400);
         if (!solve)
             return std::unexpected("dynamic response: " + solve.error());
         if (!solve->converged)
             return std::unexpected(std::format(
                 "dynamic response: GMRES did not converge at omega = {:.6f} a.u. (iterations={}, residual={:.3e}); "
                 "the laser frequency may be near an excitation.",
-                omega, solve->iterations, solve->true_residuals.back()));
-        Eigen::MatrixXd Ua = Eigen::Map<const Eigen::MatrixXd>(solve->x.data(), pair.n_occ_a, pair.n_virt_a).transpose();
-        if (pair.restricted)
-            return std::pair{Ua, Ua};
-        Eigen::MatrixXd Ub =
-            Eigen::Map<const Eigen::MatrixXd>(solve->x.data() + nova, pair.n_occ_b, pair.n_virt_b).transpose();
-        return std::pair{std::move(Ua), std::move(Ub)};
+                omega, *std::max_element(solve->iterations.begin(), solve->iterations.end()),
+                *std::max_element(solve->residuals.begin(), solve->residuals.end())));
+        std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>> U;
+        for (Eigen::Index l = 0; l < B.cols(); ++l)
+            U.push_back(unpack_rotation(pair, solve->x.col(l).data()));
+        return U;
     };
 }
 
@@ -132,58 +204,36 @@ std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::compute_scf
     HartreeFock::Calculator &calculator,
     const std::vector<HartreeFock::ShellPair> &shell_pairs)
 {
+    // The SCF's own (A + B) and (A − B) (OrbitalHessian, exact or fitted),
+    // each action one batched integral pass for all columns.
     const auto &scf = calculator._info._scf;
     const int n_electrons = calculator._molecule.total_nuclear_charge() - calculator._molecule.charge;
     const int n_alpha = (n_electrons + static_cast<int>(calculator._molecule.multiplicity) - 1) / 2;
-    if (const double omega = laser_frequency(calculator); omega > 0.0)
+    const int n_beta = n_electrons - n_alpha;
+    const auto hessian = std::make_shared<const HartreeFock::Correlation::OrbitalHessian>(
+        !scf.is_uhf ? HartreeFock::Correlation::OrbitalHessian::rhf(
+                          calculator, shell_pairs, scf.alpha.mo_coefficients, scf.alpha.mo_energies, n_electrons / 2)
+                    : HartreeFock::Correlation::OrbitalHessian::uhf(
+                          calculator, shell_pairs, scf.alpha.mo_coefficients, scf.beta.mo_coefficients,
+                          scf.alpha.mo_energies, scf.beta.mo_energies, n_alpha, n_beta));
+    const auto finite = [](Eigen::MatrixXd Y) -> std::expected<Eigen::MatrixXd, std::string>
     {
-        // The SCF's own (A + B) and (A − B) (OrbitalHessian, exact or fitted).
-        const int n_beta = n_electrons - n_alpha;
-        const auto hessian = std::make_shared<const HartreeFock::Correlation::OrbitalHessian>(
-            !scf.is_uhf ? HartreeFock::Correlation::OrbitalHessian::rhf(
-                              calculator, shell_pairs, scf.alpha.mo_coefficients, scf.alpha.mo_energies, n_electrons / 2)
-                        : HartreeFock::Correlation::OrbitalHessian::uhf(
-                              calculator, shell_pairs, scf.alpha.mo_coefficients, scf.beta.mo_coefficients,
-                              scf.alpha.mo_energies, scf.beta.mo_energies, n_alpha, n_beta));
-        const auto finite = [](Eigen::VectorXd y) -> std::expected<Eigen::VectorXd, std::string>
-        {
-            if (!y.allFinite())
-                return std::unexpected("orbital Hessian action failed");
-            return y;
-        };
-        ResponsePair pair;
-        pair.plus = [hessian, finite](const Eigen::VectorXd &x) { return finite((*hessian)(x)); };
-        pair.minus = [hessian, finite](const Eigen::VectorXd &x) { return finite(hessian->minus(x)); };
-        pair.diagonal = hessian->diagonal();
-        pair.restricted = !scf.is_uhf;
-        const int nmo_a = static_cast<int>(scf.alpha.mo_coefficients.cols());
-        pair.n_occ_a = pair.restricted ? n_electrons / 2 : n_alpha;
-        pair.n_virt_a = nmo_a - pair.n_occ_a;
-        pair.n_occ_b = pair.restricted ? pair.n_occ_a : n_beta;
-        pair.n_virt_b = static_cast<int>(scf.beta.mo_coefficients.cols()) - pair.n_occ_b;
-        return polarizability_from_response(calculator, shell_pairs, frequency_response_solver(pair, omega));
-    }
-    // Both CPHF solvers solve A z = −rhs, so z = U for rhs = (D_l)_vo.
-    const SpinResponseSolver solve =
-        [&](const Eigen::MatrixXd &Da, const Eigen::MatrixXd &Db)
-        -> std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
-    {
-        if (!scf.is_uhf)
-        {
-            auto U = HartreeFock::Correlation::solve_rhf_cphf(
-                calculator, shell_pairs, scf.alpha.mo_coefficients, scf.alpha.mo_energies, Da);
-            if (!U)
-                return std::unexpected(U.error());
-            return std::pair{*U, *U};
-        }
-        auto U = HartreeFock::Correlation::solve_uhf_cphf(
-            calculator, shell_pairs, scf.alpha.mo_coefficients, scf.beta.mo_coefficients,
-            scf.alpha.mo_energies, scf.beta.mo_energies, n_alpha, n_electrons - n_alpha, Da, Db);
-        if (!U)
-            return std::unexpected(U.error());
-        return std::pair{std::move(U->alpha), std::move(U->beta)};
+        if (!Y.allFinite())
+            return std::unexpected("orbital Hessian action failed");
+        return Y;
     };
-    return polarizability_from_response(calculator, shell_pairs, solve);
+    ResponsePair pair;
+    pair.plus = [hessian, finite](const Eigen::MatrixXd &X) { return finite(hessian->apply(X)); };
+    pair.minus = [hessian, finite](const Eigen::MatrixXd &X) { return finite(hessian->minus(X)); };
+    pair.diagonal = hessian->diagonal();
+    pair.restricted = !scf.is_uhf;
+    pair.n_occ_a = pair.restricted ? n_electrons / 2 : n_alpha;
+    pair.n_virt_a = static_cast<int>(scf.alpha.mo_coefficients.cols()) - pair.n_occ_a;
+    pair.n_occ_b = pair.restricted ? pair.n_occ_a : n_beta;
+    pair.n_virt_b = static_cast<int>(scf.beta.mo_coefficients.cols()) - pair.n_occ_b;
+    const double omega = laser_frequency(calculator);
+    return polarizability_from_response(
+        calculator, shell_pairs, omega > 0.0 ? frequency_response_solver(pair, omega) : static_response_solver(pair));
 }
 
 void HartreeFock::Properties::log_polarizability(
