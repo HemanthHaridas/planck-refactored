@@ -907,6 +907,8 @@ namespace HartreeFock
         bool _print_orbitals = false;    // Print MO energies and coefficients
         bool _print_populations = false; // Print Mulliken populations
         bool _polarizability = false;    // Compute the static SCF polarizability (CPHF)
+        bool _raman = false;             // Raman activities in a frequency run (α at every displacement)
+        double _laser_wavelength_nm = 0.0; // α(ω) at this wavelength for polarizability/raman (0 = static)
         bool _print_geometry = true;     // Print molecular geometry
         bool _print_basis_info = true;   // Print basis set information
         bool _print_matrices = false;    // Print SCF matrices (S, H, F, etc.)
@@ -1525,6 +1527,10 @@ namespace HartreeFock
         Eigen::MatrixXd _hessian;                       // 3N×3N Cartesian Hessian, Ha/Bohr²
         Eigen::VectorXd _frequencies;                   // n_vib vibrational frequencies in cm⁻¹
         Eigen::MatrixXd _normal_modes;                  // 3N × n_vib mass-unweighted normal modes
+        Eigen::VectorXd _ir_intensities;                // n_vib, km/mol (empty when not computed)
+        Eigen::VectorXd _raman_activities;              // n_vib, Å⁴/amu (empty unless `raman`)
+        Eigen::VectorXd _depolarization_ratios;         // n_vib, plane-polarized (empty unless `raman`)
+        Eigen::VectorXd _raman_cross_sections;          // n_vib, dσ/dΩ in 1e-30 cm²/sr (raman + laser_wavelength)
         std::vector<std::string> _vibrational_symmetry; // n_vib Mulliken labels
 
         double _total_energy = 0;                        // Total Energy (SCF + Nuclear Repulsion)

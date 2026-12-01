@@ -1,4 +1,4 @@
-# Finite-field gate (docs/RAMAN_SCOPE.md step 1): -dE/dF = analytic dipole.
+# Finite-field gate (docs/IR_RAMAN_SPECTRA.md step 1): -dE/dF = analytic dipole.
 # C1 H2O2, spherical 6-31G*: every dipole component non-zero.
 %begin_control
     basis       6-31g*

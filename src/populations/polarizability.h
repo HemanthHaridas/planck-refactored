@@ -14,7 +14,7 @@
 namespace HartreeFock::Properties
 {
     // Static dipole polarizability α_kl = −∂²E/∂F_k∂F_l = ∂μ_k/∂F_l of a
-    // converged RHF or UHF reference (docs/RAMAN_SCOPE.md step 2), in a.u.,
+    // converged RHF or UHF reference (docs/IR_RAMAN_SPECTRA.md step 2), in a.u.,
     // in the frame of the SCF (the standard frame when symmetry is on).
     //
     // A field F_l adds F_l·D_l to H_core (D = ⟨μ|r|ν⟩, the step-1 term). The
@@ -36,6 +36,28 @@ namespace HartreeFock::Properties
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         const SpinResponseSolver &solve);
 
+    // The frequency of `laser_wavelength` (nm) in a.u., 0 when unset (static).
+    double laser_frequency(const HartreeFock::Calculator &calculator);
+
+    // Dynamic α(ω) (docs/IR_RAMAN_SPECTRA.md step 6). The linear-response pair
+    //   (A + B) U − ω W = −D_vo,   (A − B) W − ω U = 0,
+    // with U = (X + Y)/2 and W = (X − Y)/2, is one symmetric system on
+    // [U; W], solved by GMRES with the orbital-gap diagonal on both halves; α
+    // then assembles from U exactly as the static α (ω = 0 gives W = 0 and
+    // the static equations). The actions act on packed a-major rotations,
+    // spin-stacked [α | β]; `restricted` means one block with U^β = U^α.
+    struct ResponsePair
+    {
+        std::function<std::expected<Eigen::VectorXd, std::string>(const Eigen::VectorXd &)> plus;  // (A + B)
+        std::function<std::expected<Eigen::VectorXd, std::string>(const Eigen::VectorXd &)> minus; // (A − B)
+        Eigen::VectorXd diagonal; // e_a − e_i
+        int n_occ_a = 0, n_virt_a = 0, n_occ_b = 0, n_virt_b = 0;
+        bool restricted = false;
+    };
+    SpinResponseSolver frequency_response_solver(const ResponsePair &pair, double omega);
+
+    // The SCF's α: static, or at the laser frequency when `laser_wavelength`
+    // is set (the SCF's own (A − B) from OrbitalHessian::minus).
     std::expected<Eigen::Matrix3d, std::string> compute_scf_polarizability(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs);

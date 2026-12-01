@@ -1,4 +1,4 @@
-# KS polarizability in a spherical basis (docs/RAMAN_SCOPE.md step 3): RKS B3LYP, C1 H2O2, spherical 6-31G* (d shells).
+# KS polarizability in a spherical basis (docs/IR_RAMAN_SPECTRA.md step 3): RKS B3LYP, C1 H2O2, spherical 6-31G* (d shells).
 %begin_control
     basis       6-31g*
     calculation energy

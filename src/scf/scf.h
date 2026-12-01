@@ -96,6 +96,13 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const Eigen::MatrixXd &density_alpha,
             const Eigen::MatrixXd &density_beta);
+        // Raw exchange K_μν = Σ_λσ (μλ|νσ) D_λσ of the same operator for ANY
+        // density, symmetric or not (the antisymmetric (A − B) trial densities
+        // of dynamic response). No ½, no sign.
+        std::expected<Eigen::MatrixXd, std::string> exchange_matrix(
+            const HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const Eigen::MatrixXd &density);
 
         // diis_stall_floor: the DIIS residual below which a step is never
         // treated as stalled (see scf.cpp). 1e-10 for HF; the KS loops pass a

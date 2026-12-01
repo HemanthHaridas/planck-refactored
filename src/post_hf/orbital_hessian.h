@@ -38,6 +38,13 @@ namespace HartreeFock::Correlation
         // A x. A failed Fock build returns NaN, which poisons the caller's
         // solve visibly rather than silently.
         Eigen::VectorXd operator()(const Eigen::VectorXd &x) const;
+        // (A − B) x, the other half of the linear response (dynamic
+        // polarizability, docs/IR_RAMAN_SPECTRA.md step 6). Coulomb cancels; per
+        // spin (RHF the one block):
+        //   ((A − B) x)^σ_ai = (e_a − e_i) x^σ_ai − [Cv_σᵀ K(Dσ − Dσᵀ) Co_σ]_ai,
+        // K the raw exchange build of the antisymmetric density
+        //   (= (e_a − e_i)δ − (ab|ij) + (aj|ib) applied to x).
+        Eigen::VectorXd minus(const Eigen::VectorXd &x) const;
         // The orbital-gap diagonal (e_a - e_i), the GMRES preconditioner.
         const Eigen::VectorXd &diagonal() const { return diagonal_; }
         Eigen::Index size() const { return diagonal_.size(); }

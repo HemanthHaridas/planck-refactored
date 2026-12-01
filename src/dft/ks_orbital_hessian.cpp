@@ -261,4 +261,88 @@ namespace DFT::Driver
             return out;
         });
     }
+
+    std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
+    build_uks_orbital_hessian_minus_op(const UksOrbitalHessianInputs &in_working)
+    {
+        UksOrbitalHessianInputs in = in_working;
+        const Eigen::MatrixXd Cao_w = in.Ca_occ, Cav_w = in.Ca_virt, Cbo_w = in.Cb_occ, Cbv_w = in.Cb_virt;
+        auto ri_made = RiResponse::make(in.ri, in.full_range_exchange_coefficient,
+                                        in.short_range_exchange_coefficient, in.range_separation_omega);
+        if (!ri_made)
+            return std::unexpected(ri_made.error());
+        const RiResponse ri = std::move(*ri_made);
+        if (spherical(in.basis))
+        {
+            if (auto ok = check_mo_rows(*in.basis, {&in.Ca_occ, &in.Ca_virt, &in.Cb_occ, &in.Cb_virt}); !ok)
+                return std::unexpected(ok.error());
+            for (Eigen::MatrixXd *C : {&in.Ca_occ, &in.Ca_virt, &in.Cb_occ, &in.Cb_virt})
+                *C = mos_to_cartesian(*in.basis, *C);
+        }
+        const int na = static_cast<int>(in.Ca_occ.cols()), nva = static_cast<int>(in.Ca_virt.cols());
+        const int nb_occ = static_cast<int>(in.Cb_occ.cols()), nvb = static_cast<int>(in.Cb_virt.cols());
+        const int nova = nva * na, novb = nvb * nb_occ;
+        const std::size_t nb = static_cast<std::size_t>(in.Ca_occ.rows());
+        const Eigen::VectorXd diag_a = orbital_energy_difference_diagonal(in.eps_a, na);
+        const Eigen::VectorXd diag_b = orbital_energy_difference_diagonal(in.eps_b, nb_occ);
+        const bool exchange = in.full_range_exchange_coefficient != 0.0 || in.short_range_exchange_coefficient != 0.0;
+        // (A − B): the orbital gaps minus the exact exchange of the
+        // antisymmetric density D = M − Mᵀ, M = C_v x C_oᵀ, per spin (UKS
+        // convention, no RKS 2x; the KS (A + B) above has the same per-spin
+        // -K). Coulomb and the XC kernel act on the density, which an
+        // antisymmetric D does not have, so they cancel; a pure functional's
+        // (A − B) is the diagonal (docs/IR_RAMAN_SPECTRA.md step 6).
+        return std::function<Eigen::VectorXd(const Eigen::VectorXd &)>(
+            [in = std::move(in), na, nva, nb_occ, nvb, nova, novb, nb, diag_a, diag_b, exchange, Cao_w, Cav_w, Cbo_w,
+             Cbv_w, ri](const Eigen::VectorXd &x) -> Eigen::VectorXd
+        {
+            Eigen::VectorXd out(nova + novb);
+            out.head(nova) = diag_a.cwiseProduct(x.head(nova));
+            out.tail(novb) = diag_b.cwiseProduct(x.tail(novb));
+            if (!exchange)
+                return out;
+            const auto spin = [&](const double *xs, int nocc, int nvirt, const Eigen::MatrixXd &Co,
+                                  const Eigen::MatrixXd &Cv, const Eigen::MatrixXd &Co_w, const Eigen::MatrixXd &Cv_w)
+                -> Eigen::VectorXd
+            {
+                Eigen::MatrixXd xm(nvirt, nocc);
+                for (int a = 0; a < nvirt; ++a)
+                    for (int i = 0; i < nocc; ++i)
+                        xm(a, i) = xs[a * nocc + i];
+                // (a, i) orientation: K of an antisymmetric density is
+                // antisymmetric, so the (i, a) pack of the (A + B) code would
+                // flip its sign. Packed a-major, as everywhere.
+                const auto pack_ai = [nocc, nvirt](const Eigen::MatrixXd &V, const Eigen::MatrixXd &C_o,
+                                                   const Eigen::MatrixXd &C_v)
+                {
+                    const Eigen::MatrixXd v = C_v.transpose() * V * C_o; // n_virt x n_occ
+                    Eigen::VectorXd packed(nocc * nvirt);
+                    for (int a = 0; a < nvirt; ++a)
+                        for (int i = 0; i < nocc; ++i)
+                            packed(a * nocc + i) = v(a, i);
+                    return packed;
+                };
+                if (in.ri)
+                {
+                    const Eigen::MatrixXd M = Cv_w * xm * Co_w.transpose();
+                    return pack_ai(-1.0 * ri.K(Eigen::MatrixXd(M - M.transpose())), Co_w, Cv_w);
+                }
+                const Eigen::MatrixXd M = Cv * xm * Co.transpose();
+                const Eigen::MatrixXd D = M - M.transpose();
+                Eigen::MatrixXd K = Eigen::MatrixXd::Zero(nb, nb);
+                if (in.full_range_exchange_coefficient != 0.0)
+                    K.noalias() += in.full_range_exchange_coefficient * _compute_2e_k_direct(
+                        *in.shell_pairs, D, nb, in.engine, HartreeFock::ERIKernel::Coulomb, 0.0, in.tol_eri,
+                        in.sym_ops);
+                if (in.short_range_exchange_coefficient != 0.0)
+                    K.noalias() += in.short_range_exchange_coefficient * _compute_2e_k_direct(
+                        *in.shell_pairs, D, nb, in.engine, HartreeFock::ERIKernel::ShortRange,
+                        in.range_separation_omega, in.tol_eri, in.sym_ops);
+                return pack_ai(-1.0 * K, Co, Cv);
+            };
+            out.head(nova) += spin(x.data(), na, nva, in.Ca_occ, in.Ca_virt, Cao_w, Cav_w);
+            out.tail(novb) += spin(x.data() + nova, nb_occ, nvb, in.Cb_occ, in.Cb_virt, Cbo_w, Cbv_w);
+            return out;
+        });
+    }
 }

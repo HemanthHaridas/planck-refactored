@@ -554,6 +554,30 @@ namespace HartreeFock::IO
                          return std::unexpected(parsed.error());
                      output._polarizability = *parsed;
                      return std::expected<void, std::string>{};
+                 }},
+
+                {"raman", [&output](const std::string &value) -> std::expected<void, std::string>
+                 {
+                     auto parsed = toBool(value);
+                     if (!parsed)
+                         return std::unexpected(parsed.error());
+                     output._raman = *parsed;
+                     return std::expected<void, std::string>{};
+                 }},
+
+                {"laser_wavelength", [&output](const std::string &value) -> std::expected<void, std::string>
+                 {
+                     try
+                     {
+                         output._laser_wavelength_nm = std::stod(value);
+                     }
+                     catch (...)
+                     {
+                         return std::unexpected("laser_wavelength must be a number (nm), got '" + value + "'");
+                     }
+                     if (!(output._laser_wavelength_nm > 0.0))
+                         return std::unexpected("laser_wavelength must be positive (nm)");
+                     return std::expected<void, std::string>{};
                  }}};
 
         for (const std::string line : lines)
@@ -1812,7 +1836,7 @@ namespace HartreeFock::IO
 
         if (calculator._output._polarizability)
         {
-            // docs/RAMAN_SCOPE.md: SCF (CPHF, step 2) and KS (CPKS, step 3)
+            // docs/IR_RAMAN_SPECTRA.md: SCF (CPHF, step 2) and KS (CPKS, step 3)
             // single points; double hybrids are refused in planck-dft.
             if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
                 return std::unexpected("polarizability is currently available only for single-point calculations.");
@@ -1820,6 +1844,26 @@ namespace HartreeFock::IO
                 return std::unexpected("polarizability is not supported for ROHF (no ROHF orbital Hessian).");
             if (calculator._solvation._model != HartreeFock::SolvationModel::None)
                 return std::unexpected("polarizability is not supported with PCM (the CPHF operator has no PCM response).");
+        }
+
+        if (calculator._output._laser_wavelength_nm > 0.0 && !calculator._output._polarizability &&
+            !calculator._output._raman)
+            return std::unexpected("laser_wavelength applies to polarizability or raman; set one of them.");
+
+        if (calculator._output._raman)
+        {
+            // docs/IR_RAMAN_SPECTRA.md step 5: the static α (CPHF/CPKS) at every
+            // displaced geometry of a frequency run, so its refusals apply.
+            if (calculator._calculation != HartreeFock::CalculationType::Frequency &&
+                calculator._calculation != HartreeFock::CalculationType::GeomOptFrequency)
+                return std::unexpected("raman needs calculation frequency (or geomoptfreq).");
+            if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
+                return std::unexpected("raman is not supported for ROHF (no ROHF orbital Hessian for the polarizability).");
+            if (calculator._solvation._model != HartreeFock::SolvationModel::None)
+                return std::unexpected("raman is not supported with PCM (the CPHF operator has no PCM response).");
+            if (calculator._correlation != HartreeFock::PostHF::None)
+                return std::unexpected("raman is available for HF and KS references only (a correlated "
+                                       "polarizability is not implemented).");
         }
 
         if ((calculator._correlation == HartreeFock::PostHF::RCCGEN ||

@@ -185,5 +185,5 @@ Each step has its own gate. Step K3 is the decision point.
 
 - ROHF κ (three orbital blocks; possible after K2).
 - Electric-field response through the same engine (the polarizability
-  already exists hand-written, `docs/RAMAN_SCOPE.md`).
+  already exists hand-written, `docs/IR_RAMAN_SPECTRA.md`).
 - Correlated Hessians, beyond noting that they follow from K5's Lagrangian.

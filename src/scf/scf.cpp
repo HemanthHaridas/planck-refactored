@@ -442,6 +442,31 @@ std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> HartreeF
     return std::pair{std::move(*Ga), std::move(*Gb)};
 }
 
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::SCF::exchange_matrix(
+    const HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    const Eigen::MatrixXd &density)
+{
+    // build_ri_k takes its dense form for a non-symmetric D; the fused direct
+    // loop accumulates K(a,c) += D(b,d)·(ab|cd) over every distinct orbit tuple
+    // (fock_accumulate.h), which assumes nothing about D's symmetry, and
+    // replicates rather than symmetrizes for a density that does not carry the
+    // point group.
+    if (calc._scf._ri_jk)
+    {
+        if (calc._ri_pair_factors.size() == 0)
+            return std::unexpected("exchange_matrix: RI-JK cache is not ready.");
+        return HartreeFock::Correlation::RI::build_ri_k(calc, density);
+    }
+    auto D = HartreeFock::BasisFunctions::to_cartesian(calc._shells, density);
+    if (!D)
+        return std::unexpected(D.error());
+    return HartreeFock::BasisFunctions::to_working(
+        calc._shells, _compute_2e_k_direct(shell_pairs, *D, calc._shells.nbasis(), calc._integral._engine,
+                                           HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
+                                           integral_ops(calc)));
+}
+
 bool HartreeFock::SCF::is_converged(
     const HartreeFock::OptionsSCF &scf_options,
     const IterationMetrics &metrics,

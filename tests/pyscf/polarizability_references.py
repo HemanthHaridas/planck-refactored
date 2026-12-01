@@ -1,4 +1,4 @@
-"""Static polarizability references (docs/RAMAN_SCOPE.md steps 2-3).
+"""Static polarizability references (docs/IR_RAMAN_SPECTRA.md steps 2-3).
 
 pyscf.prop.polarizability (pyscf-properties 0.1.0) on each
 tests/inputs/regression/finite_field/*.hfinp input: Planck's GBS, its

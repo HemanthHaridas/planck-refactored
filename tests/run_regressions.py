@@ -107,6 +107,29 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
         )
         for n in range(1, 13)
     },
+    # IR/Raman table (Freq::log_vibrational_spectrum): "Spectrum Mode N :"
+    # rows of frequency, IR (km/mol) and, with raman, the activity (Å⁴/amu)
+    # and the depolarization ratio.
+    **{
+        f"ir_intensity_{n}": re.compile(
+            rf"Spectrum Mode\s+{n}\s*:\s+\S+\s+([-+0-9Ee\.]+)", re.MULTILINE)
+        for n in range(1, 13)
+    },
+    **{
+        f"raman_activity_{n}": re.compile(
+            rf"Spectrum Mode\s+{n}\s*:\s+\S+\s+[-+0-9Ee\.]+\s+([-+0-9Ee\.]+)", re.MULTILINE)
+        for n in range(1, 13)
+    },
+    **{
+        f"depolarization_{n}": re.compile(
+            rf"Spectrum Mode\s+{n}\s*:\s+\S+\s+[-+0-9Ee\.]+\s+[-+0-9Ee\.]+\s+([-+0-9Ee\.]+)", re.MULTILINE)
+        for n in range(1, 13)
+    },
+    **{
+        f"raman_cross_section_{n}": re.compile(
+            rf"Spectrum Mode\s+{n}\s*:\s+\S+(?:\s+[-+0-9Ee\.]+){{3}}\s+([-+0-9Ee\.]+)", re.MULTILINE)
+        for n in range(1, 13)
+    },
     # Orbital-gradient norm at a DFT SOSCF step ("DFT SOSCF : step at iter N:
     # |g|=..." for RKS, "DFT UKS SOSCF : ..." for UKS). MULTILINE + last-match
     # => the FINAL SOSCF-window step, so a metric_le on this asserts the window

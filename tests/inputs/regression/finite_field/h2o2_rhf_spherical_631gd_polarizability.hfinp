@@ -1,4 +1,4 @@
-# Static SCF polarizability (docs/RAMAN_SCOPE.md step 2), pinned to pyscf-properties.
+# Static SCF polarizability (docs/IR_RAMAN_SPECTRA.md step 2), pinned to pyscf-properties.
 %begin_control
     basis       6-31g*
     calculation energy

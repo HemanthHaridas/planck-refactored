@@ -1909,6 +1909,10 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         calculator._normal_modes = freq_result->normal_modes;
         calculator._vibrational_symmetry = freq_result->mode_symmetry;
         calculator._zpe = freq_result->zpe;
+        calculator._ir_intensities = freq_result->ir_intensities;
+        calculator._raman_activities = freq_result->raman_activities;
+        calculator._depolarization_ratios = freq_result->depolarization;
+        calculator._raman_cross_sections = freq_result->raman_cross_sections;
 
         // ── Print frequency table ─────────────────────────────────────────
         HartreeFock::Logger::blank();
@@ -1974,6 +1978,10 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                                      "Zero-point energy :",
                                      std::format("{:.6f} Eh  ({:.2f} kcal/mol)",
                                                  freq_result->zpe, zpe_kcal));
+        HartreeFock::Freq::log_vibrational_spectrum(*freq_result);
+        if (freq_result->ir_intensities.size() == 0)
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Vibrational Spectrum :",
+                                         "IR intensities need the correlated relaxed dipole; not computed for this method.");
 
         // ── Normal mode displacements (mass-unweighted, Cartesian-normalised) ──
         HartreeFock::Logger::blank();

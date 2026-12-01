@@ -6,13 +6,13 @@ Runs the input at zero field (reading the analytic dipole from the results
 JSON) and at +/-h along each axis (`electric_field` in %begin_geom), and
 compares mu_k = -(E(+h e_k) - E(-h e_k)) / 2h with the analytic value.
 Checks the sign and origin of the field term in H_core and the nuclear
-energy (docs/RAMAN_SCOPE.md step 1). The binary (hartree-fock / planck-dft)
+energy (docs/IR_RAMAN_SPECTRA.md step 1). The binary (hartree-fock / planck-dft)
 is chosen from the presence of %begin_dft.
 
 The central difference leaves beta*h^2/6 (~1e-8 at h = 1e-4) and SCF noise
 ~tol_energy/h, so the default tolerance is 2e-6 a.u.
 
---polarizability (docs/RAMAN_SCOPE.md step 2) instead compares the analytic
+--polarizability (docs/IR_RAMAN_SPECTRA.md step 2) instead compares the analytic
 static polarizability (`polarizability .true.`, results JSON
 `polarizability_au`) with alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l)) / 2h from
 the analytic dipoles: a first difference, leaving gamma*h^2/6 and the

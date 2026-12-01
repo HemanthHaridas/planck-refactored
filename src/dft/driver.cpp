@@ -3116,9 +3116,9 @@ namespace DFT::Driver
             const InitializedFunctionals &functionals,const Options &options)
         {
             // A double-hybrid polarizability needs the PT2 response, not CPKS.
-            if (calculator._output._polarizability && functionals.has_double_hybrid_pt2)
-                return std::unexpected("polarizability is not available for double-hybrid functionals "
-                                       "(it needs the PT2 response; only the KS CPKS part exists).");
+            if ((calculator._output._polarizability || calculator._output._raman) && functionals.has_double_hybrid_pt2)
+                return std::unexpected("polarizability and raman are not available for double-hybrid functionals "
+                                       "(they need the PT2 response; only the KS CPKS part exists).");
             if (calculator._calculation == HartreeFock::CalculationType::SinglePoint)
                 return {};
 
@@ -3636,9 +3636,19 @@ namespace DFT::Driver
         // Optimizers read current_total_energy() after this callback. Keep the
         // scaled PT2 energy and its full derivative at exactly the same geometry.
         // No C, epsilon, amplitudes, Z or derivative arrays survive a displacement.
+        std::expected<Eigen::Matrix3d, std::string> compute_ks_polarizability(
+            HartreeFock::Calculator &calculator,
+            const PreparedSystem &prepared,
+            const InitializedFunctionals &functionals);
+
+        // `properties` non-null: also the IR/Raman property vector of this
+        // SCF (Freq::vibrational_properties: the dipole, plus the CPKS α when
+        // `raman`), left empty for a double hybrid, whose dipole needs the PT2
+        // relaxed density (docs/IR_RAMAN_SPECTRA.md).
         std::expected<Eigen::MatrixXd, std::string> run_analytic_gradient_current_geometry(
             HartreeFock::Calculator &calculator,
-            const InitializedFunctionals &functionals)
+            const InitializedFunctionals &functionals,
+            Eigen::VectorXd *properties = nullptr)
         {
             auto prepared = prepare_current_geometry(calculator, true);
             if (!prepared)
@@ -3678,6 +3688,16 @@ namespace DFT::Driver
             if (!gradient)
                 return std::unexpected(gradient.error());
             calculator._gradient = *gradient;
+            if (properties && !functionals.has_double_hybrid_pt2)
+            {
+                const std::function<std::expected<Eigen::Matrix3d, std::string>()> alpha = [&]
+                { return compute_ks_polarizability(calculator, *prepared, functionals); };
+                auto p = HartreeFock::Freq::vibrational_properties(
+                    calculator, calculator._output._raman ? &alpha : nullptr);
+                if (!p)
+                    return std::unexpected(p.error());
+                *properties = std::move(*p);
+            }
             return gradient;
         }
 
@@ -3724,6 +3744,7 @@ namespace DFT::Driver
         {
             std::unique_ptr<DFT::XC::Functional> x_pol, c_pol; // RKS only
             std::function<Eigen::VectorXd(const Eigen::VectorXd &)> op;
+            std::function<Eigen::VectorXd(const Eigen::VectorXd &)> minus; // (A − B), dynamic α only
             int n_alpha = 0, n_beta = 0, nva = 0, nvb = 0;
             Eigen::VectorXd diagonal; // orbital-energy differences, the preconditioner
         };
@@ -3802,13 +3823,20 @@ namespace DFT::Driver
             if (!op)
                 return std::unexpected(op.error());
             h.op = std::move(*op);
+            if (HartreeFock::Properties::laser_frequency(calculator) > 0.0)
+            {
+                auto minus = DFT::Driver::build_uks_orbital_hessian_minus_op(h_in);
+                if (!minus)
+                    return std::unexpected(minus.error());
+                h.minus = std::move(*minus);
+            }
             h.diagonal.resize(h.nva * h.n_alpha + h.nvb * h.n_beta);
             h.diagonal << DFT::Driver::orbital_energy_difference_diagonal(ea, h.n_alpha),
                 DFT::Driver::orbital_energy_difference_diagonal(eb, h.n_beta);
             return h;
         }
 
-        // Static KS polarizability by CPKS (docs/RAMAN_SCOPE.md step 3): the
+        // Static KS polarizability by CPKS (docs/IR_RAMAN_SPECTRA.md step 3): the
         // same assembly as the SCF path (Properties::polarizability_from_response)
         // with the spin-conserving KS (A + B), solved by GMRES. The operator has
         // the HF orbital Hessian's convention (first-order Fock = A U), so
@@ -3825,6 +3853,21 @@ namespace DFT::Driver
             if (!h->op)
                 return std::unexpected("no occupied-virtual rotations.");
             const int nova = h->nva * h->n_alpha, novb = h->nvb * h->n_beta;
+            if (const double omega = HartreeFock::Properties::laser_frequency(calculator); omega > 0.0)
+            {
+                // Dynamic α(ω): the same (A + B) and its (A − B) partner
+                // (docs/IR_RAMAN_SPECTRA.md step 6). Stacked α/β even for RKS.
+                HartreeFock::Properties::ResponsePair pair;
+                const auto plus = h->op, minus = h->minus;
+                pair.plus = [plus](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string>
+                { return plus(x); };
+                pair.minus = [minus](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string>
+                { return minus(x); };
+                pair.diagonal = h->diagonal;
+                pair.n_occ_a = h->n_alpha, pair.n_virt_a = h->nva, pair.n_occ_b = h->n_beta, pair.n_virt_b = h->nvb;
+                return HartreeFock::Properties::polarizability_from_response(
+                    calculator, prepared.shell_pairs, HartreeFock::Properties::frequency_response_solver(pair, omega));
+            }
             const DFT::Response::Action action =
                 [&](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string> { return h->op(x); };
             const HartreeFock::Properties::SpinResponseSolver solve =
@@ -4246,6 +4289,10 @@ namespace DFT::Driver
             calculator._normal_modes = freq_result.normal_modes;
             calculator._vibrational_symmetry = freq_result.mode_symmetry;
             calculator._zpe = freq_result.zpe;
+            calculator._ir_intensities = freq_result.ir_intensities;
+            calculator._raman_activities = freq_result.raman_activities;
+            calculator._depolarization_ratios = freq_result.depolarization;
+            calculator._raman_cross_sections = freq_result.raman_cross_sections;
         }
 
         void print_frequency_report(
@@ -4347,6 +4394,7 @@ namespace DFT::Driver
                 HartreeFock::LogLevel::Info,
                 "Zero-point energy :",
                 std::format("{:.6f} Eh  ({:.2f} kcal/mol)", freq_result.zpe, zpe_kcal));
+            HartreeFock::Freq::log_vibrational_spectrum(freq_result);
             HartreeFock::Logger::blank();
         }
 
@@ -4363,13 +4411,19 @@ namespace DFT::Driver
                     functionals.has_double_hybrid_pt2 ? "double-hybrid" : "KS",
                     calculator._hessian_step));
 
-            auto gradient_runner = [&](HartreeFock::Calculator &inner) -> std::expected<Eigen::MatrixXd, std::string>
+            auto runner = [&](HartreeFock::Calculator &inner)
+                -> std::expected<HartreeFock::Freq::DisplacedResult, std::string>
             {
-                return run_analytic_gradient_current_geometry(inner, functionals);
+                HartreeFock::Freq::DisplacedResult r;
+                auto g = run_analytic_gradient_current_geometry(inner, functionals, &r.properties);
+                if (!g)
+                    return std::unexpected(g.error());
+                r.gradient = std::move(*g);
+                return r;
             };
 
             const Eigen::MatrixXd reference_geometry = calculator._molecule._standard;
-            auto result = HartreeFock::Freq::compute_hessian(calculator, gradient_runner);
+            auto result = HartreeFock::Freq::compute_hessian(calculator, runner);
             calculator._molecule.set_standard_from_bohr(reference_geometry);
             calculator.sync_coordinate_frames_from_standard();
             if (!result)

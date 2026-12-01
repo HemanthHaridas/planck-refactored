@@ -82,7 +82,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   (Cartesian and spherical).
 - **Finite electric field** (`electric_field` in `%begin_geom`, a.u.):
   single-point energies in both binaries, symmetry off. RHF, UHF, RKS and
-  UKS are gated (−dE/dF against the analytic dipole, `docs/RAMAN_SCOPE.md`
+  UKS are gated (−dE/dF against the analytic dipole, `docs/IR_RAMAN_SPECTRA.md`
   step 1). Post-HF methods read the same H_core but are not gated in a
   field. No field gradients.
 - **Static polarizability** (`polarizability .true.`): RHF and UHF by
@@ -91,6 +91,13 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   hybrids), Cartesian and spherical. Equal to `pyscf-properties` to every
   printed digit (KS on the same grid) and to dipole finite differences.
   Not ROHF, PCM or double hybrids.
+- **IR and Raman** (`docs/IR_RAMAN_SPECTRA.md`): IR intensities on every HF and
+  KS frequency run; Raman activities and depolarization ratios with
+  `raman .true.`; α(ω) from the (A + B)/(A − B) response pair and Stokes
+  cross-sections with `laser_wavelength`. RHF, UHF, RKS, UKS (hybrids,
+  range-separated, RI-JK), Cartesian and spherical, symmetry and MPI.
+  Equal to the same analysis from PySCF quantities to ≤ 5e-5 km/mol and
+  ≤ 1.4e-5 Å⁴/amu; α(ω) to `pyscf-properties` to 1e-8.
 
 ## Integrals
 

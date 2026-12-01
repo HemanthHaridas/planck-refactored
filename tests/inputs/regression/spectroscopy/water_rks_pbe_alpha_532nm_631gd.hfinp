@@ -1,0 +1,44 @@
+# Water RKS PBE 6-31G*, 150 x 590: pure functional, (A - B) = the orbital gaps.
+# Dynamic polarizability alpha(omega) at 532 nm (docs/IR_RAMAN_SPECTRA.md step 6): the
+# linear-response pair (A + B) U - omega W = -D, (A - B) W - omega U = 0, against
+# pyscf-properties polarizability_with_freq (tests/pyscf/vibrational_spectrum_references.py).
+%begin_control
+    basis            6-31g*
+    basis_type       cartesian
+    verbosity        normal
+    calculation      energy
+    polarizability   .true.
+    laser_wavelength 532
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             hcore
+    max_cycles        100
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_dft
+    grid                fine
+    grid_radial_points  150
+    grid_angular_points 590
+    exchange            pbe
+    correlation         pbe
+    print_grid_summary  .false.
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+3
+0 1
+O 0.000000 0.000000 0.000000
+H 0.758602 0.000000 0.504284
+H -0.758602 0.000000 0.504284
+%end_coords

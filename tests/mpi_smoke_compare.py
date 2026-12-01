@@ -42,6 +42,9 @@ GRAD_RE = re.compile(r"Atom\s+\d+:\s+([-+0-9Ee\.]+)\s+([-+0-9Ee\.]+)\s+([-+0-9Ee
 # displacements split across ranks, src/freq/hessian.cpp).
 FREQ_RE = re.compile(r"^\[INF\]\s+\d+\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?(-?\d+\.\d+)\s*$", re.MULTILINE)
 ZPE_RE = re.compile(r"Zero-point energy :\s+([-+0-9Ee\.]+)")
+# IR/Raman rows (Freq::log_vibrational_spectrum): every number after the
+# frequency column, so the property columns are gated with the Hessian.
+SPECTRUM_RE = re.compile(r"Spectrum Mode\s+\d+\s*:\s+\S+((?:\s+[-+0-9Ee\.]+)+)")
 
 
 def detect_serial_binary(template: str) -> str:
@@ -61,6 +64,8 @@ def parse_extra(output: str) -> list[float]:
         values.extend(float(v) for v in row)
     values.extend(float(v) for v in FREQ_RE.findall(output))
     values.extend(float(v) for v in ZPE_RE.findall(output))
+    for row in SPECTRUM_RE.findall(output):
+        values.extend(float(v) for v in row.split())
     return values
 
 

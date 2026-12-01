@@ -11,7 +11,7 @@ pip install pyscf pyscf-properties
 
 PySCF 2.x is required. `pyscf-properties` (0.1.0 in `tests/pyscf/.venv`,
 next to PySCF 2.15.0) supplies `pyscf.prop.polarizability`, the analytic
-static-polarizability reference for `docs/RAMAN_SCOPE.md`. Its RHF α matches
+static-polarizability reference for `docs/IR_RAMAN_SPECTRA.md`. Its RHF α matches
 a finite-field second difference to 1.9e-5 (h = 1e-3) on water/6-31G. It
 has no IR or Raman intensities, so those references are built by finite
 differences of PySCF dipoles and polarizabilities. Do not install

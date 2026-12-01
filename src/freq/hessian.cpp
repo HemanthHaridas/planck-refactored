@@ -1,6 +1,7 @@
 #include "hessian.h"
 
 #include <cmath>
+#include <numbers>
 #include <expected>
 #include <format>
 
@@ -18,6 +19,8 @@
 #include "io/logging.h"
 #include "lookup/elements.h"
 #include "opt/geomopt.h"
+#include "populations/multipole.h"
+#include "populations/polarizability.h"
 #include "scf/scf.h"
 #include "scf/working_state.h"
 #include "solvation/pcm.h"
@@ -159,6 +162,7 @@ void HartreeFock::Freq::vibrational_analysis(
     const Eigen::MatrixXd evecs = Q_vib * es.eigenvectors(); // (3N, n_vib)
 
     // Convert eigenvalues to cm⁻¹ (imaginary → negative)
+    result.mass_weighted_modes = evecs;
     result.frequencies.resize(n_vib);
     for (int i = 0; i < n_vib; ++i)
     {
@@ -211,19 +215,206 @@ void HartreeFock::Freq::vibrational_analysis(
     }
 }
 
+// ─── IR and Raman intensities (docs/IR_RAMAN_SPECTRA.md steps 4-5) ────────────────
+//
+// The derivatives with respect to the mass-weighted normal coordinate Q_k
+// (a₀·amu^½) are dp/dQ_k = Σ_j dp/dx_j L_jk / √m_j, with L the orthonormal
+// eigenvectors of the mass-weighted Hessian (x = M^{-1/2} L Q).
+//
+// IR: the integrated absorption coefficient of a fundamental in the
+// harmonic, double-harmonic approximation,
+//   A_k = N_A / (12 ε₀ c²) |dμ/dQ_k|²
+// (Wilson, Decius & Cross, Molecular Vibrations, 1955, ch. 7; the SI form of
+// N_A π/(3c²) in Gaussian units). With dμ/dQ in e/amu^½ that is
+// N_A e² / (12 ε₀ c² amu) per (e²/amu): 974.88 km/mol from CODATA 2018,
+// the same as the customary 42.2561 km/mol per (D/Å)²/amu after
+// 1 e·a₀/a₀ = 4.8032 D/Å.
+//
+// Raman: per mode, from dα/dQ_k (a₀²/amu^½), the isotropic invariant
+//   a' = (α'xx + α'yy + α'zz) / 3,
+// the anisotropy
+//   γ'² = ½[(α'xx−α'yy)² + (α'yy−α'zz)² + (α'zz−α'xx)² + 6(α'xy² + α'xz² + α'yz²)],
+// the activity S = 45 a'² + 7 γ'² reported in Å⁴/amu (Long, The Raman
+// Effect, 2002, §5.5; the convention Gaussian, ORCA and PySCF users report),
+// and the plane-polarized depolarization ratio ρ = 3γ'² / (45a'² + 4γ'²).
+namespace
+{
+    double ir_km_per_mol_per_e2_amu()
+    {
+        constexpr double N_A = 6.02214076e23, e = 1.602176634e-19, eps0 = 8.8541878128e-12;
+        constexpr double c = 299792458.0, amu = 1.66053906660e-27;
+        return N_A * e * e / (12.0 * eps0 * c * c * amu) / 1000.0; // m/mol → km/mol
+    }
+
+    // The 6-component α (xx, xy, xz, yy, yz, zz) as a symmetric 3×3 and back.
+    Eigen::Matrix3d alpha_matrix(const Eigen::VectorXd &v, Eigen::Index o)
+    {
+        Eigen::Matrix3d a;
+        a << v(o), v(o + 1), v(o + 2), v(o + 1), v(o + 3), v(o + 4), v(o + 2), v(o + 4), v(o + 5);
+        return a;
+    }
+
+    // How the property vector transforms under a symmetry operation R of the
+    // nuclear frame: μ → R μ, α → R α Rᵀ. The derivative columns then obey
+    // dp/dx_b = T_R (dp/dx_a) Rᵀ for b = R(a), the Hessian's own relation
+    // with D_R replaced by T_R.
+    Eigen::MatrixXd property_transform(const Eigen::Matrix3d &R, Eigen::Index np)
+    {
+        Eigen::MatrixXd T = Eigen::MatrixXd::Zero(np, np);
+        T.topLeftCorner<3, 3>() = R;
+        if (np == HartreeFock::Freq::kDipolePolarizabilityProperties)
+            for (Eigen::Index k = 0; k < 6; ++k)
+            {
+                Eigen::VectorXd e = Eigen::VectorXd::Zero(6);
+                e(k) = 1.0;
+                const Eigen::Matrix3d m = R * alpha_matrix(e, 0) * R.transpose();
+                T.block<6, 1>(3, 3 + k) << m(0, 0), m(0, 1), m(0, 2), m(1, 1), m(1, 2), m(2, 2);
+            }
+        return T;
+    }
+}
+
+std::expected<Eigen::VectorXd, std::string> HartreeFock::Freq::vibrational_properties(
+    HartreeFock::Calculator &calc,
+    const std::function<std::expected<Eigen::Matrix3d, std::string>()> *alpha)
+{
+    const auto shell_pairs = build_shellpairs(calc._shells);
+    auto moments = HartreeFock::ObaraSaika::_compute_multipole_moments(calc, shell_pairs);
+    if (!moments)
+        return std::unexpected("vibrational dipole: " + moments.error());
+    Eigen::VectorXd p(alpha ? kDipolePolarizabilityProperties : kDipoleProperties);
+    p.head<3>() = moments->total_dipole;
+    if (alpha)
+    {
+        auto a = (*alpha)();
+        if (!a)
+            return std::unexpected("vibrational polarizability: " + a.error());
+        const Eigen::Matrix3d s = 0.5 * (*a + a->transpose());
+        p.tail<6>() << s(0, 0), s(0, 1), s(0, 2), s(1, 1), s(1, 2), s(2, 2);
+    }
+    return p;
+}
+
+void HartreeFock::Freq::vibrational_intensities(HessianResult &result, const HartreeFock::Calculator &calc)
+{
+    const Eigen::Index np = result.property_derivatives.rows();
+    if (np < kDipoleProperties || result.mass_weighted_modes.size() == 0)
+        return;
+    const std::size_t N = calc._molecule.natoms;
+    Eigen::VectorXd inv_sqrt_m(3 * N);
+    for (std::size_t a = 0; a < N; ++a)
+        inv_sqrt_m.segment<3>(3 * static_cast<Eigen::Index>(a)).setConstant(1.0 / std::sqrt(calc._molecule.atomic_masses[a]));
+    const Eigen::MatrixXd dx_dQ = result.mass_weighted_modes.array().colwise() * inv_sqrt_m.array();
+    const Eigen::MatrixXd dp_dQ = result.property_derivatives * dx_dQ; // np × n_vib
+    const int n_vib = result.n_vib;
+
+    result.ir_intensities.resize(n_vib);
+    const double k_ir = ir_km_per_mol_per_e2_amu();
+    for (int k = 0; k < n_vib; ++k)
+        result.ir_intensities(k) = k_ir * dp_dQ.col(k).head<3>().squaredNorm();
+
+    if (np != kDipolePolarizabilityProperties)
+        return;
+    const double a0_4 = std::pow(BOHR_TO_ANGSTROM, 4); // a₀⁴/amu → Å⁴/amu
+    result.raman_activities.resize(n_vib);
+    result.depolarization.resize(n_vib);
+    for (int k = 0; k < n_vib; ++k)
+    {
+        const Eigen::Matrix3d d = alpha_matrix(dp_dQ.col(k), 3);
+        const double a = d.trace() / 3.0;
+        const double g2 = 0.5 * ((d(0, 0) - d(1, 1)) * (d(0, 0) - d(1, 1)) + (d(1, 1) - d(2, 2)) * (d(1, 1) - d(2, 2)) +
+                                 (d(2, 2) - d(0, 0)) * (d(2, 2) - d(0, 0)) +
+                                 6.0 * (d(0, 1) * d(0, 1) + d(0, 2) * d(0, 2) + d(1, 2) * d(1, 2)));
+        result.raman_activities(k) = (45.0 * a * a + 7.0 * g2) * a0_4;
+        const double denom = 45.0 * a * a + 4.0 * g2;
+        result.depolarization(k) = denom > 0.0 ? 3.0 * g2 / denom : 0.0;
+    }
+
+    // Stokes differential cross-section at the laser wavenumber ν̃₀ (the
+    // activities above then come from α(ω₀)), for a real mode ν̃_k:
+    //   dσ/dΩ = (2π)⁴/45 (ν̃₀ − ν̃_k)⁴ · h/(8π² c ν̃_k) · S_k / (1 − e^{−hcν̃_k/kT})
+    // in cgs (Polavarapu, J. Phys. Chem. 94, 8106 (1990), eq. 2), with S_k in
+    // cm⁴/g (1 Å⁴/amu = 1e-32 cm⁴ / 1.66053906660e-24 g). T = 298.15 K.
+    // ponytail: fixed temperature; a keyword when someone needs another T.
+    const double lambda = calc._output._laser_wavelength_nm;
+    if (lambda <= 0.0)
+        return;
+    constexpr double h = 6.62607015e-27, c = 2.99792458e10, kB = 1.380649e-16, T = 298.15; // erg s, cm/s, erg/K
+    constexpr double A4_AMU_TO_CM4_G = 1.0e-32 / 1.66053906660e-24;
+    const double nu0 = 1.0e7 / lambda; // cm⁻¹
+    const double pi = std::numbers::pi;
+    result.raman_cross_sections = Eigen::VectorXd::Zero(n_vib);
+    for (int k = 0; k < n_vib; ++k)
+    {
+        const double nu = result.frequencies(k);
+        if (nu <= 0.0 || nu >= nu0)
+            continue; // imaginary, zero or above the laser: no Stokes line
+        const double boltzmann = 1.0 - std::exp(-h * c * nu / (kB * T));
+        result.raman_cross_sections(k) = std::pow(2.0 * pi, 4) / 45.0 * std::pow(nu0 - nu, 4) *
+                                         h / (8.0 * pi * pi * c * nu) *
+                                         result.raman_activities(k) * A4_AMU_TO_CM4_G / boltzmann * 1.0e30;
+    }
+}
+
+void HartreeFock::Freq::log_vibrational_spectrum(const HessianResult &result)
+{
+    if (result.ir_intensities.size() == 0)
+        return;
+    const bool raman = result.raman_activities.size() != 0;
+    const bool cross = result.raman_cross_sections.size() != 0;
+    HartreeFock::Logger::blank();
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Vibrational Spectrum :",
+                                 !raman  ? "IR intensities (double harmonic)"
+                                 : cross ? "IR intensities and Raman activities (double harmonic, α at the laser "
+                                           "frequency); dσ/dΩ Stokes, 298.15 K"
+                                         : "IR intensities and Raman activities (double harmonic, static α)");
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "",
+                                 !raman  ? "    Mode    Frequency (cm⁻¹)    IR (km/mol)"
+                                 : cross ? "    Mode    Frequency (cm⁻¹)    IR (km/mol)    Raman (Å⁴/amu)    Depol.    dσ/dΩ (1e-30 cm²/sr)"
+                                         : "    Mode    Frequency (cm⁻¹)    IR (km/mol)    Raman (Å⁴/amu)    Depol.");
+    for (int k = 0; k < result.n_vib; ++k)
+    {
+        const double f = result.frequencies(k);
+        const std::string freq = f < 0.0 ? std::format("{:.2f}i", -f) : std::format("{:.2f}", f);
+        HartreeFock::Logger::logging(
+            HartreeFock::LogLevel::Info, std::format("Spectrum Mode {:4d} :", k + 1),
+            !raman  ? std::format("{:>12s}  {:14.6f}", freq, result.ir_intensities(k))
+            : cross ? std::format("{:>12s}  {:14.6f}  {:16.6f}  {:9.6f}  {:14.6e}", freq, result.ir_intensities(k),
+                                  result.raman_activities(k), result.depolarization(k), result.raman_cross_sections(k))
+                    : std::format("{:>12s}  {:14.6f}  {:16.6f}  {:9.6f}", freq, result.ir_intensities(k),
+                                  result.raman_activities(k), result.depolarization(k)));
+    }
+}
+
 // ─── Compute semi-numerical Hessian ──────────────────────────────────────────
 
 std::expected<HartreeFock::Freq::HessianResult, std::string>
 HartreeFock::Freq::compute_hessian(HartreeFock::Calculator &calc)
 {
-    return compute_hessian(calc, [](HartreeFock::Calculator &c)
-                           { return HartreeFock::Opt::run_scf_gradient(c, true); });
+    // The SCF dipole is the method's dipole only for an HF reference; a
+    // correlated gradient's IR needs its relaxed density (not here).
+    return compute_hessian(calc, [](HartreeFock::Calculator &c) -> std::expected<DisplacedResult, std::string>
+    {
+        auto g = HartreeFock::Opt::run_scf_gradient(c, true);
+        if (!g)
+            return std::unexpected(g.error());
+        DisplacedResult r{std::move(*g), {}};
+        if (c._correlation != HartreeFock::PostHF::None)
+            return r;
+        const std::function<std::expected<Eigen::Matrix3d, std::string>()> alpha = [&c]
+        { return HartreeFock::Properties::compute_scf_polarizability(c, build_shellpairs(c._shells)); };
+        auto p = vibrational_properties(c, c._output._raman ? &alpha : nullptr);
+        if (!p)
+            return std::unexpected(p.error());
+        r.properties = std::move(*p);
+        return r;
+    });
 }
 
 std::expected<HartreeFock::Freq::HessianResult, std::string>
 HartreeFock::Freq::compute_hessian(
     HartreeFock::Calculator &calc,
-    const GradientMatrixRunner &gradient_runner)
+    const DisplacementRunner &runner)
 {
     const std::size_t N = calc._molecule.natoms;
     const int n3 = static_cast<int>(3 * N);
@@ -274,8 +465,12 @@ HartreeFock::Freq::compute_hessian(
     {
         calc._info._scf.alpha.density = reference_alpha;
         calc._info._scf.beta.density = reference_beta;
-        return gradient_runner(calc);
+        return runner(calc);
     };
+
+    // dp/dx columns, sized by the first displacement's property vector (np
+    // is the same for every displacement; 0 = no properties).
+    Eigen::MatrixXd dprop;
 
     // Under MPI each rank runs whole displacements alone (ScopedLocal) and one
     // allreduce assembles the columns. A failure must not return before that
@@ -310,7 +505,14 @@ HartreeFock::Freq::compute_hessian(
             for (std::size_t a = 0; a < N; ++a)
                 for (int k = 0; k < 3; ++k)
                     result.hessian(static_cast<int>(a) * 3 + k, j) =
-                        ((*g_fwd)(static_cast<int>(a), k) - (*g_bck)(static_cast<int>(a), k)) / (2.0 * h);
+                        (g_fwd->gradient(static_cast<int>(a), k) - g_bck->gradient(static_cast<int>(a), k)) / (2.0 * h);
+            // The same central difference for the property vector.
+            if (g_fwd->properties.size() != 0)
+            {
+                if (dprop.size() == 0)
+                    dprop = Eigen::MatrixXd::Zero(g_fwd->properties.size(), n3);
+                dprop.col(j) = (g_fwd->properties - g_bck->properties) / (2.0 * h);
+            }
 
             if ((jd + 1) % std::max(1, n_disp / 5) == 0 || jd + 1 == n_disp)
                 HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Hessian :",
@@ -323,6 +525,18 @@ HartreeFock::Freq::compute_hessian(
         return std::unexpected(failure.empty() ? std::string("Hessian displacement failed on another rank") : failure);
     HartreeFock::Mpi::allreduce_inplace(result.hessian.data(), static_cast<std::size_t>(result.hessian.size()));
 
+    // Property columns: a rank that ran no displacement has no np; every rank
+    // that ran one has the same np, so np = Σ np / Σ (ran one). Then one sum.
+    double np_info[2] = {static_cast<double>(dprop.rows()), dprop.size() ? 1.0 : 0.0};
+    HartreeFock::Mpi::allreduce_inplace(np_info, 2);
+    const auto np = static_cast<Eigen::Index>(np_info[1] > 0.0 ? std::lround(np_info[0] / np_info[1]) : 0);
+    if (np > 0)
+    {
+        if (dprop.size() == 0)
+            dprop = Eigen::MatrixXd::Zero(np, n3);
+        HartreeFock::Mpi::allreduce_inplace(dprop.data(), static_cast<std::size_t>(dprop.size()));
+    }
+
     for (std::size_t b = 0; b < N; ++b)
     {
         if (source_op[b] < 0)
@@ -332,7 +546,11 @@ HartreeFock::Freq::compute_hessian(
         const Eigen::Matrix3d R = D.block<3, 3>(3 * static_cast<int>(b), 3 * a);
         result.hessian.middleCols<3>(3 * static_cast<int>(b)) =
             D * result.hessian.middleCols<3>(3 * a) * R.transpose();
+        if (np > 0)
+            dprop.middleCols<3>(3 * static_cast<int>(b)) =
+                property_transform(R, np) * dprop.middleCols<3>(3 * a) * R.transpose();
     }
+    result.property_derivatives = std::move(dprop);
 
     // Symmetrise to remove numerical noise
     result.hessian = (0.5 * (result.hessian + result.hessian.transpose())).eval();
@@ -345,8 +563,9 @@ HartreeFock::Freq::compute_hessian(
     if (auto reference = run_from_reference(); !reference)
         return std::unexpected("Hessian reference restoration failed: " + reference.error());
 
-    // Run vibrational analysis
+    // Run vibrational analysis, then the intensities on its normal modes.
     vibrational_analysis(result, calc);
+    vibrational_intensities(result, calc);
 
     return result;
 }

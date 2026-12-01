@@ -98,6 +98,27 @@ namespace HartreeFock::Correlation
         return y;
     }
 
+    Eigen::VectorXd OrbitalHessian::minus(const Eigen::VectorXd &x) const
+    {
+        Eigen::VectorXd y = diagonal_.cwiseProduct(x);
+        const auto block = [&](const double *xs, const Eigen::MatrixXd &Co, const Eigen::MatrixXd &Cv,
+                               Eigen::Ref<Eigen::VectorXd> out) -> bool
+        {
+            const Eigen::MatrixXd xm = Eigen::Map<const RowMajor>(xs, Cv.cols(), Co.cols());
+            const Eigen::MatrixXd M = Cv * xm * Co.transpose();
+            auto K = SCF::exchange_matrix(calculator_, shell_pairs_, Eigen::MatrixXd(M - M.transpose()));
+            if (!K)
+                return false;
+            out -= pack(*K, Co, Cv);
+            return true;
+        };
+        const Eigen::Index nova = Ca_virt_.cols() * Ca_occ_.cols();
+        bool ok = block(x.data(), Ca_occ_, Ca_virt_, y.head(nova));
+        if (ok && !restricted_)
+            ok = block(x.data() + nova, Cb_occ_, Cb_virt_, y.tail(y.size() - nova));
+        return ok ? y : Eigen::VectorXd::Constant(x.size(), std::numeric_limits<double>::quiet_NaN());
+    }
+
     Eigen::MatrixXd OrbitalHessian::materialize() const
     {
         const Eigen::Index n = size();

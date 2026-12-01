@@ -9,7 +9,7 @@ tags: [status, open-work, canonical, roadmap]
 
 # Open Work
 
-Last rewritten: 2026-11-29. This is the canonical list of what remains; what
+Last rewritten: 2026-11-29; priorities updated 2026-11-30. This is the canonical list of what remains; what
 is done lives in `vault/Status/Completion.md`. Each item names its scope or
 answer doc, which holds the measurements and the ruled-out routes. Superseded
 plans are in
@@ -19,7 +19,8 @@ which is not a work queue.
 This rewrite moved to Completion: CCSD(T) at size, the Λ-CC solver and
 unrelaxed 1-RDM, λ in the `.ccamp` and the CC dipole and natural orbitals,
 the generated-RCCSDT speedup, the FCIQMC review fixes, and range-separated
-RI-JK single points.
+RI-JK single points. Since then (2026-11-30): range-separated RI-JK
+derivatives (item 10) and the RI kernel work (`docs/RI_KERNEL_PERFORMANCE.md`).
 
 ## Priority for a final product
 
@@ -78,6 +79,9 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
 10. **Range-separated RI-JK beyond single points: closed 2026-11-30.**
     Gradients, geomopt, SOSCF and stability through the attenuated fits.
     Answer: `docs/RI_JK_ROUTINE.md` step 18.
+11. **IR and Raman spectra: closed 2026-11-30.** IR on every HF/KS
+    frequency run, Raman with `raman`, α(ω) and Stokes cross-sections with
+    `laser_wavelength`. Answer: `docs/IR_RAMAN_SPECTRA.md`.
 
 **Nice to have.** Imaginary-mode following in `planck-dft` and under PCM;
 HF-D3 and modified D3 damping; counterpoise gradients and N-body
@@ -90,20 +94,20 @@ checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
 ### Closing order
 
 The priority above is importance; this is the order the open items can
-close, by their dependency chains (2026-11-29). Item numbers stay as above.
+close, by their dependency chains (updated 2026-11-30; closed items leave
+the table). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 10. RS RI-JK beyond single points | — | **closed 2026-11-30** (`docs/RI_JK_ROUTINE.md` step 18) |
-| 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
-| 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
-| 4 | 3. Meta-GGA | nothing (the qualified grid landed) | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
-| 5 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 6 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
-| 7 | 7. Cheaper frequencies | a cluster (MPI speedup) | analytic RHF Hessian steps 1–4 → multi-density Fock build, which decides it |
-| 8 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
+| 1 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
+| 2 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
+| 3 | 3. Meta-GGA | nothing (the qualified grid landed) | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
+| 4 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
+| 5 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
+| 6 | 7. Cheaper frequencies | a cluster (MPI speedup) | analytic RHF Hessian steps 1–4 → multi-density Fock build, which decides it |
+| 7 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
 
-Orders 6–8 wait on hardware, not code: run them whenever cluster or
+Orders 5–7 wait on hardware, not code: run them whenever cluster or
 large-memory time exists, alongside the code item in progress. Item 2 is
 last only because it is blocked; it remains the top open "Necessary" item.
 Item 7 also unblocks work outside this list: analytic Raman and the
@@ -136,13 +140,10 @@ Item 7 also unblocks work outside this list: analytic Raman and the
 
 ### Spectroscopy
 
-- **IR intensities and Raman spectra** (`docs/RAMAN_SCOPE.md`). No dipole
-  derivatives exist yet. The finite-field term (the oracle) and the static
-  polarizability for RHF, UHF, RKS and UKS (CPHF/CPKS) landed 2026-11-29.
-  Next: the dipole and α carried through the Hessian displacement loop (symmetry fill
-  and MPI stripe generalized to a property vector). IR first: it needs no
-  response. References: `pyscf-properties` (installed) for static α; IR
-  and Raman references by finite differences of PySCF dipoles and α.
+- **Spectroscopy beyond item 11** (`docs/IR_RAMAN_SPECTRA.md`): IR for
+  correlated gradients (MP2, double hybrids) needs their relaxed dipole;
+  resonance Raman needs damped (complex-ω) response; ROHF and PCM Raman
+  wait on their orbital-response operators.
 
 ### DFT
 

@@ -129,5 +129,5 @@ no ECP, no PCM, no RI until step 8.
 - UHF (the UHF `OrbitalHessian` exists; it is the next scope after RHF),
   RKS/UKS, PCM, ROHF.
 - IR and Raman intensities: semi-numerical on the displacement loop first
-  (`docs/RAMAN_SCOPE.md`); analytic dipole and polarizability derivatives
+  (`docs/IR_RAMAN_SPECTRA.md`); analytic dipole and polarizability derivatives
   come almost free once U^x exists, as a follow-up.
