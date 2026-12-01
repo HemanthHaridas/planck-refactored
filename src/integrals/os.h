@@ -181,6 +181,18 @@ namespace HartreeFock
                 HartreeFock::Integrals::FusedTerm::Combined,
             bool density_screen = true);
 
+        // Several densities in one quartet traversal: one output per channel,
+        // out_c = cj J[Pj] + ck K[Pk] (fock_accumulate.h, FockChannel).
+        std::vector<Eigen::MatrixXd> _compute_2e_fock_batch_direct(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            std::span<const HartreeFock::Integrals::FockChannel> channels,
+            std::size_t nbasis,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+            double omega = 0.0,
+            double tol_eri = 1e-10,
+            const std::vector<HartreeFock::SignedAOSymOp> *sym_ops = nullptr,
+            bool density_screen = true);
+
         // One memory-direct quartet traversal returning raw {J, K} for a
         // restricted density. Coefficients and signs remain the caller's job.
         std::pair<Eigen::MatrixXd, Eigen::MatrixXd> _compute_2e_jk_direct(

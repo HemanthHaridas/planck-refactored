@@ -2401,6 +2401,36 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_2e_fock_direct(
     return G;
 }
 
+std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_2e_fock_batch_direct(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    std::span<const HartreeFock::Integrals::FockChannel> channels,
+    const std::size_t nbasis,
+    const HartreeFock::ERIKernel kernel,
+    const double omega,
+    const double tol_eri,
+    const std::vector<HartreeFock::SignedAOSymOp> *sym_ops,
+    bool density_screen)
+{
+    const Eigen::MatrixXd Q = _compute_schwarz_table(shell_pairs, nbasis, sym_ops);
+    Eigen::MatrixXd unused;
+    std::vector<Eigen::MatrixXd> out;
+    HartreeFock::Integrals::FusedFockDensities dens;
+    dens.channels = channels;
+    HartreeFock::Integrals::fused_fock_build(
+        shell_pairs, nbasis, Q, kernel, omega, tol_eri,
+        /*spin_resolved=*/false, dens, unused, unused, unused,
+        [](const HartreeFock::ShellPair &spAB, const HartreeFock::ShellPair &spCD,
+           int lAx, int lAy, int lAz, int lBx, int lBy, int lBz,
+           int lCx, int lCy, int lCz, int lDx, int lDy, int lDz,
+           HartreeFock::ERIKernel k, double w)
+        {
+            return _contracted_eri(spAB, spCD, lAx, lAy, lAz, lBx, lBy, lBz,
+                                   lCx, lCy, lCz, lDx, lDy, lDz, k, w);
+        },
+        sym_ops, HartreeFock::Integrals::FusedTerm::Combined, {}, true, density_screen, &out);
+    return out;
+}
+
 std::pair<Eigen::MatrixXd, Eigen::MatrixXd>
 HartreeFock::ObaraSaika::_compute_2e_jk_direct(
     const std::vector<HartreeFock::ShellPair> &shell_pairs,

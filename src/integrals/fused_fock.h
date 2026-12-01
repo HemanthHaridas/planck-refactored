@@ -45,6 +45,7 @@
 #include <cassert>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <vector>
@@ -114,6 +115,10 @@ namespace HartreeFock::Integrals
         const Eigen::MatrixXd *Pt = nullptr; // Pa + Pb
         const Eigen::MatrixXd *Pa = nullptr;
         const Eigen::MatrixXd *Pb = nullptr;
+        // Batched mode: when non-empty, the build fills one output per
+        // channel (fused_fock_build's `batch_out`) and ignores P/Pt/Pa/Pb and
+        // the FusedTerm.
+        std::span<const FockChannel> channels;
     };
 
 
@@ -205,9 +210,21 @@ namespace HartreeFock::Integrals
         FusedTerm term = FusedTerm::Combined,
         BlockKernel block_kernel = {},
         bool dense_digest = true,
-        bool density_screen = true)
+        bool density_screen = true,
+        std::vector<Eigen::MatrixXd> *batch_out = nullptr)
     {
         const bool use_sym = (sym_ops != nullptr) && !sym_ops->empty();
+
+        // Batched mode (dens.channels): one output per channel, each integral
+        // read once for all of them (fock_accumulate.h, FockChannel).
+        const bool batched = !dens.channels.empty();
+        const std::size_t n_ch = dens.channels.size();
+        assert(!batched || batch_out);
+        // Every density the build reads, for the symmetry, dense and
+        // density-screen tests below.
+        std::vector<const Eigen::MatrixXd *> all_dens = {dens.P, dens.Pt, dens.Pa, dens.Pb};
+        for (const FockChannel &c : dens.channels)
+            all_dens.insert(all_dens.end(), {c.Pj, c.Pk});
 
         // Skeleton mode (S1): when every density carries the molecule's
         // symmetry, accumulate each non-forbidden orbit representative ONCE,
@@ -219,7 +236,7 @@ namespace HartreeFock::Integrals
         // symmetric, i.e. G is built from its group average.
         constexpr double kSkeletonDensityTol = 1e-10;
         bool skeleton = use_sym;
-        for (const Eigen::MatrixXd *D : {dens.P, dens.Pt, dens.Pa, dens.Pb})
+        for (const Eigen::MatrixXd *D : all_dens)
             if (skeleton && D && !density_has_symmetry(*D, *sym_ops, kSkeletonDensityTol))
                 skeleton = false;
         std::vector<const HartreeFock::ContractedView *> ao_views;
@@ -291,7 +308,7 @@ namespace HartreeFock::Integrals
         bool dense = dense_digest && (!use_sym || skeleton);
         for (int lt = 0; dense && lt <= 4 * *std::max_element(group_L.begin(), group_L.end()); ++lt)
             dense = block_kernel.covers(lt, kernel);
-        for (const Eigen::MatrixXd *D : {dens.P, dens.Pt, dens.Pa, dens.Pb})
+        for (const Eigen::MatrixXd *D : all_dens)
             if (dense && D && (*D - D->transpose()).cwiseAbs().maxCoeff() > kSkeletonDensityTol)
                 dense = false;
 
@@ -335,7 +352,7 @@ namespace HartreeFock::Integrals
         density_screen = density_screen && (!use_sym || skeleton);
         Eigen::MatrixXd dblk = Eigen::MatrixXd::Zero(ngroups, ngroups);
         if (density_screen)
-            for (const Eigen::MatrixXd *D : {dens.P, dens.Pt, dens.Pa, dens.Pb})
+            for (const Eigen::MatrixXd *D : all_dens)
                 if (D)
                     for (std::size_t a = 0; a < ngroups; ++a)
                         for (std::size_t b = 0; b < ngroups; ++b)
@@ -514,11 +531,17 @@ namespace HartreeFock::Integrals
             !need_uhf && term == FusedTerm::RawCoulombExchange;
         // ponytail: 64 bins, fewer once 64 x nb^2 passes 256 MB per output (8 at
         // the least, ~1 GB at nb = 4000); a function of nb only, never of the
-        // thread count, or G would depend on it again.
+        // thread count, or G would depend on it again. A batch counts its
+        // channels as one output of n_ch x nb^2.
         const std::size_t n_bins = std::clamp<std::size_t>(
-            (std::size_t{256} << 20) / (sizeof(double) * std::max<std::size_t>(nb * nb, 1)), 8, 64);
+            (std::size_t{256} << 20) /
+                (sizeof(double) * std::max<std::size_t>(nb * nb * std::max<std::size_t>(n_ch, 1), 1)),
+            8, 64);
+        // Batched: bin b's channel c partial is ch_partials[b * n_ch + c].
+        std::vector<Eigen::MatrixXd> ch_partials(
+            batched ? n_bins * n_ch : 0, Eigen::MatrixXd::Zero(nb, nb));
         std::vector<Eigen::MatrixXd> g_partials(
-            need_uhf ? 0 : n_bins, Eigen::MatrixXd::Zero(nb, nb));
+            (need_uhf || batched) ? 0 : n_bins, Eigen::MatrixXd::Zero(nb, nb));
         std::vector<Eigen::MatrixXd> ga_partials(
             (need_uhf || raw_coulomb_exchange) ? n_bins : 0, Eigen::MatrixXd::Zero(nb, nb));
         std::vector<Eigen::MatrixXd> gb_partials(
@@ -549,10 +572,11 @@ namespace HartreeFock::Integrals
         // symmetry code. With the symmetry branches inline, merely moving the
         // orbit buffer swung the non-symmetric build by 2-5 % through code
         // generation.
-        const auto bra_body = [&](std::size_t bra, auto mode_tag)
+        const auto bra_body = [&](std::size_t bra, auto mode_tag, auto batch_tag)
         {
             constexpr bool kSym = decltype(mode_tag)::value != 0;
             constexpr bool kSkel = decltype(mode_tag)::value == 2;
+            constexpr bool kBatch = decltype(batch_tag)::value;
             if (mpi_size > 1 &&
                 static_cast<int>(bra % static_cast<std::size_t>(mpi_size)) != mpi_rank)
                 return;
@@ -565,11 +589,23 @@ namespace HartreeFock::Integrals
             // In the RHF branch only g_partials is populated and only
             // fock_accumulate_rhf runs, so the beta reference is never read; it
             // aliases the alpha slot purely to keep both branches in one loop.
+            // Batched, G_local/Gb_local alias this bin's first channel and are
+            // never written; `ch_out` is.
             const std::size_t bin = bra % n_bins;
-            Eigen::MatrixXd &G_local =
-                need_uhf ? ga_partials[bin] : g_partials[bin];
-            Eigen::MatrixXd &Gb_local = need_uhf ? gb_partials[bin]
+            Eigen::MatrixXd *const ch_out = kBatch ? &ch_partials[bin * n_ch] : nullptr;
+            Eigen::MatrixXd &G_local = kBatch ? *ch_out
+                : need_uhf ? ga_partials[bin] : g_partials[bin];
+            Eigen::MatrixXd &Gb_local = kBatch ? *ch_out
+                : need_uhf ? gb_partials[bin]
                 : raw_coulomb_exchange ? ga_partials[bin] : g_partials[bin];
+            const auto accumulate = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l,
+                                        double v)
+            {
+                if constexpr (kBatch)
+                    channel_accumulate(ch_out, dens.channels.data(), n_ch, i, j, k, l, v);
+                else
+                    accumulate_term(term, need_uhf, G_local, Gb_local, dens, i, j, k, l, v);
+            };
 
             const FusedShellGroup &gA = groups[group_pairs[bra].a];
 
@@ -713,21 +749,18 @@ namespace HartreeFock::Integrals
 
                                 if constexpr (!kSym)
                                 {
-                                    accumulate_term(term, need_uhf, G_local, Gb_local,
-                                                    dens, i, j, k, l, val);
+                                    accumulate(i, j, k, l, val);
                                 }
                                 else if constexpr (kSkel)
                                 {
-                                    accumulate_term(term, need_uhf, G_local, Gb_local,
-                                                    dens, i, j, k, l, weight * val);
+                                    accumulate(i, j, k, l, weight * val);
                                 }
                                 else
                                 {
                                     for (const auto &e : orbit)
                                     {
                                         const double sv = static_cast<double>(e.sign) * val;
-                                        accumulate_term(term, need_uhf, G_local, Gb_local,
-                                                        dens, e.i, e.j, e.k, e.l, sv);
+                                        accumulate(e.i, e.j, e.k, e.l, sv);
                                     }
                                 }
                             }
@@ -808,12 +841,20 @@ namespace HartreeFock::Integrals
             // the block's undecided permuting ops (per thread, reused)
             std::vector<std::size_t> &block_ops = block_ops_of[static_cast<std::size_t>(thread_id)];
             const std::size_t bin = p % n_bins;
-            Eigen::MatrixXd *out[2] = {
-                need_uhf ? &ga_partials[bin] : &g_partials[bin],
-                need_uhf ? &gb_partials[bin]
-                : raw_coulomb_exchange ? &ga_partials[bin] : &g_partials[bin]};
+            // kMode 16 is the batch: channel c writes ch_partials[bin * n_ch + c],
+            // with the same 1/2 (Coulomb) and 1/4 (exchange) dense weights.
+            constexpr bool kBatch = kMode == 16;
+            Eigen::MatrixXd *out[2] = {nullptr, nullptr};
+            if constexpr (!kBatch)
+            {
+                out[0] = need_uhf ? &ga_partials[bin] : &g_partials[bin];
+                out[1] = need_uhf ? &gb_partials[bin]
+                         : raw_coulomb_exchange ? &ga_partials[bin] : &g_partials[bin];
+            }
+            Eigen::MatrixXd *const ch_out = kBatch ? &ch_partials[bin * n_ch] : nullptr;
             // Column-major raw views: M(r, c) = M[c * nb + r].
-            double *const o0 = out[0]->data(), *const o1 = out[1]->data();
+            double *const o0 = kBatch ? nullptr : out[0]->data();
+            double *const o1 = kBatch ? nullptr : out[1]->data();
             const auto raw = [](const Eigen::MatrixXd *M) { return M ? M->data() : nullptr; };
             const double *const j0 = raw(channel[0].Pj), *const k0 = raw(channel[0].Pk);
             const double *const j1 = raw(channel[1].Pj), *const k1 = raw(channel[1].Pk);
@@ -903,6 +944,18 @@ namespace HartreeFock::Integrals
                                     O[d * nb + a] += P[c * nb + b] * w;
                                     O[c * nb + b] += P[d * nb + a] * w;
                                 };
+                                if constexpr (kBatch)
+                                {
+                                    for (std::size_t ch = 0; ch < n_ch; ++ch)
+                                    {
+                                        const FockChannel &f = dens.channels[ch];
+                                        double *const o = ch_out[ch].data();
+                                        if (f.Pj)
+                                            coul(o, f.Pj->data(), 0.5 * f.cj * v);
+                                        if (f.Pk)
+                                            exch(o, f.Pk->data(), 0.25 * f.ck * v);
+                                    }
+                                }
                                 if constexpr ((kMode & 1) != 0)
                                     coul(o0, j0, cj0 * v);
                                 if constexpr ((kMode & 2) != 0)
@@ -950,6 +1003,8 @@ namespace HartreeFock::Integrals
                 using std::integral_constant;
                 const auto go = [&](auto skel)
                 {
+                    if (batched)
+                        return dense_unit(bra, integral_constant<int, 16>{}, skel);
                     switch (dense_mode)
                     {
                     case 1: dense_unit(bra, integral_constant<int, 1>{}, skel); break;
@@ -967,27 +1022,53 @@ namespace HartreeFock::Integrals
                 else
                     go(std::false_type{});
             }
-            else if (skeleton)
-                bra_body(bra, std::integral_constant<int, 2>{});
-            else if (use_sym)
-                bra_body(bra, std::integral_constant<int, 1>{});
             else
-                bra_body(bra, std::integral_constant<int, 0>{});
+            {
+                const auto run = [&](auto batch)
+                {
+                    if (skeleton)
+                        bra_body(bra, std::integral_constant<int, 2>{}, batch);
+                    else if (use_sym)
+                        bra_body(bra, std::integral_constant<int, 1>{}, batch);
+                    else
+                        bra_body(bra, std::integral_constant<int, 0>{}, batch);
+                };
+                if (batched)
+                    run(std::true_type{});
+                else
+                    run(std::false_type{});
+            }
         }
 
         // Fixed bin order per element — never completion order. Columns are
         // independent, so the merge itself threads without changing a sum.
-        const auto merge = [&](Eigen::MatrixXd &out, const std::vector<Eigen::MatrixXd> &parts)
+        // parts[first], parts[first + stride], ...: one output's bins in order.
+        const auto merge = [&](Eigen::MatrixXd &out, const std::vector<Eigen::MatrixXd> &parts,
+                               std::size_t first = 0, std::size_t stride = 1)
         {
             out.setZero(nb, nb);
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
 #endif
             for (Eigen::Index c = 0; c < static_cast<Eigen::Index>(nb); ++c)
-                for (const Eigen::MatrixXd &part : parts)
-                    out.col(c) += part.col(c);
+                for (std::size_t p = first; p < parts.size(); p += stride)
+                    out.col(c) += parts[p].col(c);
         };
-        if (need_uhf)
+        if (batched)
+        {
+            batch_out->resize(n_ch);
+            for (std::size_t ch = 0; ch < n_ch; ++ch)
+            {
+                Eigen::MatrixXd &out = (*batch_out)[ch];
+                merge(out, ch_partials, ch, n_ch);
+                HartreeFock::Mpi::allreduce_inplace(out.data(), static_cast<std::size_t>(out.size()));
+                if (dense)
+                    out = (0.5 * (out + out.transpose())).eval();
+                if (skeleton)
+                    symmetrize_over_ops(out, *sym_ops);
+            }
+        }
+        else if (need_uhf)
         {
             merge(Ga, ga_partials);
             merge(Gb, gb_partials);

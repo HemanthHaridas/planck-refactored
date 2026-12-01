@@ -1,9 +1,25 @@
 # What does an analytic RHF Hessian need in Planck, and when does it beat the semi-numerical one?
 
-Scope, opened 2026-11-29. Nothing here is built. It expires when the work
-lands; rewrite it then as the answer. Status lives in `vault/Status/`. It
-builds on `docs/FREQUENCY_COST.md`, which made the semi-numerical Hessian as
-cheap as it gets without second derivatives.
+Scope, opened 2026-11-29. It expires when the work lands; rewrite it then
+as the answer. Status lives in `vault/Status/`. It builds on
+`docs/FREQUENCY_COST.md`, which made the semi-numerical Hessian as cheap as
+it gets without second derivatives.
+
+**Order changed 2026-12-01: step 7 first.** The multi-density Fock build
+decides whether this scope pays, and it has users before any Hessian
+integral exists. The polarizability and Raman solves run three field
+directions per solve (`docs/IR_RAMAN_SPECTRA.md`, Cost: Raman is 3.7× a
+frequency run for RHF and 15× for RKS B3LYP). So step 7 is built first and
+measured on those solves, then steps 1–5 follow.
+
+Progress on step 7:
+
+| Part | State |
+|---|---|
+| Batched integral pass (`_compute_2e_fock_batch`) | done 2026-12-01 |
+| Batched orbital-Hessian actions and block CPHF | next |
+| Polarizability/Raman on the block solve, re-timed | after that |
+| KS: batched f_xc kernel action for CPKS | after the HF measurement |
 
 ## Why, and the bar it has to clear
 
@@ -104,6 +120,39 @@ no ECP, no PCM, no RI until step 8.
    fixture) and on a 30–40-atom molecule. Flip the default only if it wins
    single-node and at equal ranks. The same build would serve the
    TDDFT/stability matrix-free operators.
+
+   **Built: the batched integral pass.** A batch is a list of channels
+   `FockChannel {Pj, cj, Pk, ck}` (`src/integrals/fock_accumulate.h`), each
+   giving one output `cj·J[Pj] + ck·K[Pk]`. It is one more terminal
+   accumulate mode of the shared fused loop (`fused_fock_build`, `dens.channels`),
+   so every engine, screening rule, symmetry mode, the dense digestion and
+   the MPI reduce come with it. Every existing mode is a fixed channel set
+   (RHF `{P, 1, P, −½}`, UHF `{Pt, 1, Pσ, −1}`, raw J, raw K), and the
+   single-density paths are unchanged.
+   - Entries: `_compute_2e_fock_batch` (`src/integrals/base.h`) over
+     `_compute_2e_fock_batch{,_auto}_direct` in OS, HGP and Rys.
+   - Gate (`planck-fock-accumulate`, `check_batch_builders`): each channel
+     equals its single-density build (RHF combined, raw J, both UHF spins,
+     and raw K of an antisymmetric density), on OS, HGP, Rys and Auto,
+     water STO-3G and 6-31G\*, with and without integral-symmetry ops. Most
+     channels are bitwise equal; the rest agree to ≤ 3.3e-15.
+   - One batched pass with one channel performs the same floating-point
+     operations as today's combined RHF and UHF builds (the same `(c·P)·v`
+     products, dense weights ½·c_j and ¼·c_k, and bin count below
+     nb ≈ 720). So routing the orbital Hessian's single actions through it
+     should leave the MP2 Z-vector and SOSCF bitwise unchanged; to be
+     checked when that lands.
+
+   **Found on the way: GMRES spends two actions per iteration.**
+   `DFT::Response::gmres` (`src/dft/response_gmres.h`) applies the operator
+   to each new Krylov direction and then again to the updated iterate, to
+   check the true residual. Since A is linear, A·x = A·x_start +
+   (A·directions)·y from products it already has, so the second action is
+   needed only to confirm convergence at the end. Every CPHF, CPKS and
+   polarizability solve currently pays about 2× the actions it needs. The
+   block CPHF solver computes the residual from stored products and
+   confirms once. The double-hybrid Z-vector keeps the fresh-action check
+   on purpose, and it is untouched.
 8. **Spherical, ECP and RI.** Spherical by the existing lift
    (`to_cartesian` at the integral skin, as the gradients do); ECP through
    libecpint's second derivatives (`ECPIntegrator::compute_hessian`

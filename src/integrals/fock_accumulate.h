@@ -38,6 +38,7 @@
 
 #include <array>
 #include <cstddef>
+#include <span>
 
 #include <Eigen/Dense>
 
@@ -160,6 +161,51 @@ namespace HartreeFock::Integrals
             const std::size_t a = orbit[m][0], b = orbit[m][1];
             const std::size_t c = orbit[m][2], d = orbit[m][3];
             K(a, c) += P(b, d) * val;
+        }
+    }
+
+    // ── Batched channels (several densities, one integral pass) ──────────────
+    //
+    // One output of a batched build, in the raw orbit units of the
+    // accumulators above:
+    //
+    //     out = cj · J[Pj] + ck · K[Pk]      (either term may be absent)
+    //
+    // Every FusedTerm mode is a fixed set of channels (RHF Combined is
+    // {P, 1, P, −½}, UHF is {Pt, 1, Pa, −1} and {Pt, 1, Pb, −1}, raw J and K
+    // are {P, 1, -, -} and {-, -, P, 1}), so a batch of k response densities
+    // is k channels read off each integral, the integral computed once. The
+    // response solvers (CPHF, CPKS, polarizability) are its users
+    // (docs/ANALYTIC_HESSIAN_SCOPE.md step 7).
+    struct FockChannel
+    {
+        const Eigen::MatrixXd *Pj = nullptr;
+        double cj = 0.0;
+        const Eigen::MatrixXd *Pk = nullptr;
+        double ck = 0.0;
+    };
+
+    // Each channel c accumulates into out[c], over the orbit computed once.
+    inline void channel_accumulate(
+        Eigen::MatrixXd *out,
+        const FockChannel *channels, std::size_t n_channels,
+        std::size_t i, std::size_t j, std::size_t k, std::size_t l,
+        double val) noexcept
+    {
+        std::array<std::array<std::size_t, 4>, 8> orbit;
+        const std::size_t n = distinct_eri_orbit(i, j, k, l, orbit);
+        for (std::size_t m = 0; m < n; ++m)
+        {
+            const std::size_t a = orbit[m][0], b = orbit[m][1];
+            const std::size_t c = orbit[m][2], d = orbit[m][3];
+            for (std::size_t ch = 0; ch < n_channels; ++ch)
+            {
+                const FockChannel &f = channels[ch];
+                if (f.Pj)
+                    out[ch](a, b) += f.cj * (*f.Pj)(c, d) * val;
+                if (f.Pk)
+                    out[ch](a, c) += f.ck * (*f.Pk)(b, d) * val;
+            }
         }
     }
 

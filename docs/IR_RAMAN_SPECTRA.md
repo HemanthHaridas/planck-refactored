@@ -309,7 +309,10 @@ The three dipole right-hand sides are the natural first user of the
 multi-density Fock build in `docs/ANALYTIC_HESSIAN_SCOPE.md` step 7. If
 they shared one integral pass per iteration, the three solves would cost
 about one solve, and Raman would fall to an estimated ~1.5–2× a frequency
-run (not measured).
+run (not measured). Separately, the response GMRES applies the operator
+twice per iteration where once suffices (`docs/ANALYTIC_HESSIAN_SCOPE.md`
+step 7), so the solves above cost about twice the actions they need. Both
+fixes are in progress there.
 
 ## Ruled out or deferred, with reasons
 

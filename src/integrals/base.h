@@ -253,6 +253,37 @@ _compute_2e_k_direct(const std::vector<HartreeFock::ShellPair> &shell_pairs,
                             HartreeFock::Integrals::FusedTerm::ExchangeOnly);
 }
 
+// Several densities from one direct quartet traversal: one output per channel,
+// out_c = cj J[Pj] + ck K[Pk] in raw orbit units (fock_accumulate.h,
+// FockChannel). Every integral is computed once for all channels, which is
+// what a block response solve needs (docs/ANALYTIC_HESSIAN_SCOPE.md step 7).
+inline std::vector<Eigen::MatrixXd>
+_compute_2e_fock_batch(const std::vector<HartreeFock::ShellPair> &shell_pairs,
+                       std::span<const HartreeFock::Integrals::FockChannel> channels,
+                       const std::size_t nbasis,
+                       const HartreeFock::IntegralMethod &engine,
+                       HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+                       double omega = 0.0,
+                       double tol_eri = 1e-10,
+                       const std::vector<HartreeFock::SignedAOSymOp> *sym_ops = nullptr)
+{
+    switch (engine)
+    {
+    case HartreeFock::IntegralMethod::RysQuadrature:
+        return HartreeFock::RysQuad::_compute_2e_fock_batch_direct(
+            shell_pairs, channels, nbasis, kernel, omega, tol_eri, sym_ops);
+    case HartreeFock::IntegralMethod::HeadGordonPople:
+        return HartreeFock::HeadGordonPople::_compute_2e_fock_batch_direct(
+            shell_pairs, channels, nbasis, kernel, omega, tol_eri, sym_ops);
+    case HartreeFock::IntegralMethod::Auto:
+        return HartreeFock::RysQuad::_compute_2e_fock_batch_auto_direct(
+            shell_pairs, channels, nbasis, kernel, omega, tol_eri, sym_ops);
+    default:
+        return HartreeFock::ObaraSaika::_compute_2e_fock_batch_direct(
+            shell_pairs, channels, nbasis, kernel, omega, tol_eri, sym_ops);
+    }
+}
+
 // Restricted raw {J, K} from one direct quartet traversal.  This is the
 // hybrid-response primitive: callers retain responsibility for every
 // closed-shell factor, sign, and range-separation coefficient.

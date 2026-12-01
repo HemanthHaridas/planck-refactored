@@ -152,6 +152,27 @@ namespace HartreeFock
                 HartreeFock::Integrals::FusedTerm::Combined,
             bool density_screen = true);
 
+        // Several densities in one traversal (os.h, _compute_2e_fock_batch_direct).
+        std::vector<Eigen::MatrixXd> _compute_2e_fock_batch_direct(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            std::span<const HartreeFock::Integrals::FockChannel> channels,
+            std::size_t nbasis,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+            double omega = 0.0,
+            double tol_eri = 1e-10,
+            const std::vector<HartreeFock::SignedAOSymOp> *sym_ops = nullptr,
+            bool density_screen = true);
+
+        std::vector<Eigen::MatrixXd> _compute_2e_fock_batch_auto_direct(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            std::span<const HartreeFock::Integrals::FockChannel> channels,
+            std::size_t nbasis,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+            double omega = 0.0,
+            double tol_eri = 1e-10,
+            const std::vector<HartreeFock::SignedAOSymOp> *sym_ops = nullptr,
+            bool density_screen = true);
+
         std::pair<Eigen::MatrixXd, Eigen::MatrixXd> _compute_2e_jk_direct(
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const Eigen::MatrixXd &density,

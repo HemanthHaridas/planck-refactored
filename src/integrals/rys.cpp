@@ -1939,6 +1939,26 @@ namespace
     }
 
     template <typename Elem, typename Block = HartreeFock::Integrals::NoBlockKernel>
+    std::vector<Eigen::MatrixXd> rys_fused_batch(
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        std::span<const HartreeFock::Integrals::FockChannel> channels, std::size_t nb,
+        HartreeFock::ERIKernel kernel, double omega, double tol_eri,
+        const std::vector<HartreeFock::SignedAOSymOp> *sym_ops, Elem elem,
+        Block block = {}, bool density_screen = true)
+    {
+        const Eigen::MatrixXd Q = rys_schwarz_matrix(shell_pairs, nb, sym_ops);
+        Eigen::MatrixXd unused;
+        std::vector<Eigen::MatrixXd> out;
+        HartreeFock::Integrals::FusedFockDensities dens;
+        dens.channels = channels;
+        HartreeFock::Integrals::fused_fock_build(
+            shell_pairs, nb, Q, kernel, omega, tol_eri,
+            /*spin_resolved=*/false, dens, unused, unused, unused, elem, sym_ops,
+            HartreeFock::Integrals::FusedTerm::Combined, block, true, density_screen, &out);
+        return out;
+    }
+
+    template <typename Elem, typename Block = HartreeFock::Integrals::NoBlockKernel>
     std::pair<Eigen::MatrixXd, Eigen::MatrixXd> rys_fused_raw_jk(
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         const Eigen::MatrixXd &density, std::size_t nb,
@@ -1989,6 +2009,34 @@ Eigen::MatrixXd HartreeFock::RysQuad::_compute_2e_fock_direct(
     bool density_screen)
 {
     return rys_fused_rhf(shell_pairs, density, nbasis, kernel, omega, tol_eri, sym_ops, rys_eri_elem, term, {}, density_screen);
+}
+
+std::vector<Eigen::MatrixXd> HartreeFock::RysQuad::_compute_2e_fock_batch_direct(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    std::span<const HartreeFock::Integrals::FockChannel> channels,
+    const std::size_t nbasis,
+    const HartreeFock::ERIKernel kernel,
+    const double omega,
+    const double tol_eri,
+    const std::vector<HartreeFock::SignedAOSymOp> *sym_ops,
+    bool density_screen)
+{
+    return rys_fused_batch(shell_pairs, channels, nbasis, kernel, omega, tol_eri, sym_ops, rys_eri_elem, {},
+                           density_screen);
+}
+
+std::vector<Eigen::MatrixXd> HartreeFock::RysQuad::_compute_2e_fock_batch_auto_direct(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    std::span<const HartreeFock::Integrals::FockChannel> channels,
+    const std::size_t nbasis,
+    const HartreeFock::ERIKernel kernel,
+    const double omega,
+    const double tol_eri,
+    const std::vector<HartreeFock::SignedAOSymOp> *sym_ops,
+    bool density_screen)
+{
+    return rys_fused_batch(shell_pairs, channels, nbasis, kernel, omega, tol_eri, sym_ops, auto_eri_elem,
+                           auto_block_kernel(), density_screen);
 }
 
 std::pair<Eigen::MatrixXd, Eigen::MatrixXd>

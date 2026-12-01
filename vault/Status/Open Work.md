@@ -67,10 +67,14 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    gradients; MPI bitwise equal to serial; `docs/FREQUENCY_COST.md`). Next:
    measure the MPI speedup on a cluster. The analytic RHF Hessian is scoped
    (`docs/ANALYTIC_HESSIAN_SCOPE.md`): 1e and ERI second derivatives,
-   derivative Fock matrices, 3N CPHF, then the deciding step, a
+   derivative Fock matrices, 3N CPHF, and the deciding step, a
    multi-density Fock build so all right-hand sides share one integral pass
    per CPHF iteration; without it the analytic route is ~2×, no better than
-   MPI across displacements.
+   MPI across displacements. **In progress, step 7 first (2026-12-01):** the
+   batched integral pass landed (`_compute_2e_fock_batch`, gated on every
+   engine). Next: batched orbital-Hessian actions and a block CPHF, used
+   first by the polarizability/Raman solves. Also found: the response GMRES
+   spends two operator actions per iteration where one suffices.
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
    PT2, RI-DH (O9). `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /
@@ -99,18 +103,21 @@ the table). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
-| 2 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
-| 3 | 3. Meta-GGA | nothing (the qualified grid landed) | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
-| 4 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 5 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
-| 6 | 7. Cheaper frequencies | a cluster (MPI speedup) | analytic RHF Hessian steps 1–4 → multi-density Fock build, which decides it |
+| 1 | 7. Cheaper frequencies | nothing (only the MPI speedup measurement needs a cluster) | **in progress**: multi-density J/K build + block CPHF, first used by the polarizability/Raman solves (re-time against `docs/IR_RAMAN_SPECTRA.md` Cost) → analytic RHF Hessian steps 1–5 → flip the default only on a measured win (`docs/ANALYTIC_HESSIAN_SCOPE.md`) |
+| 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
+| 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
+| 4 | 3. Meta-GGA | nothing (the qualified grid landed) | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
+| 5 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
+| 6 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
 | 7 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
 
-Orders 5–7 wait on hardware, not code: run them whenever cluster or
+Orders 6–7 wait on hardware, not code: run them whenever cluster or
 large-memory time exists, alongside the code item in progress. Item 2 is
 last only because it is blocked; it remains the top open "Necessary" item.
-Item 7 also unblocks work outside this list: analytic Raman and the
+Item 7 moved first (2026-12-01): its deciding step, the multi-density Fock
+build, pays off at once in the Raman and polarizability solves (three field
+directions per solve), so it is measurable before the Hessian integrals
+exist. Item 7 also unblocks work outside this list: analytic Raman and the
 κ-response engine's AO lowering (`docs/KAPPA_RESPONSE_ENGINE_SCOPE.md`).
 
 ## 1. Correctness decisions and external dependencies
