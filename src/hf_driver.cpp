@@ -15,6 +15,7 @@
 #include "basis/spherical.h"
 #include "basis/basis.h"
 #include "bsse/counterpoise.h"
+#include "freq/analytic_hessian.h"
 #include "freq/hessian.h"
 #include "gradient/gradient.h"
 #include "integrals/base.h"
@@ -1892,10 +1893,13 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         //  also updates _gradient, so we don't need a separate gradient call here.)
 
         HartreeFock::Logger::blank();
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info,
-                                     "Frequency :", "Computing semi-numerical Hessian (analytic gradients)");
+        const bool analytic_hessian = calculator._geometry._analytic_hessian;
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Frequency :",
+                                     analytic_hessian ? "Computing analytic Hessian"
+                                                      : "Computing semi-numerical Hessian (analytic gradients)");
 
-        auto freq_result = HartreeFock::Freq::compute_hessian(calculator);
+        auto freq_result = analytic_hessian ? HartreeFock::Freq::compute_analytic_hessian(calculator)
+                                            : HartreeFock::Freq::compute_hessian(calculator);
         if (!freq_result)
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,
@@ -1981,7 +1985,9 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         HartreeFock::Freq::log_vibrational_spectrum(*freq_result);
         if (freq_result->ir_intensities.size() == 0)
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Vibrational Spectrum :",
-                                         "IR intensities need the correlated relaxed dipole; not computed for this method.");
+                                         analytic_hessian
+                                             ? "IR intensities need the semi-numerical Hessian (hessian numerical); not computed."
+                                             : "IR intensities need the correlated relaxed dipole; not computed for this method.");
 
         // ── Normal mode displacements (mass-unweighted, Cartesian-normalised) ──
         HartreeFock::Logger::blank();

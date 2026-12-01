@@ -78,9 +78,12 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    frequency run, RKS B3LYP from 15× to 2.8×. Part A is done. Part B: step 5
    (1e derivative matrices and the explicit 1e Hessian) and step 6 (the
    explicit ERI Hessian), both FD-gated, and step 6b (its block kernel:
-   5.68 → 0.12 s on H2O2 / 6-31G*, below one gradient run) and step 7 (the
-   derivative Fock matrices G^x[P], 0.032 s) done. Next: step 8, the 3N
-   CPHF on the block solve.
+   5.68 → 0.12 s on H2O2 / 6-31G*, below one gradient run), step 7 (the
+   derivative Fock matrices), step 8 (the 3N CPHF on the block solve) and
+   step 9 (assembly, `hessian analytic`; every element equals PySCF to
+   ≤ 7.8e-10; 6.9× faster on 18-atom cyclohexane) done. Left: step 10
+   (symmetry-unique columns and MPI), which decides the default at equal
+   ranks, and step 11 (spherical, ECP and RI).
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
    PT2, RI-DH (O9). `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /

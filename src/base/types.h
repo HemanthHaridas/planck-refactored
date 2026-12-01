@@ -598,6 +598,10 @@ namespace HartreeFock
         Units _units = Units::Angstrom;         // Coordinate units (Default is Angstrom)
         CoordType _type = CoordType::Cartesian; // Coordinate type (Default is Cartesian)
         bool _use_symm = true;                  // Detect point group symmetry
+        // `hessian analytic`: frequency runs use the analytic RHF Hessian
+        // (docs/ANALYTIC_HESSIAN_SCOPE.md) instead of finite differences of
+        // analytic gradients (the default, `hessian numerical`).
+        bool _analytic_hessian = false;
     };
 
     // ── Counterpoise / BSSE specification (%begin_bsse) ──────────────────────

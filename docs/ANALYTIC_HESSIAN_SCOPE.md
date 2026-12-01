@@ -19,15 +19,17 @@ the operator once per iteration.
 | RKS B3LYP, unpruned 150 × 590 | 89.1 s (15×) | 18.8 s (2.8×) |
 | One CPKS α, RKS B3LYP | 4.45 s | 1.25 s |
 
-**The Hessian's explicit terms exist and are exact.** The 1e derivative
-matrices S^x and h^x, the explicit 1e Hessian and the explicit ERI Hessian
-equal five-point finite differences on C1 H2O2 / 6-31G\* to ≤ 1.3e-11
-relative. The explicit ERI Hessian runs on a block kernel: 0.12 s on
-H2O2 / 6-31G\* (8 threads), below the whole production gradient run on the
-same molecule (0.17 s). The derivative Fock matrices G^x[P] for all 3N
-coordinates take 0.032 s on that molecule and equal finite differences of
-the Fock build to 3.8e-12. What remains is the 3N CPHF and assembly, where
-the measurement against the semi-numerical Hessian decides the default.
+**The analytic RHF Hessian works.** `hessian analytic` in `%begin_geom`
+gives frequency runs the analytic RHF Hessian. Every element equals PySCF's
+`hessian.RHF` to ≤ 7.8e-10 Ha/Bohr² on water and C1 H2O2 / 6-31G\*, where
+the semi-numerical Hessian is 1e-5 off (its step error), and the frequencies
+equal the semi-numerical run's to 0.07 cm⁻¹. It is the default only if it
+wins in measurement (step 9). On one node it does: 12× faster on water,
+4.3× on H2O2, 6.9× on 18-atom C1 cyclohexane / 6-31G (143.8 → 20.8 s, all 48
+frequencies within 0.06 cm⁻¹). The rule also asks for a win at equal MPI
+ranks, where the semi-numerical Hessian already spreads its displacements
+and the analytic one does not yet (step 10), so the default stays
+semi-numerical until then. Cartesian closed-shell RHF only for now.
 
 | Step | Piece | State |
 |---|---|---|
@@ -41,9 +43,9 @@ the measurement against the semi-numerical Hessian decides the default.
 | 6 | Explicit ERI Hessian | built |
 | 6b | Block kernel for the ERI second derivatives | built |
 | 7 | Derivative Fock matrices G^x[P] | built |
-| 8 | 3N CPHF on the block solve | next |
-| 9 | Assembly, driver, and the measurement that decides the default | open |
-| 10 | Symmetry-unique columns and MPI | open |
+| 8 | 3N CPHF on the block solve | built |
+| 9 | Assembly, driver, and the measurement that decides the default | built; wins single-node (6.9× on cyclohexane), default waits on step 10 |
+| 10 | Symmetry-unique columns and MPI | next; decides the default |
 | 11 | Spherical, ECP and RI | open |
 
 ## The bar the Hessian has to clear
@@ -272,21 +274,72 @@ oracle before anything is assembled.
    (J − ½K) at a fixed random P with the basis moved, every coordinate,
    3.8e-12 relative; the sum over atoms vanishes in each direction to
    3.5e-15. 0.032 s on H2O2 / 6-31G\* (8 threads).
-8. **3N CPHF on the block solve.** The right-hand side (F^x − ε S^x)_ai,
-   from h^x (step 5) and G^x (step 7), with the occupied–occupied S^x terms;
-   all 3U columns through `gmres_batch` on `OrbitalHessian::apply`. Oracle:
-   the assembled Hessian (step 9); there is no cheaper one for U^x.
-9. **Assembly, driver and the decision.** `hessian analytic` in
-   `%begin_geom`, returning into the same `HessianResult` /
-   `vibrational_analysis`.
-   - Gates: PySCF `hessian.RHF` on water and C1 H2O2, every element to
-     ~1e-7 Ha/Bohr²; Planck's semi-numerical Hessian on every RHF frequency
-     case to ~1e-5 (its step-size error).
-   - Measurement: analytic against semi-numerical on C1
-     cyclohexane/6-31G (the `FREQUENCY_COST.md` fixture) and on a
-     30–40-atom molecule.
-   - The default stays semi-numerical unless analytic wins single-node and
-     at equal ranks.
+8. **3N CPHF on the block solve (built).** `solve_nuclear_response`
+   (`src/freq/analytic_hessian.cpp`) solves, for every coordinate at once,
+
+       (e_a − e_i) U_ai + [G(dP_U)]_ai
+           = −(F^x_ai − e_i S^x_ai) + 2 [C_vᵀ G(C_o S^x_oo C_oᵀ) C_o]_ai
+
+   with F^x = h^x + G^x[P] (steps 5, 7), U_oo = −½ S^x_oo fixed by
+   orthonormality, G = J − ½K. The left side is `OrbitalHessian::apply`: its
+   G(2(D + Dᵀ)) is the response density of a vo rotation. The last term is
+   the oo block's response, all coordinates in one more batched pass. All 3N
+   right-hand sides go through one `gmres_batch`. The convention is PySCF's
+   `hessian.rhf.solve_mo1` / `cphf.solve_withs1`: their `mo1` includes the oo
+   block, and moving its response to the right gives the last term. There is
+   no cheaper oracle for U^x than the assembled Hessian.
+9. **Assembly, driver and the decision (built; single-node win).**
+   - `analytic_rhf_hessian`: explicit 1e and ERI terms (steps 5, 6), the
+     nuclear repulsion Hessian (`nuclear_repulsion_hessian`, closed form),
+     and the response as PySCF's `hess_elec`, with D1^y = C U_full^y C_oᵀ:
+
+         4 Σ F^x ∘ D1^y − 4 Σ S^x ∘ (C U^y ε_o C_oᵀ) − 2 Σ S^x_oo ∘ e1^y,
+         e1^y_ij = F^y_ij + [C_oᵀ G(dP^y) C_o]_ij − ½ S^y_ij (ε_i + ε_j),
+
+     G(dP^y) for all coordinates in one batched pass. The matrix is
+     symmetrized; its asymmetry before that is logged (≤ 1e-10 Ha/Bohr² on
+     the fixtures, a check on the response terms).
+   - `compute_analytic_hessian` feeds the same `vibrational_analysis` as the
+     semi-numerical path. `hessian analytic|numerical` in `%begin_geom`
+     (default numerical) selects it in frequency and geomopt+frequency
+     runs. No property derivatives, so no IR intensities (the run says so);
+     `raman`, correlated methods, UHF/ROHF, spherical, RI-JK, ECP and PCM are
+     refused by name.
+   - Gates (`tests/pyscf/analytic_hessian_references.py`, PySCF 2.15.0
+     `hessian.RHF` with Planck's GBS, CODATA 2018 Bohr, `mol.cart = True`):
+
+     | Case | Analytic vs PySCF, max element | Semi-numerical vs PySCF |
+     |---|---|---|
+     | water 6-31G\* | 3.3e-10 Ha/Bohr² | 8.4e-6 |
+     | C1 H2O2 6-31G\* | 7.8e-10 | 1.9e-5 |
+
+     Frequencies equal the semi-numerical run's to 0.07 cm⁻¹ on both; with
+     point-group symmetry on (water, C2v, reoriented frame) they equal the
+     symmetry-off analytic run and carry the same labels. Regression cases:
+     `{water,h2o2}_rhf_analytic_hessian_631gd` (a new `matrix` json check,
+     every element to 5e-9), `water_rhf_analytic_hessian_631gd_symm`, and
+     the refusals `water_rhf_analytic_hessian_{spherical,raman}_rejected`,
+     `water_uhf_analytic_hessian_rejected`.
+   - Measurement, whole frequency run (8 threads):
+
+     | Molecule | Semi-numerical | Analytic |
+     |---|---|---|
+     | water 6-31G\* | 1.69 s | 0.14 s (12×) |
+     | C1 H2O2 6-31G\* | 1.69 s | 0.39 s (4.3×) |
+     | C1 cyclohexane 6-31G (18 atoms) | 143.8 s | 20.8 s (6.9×) |
+
+     Cyclohexane is the `FREQUENCY_COST.md` fixture, rebuilt (a chair with a
+     fixed pseudo-random distortion of up to 0.05 Å). All 48 frequencies
+     agree to 0.06 cm⁻¹ and the Hessians to 1.6e-5 Ha/Bohr², the
+     semi-numerical step error; the analytic one was symmetric to 1.0e-10
+     before symmetrizing.
+
+     The rule: flip the default only if analytic wins single-node **and at
+     equal ranks**. It wins single-node. At equal ranks the comparison is
+     not yet fair: the semi-numerical Hessian splits its displacements over
+     MPI ranks, and the analytic one has no MPI split until step 10. So the
+     default stays semi-numerical until step 10 lands and the equal-rank
+     measurement (and the 30–40-atom molecule) is made.
 10. **Symmetry-unique columns and MPI.** Response columns only for
     symmetry-unique atoms (the explicit part is cheap and computed whole;
     image columns come from D_R, as the semi-numerical fill does). CPHF
@@ -312,6 +365,8 @@ oracle before anything is assembled.
 | | ERI block kernel vs per-component, every component, water 6-31G\*, cc-pVDZ, cc-pVTZ (sampled) | ≤ 5.7e-15, none declined |
 | | ERI Hessian bitwise at 1, 2, 4, 8 threads (`HESSIAN_TERMS_QUICK=1`) | identical |
 | | derivative Fock matrices vs FD of J − ½K at fixed P; sum over atoms | 3.8e-12; 3.5e-15 |
+| `{water,h2o2}_rhf_analytic_hessian_631gd` | assembled Hessian vs PySCF `hessian.RHF`, every element | ≤ 7.8e-10 Ha/Bohr² |
+| `water_rhf_analytic_hessian_631gd_symm` and the three refusals | symmetry-on frequencies; refusals by name | pass |
 | Regression cases on the batched operators | 74 spectroscopy, polarizability, MP2-gradient, MP2 geometry/frequency and SOSCF cases; 65 KS polarizability, Raman, TDDFT, KS stability and KS SOSCF cases | all pass |
 
 The block-kernel sweep, the FD comparisons and the thread checksum are all in

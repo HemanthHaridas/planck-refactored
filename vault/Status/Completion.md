@@ -221,6 +221,13 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   rest from the point-group operations) and split across MPI ranks;
   geomopt+frequency; imaginary-mode following
   (HF binary only, not under PCM).
+- **Analytic RHF Hessian** (`hessian analytic`, `docs/ANALYTIC_HESSIAN_SCOPE.md`):
+  explicit 1e and ERI terms (ERI on a second-derivative block kernel), derivative
+  Fock matrices, 3N CPHF in one block solve, assembled as PySCF's `hess_elec`.
+  Every element equals PySCF `hessian.RHF` to ≤ 7.8e-10 Ha/Bohr² (water, C1 H2O2
+  6-31G*). 6.9× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G.
+  Cartesian closed-shell RHF; no IR intensities on this path; the default stays
+  semi-numerical until the analytic path runs under MPI (scope step 10).
 - One per-geometry routine (`Opt::run_scf_gradient`) serves the optimizer and
   the Hessian; `rebuild_basis_dependent_state` rebuilds the working basis at
   every geometry.

@@ -644,8 +644,26 @@ def run_case(
             details.append(f"results JSON unreadable: {exc}")
         for check in case.get("json_checks", []) if payload is not None else []:
             # {"field": f, "expected": x, "atol": t}: one field, or
-            # {"sum": [f, ...], "equals": g, "atol": t}: fields add up to field g.
+            # {"sum": [f, ...], "equals": g, "atol": t}: fields add up to field g, or
+            # {"matrix": f, "expected": [[...]], "atol": t}: every element of a
+            # matrix field (e.g. the Hessian against a PySCF reference).
             atol = float(check.get("atol", 1e-12))
+            if "matrix" in check:
+                label = check["matrix"]
+                if label not in payload:
+                    passed = False
+                    details.append(f"results JSON missing field {label!r}")
+                    continue
+                actual_m, expected_m = payload[label], check["expected"]
+                if len(actual_m) != len(expected_m) or any(len(a) != len(e) for a, e in zip(actual_m, expected_m)):
+                    passed = False
+                    details.append(f"results JSON {label}: shape differs from the reference")
+                    continue
+                worst = max(abs(float(a) - float(e)) for ra, re in zip(actual_m, expected_m) for a, e in zip(ra, re))
+                if worst > atol:
+                    passed = False
+                    details.append(f"results JSON {label}: max element difference {worst:.3e} > {atol:.2e}")
+                continue
             if "sum" in check:
                 fields = [*check["sum"], check["equals"]]
                 if any(f not in payload for f in fields):

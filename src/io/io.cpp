@@ -1734,6 +1734,16 @@ namespace HartreeFock::IO
                      opt_coords = *parsed;
                      return std::expected<void, std::string>{};
                  }},
+                {"hessian", [&geom](const std::string &value) -> std::expected<void, std::string>
+                 {
+                     if (value == "analytic")
+                         geom._analytic_hessian = true;
+                     else if (value == "numerical" || value == "semi-numerical")
+                         geom._analytic_hessian = false;
+                     else
+                         return std::unexpected("hessian must be analytic or numerical, got: " + value);
+                     return std::expected<void, std::string>{};
+                 }},
                 {"imag_follow_step", [&imag_follow_step](const std::string &value) -> std::expected<void, std::string>
                  {
                      imag_follow_step = std::stod(value);

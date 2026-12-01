@@ -8958,7 +8958,17 @@ It matches the per-component kernel to \(6\times10^{-15}\) and runs in 0.115 s, 
 
 **Derivative Fock matrices.** The CPHF right-hand sides need \(\mathbf G^{x}[\mathbf P] = \mathbf J^{x} - \tfrac12\mathbf K^{x}\), the Fock build differentiated with the density held fixed, for all \(3N\) coordinates. A derivative integral \((ij|kl)^{x}\) has the same 8-fold index symmetry as \((ij|kl)\) itself, so the batched Fock build's idea applies unchanged: each unique quartet's 12 derivatives (four centres, three directions) go through the same orbit accumulator, each into the output of its own coordinate. `_compute_derivative_fock` does this in one pass on the gradient's derivative block kernels: 0.032 s for all 12 matrices of H\(_2\)O\(_2\)/6-31G\*, equal to finite differences of the Fock build to \(4\times10^{-12}\) relative.
 
-Still to come are the \(3N\) CPHF on the block solve and assembly against PySCF's `hessian.RHF` and the semi-numerical Hessian. The default stays semi-numerical unless the analytic route wins in measurement. Status and design: `docs/ANALYTIC_HESSIAN_SCOPE.md`.
+**The response and the assembly.** The coupled-perturbed equations for all \(3N\) coordinates are one block solve on the SCF's own orbital Hessian (`solve_nuclear_response`, `src/freq/analytic_hessian.cpp`):
+
+\[
+(\varepsilon_a-\varepsilon_i)\,U^x_{ai} + [\mathbf G(\delta\mathbf P_U)]_{ai} = -(F^x_{ai} - \varepsilon_i S^x_{ai}) + 2\,[\mathbf C_v^{T}\mathbf G(\mathbf C_o\mathbf S^x_{oo}\mathbf C_o^{T})\mathbf C_o]_{ai}.
+\]
+
+The left side is the same operator the polarizability uses. The last term looks odd until you remember that the occupied–occupied block of the response is not solved for: orthonormality fixes it at \(U^x_{ij} = -\tfrac12 S^x_{ij}\), and its own response density moves to the right-hand side. PySCF writes the equations with that block inside the first-order orbitals; moving it out gives exactly this term, which is how the two conventions were reconciled. `analytic_rhf_hessian` then adds the response to the explicit terms and the nuclear repulsion Hessian, contracting it as PySCF's `hess_elec` does.
+
+There is no cheap independent check of \(\mathbf U^{x}\) itself; the assembled Hessian is its test. Against PySCF's `hessian.RHF` every element agrees to \(\le 8\times10^{-10}\) Ha/Bohr\(^2\) on water and C\(_1\) H\(_2\)O\(_2\)/6-31G\*. The semi-numerical Hessian is \(10^{-5}\) off on the same molecules: that is its finite-difference step error, which the analytic Hessian does not have. A second, free check comes from the assembly: the response terms are not symmetric one by one, but their sum must be, and before symmetrizing the matrix is symmetric to \(10^{-10}\).
+
+`hessian analytic` in `%begin_geom` uses it for frequency runs (`hessian numerical`, the default, keeps the finite differences). It is 12× faster on water, 4.3× on H\(_2\)O\(_2\) and 6.9× on an 18-atom C\(_1\) cyclohexane (143.8 → 20.8 s, all 48 frequencies within 0.06 cm\(^{-1}\)). It is still not the default: the semi-numerical Hessian can spread its displacements over MPI ranks and the analytic one cannot yet, so the comparison at equal ranks waits on that (`docs/ANALYTIC_HESSIAN_SCOPE.md`). For now it is Cartesian closed-shell RHF only; IR and Raman intensities still need the semi-numerical loop, which computes the dipole and \(\boldsymbol\alpha\) at every displacement.
 
 ### Mass-Weighting and Eckart Projection
 
@@ -11448,6 +11458,7 @@ driver.cpp
 | Batched Fock build (several densities, one integral pass) | `src/integrals/fock_accumulate.h`, `src/integrals/fused_fock.h`, `src/integrals/base.h`, `src/scf/scf.cpp` | `FockChannel`, `channel_accumulate`, `_compute_2e_fock_batch`, `SCF::fock_batch` |
 | Block response solve | `src/dft/response_gmres.h`, `src/post_hf/orbital_hessian.cpp`, `src/populations/polarizability.cpp` | `gmres_batch`, `OrbitalHessian::apply`, `static_response_solver` |
 | Batched KS response operator and f_xc kernel | `src/dft/ks_orbital_hessian.cpp`, `src/dft/analytic_hessian.cpp` | `build_uks_orbital_hessian_batch_op`, `UKSXCKernel::apply_batch` |
+| Analytic RHF Hessian: response, assembly, driver entry | `src/freq/analytic_hessian.cpp` | `solve_nuclear_response`, `analytic_rhf_hessian`, `nuclear_repulsion_hessian`, `compute_analytic_hessian` |
 | Analytic Hessian explicit terms and derivative Fock matrices | `src/integrals/os.cpp`, `src/integrals/hgp_deriv2_block_eri.h` | `_compute_1e_first_derivatives`, `_compute_1e_hessian`, `_compute_eri_hessian`, `HgpDeriv2BlockKernel`, `_compute_derivative_fock` |
 | RMP2 natural orbitals | `src/post_hf/mp2.cpp` | `rmp2_make_natural_orbitals` |
 | AO symmetry representation | `src/symmetry/mo_symmetry.cpp` | `build_ao_transform`, `sop_to_matrix`, `angular_coeff` |
@@ -11513,7 +11524,7 @@ driver.cpp
 | IR intensities and Raman activities | Complete for HF and KS frequency runs (IR always; Raman with `raman .true.`), RHF/UHF/RKS/UKS, Cartesian and spherical, with symmetry and MPI; equal to the same analysis from PySCF quantities to ≤ 5e-5 km/mol and ≤ 1.4e-5 Å⁴/amu (Section 21, `docs/IR_RAMAN_SPECTRA.md`). No IR for correlated gradients |
 | Dynamic polarizability α(ω) and Raman at a laser wavelength | Complete: `laser_wavelength` with `polarizability` or `raman`, the (A + B)/(A − B) response pair (HF, pure, hybrid, range-separated, RI-JK; RHF/UHF/RKS/UKS, Cartesian and spherical), Stokes cross-sections; equal to `pyscf-properties` `polarizability_with_freq` to 1e-8 (Sections 21, 25) |
 | Harmonic vibrational analysis | Complete |
-| Analytic RHF Hessian | In progress (`docs/ANALYTIC_HESSIAN_SCOPE.md`): the explicit 1e and ERI terms (on a block kernel) and the derivative Fock matrices are built and gated against finite differences; the CPHF and assembly are not, and no workflow uses it yet. Frequencies stay semi-numerical (Section 21) |
+| Analytic RHF Hessian | Available with `hessian analytic` for Cartesian closed-shell RHF frequency runs; every element equals PySCF `hessian.RHF` to ≤ 8e-10 Ha/Bohr² (Section 21, `docs/ANALYTIC_HESSIAN_SCOPE.md`). No IR intensities on this path; UHF/ROHF, spherical, RI-JK, ECP, PCM, correlated methods and `raman` refused. 6.9× faster than semi-numerical on 18-atom cyclohexane; the default stays semi-numerical until the analytic path also runs under MPI. Frequencies stay semi-numerical (Section 21) |
 | Checkpoint save/restart | Complete |
 | CC amplitude checkpoint (`.ccamp` sidecar) | Complete for generated RCC (`cc3`-`cc6`), generated UCC, and hand-written RCCSD (projected to the spatial layout); a later run warm-starts from it, including across ranks |
 | Cross-basis density projection | Complete |
