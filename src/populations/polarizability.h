@@ -60,9 +60,6 @@ namespace HartreeFock::Properties
         int n_occ_a = 0, n_virt_a = 0, n_occ_b = 0, n_virt_b = 0;
         bool restricted = false;
     };
-    // A single-vector operator as a batch action, one call per column.
-    BatchResponseAction column_by_column(
-        std::function<std::expected<Eigen::VectorXd, std::string>(const Eigen::VectorXd &)> op);
     // (A + B) U = −D_vo, the static response.
     SpinResponseSolver static_response_solver(const ResponsePair &pair);
     SpinResponseSolver frequency_response_solver(const ResponsePair &pair, double omega);

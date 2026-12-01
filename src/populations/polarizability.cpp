@@ -114,23 +114,6 @@ namespace
     }
 } // namespace
 
-HartreeFock::Properties::BatchResponseAction HartreeFock::Properties::column_by_column(
-    std::function<std::expected<Eigen::VectorXd, std::string>(const Eigen::VectorXd &)> op)
-{
-    return [op = std::move(op)](const Eigen::MatrixXd &X) -> std::expected<Eigen::MatrixXd, std::string>
-    {
-        Eigen::MatrixXd Y(X.rows(), X.cols());
-        for (Eigen::Index c = 0; c < X.cols(); ++c)
-        {
-            auto y = op(X.col(c));
-            if (!y)
-                return std::unexpected(y.error());
-            Y.col(c) = *y;
-        }
-        return Y;
-    };
-}
-
 HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::static_response_solver(const ResponsePair &pair)
 {
     return [pair](const std::vector<Eigen::MatrixXd> &Da, const std::vector<Eigen::MatrixXd> &Db)

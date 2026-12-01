@@ -75,6 +75,16 @@ namespace DFT::Driver
         const HartreeFock::Calculator *ri = nullptr; // as KsOrbitalHessianInputs::ri
     };
 
+    // The same operators on every column of a matrix at once: the XC kernel
+    // for all columns in one grid pass (UKSXCKernel::apply_batch), J and K in
+    // one integral pass per kernel (_compute_2e_fock_batch). The
+    // single-vector builders below are their one-column case.
+    using UksBatchOp = std::function<Eigen::MatrixXd(const Eigen::MatrixXd &)>;
+    [[nodiscard]] std::expected<UksBatchOp, std::string>
+    build_uks_orbital_hessian_batch_op(const UksOrbitalHessianInputs &in);
+    [[nodiscard]] std::expected<UksBatchOp, std::string>
+    build_uks_orbital_hessian_minus_batch_op(const UksOrbitalHessianInputs &in);
+
     // The XC kernel is prepared once here (the ground densities are fixed), so
     // each product costs one trial-density grid pass, not a Libxc evaluation.
     [[nodiscard]] std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>

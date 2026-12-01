@@ -1,5 +1,7 @@
 #include "ks_orbital_hessian.h"
+#include <limits>
 #include <memory>
+#include <vector>
 #include "analytic_hessian.h"
 #include "response_packing.h"
 #include "integrals/base.h"
@@ -143,8 +145,8 @@ namespace DFT::Driver
         });
     }
 
-    std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
-    build_uks_orbital_hessian_op(const UksOrbitalHessianInputs &in_working)
+    std::expected<UksBatchOp, std::string>
+    build_uks_orbital_hessian_batch_op(const UksOrbitalHessianInputs &in_working)
     {
         UksOrbitalHessianInputs in = in_working;
         const Eigen::MatrixXd Cao_w = in.Ca_occ, Cav_w = in.Ca_virt, Cbo_w = in.Cb_occ, Cbv_w = in.Cb_virt;
@@ -176,94 +178,105 @@ namespace DFT::Driver
         const std::size_t nb = static_cast<std::size_t>(in.alpha_density.rows());
         const Eigen::VectorXd diag_a = orbital_energy_difference_diagonal(in.eps_a, na);
         const Eigen::VectorXd diag_b = orbital_energy_difference_diagonal(in.eps_b, nb_occ);
-        return std::function<Eigen::VectorXd(const Eigen::VectorXd &)>(
+        return UksBatchOp(
             [in = std::move(in), kernel = std::move(*kernel), na, nva, nb_occ, nvb, nova, novb, nb, diag_a,
-             diag_b, Cao_w, Cav_w, Cbo_w, Cbv_w, ri](const Eigen::VectorXd &x) -> Eigen::VectorXd
+             diag_b, Cao_w, Cav_w, Cbo_w, Cbv_w, ri](const Eigen::MatrixXd &X) -> Eigen::MatrixXd
         {
-            Eigen::MatrixXd xa(nva, na), xb(nvb, nb_occ);
-            for (int a = 0; a < nva; ++a)
-                for (int i = 0; i < na; ++i)
-                    xa(a, i) = x(a * na + i);
-            for (int a = 0; a < nvb; ++a)
-                for (int i = 0; i < nb_occ; ++i)
-                    xb(a, i) = x(nova + a * nb_occ + i);
-            const Eigen::MatrixXd d1a = in.Ca_virt * xa * in.Ca_occ.transpose();
-            const Eigen::MatrixXd dPa = d1a + d1a.transpose();
-            const Eigen::MatrixXd d1b = in.Cb_virt * xb * in.Cb_occ.transpose();
-            const Eigen::MatrixXd dPb = d1b + d1b.transpose();
+            using HartreeFock::Integrals::FockChannel;
+            const Eigen::Index k = X.cols();
+            const Eigen::MatrixXd nan =
+                Eigen::MatrixXd::Constant(X.rows(), k, std::numeric_limits<double>::quiet_NaN());
+            // Rotations as matrices, per column.
+            std::vector<Eigen::MatrixXd> xa(k), xb(k), dPa(k), dPb(k);
+            for (Eigen::Index c = 0; c < k; ++c)
+            {
+                xa[c].resize(nva, na);
+                xb[c].resize(nvb, nb_occ);
+                for (int a = 0; a < nva; ++a)
+                    for (int i = 0; i < na; ++i)
+                        xa[c](a, i) = X(a * na + i, c);
+                for (int a = 0; a < nvb; ++a)
+                    for (int i = 0; i < nb_occ; ++i)
+                        xb[c](a, i) = X(nova + a * nb_occ + i, c);
+                const Eigen::MatrixXd d1a = in.Ca_virt * xa[c] * in.Ca_occ.transpose();
+                const Eigen::MatrixXd d1b = in.Cb_virt * xb[c] * in.Cb_occ.transpose();
+                dPa[c] = d1a + d1a.transpose();
+                dPb[c] = d1b + d1b.transpose();
+            }
+            // The XC kernel for every column in one grid pass.
+            const auto dV = kernel.apply_batch(dPa, dPb);
+            if (!dV)
+                return nan;
 
+            Eigen::MatrixXd Y(nova + novb, k);
             if (in.ri)
             {
-                const auto dV = kernel.apply(dPa, dPb);
-                if (!dV)
-                    return Eigen::VectorXd::Zero(x.size());
-                const Eigen::MatrixXd ea = Cav_w * xa * Cao_w.transpose(), eb = Cbv_w * xb * Cbo_w.transpose();
-                const Eigen::MatrixXd dPa_w = ea + ea.transpose(), dPb_w = eb + eb.transpose();
-                Eigen::MatrixXd Ga = ri.J(dPa_w + dPb_w);
-                Eigen::MatrixXd Gb = Ga;
-                if (!ri.exchange.empty())
+                for (Eigen::Index c = 0; c < k; ++c)
                 {
-                    Ga.noalias() -= ri.K(dPa_w);
-                    Gb.noalias() -= ri.K(dPb_w);
+                    const Eigen::MatrixXd ea = Cav_w * xa[c] * Cao_w.transpose();
+                    const Eigen::MatrixXd eb = Cbv_w * xb[c] * Cbo_w.transpose();
+                    const Eigen::MatrixXd dPa_w = ea + ea.transpose(), dPb_w = eb + eb.transpose();
+                    Eigen::MatrixXd Ga = ri.J(dPa_w + dPb_w);
+                    Eigen::MatrixXd Gb = Ga;
+                    if (!ri.exchange.empty())
+                    {
+                        Ga.noalias() -= ri.K(dPa_w);
+                        Gb.noalias() -= ri.K(dPb_w);
+                    }
+                    Y.col(c).head(nova) = diag_a.cwiseProduct(X.col(c).head(nova)) +
+                                          pack_hessian_vector_product_cphf_order(Ga, Cao_w, Cav_w) +
+                                          pack_hessian_vector_product_cphf_order((*dV)[c].first, in.Ca_occ, in.Ca_virt);
+                    Y.col(c).tail(novb) = diag_b.cwiseProduct(X.col(c).tail(novb)) +
+                                          pack_hessian_vector_product_cphf_order(Gb, Cbo_w, Cbv_w) +
+                                          pack_hessian_vector_product_cphf_order((*dV)[c].second, in.Cb_occ, in.Cb_virt);
                 }
-                Eigen::VectorXd out(nova + novb);
-                out.head(nova) = diag_a.cwiseProduct(x.head(nova)) +
-                                 pack_hessian_vector_product_cphf_order(Ga, Cao_w, Cav_w) +
-                                 pack_hessian_vector_product_cphf_order(dV->first, in.Ca_occ, in.Ca_virt);
-                out.tail(novb) = diag_b.cwiseProduct(x.tail(novb)) +
-                                 pack_hessian_vector_product_cphf_order(Gb, Cbo_w, Cbv_w) +
-                                 pack_hessian_vector_product_cphf_order(dV->second, in.Cb_occ, in.Cb_virt);
-                return out;
+                return Y;
             }
 
-            // J from the total trial density, as the UKS Coulomb build.
-            const Eigen::MatrixXd dJ = _compute_2e_j_direct(
-                *in.shell_pairs, dPa + dPb, nb, in.engine, HartreeFock::ERIKernel::Coulomb, 0.0,
-                in.tol_eri, in.sym_ops);
-            const auto dV_xc = kernel.apply(dPa, dPb);
-            if (!dV_xc)
-                return Eigen::VectorXd::Zero(x.size());
-
-            // K per spin, like the UKS Fock (-1 * (c_fr K + c_sr K_SR)); UKS has no
-            // RKS-style 2x on the kernel (docs/SOSCF_DFT.md invariant 2).
-            Eigen::VectorXd Ka = Eigen::VectorXd::Zero(nova), Kb = Eigen::VectorXd::Zero(novb);
+            // Per column and spin, G_σ = J[dPa + dPb] − c_fr K[dPσ] − c_sr K_SR[dPσ]
+            // (UKS convention, no RKS 2x on the kernel; docs/SOSCF_DFT.md
+            // invariant 2): J and the full-range K of every column in one
+            // Coulomb pass, the short-range K in one more.
             const double c_fr = in.full_range_exchange_coefficient, c_sr = in.short_range_exchange_coefficient;
-            if (c_fr != 0.0 || c_sr != 0.0)
+            std::vector<Eigen::MatrixXd> dPt(k);
+            std::vector<FockChannel> ch;
+            for (Eigen::Index c = 0; c < k; ++c)
             {
-                Eigen::MatrixXd dKa = Eigen::MatrixXd::Zero(nb, nb), dKb = Eigen::MatrixXd::Zero(nb, nb);
-                if (c_fr != 0.0)
-                {
-                    const auto [K_a, K_b] = _compute_2e_k_uhf_direct(
-                        *in.shell_pairs, dPa, dPb, nb, in.engine, HartreeFock::ERIKernel::Coulomb, 0.0,
-                        in.tol_eri, in.sym_ops);
-                    dKa.noalias() += c_fr * K_a;
-                    dKb.noalias() += c_fr * K_b;
-                }
-                if (c_sr != 0.0)
-                {
-                    const auto [K_a, K_b] = _compute_2e_k_uhf_direct(
-                        *in.shell_pairs, dPa, dPb, nb, in.engine, HartreeFock::ERIKernel::ShortRange,
-                        in.range_separation_omega, in.tol_eri, in.sym_ops);
-                    dKa.noalias() += c_sr * K_a;
-                    dKb.noalias() += c_sr * K_b;
-                }
-                Ka = pack_hessian_vector_product_cphf_order(-1.0 * dKa, in.Ca_occ, in.Ca_virt);
-                Kb = pack_hessian_vector_product_cphf_order(-1.0 * dKb, in.Cb_occ, in.Cb_virt);
+                dPt[c] = dPa[c] + dPb[c];
+                ch.push_back({&dPt[c], 1.0, c_fr != 0.0 ? &dPa[c] : nullptr, -c_fr});
+                ch.push_back({&dPt[c], 1.0, c_fr != 0.0 ? &dPb[c] : nullptr, -c_fr});
             }
-
-            Eigen::VectorXd out(nova + novb);
-            out.head(nova) = diag_a.cwiseProduct(x.head(nova)) +
-                             pack_hessian_vector_product_cphf_order(dJ, in.Ca_occ, in.Ca_virt) +
-                             pack_hessian_vector_product_cphf_order(dV_xc->first, in.Ca_occ, in.Ca_virt) + Ka;
-            out.tail(novb) = diag_b.cwiseProduct(x.tail(novb)) +
-                             pack_hessian_vector_product_cphf_order(dJ, in.Cb_occ, in.Cb_virt) +
-                             pack_hessian_vector_product_cphf_order(dV_xc->second, in.Cb_occ, in.Cb_virt) + Kb;
-            return out;
+            std::vector<Eigen::MatrixXd> G = _compute_2e_fock_batch(
+                *in.shell_pairs, ch, nb, in.engine, HartreeFock::ERIKernel::Coulomb, 0.0, in.tol_eri, in.sym_ops);
+            if (c_sr != 0.0)
+            {
+                std::vector<FockChannel> sr;
+                for (Eigen::Index c = 0; c < k; ++c)
+                {
+                    sr.push_back({nullptr, 0.0, &dPa[c], -c_sr});
+                    sr.push_back({nullptr, 0.0, &dPb[c], -c_sr});
+                }
+                const auto Gsr = _compute_2e_fock_batch(*in.shell_pairs, sr, nb, in.engine,
+                                                        HartreeFock::ERIKernel::ShortRange,
+                                                        in.range_separation_omega, in.tol_eri, in.sym_ops);
+                for (std::size_t i = 0; i < G.size(); ++i)
+                    G[i] += Gsr[i];
+            }
+            for (Eigen::Index c = 0; c < k; ++c)
+            {
+                Y.col(c).head(nova) =
+                    diag_a.cwiseProduct(X.col(c).head(nova)) +
+                    pack_hessian_vector_product_cphf_order(G[2 * c] + (*dV)[c].first, in.Ca_occ, in.Ca_virt);
+                Y.col(c).tail(novb) =
+                    diag_b.cwiseProduct(X.col(c).tail(novb)) +
+                    pack_hessian_vector_product_cphf_order(G[2 * c + 1] + (*dV)[c].second, in.Cb_occ, in.Cb_virt);
+            }
+            return Y;
         });
     }
 
-    std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
-    build_uks_orbital_hessian_minus_op(const UksOrbitalHessianInputs &in_working)
+    std::expected<UksBatchOp, std::string>
+    build_uks_orbital_hessian_minus_batch_op(const UksOrbitalHessianInputs &in_working)
     {
         UksOrbitalHessianInputs in = in_working;
         const Eigen::MatrixXd Cao_w = in.Ca_occ, Cav_w = in.Ca_virt, Cbo_w = in.Cb_occ, Cbv_w = in.Cb_virt;
@@ -292,57 +305,109 @@ namespace DFT::Driver
         // -K). Coulomb and the XC kernel act on the density, which an
         // antisymmetric D does not have, so they cancel; a pure functional's
         // (A − B) is the diagonal (docs/IR_RAMAN_SPECTRA.md step 6).
-        return std::function<Eigen::VectorXd(const Eigen::VectorXd &)>(
+        return UksBatchOp(
             [in = std::move(in), na, nva, nb_occ, nvb, nova, novb, nb, diag_a, diag_b, exchange, Cao_w, Cav_w, Cbo_w,
-             Cbv_w, ri](const Eigen::VectorXd &x) -> Eigen::VectorXd
+             Cbv_w, ri](const Eigen::MatrixXd &X) -> Eigen::MatrixXd
         {
-            Eigen::VectorXd out(nova + novb);
-            out.head(nova) = diag_a.cwiseProduct(x.head(nova));
-            out.tail(novb) = diag_b.cwiseProduct(x.tail(novb));
+            using HartreeFock::Integrals::FockChannel;
+            const Eigen::Index k = X.cols();
+            Eigen::MatrixXd Y(nova + novb, k);
+            for (Eigen::Index c = 0; c < k; ++c)
+            {
+                Y.col(c).head(nova) = diag_a.cwiseProduct(X.col(c).head(nova));
+                Y.col(c).tail(novb) = diag_b.cwiseProduct(X.col(c).tail(novb));
+            }
             if (!exchange)
-                return out;
-            const auto spin = [&](const double *xs, int nocc, int nvirt, const Eigen::MatrixXd &Co,
-                                  const Eigen::MatrixXd &Cv, const Eigen::MatrixXd &Co_w, const Eigen::MatrixXd &Cv_w)
-                -> Eigen::VectorXd
+                return Y;
+            const auto unpack = [&](Eigen::Index c, int offset, int nocc, int nvirt)
             {
                 Eigen::MatrixXd xm(nvirt, nocc);
                 for (int a = 0; a < nvirt; ++a)
                     for (int i = 0; i < nocc; ++i)
-                        xm(a, i) = xs[a * nocc + i];
-                // (a, i) orientation: K of an antisymmetric density is
-                // antisymmetric, so the (i, a) pack of the (A + B) code would
-                // flip its sign. Packed a-major, as everywhere.
-                const auto pack_ai = [nocc, nvirt](const Eigen::MatrixXd &V, const Eigen::MatrixXd &C_o,
-                                                   const Eigen::MatrixXd &C_v)
-                {
-                    const Eigen::MatrixXd v = C_v.transpose() * V * C_o; // n_virt x n_occ
-                    Eigen::VectorXd packed(nocc * nvirt);
-                    for (int a = 0; a < nvirt; ++a)
-                        for (int i = 0; i < nocc; ++i)
-                            packed(a * nocc + i) = v(a, i);
-                    return packed;
-                };
-                if (in.ri)
-                {
-                    const Eigen::MatrixXd M = Cv_w * xm * Co_w.transpose();
-                    return pack_ai(-1.0 * ri.K(Eigen::MatrixXd(M - M.transpose())), Co_w, Cv_w);
-                }
-                const Eigen::MatrixXd M = Cv * xm * Co.transpose();
-                const Eigen::MatrixXd D = M - M.transpose();
-                Eigen::MatrixXd K = Eigen::MatrixXd::Zero(nb, nb);
-                if (in.full_range_exchange_coefficient != 0.0)
-                    K.noalias() += in.full_range_exchange_coefficient * _compute_2e_k_direct(
-                        *in.shell_pairs, D, nb, in.engine, HartreeFock::ERIKernel::Coulomb, 0.0, in.tol_eri,
-                        in.sym_ops);
-                if (in.short_range_exchange_coefficient != 0.0)
-                    K.noalias() += in.short_range_exchange_coefficient * _compute_2e_k_direct(
-                        *in.shell_pairs, D, nb, in.engine, HartreeFock::ERIKernel::ShortRange,
-                        in.range_separation_omega, in.tol_eri, in.sym_ops);
-                return pack_ai(-1.0 * K, Co, Cv);
+                        xm(a, i) = X(offset + a * nocc + i, c);
+                return xm;
             };
-            out.head(nova) += spin(x.data(), na, nva, in.Ca_occ, in.Ca_virt, Cao_w, Cav_w);
-            out.tail(novb) += spin(x.data() + nova, nb_occ, nvb, in.Cb_occ, in.Cb_virt, Cbo_w, Cbv_w);
-            return out;
+            // (a, i) orientation: K of an antisymmetric density is
+            // antisymmetric, so the (i, a) pack of the (A + B) code would
+            // flip its sign. Packed a-major, as everywhere.
+            const auto pack_ai = [](const Eigen::MatrixXd &V, const Eigen::MatrixXd &C_o, const Eigen::MatrixXd &C_v)
+            {
+                const Eigen::MatrixXd v = C_v.transpose() * V * C_o; // n_virt x n_occ
+                Eigen::VectorXd packed(v.size());
+                for (Eigen::Index a = 0; a < v.rows(); ++a)
+                    for (Eigen::Index i = 0; i < v.cols(); ++i)
+                        packed(a * v.cols() + i) = v(a, i);
+                return packed;
+            };
+            const auto anti = [](const Eigen::MatrixXd &xm, const Eigen::MatrixXd &Co, const Eigen::MatrixXd &Cv)
+            {
+                const Eigen::MatrixXd M = Cv * xm * Co.transpose();
+                return Eigen::MatrixXd(M - M.transpose());
+            };
+            if (in.ri)
+            {
+                for (Eigen::Index c = 0; c < k; ++c)
+                {
+                    Y.col(c).head(nova) -= pack_ai(ri.K(anti(unpack(c, 0, na, nva), Cao_w, Cav_w)), Cao_w, Cav_w);
+                    Y.col(c).tail(novb) -=
+                        pack_ai(ri.K(anti(unpack(c, nova, nb_occ, nvb), Cbo_w, Cbv_w)), Cbo_w, Cbv_w);
+                }
+                return Y;
+            }
+            // Every column and spin in one pass per exchange kernel.
+            std::vector<Eigen::MatrixXd> D;
+            D.reserve(static_cast<std::size_t>(2 * k));
+            for (Eigen::Index c = 0; c < k; ++c)
+            {
+                D.push_back(anti(unpack(c, 0, na, nva), in.Ca_occ, in.Ca_virt));
+                D.push_back(anti(unpack(c, nova, nb_occ, nvb), in.Cb_occ, in.Cb_virt));
+            }
+            std::vector<Eigen::MatrixXd> K(D.size(), Eigen::MatrixXd::Zero(nb, nb));
+            const auto add = [&](double coef, HartreeFock::ERIKernel kern, double omega)
+            {
+                if (coef == 0.0)
+                    return;
+                std::vector<FockChannel> ch;
+                for (const auto &M : D)
+                    ch.push_back({nullptr, 0.0, &M, coef});
+                const auto part =
+                    _compute_2e_fock_batch(*in.shell_pairs, ch, nb, in.engine, kern, omega, in.tol_eri, in.sym_ops);
+                for (std::size_t i = 0; i < K.size(); ++i)
+                    K[i] += part[i];
+            };
+            add(in.full_range_exchange_coefficient, HartreeFock::ERIKernel::Coulomb, 0.0);
+            add(in.short_range_exchange_coefficient, HartreeFock::ERIKernel::ShortRange, in.range_separation_omega);
+            for (Eigen::Index c = 0; c < k; ++c)
+            {
+                Y.col(c).head(nova) -= pack_ai(K[2 * c], in.Ca_occ, in.Ca_virt);
+                Y.col(c).tail(novb) -= pack_ai(K[2 * c + 1], in.Cb_occ, in.Cb_virt);
+            }
+            return Y;
         });
+    }
+
+    namespace
+    {
+        std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
+        single_column(std::expected<UksBatchOp, std::string> op)
+        {
+            if (!op)
+                return std::unexpected(op.error());
+            return std::function<Eigen::VectorXd(const Eigen::VectorXd &)>(
+                [op = std::move(*op)](const Eigen::VectorXd &x) -> Eigen::VectorXd
+                { return op(Eigen::MatrixXd(x)).col(0); });
+        }
+    } // namespace
+
+    std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
+    build_uks_orbital_hessian_op(const UksOrbitalHessianInputs &in)
+    {
+        return single_column(build_uks_orbital_hessian_batch_op(in));
+    }
+
+    std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
+    build_uks_orbital_hessian_minus_op(const UksOrbitalHessianInputs &in)
+    {
+        return single_column(build_uks_orbital_hessian_minus_batch_op(in));
     }
 }

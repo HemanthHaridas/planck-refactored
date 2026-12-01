@@ -311,14 +311,17 @@ steps 1–3, same machine and inputs, HF best of three):
 | Case | frequency + IR | + Raman | Ratio |
 |---|---|---|---|
 | RHF | 0.33 s | 0.56 s | 1.7× |
-| RKS B3LYP, unpruned 150 × 590 | 6.3 s | 51.8 s | 8.2× |
+| RKS B3LYP, unpruned 150 × 590 | 6.7 s | 18.8 s | 2.8× |
 
-Two changes did this. The response GMRES applied the operator twice per
-iteration, and now applies it once, plus one confirming action at the end.
-HF also solves the three field directions together, with one integral pass
-per iteration for all three. KS gets only the first change: its operator
-still acts on one vector, applied column by column. Batching the KS J/K and
-f_xc actions is step 4 of that scope.
+Three changes did this.
+
+- The response GMRES applied the operator twice per iteration, and now
+  applies it once, plus one confirming action at the end.
+- The three field directions are solved together, with one integral pass
+  per iteration for all of them.
+- For KS, the f_xc kernel action on the grid, 98 % of the operator's time,
+  now handles all directions in one grid pass and runs threaded; it was
+  serial. One CPKS α on that grid fell from 4.45 s to 1.25 s.
 
 ## Ruled out or deferred, with reasons
 

@@ -3744,7 +3744,8 @@ namespace DFT::Driver
         {
             std::unique_ptr<DFT::XC::Functional> x_pol, c_pol; // RKS only
             std::function<Eigen::VectorXd(const Eigen::VectorXd &)> op;
-            std::function<Eigen::VectorXd(const Eigen::VectorXd &)> minus; // (A − B), dynamic α only
+            DFT::Driver::UksBatchOp op_batch;    // the same (A + B) on every column at once
+            DFT::Driver::UksBatchOp minus_batch; // (A − B), dynamic α only
             int n_alpha = 0, n_beta = 0, nva = 0, nvb = 0;
             Eigen::VectorXd diagonal; // orbital-energy differences, the preconditioner
         };
@@ -3819,16 +3820,19 @@ namespace DFT::Driver
             h_in.full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient;
             h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
             h_in.range_separation_omega = xc_grid->range_separation_omega;
-            auto op = DFT::Driver::build_uks_orbital_hessian_op(h_in);
+            // One prepared kernel behind both forms.
+            auto op = DFT::Driver::build_uks_orbital_hessian_batch_op(h_in);
             if (!op)
                 return std::unexpected(op.error());
-            h.op = std::move(*op);
+            h.op_batch = std::move(*op);
+            h.op = [batch = h.op_batch](const Eigen::VectorXd &x) -> Eigen::VectorXd
+            { return batch(Eigen::MatrixXd(x)).col(0); };
             if (HartreeFock::Properties::laser_frequency(calculator) > 0.0)
             {
-                auto minus = DFT::Driver::build_uks_orbital_hessian_minus_op(h_in);
+                auto minus = DFT::Driver::build_uks_orbital_hessian_minus_batch_op(h_in);
                 if (!minus)
                     return std::unexpected(minus.error());
-                h.minus = std::move(*minus);
+                h.minus_batch = std::move(*minus);
             }
             h.diagonal.resize(h.nva * h.n_alpha + h.nvb * h.n_beta);
             h.diagonal << DFT::Driver::orbital_energy_difference_diagonal(ea, h.n_alpha),
@@ -3852,15 +3856,19 @@ namespace DFT::Driver
                 return std::unexpected("KS response: " + h.error());
             if (!h->op)
                 return std::unexpected("no occupied-virtual rotations.");
-            // Stacked α/β even for RKS (equal right-hand sides). The KS
-            // operator acts on one vector, so the block solve applies it
-            // column by column.
-            // ponytail: no shared integral pass for KS yet; batch the J/K and
-            // f_xc actions when CPKS is the bottleneck (ANALYTIC_HESSIAN_SCOPE step 4).
+            // Stacked α/β even for RKS (equal right-hand sides). Every
+            // action covers all field directions: one XC grid pass and one
+            // integral pass per kernel (ANALYTIC_HESSIAN_SCOPE step 4).
+            const auto finite = [](Eigen::MatrixXd Y) -> std::expected<Eigen::MatrixXd, std::string>
+            {
+                if (!Y.allFinite())
+                    return std::unexpected("KS orbital Hessian action failed");
+                return Y;
+            };
             HartreeFock::Properties::ResponsePair pair;
-            pair.plus = HartreeFock::Properties::column_by_column(h->op);
-            if (h->minus)
-                pair.minus = HartreeFock::Properties::column_by_column(h->minus);
+            pair.plus = [op = h->op_batch, finite](const Eigen::MatrixXd &X) { return finite(op(X)); };
+            if (h->minus_batch)
+                pair.minus = [op = h->minus_batch, finite](const Eigen::MatrixXd &X) { return finite(op(X)); };
             pair.diagonal = h->diagonal;
             pair.n_occ_a = h->n_alpha, pair.n_virt_a = h->nva, pair.n_occ_b = h->n_beta, pair.n_virt_b = h->nvb;
             const double omega = HartreeFock::Properties::laser_frequency(calculator);

@@ -3,6 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
+
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
 
 namespace DFT::Driver
 {
@@ -418,81 +423,139 @@ namespace DFT::Driver
     std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> UKSXCKernel::apply(
         const Eigen::Ref<const Eigen::MatrixXd> &trial_alpha, const Eigen::Ref<const Eigen::MatrixXd> &trial_beta) const
     {
+        auto out = apply_batch({Eigen::MatrixXd(trial_alpha)}, {Eigen::MatrixXd(trial_beta)});
+        if (!out) return std::unexpected(out.error());
+        return std::move(out->front());
+    }
+
+    std::expected<std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>>, std::string> UKSXCKernel::apply_batch(
+        const std::vector<Eigen::MatrixXd> &trial_alpha, const std::vector<Eigen::MatrixXd> &trial_beta) const
+    {
         if (!data_) return std::unexpected("UKS XC kernel: moved-from kernel.");
         const auto &d = *data_;
         const auto &ao = d.ao;
         const Eigen::Index nbasis = ao.nbasis(), npoints = ao.npoints();
-        if (trial_alpha.rows() != nbasis || trial_beta.rows() != nbasis)
-            return std::unexpected("UKS XC kernel: invalid trial density.");
-        auto trial = evaluate_density_on_grid(ao, trial_alpha, trial_beta);
-        if (!trial) return std::unexpected("UKS XC kernel: " + trial.error());
-        const auto &ta = trial->alpha;
-        const auto &tb = trial->beta;
+        const std::size_t k = trial_alpha.size();
+        if (k == 0 || trial_beta.size() != k)
+            return std::unexpected("UKS XC kernel: invalid trial batch.");
+        std::vector<DensityOnGrid> trial;
+        trial.reserve(k);
+        for (std::size_t t = 0; t < k; ++t)
+        {
+            if (trial_alpha[t].rows() != nbasis || trial_beta[t].rows() != nbasis)
+                return std::unexpected("UKS XC kernel: invalid trial density.");
+            auto dens = evaluate_density_on_grid(ao, trial_alpha[t], trial_beta[t]);
+            if (!dens) return std::unexpected("UKS XC kernel: " + dens.error());
+            trial.push_back(std::move(*dens));
+        }
         const auto &ga = d.ground_a;
         const auto &gb = d.ground_b;
 
-        // Point blocks contracted as GEMM, reduced in increasing grid order,
-        // as RKSXCKernel::apply does.
+        // Each output is Z + Zᵀ with Z = Σ_blocks φᵀ (½ φ∘c + p): the LDA
+        // term φᵀ(φ∘c) is symmetric, so ½ of it plus its transpose restores
+        // it, and the GGA term φᵀp + pᵀφ is the transpose pair. One product
+        // φᵀ [·]_{2k channels} per 128-point block serves every trial.
+        //
+        // Blocks go round-robin into fixed bins, each bin's blocks in
+        // increasing order, bins summed in bin order: the result does not
+        // depend on the thread count (the fused Fock build's rule).
         constexpr Eigen::Index kPointBlock = 128;
-        Eigen::MatrixXd out_a = Eigen::MatrixXd::Zero(nbasis, nbasis);
-        Eigen::MatrixXd out_b = Eigen::MatrixXd::Zero(nbasis, nbasis);
-        for (Eigen::Index first = 0; first < npoints; first += kPointBlock)
+        const Eigen::Index nblocks = (npoints + kPointBlock - 1) / kPointBlock;
+        const Eigen::Index nch = static_cast<Eigen::Index>(2 * k);
+        // ponytail: 64 bins, fewer once 64 x 2k x nb^2 doubles pass 256 MB.
+        const std::size_t per_bin = sizeof(double) * static_cast<std::size_t>(nch * nbasis * nbasis);
+        const std::size_t n_bins = std::clamp<std::size_t>((std::size_t{256} << 20) / std::max<std::size_t>(per_bin, 1), 8, 64);
+        std::vector<Eigen::MatrixXd> partial(n_bins, Eigen::MatrixXd::Zero(nbasis, nch * nbasis));
+
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel())
+#endif
+        for (std::size_t bin = 0; bin < n_bins; ++bin)
         {
-            const Eigen::Index count = std::min(kPointBlock, npoints - first);
-            const auto phi = ao.values.middleRows(first, count);
-            Eigen::VectorXd ca(count), cb(count);
-            Eigen::MatrixXd tva(count, 3), tvb(count, 3); // gradient-coupling vectors per point
-            for (Eigen::Index local = 0; local < count; ++local)
+            Eigen::MatrixXd rhs; // count x (2k nb)
+            Eigen::VectorXd ca, cb;
+            Eigen::MatrixXd tva, tvb;
+            for (Eigen::Index blk = static_cast<Eigen::Index>(bin); blk < nblocks;
+                 blk += static_cast<Eigen::Index>(n_bins))
             {
-                const Eigen::Index p = first + local;
-                const std::size_t i = static_cast<std::size_t>(p);
-                const double w = d.weights(p);
-                const double dra = ta.rho(p), drb = tb.rho(p);
-                const double rr_aa = d.rr[3 * i], rr_ab = d.rr[3 * i + 1], rr_bb = d.rr[3 * i + 2];
-                if (!d.gga)
+                const Eigen::Index first = blk * kPointBlock;
+                const Eigen::Index count = std::min(kPointBlock, npoints - first);
+                const auto phi = ao.values.middleRows(first, count);
+                rhs.resize(count, nch * nbasis);
+                ca.resize(count), cb.resize(count);
+                tva.resize(count, 3), tvb.resize(count, 3);
+                for (std::size_t t = 0; t < k; ++t)
                 {
-                    ca(local) = w * (rr_aa * dra + rr_ab * drb);
-                    cb(local) = w * (rr_ab * dra + rr_bb * drb);
-                    continue;
+                    const auto &ta = trial[t].alpha;
+                    const auto &tb = trial[t].beta;
+                    for (Eigen::Index local = 0; local < count; ++local)
+                    {
+                        const Eigen::Index p = first + local;
+                        const std::size_t i = static_cast<std::size_t>(p);
+                        const double w = d.weights(p);
+                        const double dra = ta.rho(p), drb = tb.rho(p);
+                        const double rr_aa = d.rr[3 * i], rr_ab = d.rr[3 * i + 1], rr_bb = d.rr[3 * i + 2];
+                        if (!d.gga)
+                        {
+                            ca(local) = w * (rr_aa * dra + rr_ab * drb);
+                            cb(local) = w * (rr_ab * dra + rr_bb * drb);
+                            continue;
+                        }
+                        const Eigen::Vector3d gra{ga.grad_x(p), ga.grad_y(p), ga.grad_z(p)};
+                        const Eigen::Vector3d grb{gb.grad_x(p), gb.grad_y(p), gb.grad_z(p)};
+                        const Eigen::Vector3d dga{ta.grad_x(p), ta.grad_y(p), ta.grad_z(p)};
+                        const Eigen::Vector3d dgb{tb.grad_x(p), tb.grad_y(p), tb.grad_z(p)};
+                        const double *rs = &d.rs[6 * i], *ss = &d.ss[6 * i], *vs = &d.vs[3 * i];
+                        const double dsaa = 2.0 * gra.dot(dga);
+                        const double dsab = grb.dot(dga) + gra.dot(dgb);
+                        const double dsbb = 2.0 * grb.dot(dgb);
+
+                        const double dvrho_a = rr_aa * dra + rr_ab * drb + rs[0] * dsaa + rs[1] * dsab + rs[2] * dsbb;
+                        const double dvsaa = rs[0] * dra + rs[3] * drb + ss[0] * dsaa + ss[1] * dsab + ss[2] * dsbb;
+                        const double dvsab_a = rs[1] * dra + rs[4] * drb + ss[1] * dsaa + ss[3] * dsab + ss[4] * dsbb;
+                        ca(local) = w * dvrho_a;
+                        tva.row(local) = w * (2.0 * dvsaa * gra + 2.0 * vs[0] * dga + dvsab_a * grb + vs[1] * dgb).transpose();
+
+                        const double dvrho_b = rr_bb * drb + rr_ab * dra + rs[5] * dsbb + rs[4] * dsab + rs[3] * dsaa;
+                        const double dvsbb = rs[5] * drb + rs[2] * dra + ss[5] * dsbb + ss[4] * dsab + ss[2] * dsaa;
+                        const double dvsab_b = rs[4] * drb + rs[1] * dra + ss[4] * dsbb + ss[3] * dsab + ss[1] * dsaa;
+                        cb(local) = w * dvrho_b;
+                        tvb.row(local) = w * (2.0 * dvsbb * grb + 2.0 * vs[2] * dgb + dvsab_b * gra + vs[1] * dga).transpose();
+                    }
+                    auto ra = rhs.middleCols(static_cast<Eigen::Index>(2 * t) * nbasis, nbasis);
+                    auto rb = rhs.middleCols(static_cast<Eigen::Index>(2 * t + 1) * nbasis, nbasis);
+                    ra = 0.5 * (phi.array().colwise() * ca.array()).matrix();
+                    rb = 0.5 * (phi.array().colwise() * cb.array()).matrix();
+                    if (d.gga)
+                    {
+                        const auto gx = ao.grad_x.middleRows(first, count), gy = ao.grad_y.middleRows(first, count),
+                                   gz = ao.grad_z.middleRows(first, count);
+                        ra.array() += gx.array().colwise() * tva.col(0).array() +
+                                      gy.array().colwise() * tva.col(1).array() +
+                                      gz.array().colwise() * tva.col(2).array();
+                        rb.array() += gx.array().colwise() * tvb.col(0).array() +
+                                      gy.array().colwise() * tvb.col(1).array() +
+                                      gz.array().colwise() * tvb.col(2).array();
+                    }
                 }
-                const Eigen::Vector3d gra{ga.grad_x(p), ga.grad_y(p), ga.grad_z(p)};
-                const Eigen::Vector3d grb{gb.grad_x(p), gb.grad_y(p), gb.grad_z(p)};
-                const Eigen::Vector3d dga{ta.grad_x(p), ta.grad_y(p), ta.grad_z(p)};
-                const Eigen::Vector3d dgb{tb.grad_x(p), tb.grad_y(p), tb.grad_z(p)};
-                const double *rs = &d.rs[6 * i], *ss = &d.ss[6 * i], *vs = &d.vs[3 * i];
-                const double dsaa = 2.0 * gra.dot(dga);
-                const double dsab = grb.dot(dga) + gra.dot(dgb);
-                const double dsbb = 2.0 * grb.dot(dgb);
-
-                const double dvrho_a = rr_aa * dra + rr_ab * drb + rs[0] * dsaa + rs[1] * dsab + rs[2] * dsbb;
-                const double dvsaa = rs[0] * dra + rs[3] * drb + ss[0] * dsaa + ss[1] * dsab + ss[2] * dsbb;
-                const double dvsab_a = rs[1] * dra + rs[4] * drb + ss[1] * dsaa + ss[3] * dsab + ss[4] * dsbb;
-                ca(local) = w * dvrho_a;
-                tva.row(local) = w * (2.0 * dvsaa * gra + 2.0 * vs[0] * dga + dvsab_a * grb + vs[1] * dgb).transpose();
-
-                const double dvrho_b = rr_bb * drb + rr_ab * dra + rs[5] * dsbb + rs[4] * dsab + rs[3] * dsaa;
-                const double dvsbb = rs[5] * drb + rs[2] * dra + ss[5] * dsbb + ss[4] * dsab + ss[2] * dsaa;
-                const double dvsab_b = rs[4] * drb + rs[1] * dra + ss[4] * dsbb + ss[3] * dsab + ss[1] * dsaa;
-                cb(local) = w * dvrho_b;
-                tvb.row(local) = w * (2.0 * dvsbb * grb + 2.0 * vs[2] * dgb + dvsab_b * gra + vs[1] * dga).transpose();
+                partial[bin].noalias() += phi.transpose() * rhs;
             }
-            out_a.noalias() += phi.transpose() * (phi.array().colwise() * ca.array()).matrix();
-            out_b.noalias() += phi.transpose() * (phi.array().colwise() * cb.array()).matrix();
-            if (!d.gga)
-                continue;
-            const auto project = [&](const Eigen::MatrixXd &t) -> Eigen::MatrixXd
-            {
-                return ao.grad_x.middleRows(first, count).array().colwise() * t.col(0).array() +
-                       ao.grad_y.middleRows(first, count).array().colwise() * t.col(1).array() +
-                       ao.grad_z.middleRows(first, count).array().colwise() * t.col(2).array();
-            };
-            const Eigen::MatrixXd pa = project(tva), pb = project(tvb);
-            out_a.noalias() += phi.transpose() * pa + pa.transpose() * phi;
-            out_b.noalias() += phi.transpose() * pb + pb.transpose() * phi;
         }
-        if (!out_a.allFinite() || !out_b.allFinite())
-            return std::unexpected("UKS XC kernel: nonfinite action.");
-        return std::make_pair(std::move(out_a), std::move(out_b));
+        Eigen::MatrixXd Z = Eigen::MatrixXd::Zero(nbasis, nch * nbasis);
+        for (const auto &part : partial)
+            Z += part;
+        std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>> out;
+        out.reserve(k);
+        for (std::size_t t = 0; t < k; ++t)
+        {
+            const auto za = Z.middleCols(static_cast<Eigen::Index>(2 * t) * nbasis, nbasis);
+            const auto zb = Z.middleCols(static_cast<Eigen::Index>(2 * t + 1) * nbasis, nbasis);
+            Eigen::MatrixXd oa = za + za.transpose(), ob = zb + zb.transpose();
+            if (!oa.allFinite() || !ob.allFinite())
+                return std::unexpected("UKS XC kernel: nonfinite action.");
+            out.emplace_back(std::move(oa), std::move(ob));
+        }
+        return out;
     }
 
     std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>

@@ -21,7 +21,7 @@ of it. If part A does not deliver its speedup, part B does not start.
 | 1 | Batched integral pass | done 2026-12-01 (`1b6c3487`) |
 | 2 | Batched orbital-Hessian actions and block GMRES | done 2026-12-01 |
 | 3 | Polarizability and Raman on the block solve, re-timed | done 2026-12-01: RHF Raman 3.7× → 1.7× a frequency run, RKS 15× → 8.2× |
-| 4 | KS: batched J/K and f_xc actions for CPKS | next |
+| 4 | KS: batched J/K and f_xc actions for CPKS | done 2026-12-01: RKS Raman 8.2× → 2.8× a frequency run |
 | **B. Analytic RHF Hessian** | | |
 | 5 | 1e derivative matrices | not started |
 | 6 | ERI second derivatives contracted with P⊗P | not started |
@@ -143,20 +143,49 @@ batched passes per iteration; one pass could carry both channel sets.
 
 ### 4. KS: batched J/K and f_xc actions
 
-KS runs on the same block solver, but its operator
-(`build_spin_conserving_ks_hessian`) still acts on one vector, applied
-column by column (`Properties::column_by_column`). It gets the halved
-action count from step 2, not the shared pass. The 15× KS Raman ratio is
-the CPKS solve: one α on the 150 × 590 grid costs ~3.7 s against 0.78 s for
-the SCF. That cost has two parts:
+**Measured first.** With temporary timers in the KS (A + B) action
+(`build_uks_orbital_hessian_op`), one RKS B3LYP α on the 150 × 590 grid
+spent, over 28 actions:
 
-- J and K of the trial densities, which batch through `fock_batch` as HF
-  does;
-- the f_xc kernel action on the grid, which needs its own batching (AO
-  values on each grid block read once for all densities).
+| Part | Time |
+|---|---|
+| f_xc kernel on the grid (`UKSXCKernel::apply`) | 2.08 s (74 ms per action) |
+| J | 0.018 s |
+| K | 0.023 s |
 
-Step 4 measures how the CPKS time splits between them after step 3, then
-batches whichever dominates.
+The kernel's loop over 128-point blocks was serial, and it re-read the AO
+values for every vector.
+
+**Built:**
+
+- `UKSXCKernel::apply_batch` (`src/dft/analytic_hessian.cpp`): k trial
+  pairs per grid pass. Each block's contribution for every trial comes from
+  one product, φᵀ[½ φ∘c + p]; the output is Z + Zᵀ. Blocks go round-robin
+  into fixed bins, each bin in increasing block order, bins summed in bin
+  order, so the result does not depend on the thread count (the fused Fock
+  build's rule). `apply` is the one-trial case.
+- `build_uks_orbital_hessian_batch_op` and
+  `build_uks_orbital_hessian_minus_batch_op`
+  (`src/dft/ks_orbital_hessian.cpp`): (A + B) and (A − B) on every column.
+  The kernel goes through `apply_batch`. J and the full-range K of every
+  column and spin come from one Coulomb pass with channels
+  `{dPt, 1, dPσ, −c_fr}`, and short-range K from one more; before, J and K
+  were separate passes per vector. The single-vector builders (SOSCF,
+  stability) wrap them.
+- `build_spin_conserving_ks_hessian` prepares the kernel once for both
+  forms, and the KS polarizability passes the batched operator.
+
+**Result:** one CPKS α 4.45 → 1.25 s. RKS B3LYP Raman 51.8 → 18.8 s, so
+8.2× → 2.8× a frequency run (89.1 s, 15×, before part A).
+
+**Gates:** all 65 KS cases touching the response operator or the kernel
+pass: polarizability (static, dynamic, RI-JK, spherical), Raman, TDDFT,
+KS stability and KS SOSCF. The summation order changed, so these move at
+roundoff, within every pin.
+
+**Behavior change:** a failed kernel action now returns NaN, which the
+solvers report, instead of the silent zero vector the single-vector op
+returned.
 
 ## Part B: analytic RHF Hessian
 
