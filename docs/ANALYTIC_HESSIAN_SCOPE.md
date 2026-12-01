@@ -24,9 +24,10 @@ matrices S^x and h^x, the explicit 1e Hessian and the explicit ERI Hessian
 equal five-point finite differences on C1 H2O2 / 6-31G\* to ≤ 1.3e-11
 relative. The explicit ERI Hessian runs on a block kernel: 0.12 s on
 H2O2 / 6-31G\* (8 threads), below the whole production gradient run on the
-same molecule (0.17 s). What remains is the derivative Fock matrices, the
-3N CPHF, and assembly, where the measurement against the semi-numerical
-Hessian decides the default.
+same molecule (0.17 s). The derivative Fock matrices G^x[P] for all 3N
+coordinates take 0.032 s on that molecule and equal finite differences of
+the Fock build to 3.8e-12. What remains is the 3N CPHF and assembly, where
+the measurement against the semi-numerical Hessian decides the default.
 
 | Step | Piece | State |
 |---|---|---|
@@ -39,8 +40,8 @@ Hessian decides the default.
 | 5 | 1e derivative matrices and explicit 1e Hessian | built |
 | 6 | Explicit ERI Hessian | built |
 | 6b | Block kernel for the ERI second derivatives | built |
-| 7 | Derivative Fock matrices G^x[P] | next |
-| 8 | 3N CPHF on the block solve | open |
+| 7 | Derivative Fock matrices G^x[P] | built |
+| 8 | 3N CPHF on the block solve | next |
 | 9 | Assembly, driver, and the measurement that decides the default | open |
 | 10 | Symmetry-unique columns and MPI | open |
 | 11 | Spherical, ECP and RI | open |
@@ -255,14 +256,22 @@ checksum, for timing work and the thread check.
 Cartesian RHF, no ECP, no PCM, no RI until step 11. Each step has its own
 oracle before anything is assembled.
 
-7. **Derivative Fock matrices** G^x[P] in one pass over derivative quartets
-   (3N·nb² memory): the step-1 idea on derivative integrals, 3N outputs read
-   off each derivative quartet. Build it on the gradient's existing
-   first-derivative block kernel chain (`AutoDerivKernel`,
-   `src/integrals/auto_deriv_block_eri.h`) from the start, not on the
-   per-component `_compute_eri_deriv_elem`, so it does not need a second
-   speed step. Oracle: FD of `two_electron_fock(P)` at fixed P with the
-   basis moved.
+7. **Derivative Fock matrices (built).** `_compute_derivative_fock`
+   (`src/integrals/os.cpp`) gives G^x[P] = J^x − ½ c K^x for every
+   coordinate, Cartesian AOs, fixed P. A derivative integral keeps the
+   ERI's 8-fold index symmetry, so each unique quartet's 12 derivatives go
+   through the batch's orbit accumulator (`channel_accumulate`, one channel
+   `{P, 1, P, −½c}`) into the output of their own coordinate. The integrals
+   come from the gradient's derivative block chain (`AutoDerivKernel`) on the
+   same shell-group traversal, with `_compute_eri_deriv_elem` for declined
+   blocks. Threaded over fixed bins, each holding all 3N outputs; the bin
+   count falls (down to one) once 64 × 3N × nb² doubles pass 256 MB, a
+   ceiling noted in the code.
+
+   Gate (`planck-hessian-terms`): five-point FD of `_compute_2e_fock_direct`
+   (J − ½K) at a fixed random P with the basis moved, every coordinate,
+   3.8e-12 relative; the sum over atoms vanishes in each direction to
+   3.5e-15. 0.032 s on H2O2 / 6-31G\* (8 threads).
 8. **3N CPHF on the block solve.** The right-hand side (F^x − ε S^x)_ai,
    from h^x (step 5) and G^x (step 7), with the occupied–occupied S^x terms;
    all 3U columns through `gmres_batch` on `OrbitalHessian::apply`. Oracle:
@@ -302,6 +311,7 @@ oracle before anything is assembled.
 | | both Hessians symmetric and translationally invariant | ≤ 5e-15 |
 | | ERI block kernel vs per-component, every component, water 6-31G\*, cc-pVDZ, cc-pVTZ (sampled) | ≤ 5.7e-15, none declined |
 | | ERI Hessian bitwise at 1, 2, 4, 8 threads (`HESSIAN_TERMS_QUICK=1`) | identical |
+| | derivative Fock matrices vs FD of J − ½K at fixed P; sum over atoms | 3.8e-12; 3.5e-15 |
 | Regression cases on the batched operators | 74 spectroscopy, polarizability, MP2-gradient, MP2 geometry/frequency and SOSCF cases; 65 KS polarizability, Raman, TDDFT, KS stability and KS SOSCF cases | all pass |
 
 The block-kernel sweep, the FD comparisons and the thread checksum are all in
@@ -309,7 +319,8 @@ The block-kernel sweep, the FD comparisons and the thread checksum are all in
 deliberate error: dropping
 the cross terms from the nuclear CC block fails the 1e check at relative
 error 31; giving the ERI cross-centre shift the wrong exponent keeps
-symmetry and invariance but fails the ERI check at relative error 13.
+symmetry and invariance but fails the ERI check at relative error 13. Using −c instead of −½c for exchange in the derivative Fock matrices keeps
+translational invariance but fails their FD check at relative error 0.35.
 `planck-hessian-terms` takes about 4 minutes, almost all in the serial
 per-component references (the block sweep and the FD oracle), and prints
 the ERI Hessian's own time. It links the Boys library (`require_boys_library`), as every

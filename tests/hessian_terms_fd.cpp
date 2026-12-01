@@ -17,6 +17,10 @@
 //     built here from the existing first-derivative kernel
 //     (_compute_eri_deriv_elem) over the same quartet walk as the gradient.
 //     Symmetric and translationally invariant too.
+//  5. The derivative Fock matrices G^x[P] (_compute_derivative_fock, step 7)
+//     equal five-point finite differences of the RHF two-electron Fock build
+//     J − ½K (_compute_2e_fock_direct) at a fixed random symmetric P with the
+//     basis moved, and sum to zero over atoms in each direction.
 //  4. The block kernel (HgpDeriv2BlockKernel, step 6b) equals the
 //     per-component _compute_eri_deriv2_elem on every component of every
 //     shell-quartet block of water in 6-31G*, cc-pVDZ and cc-pVTZ (d and f
@@ -321,6 +325,38 @@ int main()
         }
     report("1e Hessian vs FD of the 1e gradient", wH, sH, 1e-8);
     structure("1e Hessian", H, R.rows());
+
+    // 5. Derivative Fock matrices at the same fixed P.
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto Gx = HartreeFock::ObaraSaika::_compute_derivative_fock(f0->pairs, z.size(), f0->ao_atom, P, 1.0, 1e-14);
+        const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        const auto G_at = [&](const Eigen::MatrixXd &Rd) -> Eigen::MatrixXd
+        {
+            auto f = build(z, Rd);
+            return HartreeFock::ObaraSaika::_compute_2e_fock_direct(f->pairs, P, nb, HartreeFock::ERIKernel::Coulomb,
+                                                                   0.0, 1e-14);
+        };
+        double wG = 0, sG = 0;
+        for (Eigen::Index a = 0; a < R.rows(); ++a)
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::MatrixXd fd = five_point(G_at, a, q);
+                wG = std::max(wG, (fd - Gx[static_cast<std::size_t>(3 * a + q)]).cwiseAbs().maxCoeff());
+                sG = std::max(sG, fd.cwiseAbs().maxCoeff());
+            }
+        std::cout << std::format("[TIME] derivative Fock matrices {:.3f} s\n", dt);
+        report("G^x vs FD of J - K/2 at fixed P", wG, sG, 1e-8);
+        double trans = 0.0;
+        for (int q = 0; q < 3; ++q)
+        {
+            Eigen::MatrixXd sum = Eigen::MatrixXd::Zero(nb, nb);
+            for (Eigen::Index a = 0; a < R.rows(); ++a)
+                sum += Gx[static_cast<std::size_t>(3 * a + q)];
+            trans = std::max(trans, sum.cwiseAbs().maxCoeff());
+        }
+        report("G^x translational invariance", trans, sG, 1e-10);
+    }
 
     // 3. The explicit ERI Hessian at a fixed random P (RHF Γ).
     constexpr double tol_eri = 1e-14;

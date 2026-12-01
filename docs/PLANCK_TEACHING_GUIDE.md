@@ -8916,9 +8916,49 @@ reduce as a flag instead. The result is bitwise equal to the serial run at 2,
 3 and 4 ranks; dropping the allreduce makes the gate fail, which was checked by
 deleting it.
 
-An analytic Hessian is the next step if one node's cost still matters; see
-`docs/ANALYTIC_HESSIAN_SCOPE.md`. It pays only if all \(3N\) coupled-perturbed
-right-hand sides share one pass over the integrals.
+### Toward an Analytic Hessian
+
+The semi-numerical Hessian costs \(6U\) gradients for \(U\) symmetry-unique atoms, each a warm-started SCF of about 14 Fock builds plus a gradient pass: roughly \(84U\) Fock builds. An analytic RHF Hessian (Pople, Krishnan, Schlegel and Binkley, 1979) replaces that with two parts:
+
+- **Explicit** (orbitals held fixed), the gradient differentiated once more with \(\mathbf P\) and \(\mathbf W\) frozen:
+\[
+\sum_{\mu\nu} P_{\mu\nu} h^{xy}_{\mu\nu} + \tfrac14\sum_{pqrs}\Gamma_{pqrs}\,(pq|rs)^{xy} - \sum_{\mu\nu} W_{\mu\nu} S^{xy}_{\mu\nu} + V_{nn}^{xy}.
+\]
+- **Response**: the orbital response \(\mathbf U^{x}\) to each coordinate from the CPHF equations \(\mathbf A\mathbf U^{x} = -(\mathbf F^{x} - \boldsymbol\varepsilon\mathbf S^{x})_{vo}\), with \(U^x_{ij} = -\tfrac12 S^x_{ij}\) fixed by orthonormality.
+
+The response needs \(3U\) solves of about 10–15 operator applications each. One Fock build per application makes that 30–45\(U\) Fock builds: at best a 2× win, which MPI across displacements already matches. If all right-hand sides share one integral pass per iteration (the block response solve of Section 25), the whole Hessian costs about 15 Fock builds plus a few gradient passes, regardless of the number of atoms. So the shared pass is what decides whether an analytic Hessian is worth having, and it was built and measured first.
+
+**Second derivatives by the shift rule, twice.** Differentiating a Cartesian Gaussian raises or lowers one index, \(D_q\phi_{\mathbf e} = 2\zeta\phi_{\mathbf e+1_q} - e_q\phi_{\mathbf e-1_q}\). Applying it twice to one centre gives
+
+\[
+D_pD_q\phi_{\mathbf e} = 4\zeta^2\phi_{\mathbf e+1_p+1_q} - 2\zeta(e_p+\delta_{pq})\phi_{\mathbf e+1_q-1_p} - 2\zeta e_q\phi_{\mathbf e+1_p-1_q} + e_q(e_p-\delta_{pq})\phi_{\mathbf e-1_p-1_q},
+\]
+
+and on two different centres the product of two first-derivative rules. Every derivative integral is then a combination of ordinary integrals at shifted angular momentum.
+
+**Translational invariance does most of the work.** Moving every centre together changes nothing, so derivatives with respect to one centre follow from the others:
+
+| Integral | What is computed | What follows |
+|---|---|---|
+| \(S\), \(T\) (depend on \(\mathbf A-\mathbf B\)) | the bra–bra block AA | AB \(= -\)AA, BB \(=\) AA |
+| \(V\) for one nucleus at \(\mathbf C\) | AA, AB, BB | \(\partial_C = -(\partial_A+\partial_B)\): CC \(=\) AA \(+\) AB \(+\) AB\(^T\) \(+\) BB, AC \(= -\)(AA \(+\) AB) |
+| \((AB|CD)\) | the \(9\times 9\) block over A, B, C | \(\partial_D = -(\partial_A+\partial_B+\partial_C)\) |
+
+No operator-centre or fourth-centre kernel is needed. The 1e functions are `_compute_1e_deriv2_AA`, `_compute_nuclear_deriv2`, `_compute_1e_first_derivatives` and `_compute_1e_hessian`; the ERI ones `_compute_eri_deriv2_elem` and `_compute_eri_hessian` (all `src/integrals/os.cpp`).
+
+**The block kernel.** Evaluated component by component, the ERI second derivatives cost 5.68 s on H\(_2\)O\(_2\)/6-31G\*, over 100× the gradient's first-derivative pass. The gradient's own block kernel shows the fix. It runs one recurrence per primitive quartet and contracts it with weights \(1, 2\alpha, 2\beta, 2\gamma\). Every second-derivative term is a monomial of degree at most 2 in the exponents, so `HgpDeriv2BlockKernel` (`src/integrals/hgp_deriv2_block_eri.h`) needs:
+
+- one recurrence to \((L_{AB}+2 \,|\, L_{CD}+2)\);
+- ten contractions (\(1, \alpha, \beta, \gamma\) and their degree-2 products);
+- 21 horizontal transfers to the shifted shell quartets.
+
+It matches the per-component kernel to \(6\times10^{-15}\) and runs in 0.115 s, below one whole gradient run on the same molecule.
+
+**How it is checked, and a lesson about checks.** Each piece is compared with five-point finite differences of something computed independently: \(\mathbf S^{x}\) and \(\mathbf h^{x}\) against differences of \(\mathbf S\) and \(\mathbf T+\mathbf V\), and each explicit Hessian against differences of the matching gradient term at fixed densities (`planck-hessian-terms`, C\(_1\) H\(_2\)O\(_2\), agreement to \(10^{-11}\) relative). Symmetry and translational invariance are checked too. To see what each check can catch, the code was broken on purpose. Giving one cross-centre shift the wrong exponent left the ERI Hessian perfectly symmetric and translationally invariant: both structural checks still passed. Only the finite-difference comparison failed (relative error 13). Structural checks are necessary but cheap to satisfy; a value check against an independent reference is what proves a derivative.
+
+**Derivative Fock matrices.** The CPHF right-hand sides need \(\mathbf G^{x}[\mathbf P] = \mathbf J^{x} - \tfrac12\mathbf K^{x}\), the Fock build differentiated with the density held fixed, for all \(3N\) coordinates. A derivative integral \((ij|kl)^{x}\) has the same 8-fold index symmetry as \((ij|kl)\) itself, so the batched Fock build's idea applies unchanged: each unique quartet's 12 derivatives (four centres, three directions) go through the same orbit accumulator, each into the output of its own coordinate. `_compute_derivative_fock` does this in one pass on the gradient's derivative block kernels: 0.032 s for all 12 matrices of H\(_2\)O\(_2\)/6-31G\*, equal to finite differences of the Fock build to \(4\times10^{-12}\) relative.
+
+Still to come are the \(3N\) CPHF on the block solve and assembly against PySCF's `hessian.RHF` and the semi-numerical Hessian. The default stays semi-numerical unless the analytic route wins in measurement. Status and design: `docs/ANALYTIC_HESSIAN_SCOPE.md`.
 
 ### Mass-Weighting and Eckart Projection
 
@@ -10884,14 +10924,14 @@ where \(\mathbf D_l\) are the dipole integrals in the MO basis and \(\mathbf G\)
 \alpha_{kl} = -\mathrm{tr}\big(\mathbf D_k \mathbf P^{(l)}\big) = -2\sum_{\sigma}\sum_{ai} (D^{\sigma}_k)_{ai}\, U^{l,\sigma}_{ai}.
 \]
 
-A closed shell is the special case of equal spins: the field is a singlet perturbation, so \(\mathbf U^{\alpha} = \mathbf U^{\beta}\) and the prefactor becomes \(-4\). Three solves (one per field direction) give the whole tensor.
+A closed shell is the special case of equal spins: the field is a singlet perturbation, so \(\mathbf U^{\alpha} = \mathbf U^{\beta}\) and the prefactor becomes \(-4\). Three right-hand sides (one per field direction) give the whole tensor. They are solved together, not one after another (\"Many Right-Hand Sides at Once\" below).
 
 **Code path**
 
-`polarizability .true.` in `%begin_control`, in either binary. One function assembles \(\boldsymbol\alpha\), `Properties::polarizability_from_response` (`src/populations/polarizability.cpp`). It forms the dipole integrals in the working basis, projects them per spin, and calls a **response solver** it is handed for each field direction. The two methods differ only in that solver:
+`polarizability .true.` in `%begin_control`, in either binary. One function assembles \(\boldsymbol\alpha\), `Properties::polarizability_from_response` (`src/populations/polarizability.cpp`). It forms the dipole integrals in the working basis, projects them per spin, and hands all three field directions to one **response solver**: `static_response_solver`, a block GMRES over the three right-hand sides. The two methods differ only in the operator the solver applies:
 
-- **HF** (`compute_scf_polarizability`): `solve_rhf_cphf` / `solve_uhf_cphf`, GMRES on the SCF's own `OrbitalHessian`, the same operator as the MP2 Z-vector. Under RI-JK it is the fitted operator.
-- **KS** (`compute_ks_polarizability`, `src/dft/driver.cpp`): GMRES on the spin-conserving KS \(\mathbf A + \mathbf B\) with the analytic \(f_{xc}\) kernel (LDA, GGA, global and range-separated hybrids). RKS solves the stacked \(\alpha/\beta\) system with equal right-hand sides. The operator comes from `build_spin_conserving_ks_hessian`, which the RKS and UKS stability analyses use too.
+- **HF** (`compute_scf_polarizability`): the SCF's own `OrbitalHessian`, the same operator as the MP2 Z-vector, applied to all three columns at once (`OrbitalHessian::apply`). Under RI-JK it is the fitted operator.
+- **KS** (`compute_ks_polarizability`, `src/dft/driver.cpp`): the spin-conserving KS \(\mathbf A + \mathbf B\) with the analytic \(f_{xc}\) kernel (LDA, GGA, global and range-separated hybrids), again on all columns at once. RKS solves the stacked \(\alpha/\beta\) system with equal right-hand sides. The operator comes from `build_spin_conserving_ks_hessian`, which the RKS and UKS stability analyses use too.
 
 The lesson is the same one as the frequency loop's: the stability analyses and the polarizability all need "the KS orbital Hessian at the converged reference", and when the stability code had two hand-built copies of it, the polarizability would have needed a third. Instead there is one builder, which for RKS also owns the polarized libxc handles the operator points to (behind `unique_ptr`, so moving the result does not leave dangling pointers).
 
@@ -10948,6 +10988,39 @@ For HF \(c_x = 1\). For a global hybrid it is the exact-exchange fraction, and a
 **Code path.** `OrbitalHessian::minus` (HF) and `build_uks_orbital_hessian_minus_op` (KS, `src/dft/ks_orbital_hessian.cpp`) apply \(\mathbf A-\mathbf B\) beside the existing \(\mathbf A+\mathbf B\). They need an exchange build that accepts a non-symmetric density. `SCF::exchange_matrix` provides it: the fused direct loop accumulates \(K_{ac} \mathrel{+}= P_{bd}\,(ab|cd)\) for every distinct orbit tuple, which assumes nothing about \(\mathbf P\)'s symmetry, and the RI-JK builder takes its dense form. Two traps were checked rather than assumed: the loop's final \((\mathbf G + \mathbf G^{T})/2\) runs only for symmetric densities, and \(\mathbf K\) of an antisymmetric density is itself antisymmetric, so the packing must take the \((a,i)\) element, not \((i,a)\). The KS stability code's packer takes \((i,a)\), which is harmless only for symmetric matrices. `Properties::frequency_response_solver` solves the coupled pair as one symmetric \(2n\) system by GMRES, preconditioned with the orbital gaps on both halves. `laser_wavelength` (nm) in `%begin_control` turns it on for `polarizability` and `raman`.
 
 **Near a resonance.** \(\boldsymbol\alpha(\omega)\) has poles at the excitation energies. Below the first one, \(\boldsymbol\alpha(\omega)\) grows smoothly from \(\boldsymbol\alpha(0)\). Above it the response changes sign, and a diagonal element can turn negative. The water cation has an excitation near 2 eV, so at 532 nm (2.33 eV) its \(\alpha_{yy}\) comes out negative: that is the resonance, not a bug. Its fixtures use 1064 nm instead. Resonance Raman needs damped response (a complex \(\omega\)) and is out of scope.
+
+### Many Right-Hand Sides at Once: the Block Response Solve
+
+A polarizability is three linear solves with the same operator, one per field direction. Each GMRES iteration applies the operator once, and an application is a Fock build (plus, for KS, a pass over the grid). Raman needs \(\boldsymbol\alpha\) at every displaced geometry of the frequency loop, so it pays those solves dozens of times. Solved one direction at a time, Raman on water 6-31G\* cost 3.7× a plain frequency run for RHF and 15× for RKS B3LYP.
+
+The three solves differ only in their right-hand sides, and the expensive part of an application, reading the two-electron integrals, does not depend on the density at all. Three ideas share that work.
+
+**1. One integral pass for many densities.** The fused Fock loop computes each canonical integral \((ij|kl)\) and spreads it over its 8-fold orbit into \(\mathbf J\) and \(\mathbf K\). Nothing stops it from spreading the same value into several outputs. A batch is a list of channels `FockChannel {Pj, cj, Pk, ck}` (`src/integrals/fock_accumulate.h`), each producing
+
+\[
+\mathbf G_c = c_j\,\mathbf J[\mathbf P_j] + c_k\,\mathbf K[\mathbf P_k],
+\]
+
+so the integral is computed once and read by every channel. It is one more terminal-accumulate *mode* of the existing loop, not a copy of it, so every engine, screening rule, symmetry mode and the MPI reduce come for free. The older modes turn out to be fixed channel sets: RHF is \(\{\mathbf P, 1, \mathbf P, -\tfrac12\}\), each UHF spin \(\{\mathbf P_t, 1, \mathbf P_\sigma, -1\}\). A one-channel batch even performs the same floating-point operations as the old RHF and UHF builds. That is why `OrbitalHessian`'s single-vector action, used by the MP2 Z-vector and SOSCF, can simply be the one-column case of the batched one.
+
+**2. One operator application per GMRES iteration, not two.** The original solver applied the operator to each new Krylov direction and then again to the updated iterate, to check the true residual. But \(\mathbf A\) is linear, and the iterate is \(\mathbf x = \mathbf x_0 + \mathbf Z\mathbf y\) with \(\mathbf Z\) the directions just applied, so
+
+\[
+\mathbf A\mathbf x = \mathbf A\mathbf x_0 + (\mathbf A\mathbf Z)\,\mathbf y
+\]
+
+comes from products already in hand. `DFT::Response::gmres_batch` (`src/dft/response_gmres.h`) computes the residual that way and spends a fresh application only to *confirm* a column whose residual passes. If the confirmed residual disagrees (rounding drift), the column restarts from it. Every response solve had been paying about twice the applications it needed, and nobody noticed, because solvers are usually judged by iteration counts. Count operator applications instead.
+
+The same routine runs the \(k\) solves in lockstep: each iteration collects one new direction from every unconverged column and applies the operator to all of them in one batched call.
+
+**3. Measure before optimizing the KS operator.** For KS the obvious lever is the integral pass again. Timing the parts of one RKS B3LYP polarizability said otherwise: the \(f_{xc}\) kernel on the grid took 2.08 s, \(\mathbf J\) and \(\mathbf K\) together 0.04 s. The kernel's loop over 128-point blocks ran on one thread and re-read the AO values for every vector. `UKSXCKernel::apply_batch` (`src/dft/analytic_hessian.cpp`) now handles every trial density in one grid pass and runs threaded. Its blocks go into fixed bins that are summed in bin order, so the result does not depend on the thread count. One small trick is worth knowing: the kernel matrix is \(\mathbf Z + \mathbf Z^{T}\) with \(\mathbf Z = \boldsymbol\phi^{T}(\tfrac12\boldsymbol\phi\circ\mathbf c + \mathbf p)\). The LDA term \(\boldsymbol\phi^{T}(\boldsymbol\phi\circ\mathbf c)\) is symmetric, so half of it plus its transpose restores it, and the GGA pair \(\boldsymbol\phi^{T}\mathbf p + \mathbf p^{T}\boldsymbol\phi\) is already a transpose pair. That makes one matrix product per block cover every trial density.
+
+| Water 6-31G\*, 18 displacements | Raman, one direction at a time | Raman, block solve |
+|---|---|---|
+| RHF | 1.16 s (3.7× a frequency run) | 0.56 s (1.7×) |
+| RKS B3LYP, unpruned 150 × 590 grid | 89.1 s (15×) | 18.8 s (2.8×) |
+
+The shared integral pass is also exactly what an analytic Hessian needs: its \(3N\) coupled-perturbed solves are the same situation with more right-hand sides (Section 21, "Toward an Analytic Hessian").
 
 ### RMP2 Natural Orbitals
 
@@ -11372,6 +11445,10 @@ driver.cpp
 | Polarizability (CPKS), KS orbital Hessian | `src/dft/driver.cpp` | `compute_ks_polarizability`, `build_spin_conserving_ks_hessian` |
 | (A − B) for dynamic response | `src/post_hf/orbital_hessian.cpp`, `src/dft/ks_orbital_hessian.cpp`, `src/scf/scf.cpp` | `OrbitalHessian::minus`, `build_uks_orbital_hessian_minus_op`, `SCF::exchange_matrix` |
 | IR intensities, Raman activities and cross-sections | `src/freq/hessian.cpp` | `compute_hessian` (property columns), `vibrational_properties`, `vibrational_intensities`, `log_vibrational_spectrum` |
+| Batched Fock build (several densities, one integral pass) | `src/integrals/fock_accumulate.h`, `src/integrals/fused_fock.h`, `src/integrals/base.h`, `src/scf/scf.cpp` | `FockChannel`, `channel_accumulate`, `_compute_2e_fock_batch`, `SCF::fock_batch` |
+| Block response solve | `src/dft/response_gmres.h`, `src/post_hf/orbital_hessian.cpp`, `src/populations/polarizability.cpp` | `gmres_batch`, `OrbitalHessian::apply`, `static_response_solver` |
+| Batched KS response operator and f_xc kernel | `src/dft/ks_orbital_hessian.cpp`, `src/dft/analytic_hessian.cpp` | `build_uks_orbital_hessian_batch_op`, `UKSXCKernel::apply_batch` |
+| Analytic Hessian explicit terms and derivative Fock matrices | `src/integrals/os.cpp`, `src/integrals/hgp_deriv2_block_eri.h` | `_compute_1e_first_derivatives`, `_compute_1e_hessian`, `_compute_eri_hessian`, `HgpDeriv2BlockKernel`, `_compute_derivative_fock` |
 | RMP2 natural orbitals | `src/post_hf/mp2.cpp` | `rmp2_make_natural_orbitals` |
 | AO symmetry representation | `src/symmetry/mo_symmetry.cpp` | `build_ao_transform`, `sop_to_matrix`, `angular_coeff` |
 | MO irrep labels | `src/symmetry/mo_symmetry.cpp` | `assign_mo_symmetry` |
@@ -11436,6 +11513,7 @@ driver.cpp
 | IR intensities and Raman activities | Complete for HF and KS frequency runs (IR always; Raman with `raman .true.`), RHF/UHF/RKS/UKS, Cartesian and spherical, with symmetry and MPI; equal to the same analysis from PySCF quantities to ≤ 5e-5 km/mol and ≤ 1.4e-5 Å⁴/amu (Section 21, `docs/IR_RAMAN_SPECTRA.md`). No IR for correlated gradients |
 | Dynamic polarizability α(ω) and Raman at a laser wavelength | Complete: `laser_wavelength` with `polarizability` or `raman`, the (A + B)/(A − B) response pair (HF, pure, hybrid, range-separated, RI-JK; RHF/UHF/RKS/UKS, Cartesian and spherical), Stokes cross-sections; equal to `pyscf-properties` `polarizability_with_freq` to 1e-8 (Sections 21, 25) |
 | Harmonic vibrational analysis | Complete |
+| Analytic RHF Hessian | In progress (`docs/ANALYTIC_HESSIAN_SCOPE.md`): the explicit 1e and ERI terms (on a block kernel) and the derivative Fock matrices are built and gated against finite differences; the CPHF and assembly are not, and no workflow uses it yet. Frequencies stay semi-numerical (Section 21) |
 | Checkpoint save/restart | Complete |
 | CC amplitude checkpoint (`.ccamp` sidecar) | Complete for generated RCC (`cc3`-`cc6`), generated UCC, and hand-written RCCSD (projected to the spatial layout); a later run warm-starts from it, including across ranks |
 | Cross-basis density projection | Complete |

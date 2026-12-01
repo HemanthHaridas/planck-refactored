@@ -5,6 +5,7 @@
 #include "quartet_layout.h"
 #include "fock_accumulate.h"
 #include "fused_fock.h"
+#include "auto_deriv_block_eri.h"
 #include "hgp_deriv2_block_eri.h"
 
 #ifdef USE_OPENMP
@@ -2426,6 +2427,137 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
     for (const auto &b : bins)
         H += b;
     return H;
+}
+
+// ─── Derivative Fock matrices (docs/ANALYTIC_HESSIAN_SCOPE.md step 7) ────────
+
+std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+    const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri)
+{
+    using HartreeFock::Integrals::BlockEriRequest;
+    using HartreeFock::Integrals::FockChannel;
+    const std::size_t nb = static_cast<std::size_t>(P.rows());
+    const std::size_t ncoord = 3 * natoms;
+    // G^x = J^x[P] − ½ c K^x[P], one channel in raw orbit units.
+    const FockChannel channel{&P, 1.0, &P, -0.5 * exchange_scale};
+
+    Eigen::MatrixXd Qs = Eigen::MatrixXd::Zero(nb, nb);
+    std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
+    for (const auto &sp : shell_pairs)
+    {
+        const std::size_t i = sp.A._index, j = sp.B._index;
+        pair_of[i * nb + j] = &sp;
+        Qs(i, j) = Qs(j, i) = std::sqrt(std::abs(_contracted_eri_elem(
+            sp, sp, sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2], sp.B._cartesian[0],
+            sp.B._cartesian[1], sp.B._cartesian[2], sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2],
+            sp.B._cartesian[0], sp.B._cartesian[1], sp.B._cartesian[2])));
+    }
+    std::vector<const HartreeFock::ContractedView *> views;
+    const auto groups = HartreeFock::Integrals::fused_shell_groups(shell_pairs, nb, views);
+    const std::size_t ng = groups.size();
+    std::vector<int> group_L(ng);
+    std::vector<double> norm_ratio(nb, 1.0);
+    for (std::size_t g = 0; g < ng; ++g)
+    {
+        const auto &first = *views[groups[g].first_ao];
+        group_L[g] = first._cartesian[0] + first._cartesian[1] + first._cartesian[2];
+        for (std::size_t c = 0; c < groups[g].n_components; ++c)
+            norm_ratio[groups[g].first_ao + c] = views[groups[g].first_ao + c]->_component_norm / first._component_norm;
+    }
+    struct GroupPair
+    {
+        std::size_t a, b;
+        double qmax;
+    };
+    std::vector<GroupPair> gpairs;
+    for (std::size_t a = 0; a < ng; ++a)
+        for (std::size_t b = a; b < ng; ++b)
+            gpairs.push_back({a, b,
+                              Qs.block(groups[a].first_ao, groups[b].first_ao, groups[a].n_components,
+                                       groups[b].n_components)
+                                  .maxCoeff()});
+    const std::size_t ngp = gpairs.size();
+
+    // Fixed bins summed in bin order, each holding all 3N outputs.
+    // ponytail: 64 bins, fewer once 64 x 3N x nb^2 doubles pass 256 MB (down
+    // to 1, i.e. serial); an owner-computes split by atom would remove the
+    // copies if large molecules need the threads.
+    const std::size_t per_bin = sizeof(double) * ncoord * nb * nb;
+    const std::size_t n_bins = std::clamp<std::size_t>((std::size_t{256} << 20) / std::max<std::size_t>(per_bin, 1), 1, 64);
+    std::vector<std::vector<Eigen::MatrixXd>> bins(
+        n_bins, std::vector<Eigen::MatrixXd>(ncoord, Eigen::MatrixXd::Zero(nb, nb)));
+#pragma omp parallel
+    {
+        auto kernel = HartreeFock::Integrals::auto_deriv_kernel();
+        BlockEriRequest r;
+        r.norm_ratio = norm_ratio.data();
+        std::array<double, 12> dI{};
+#pragma omp for schedule(dynamic, 1)
+        for (std::size_t bin = 0; bin < n_bins; ++bin)
+        {
+            std::vector<Eigen::MatrixXd> &G = bins[bin];
+            for (std::size_t Pp = bin; Pp < ngp; Pp += n_bins)
+                for (std::size_t Qp = Pp; Qp < ngp; ++Qp)
+                {
+                    if (gpairs[Pp].qmax * gpairs[Qp].qmax < tol_eri)
+                        continue;
+                    const std::size_t s4[4] = {gpairs[Pp].a, gpairs[Pp].b, gpairs[Qp].a, gpairs[Qp].b};
+                    r.ab = pair_of[groups[s4[0]].first_ao * nb + groups[s4[1]].first_ao];
+                    r.cd = pair_of[groups[s4[2]].first_ao * nb + groups[s4[3]].first_ao];
+                    for (int s = 0; s < 4; ++s)
+                    {
+                        r.views[s] = &views[groups[s4[s]].first_ao];
+                        r.n[s] = groups[s4[s]].n_components;
+                        r.L[s] = group_L[s4[s]];
+                    }
+                    bool prepared = false, block_ok = false;
+                    for (std::size_t ca = 0; ca < r.n[0]; ++ca)
+                        for (std::size_t cb = 0; cb < r.n[1]; ++cb)
+                        {
+                            const std::size_t i = groups[s4[0]].first_ao + ca;
+                            const std::size_t j = groups[s4[1]].first_ao + cb;
+                            if (i > j)
+                                continue;
+                            for (std::size_t cc = 0; cc < r.n[2]; ++cc)
+                                for (std::size_t cd = 0; cd < r.n[3]; ++cd)
+                                {
+                                    const std::size_t k = groups[s4[2]].first_ao + cc;
+                                    const std::size_t l = groups[s4[3]].first_ao + cd;
+                                    if (k > l || (Pp == Qp && i * nb + j > k * nb + l))
+                                        continue;
+                                    if (Qs(i, j) * Qs(k, l) < tol_eri)
+                                        continue;
+                                    if (!prepared)
+                                    {
+                                        block_ok = kernel.prepare(r);
+                                        prepared = true;
+                                    }
+                                    if (block_ok)
+                                        kernel.deriv(ca, cb, cc, cd, dI);
+                                    else
+                                        dI = _compute_eri_deriv_elem(*pair_of[i * nb + j], *pair_of[k * nb + l]);
+                                    // A derivative integral keeps the ERI's 8-fold
+                                    // index symmetry, so each of the 12 values goes
+                                    // through the orbit accumulator into the
+                                    // output of the coordinate it belongs to.
+                                    const int atom[4] = {ao_atom[i], ao_atom[j], ao_atom[k], ao_atom[l]};
+                                    for (int X = 0; X < 4; ++X)
+                                        for (int d = 0; d < 3; ++d)
+                                            if (dI[3 * X + d] != 0.0)
+                                                HartreeFock::Integrals::channel_accumulate(
+                                                    &G[static_cast<std::size_t>(3 * atom[X] + d)], &channel, 1, i, j,
+                                                    k, l, dI[3 * X + d]);
+                                }
+                        }
+                }
+        }
+    }
+    std::vector<Eigen::MatrixXd> G(ncoord, Eigen::MatrixXd::Zero(nb, nb));
+    for (const auto &b : bins)
+        for (std::size_t x = 0; x < ncoord; ++x)
+            G[x] += b[x];
+    return G;
 }
 
 // ─── Public: ERI derivatives for one contracted (μν|λσ) quartet ──────────────

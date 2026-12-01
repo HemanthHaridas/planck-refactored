@@ -289,6 +289,19 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
             const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri);
 
+        // ── Analytic Hessian, derivative Fock matrices (scope step 7) ──────────
+
+        // G^x[P]_μν = Σ_λσ P_λσ [(μν|λσ)^x − ½ c (μλ|νσ)^x] for every nuclear
+        // coordinate x = 3·atom + dir (3N matrices, Cartesian AOs, fixed P):
+        // the derivative of the RHF two-electron Fock build J − ½ K at fixed
+        // density with the basis moved (c = exchange_scale, 1 for RHF). One
+        // pass over derivative quartets on the gradient's derivative block
+        // chain (AutoDerivKernel); each quartet's 12 derivatives go through the
+        // 8-fold orbit accumulator into their coordinates' outputs.
+        std::vector<Eigen::MatrixXd> _compute_derivative_fock(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri);
+
         // Returns flat array of ERI derivatives for one (μν|λσ) contracted quartet.
         // Layout: [cen*3 + dir], cen∈{0=A,1=B,2=C,3=D}, dir∈{0,1,2}
         std::array<double, 12> _compute_eri_deriv_elem(
