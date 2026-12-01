@@ -273,6 +273,22 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs, const HartreeFock::Molecule &mol,
             const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, const Eigen::MatrixXd &W);
 
+        // ── Analytic Hessian, ERI terms (docs/ANALYTIC_HESSIAN_SCOPE.md step 6) ──
+
+        // Second derivatives of one contracted Coulomb quartet (AB|CD) with
+        // respect to the centres A, B, C: 9 × 9, row-major, index 3·centre + dir.
+        // The ERI depends on relative positions only, so ∂_D = −(∂_A + ∂_B + ∂_C).
+        std::array<double, 81> _compute_eri_deriv2_elem(
+            const HartreeFock::ShellPair &spAB, const HartreeFock::ShellPair &spCD);
+
+        // ¼ Σ_pqrs Γ(p,q,r,s) ∂²(pq|rs)/∂x∂y (3N × 3N) over ordered AO quartets,
+        // Γ = 2 P_pq P_rs − exchange_scale · P_pr P_qs: the gradient's 2e term
+        // (two_electron_gradient.h) differentiated once more at fixed P. RHF is
+        // exchange_scale = 1. Cartesian AOs, Coulomb kernel.
+        Eigen::MatrixXd _compute_eri_hessian(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri);
+
         // Returns flat array of ERI derivatives for one (μν|λσ) contracted quartet.
         // Layout: [cen*3 + dir], cen∈{0=A,1=B,2=C,3=D}, dir∈{0,1,2}
         std::array<double, 12> _compute_eri_deriv_elem(

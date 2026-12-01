@@ -22,12 +22,12 @@ displacements:
 That was the condition for part B: the shared pass delivers the speedup the
 Hessian's CPHF depends on.
 
-**Part B, the analytic RHF Hessian, has its 1e terms.** S^x, h^x and the
-explicit 1e Hessian Σ P h^{xy} − Σ W S^{xy} equal five-point finite
-differences on C1 H2O2 / 6-31G\* to ≤ 1.3e-11 relative (`planck-hessian-1e`).
+**Part B, the analytic RHF Hessian, has its explicit terms.** S^x, h^x,
+the explicit 1e Hessian Σ P h^{xy} − Σ W S^{xy} and the explicit ERI
+Hessian ¼ Σ Γ ∂²(pq|rs) equal five-point finite differences on C1 H2O2 /
+6-31G\* to ≤ 1.3e-11 relative (`planck-hessian-terms`).
 
-**Next: step 6**, ERI second derivatives contracted with P⊗P, the largest
-new kernel.
+**Next: step 7**, the derivative Fock matrices G^x[P].
 
 | Step | What | State |
 |---|---|---|
@@ -38,8 +38,8 @@ new kernel.
 | 4 | KS: batched J/K and f_xc actions | done (`4c67f790`): RKS Raman 8.2× → 2.8× |
 | **B. Analytic RHF Hessian** | | |
 | 5 | 1e derivative matrices and the 1e Hessian | done (`01714763`) |
-| 6 | ERI second derivatives contracted with P⊗P | next |
-| 7 | Derivative Fock matrices G^x[P] | not started |
+| 6 | ERI second derivatives contracted with P⊗P | done |
+| 7 | Derivative Fock matrices G^x[P] | next |
 | 8 | 3N CPHF on the block solve | not started |
 | 9 | Assembly, driver, and the measurement that decides the default | not started |
 | 10 | Symmetry-unique columns and MPI | not started |
@@ -221,7 +221,7 @@ PySCF's `partial_hess_elec`, `make_h1`, `solve_mo1` and `hess_elec`. PySCF
 | 1e first derivatives | S^x, h^x as 3N AO matrices (`_compute_1e_first_derivatives`, step 5) | — |
 | 1e second derivatives | the explicit 1e Hessian (`_compute_1e_hessian`, step 5) | the ECP term (step 11) |
 | ERI first derivatives | `_compute_eri_deriv_elem` (OS, HGP via `compute_eri_deriv_dispatch`), contracted with P⊗P in the gradient | scattered into 3N derivative Fock matrices G^x[P] |
-| ERI second derivatives | the AM-shift construction (`wceri_A/B/C` weighting a generic `_os_eri_primitive` at shifted angular momentum) | the doubly shifted, doubly weighted version |
+| ERI second derivatives | the explicit ERI Hessian (`_compute_eri_hessian`, step 6), OS only | a block kernel (it is correctness-first) |
 | CPHF | the block solve of part A (`OrbitalHessian::apply`, `gmres_batch`) | 3N right-hand sides from F^x and S^x |
 | Symmetry and MPI over coordinates | `cartesian_symmetry_operations`, the D_R column fill, `Mpi::Stripe` / `ScopedLocal` in `compute_hessian` | reuse for the response columns |
 | Oracle | the semi-numerical Hessian, bitwise-stable across ranks | — |
@@ -247,7 +247,7 @@ no ECP, no PCM, no RI until step 11.
    - `_compute_1e_hessian`: Σ P h^{xy} − Σ W S^{xy} (3N × 3N), threaded over
      fixed bins summed in order.
 
-   Gate (`planck-hessian-1e`, C1 H2O2 / Cartesian 6-31G\*, d shells so the
+   Gate (`planck-hessian-terms`, C1 H2O2 / Cartesian 6-31G\*, d shells so the
    shifts reach L = 4, five-point FD at h = 1e-3 Bohr; C1 so no component
    is zero by symmetry):
 
@@ -264,11 +264,41 @@ no ECP, no PCM, no RI until step 11.
    the Boys library (`require_boys_library`), as every integral test that
    reaches the nuclear-attraction kernel must. No ECP term yet (step 11);
    the nuclear repulsion Hessian joins at assembly (step 9).
-6. **ERI second derivatives contracted with P⊗P** (Coulomb and exchange
-   patterns), OS first, by the same AM-shift construction as the gradient.
-   Correctness first; the gradient's own history
-   (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`) is the template for the later
-   block kernel. Oracle: FD of the gradient's 2e term at fixed AO density.
+6. **ERI second derivatives contracted with P⊗P (done).** In
+   `src/integrals/os.cpp`:
+   - `_compute_eri_deriv2_elem`: the 9 × 9 second derivatives of one
+     Coulomb quartet with respect to centres A, B and C. Same-centre blocks
+     apply the AM shift twice to one centre, cross-centre blocks once to
+     each, each shift weighted by its own centre's exponent (α, β, γ). The
+     ERI depends on relative positions only, so ∂_D = −(∂_A + ∂_B + ∂_C),
+     and the 12 × 12 quartet block is (T ⊗ I) M (T ⊗ I)ᵀ with T mapping
+     D to −(A + B + C).
+   - `_compute_eri_hessian`: ¼ Σ Γ ∂²(pq|rs) over ordered quartets,
+     Γ = 2 P_pq P_rs − c_x P_pr P_qs (RHF is c_x = 1). Same quartet walk,
+     Γ permutation sum and ¼ as the gradient's 2e term
+     (`two_electron_gradient.h`), Schwarz-screened, threaded over fixed
+     bins.
+
+   Correctness first: up to four primitive ERIs per derivative entry, with
+   no reuse of repeated shifted tuples (a `ponytail:` note in the kernel).
+   The gradient's own history (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`) is
+   the template for the block kernel that replaces it.
+
+   Gate (same test, same fixture): five-point FD of the 2e gradient
+   ¼ Σ Γ ∂(pq|rs) at a fixed random symmetric P, built in the test from the
+   existing first-derivative kernel (`_compute_eri_deriv_elem`).
+
+   | Check | max \|FD − analytic\|, relative |
+   |---|---|
+   | ERI Hessian vs FD of the 2e gradient | 8.4e-12 |
+   | Symmetry | 2.5e-16 |
+   | Translational invariance | 4.6e-15 |
+
+   Mutation check: giving the cross-centre ket shift the bra centre's
+   exponent keeps the result symmetric and translationally invariant (both
+   still pass) but fails the FD check at relative error 13, so only the FD
+   comparison can catch it, and it does. The whole test takes 3 min 15 s,
+   almost all of it the serial FD oracle (48 two-electron gradients).
 7. **Derivative Fock matrices** G^x[P] in one pass over derivative quartets
    (3N·nb² memory). This is the step-1 idea on derivative integrals: 3N
    outputs read off each derivative quartet. Oracle: FD of

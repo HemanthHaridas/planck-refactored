@@ -3446,10 +3446,10 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME planck-ecp-gradient-fd COMMAND planck-ecp-gradient-fd)
 
-    # Analytic Hessian 1e terms vs finite differences
-    # (docs/ANALYTIC_HESSIAN_SCOPE.md step 5).
-    add_executable(planck-hessian-1e
-        ${CMAKE_SOURCE_DIR}/tests/hessian_1e_fd.cpp
+    # Analytic Hessian 1e and ERI terms vs finite differences
+    # (docs/ANALYTIC_HESSIAN_SCOPE.md steps 5-6).
+    add_executable(planck-hessian-terms
+        ${CMAKE_SOURCE_DIR}/tests/hessian_terms_fd.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
         ${SRC_DIR}/basis/basis.cpp
         ${SRC_DIR}/basis/gaussian.cpp
@@ -3459,14 +3459,14 @@ if(BUILD_TESTING)
         ${INT_SRC}
         ${LOOKUP_SRC}
     )
-    target_include_directories(planck-hessian-1e PRIVATE ${SRC_DIR} ${eigen_SOURCE_DIR})
-    set_target_properties(planck-hessian-1e PROPERTIES
+    target_include_directories(planck-hessian-terms PRIVATE ${SRC_DIR} ${eigen_SOURCE_DIR})
+    set_target_properties(planck-hessian-terms PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-hessian-1e OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-hessian-1e PRIVATE USE_OPENMP)
+        target_link_libraries(planck-hessian-terms OpenMP::OpenMP_CXX)
+        target_compile_definitions(planck-hessian-terms PRIVATE USE_OPENMP)
     endif()
-    add_test(NAME planck-hessian-1e COMMAND planck-hessian-1e)
+    add_test(NAME planck-hessian-terms COMMAND planck-hessian-terms)
 
     # PCM cavity-gradient terms vs finite differences
     # (docs/PCM_GEOMETRY.md step 4b).

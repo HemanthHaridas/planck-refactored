@@ -1,4 +1,4 @@
-// Analytic Hessian, 1e terms (docs/ANALYTIC_HESSIAN_SCOPE.md step 5).
+// Analytic Hessian explicit terms (docs/ANALYTIC_HESSIAN_SCOPE.md steps 5-6).
 //
 // On C1 H2O2 / 6-31G* (Cartesian; d shells, so the second-derivative shifts
 // reach L = 4; C1, so no component vanishes by symmetry):
@@ -11,8 +11,15 @@
 //     check 1 validates. It is also symmetric, and every row sums to zero over
 //     atoms in each direction (translational invariance).
 //
+//  3. The explicit ERI Hessian ¼ Σ Γ ∂²(pq|rs) (_compute_eri_hessian), RHF
+//     Γ = 2 P_pq P_rs − P_pr P_qs at a fixed random symmetric P, equals
+//     five-point finite differences of the 2e gradient ¼ Σ Γ ∂(pq|rs),
+//     built here from the existing first-derivative kernel
+//     (_compute_eri_deriv_elem) over the same quartet walk as the gradient.
+//     Symmetric and translationally invariant too.
+//
 // Every displaced geometry re-reads the basis, so the shells move with their
-// atom. HESSIAN_1E_FD_H overrides the step (default 1e-3 Bohr).
+// atom. HESSIAN_FD_H overrides the step (default 1e-3 Bohr).
 
 #include <cmath>
 #include <cstdlib>
@@ -72,6 +79,25 @@ namespace
         return f;
     }
 
+    void report(const std::string &what, double worst, double scale, double tol);
+
+    // A Hessian is symmetric, and every row sums to zero over atoms in each
+    // direction (moving the whole molecule changes nothing).
+    void structure(const std::string &what, const Eigen::MatrixXd &H, Eigen::Index natoms)
+    {
+        report(what + " symmetry", (H - H.transpose()).cwiseAbs().maxCoeff(), H.cwiseAbs().maxCoeff(), 1e-12);
+        double trans = 0.0;
+        for (Eigen::Index r = 0; r < H.rows(); ++r)
+            for (int q = 0; q < 3; ++q)
+            {
+                double s = 0.0;
+                for (Eigen::Index a = 0; a < natoms; ++a)
+                    s += H(r, 3 * a + q);
+                trans = std::max(trans, std::abs(s));
+            }
+        report(what + " translational invariance", trans, H.cwiseAbs().maxCoeff(), 1e-10);
+    }
+
     void report(const std::string &what, double worst, double scale, double tol)
     {
         const double rel = worst / scale;
@@ -94,7 +120,7 @@ int main()
         -0.297, 0.903, 0.142,
          1.738, -0.215, 0.884;
     R *= ANGSTROM_TO_BOHR;
-    const double h = std::getenv("HESSIAN_1E_FD_H") ? std::atof(std::getenv("HESSIAN_1E_FD_H")) : 1e-3;
+    const double h = std::getenv("HESSIAN_FD_H") ? std::atof(std::getenv("HESSIAN_FD_H")) : 1e-3;
     const double steps[4] = {-2 * h, -h, h, 2 * h};
     const auto five_point = [&](const auto &f, Eigen::Index a, int q)
     {
@@ -172,16 +198,50 @@ int main()
             sH = std::max(sH, col.cwiseAbs().maxCoeff());
         }
     report("1e Hessian vs FD of the 1e gradient", wH, sH, 1e-8);
-    report("1e Hessian symmetry", (H - H.transpose()).cwiseAbs().maxCoeff(), H.cwiseAbs().maxCoeff(), 1e-12);
-    double trans = 0.0;
-    for (Eigen::Index r = 0; r < H.rows(); ++r)
+    structure("1e Hessian", H, R.rows());
+
+    // 3. The explicit ERI Hessian at a fixed random P (RHF Γ).
+    constexpr double tol_eri = 1e-14;
+    const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+    { return 2.0 * P(i, j) * P(k, l) - P(i, k) * P(j, l); };
+    const auto pair_gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+    {
+        double g = gamma(i, j, k, l);
+        if (k != l) g += gamma(i, j, l, k);
+        if (i != j) g += gamma(j, i, k, l);
+        if (i != j && k != l) g += gamma(j, i, l, k);
+        return g;
+    };
+    const auto g2_at = [&](const Eigen::MatrixXd &Rd) -> Eigen::VectorXd
+    {
+        auto f = build(z, Rd);
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(ncoord));
+        const auto &sp = f->pairs;
+        for (std::size_t p = 0; p < sp.size(); ++p)
+            for (std::size_t r = p; r < sp.size(); ++r)
+            {
+                const std::size_t i = sp[p].A._index, j = sp[p].B._index, k = sp[r].A._index, l = sp[r].B._index;
+                double gm = pair_gamma(i, j, k, l);
+                if (r != p) gm += pair_gamma(k, l, i, j);
+                const auto dI = HartreeFock::ObaraSaika::_compute_eri_deriv_elem(sp[p], sp[r]);
+                const int atom[4] = {f->ao_atom[i], f->ao_atom[j], f->ao_atom[k], f->ao_atom[l]};
+                for (int c = 0; c < 4; ++c)
+                    for (int d = 0; d < 3; ++d)
+                        g(3 * atom[c] + d) += 0.25 * gm * dI[3 * c + d];
+            }
+        return g;
+    };
+    const Eigen::MatrixXd H2 =
+        HartreeFock::ObaraSaika::_compute_eri_hessian(f0->pairs, z.size(), f0->ao_atom, P, 1.0, tol_eri);
+    double w2 = 0, s2 = 0;
+    for (Eigen::Index a = 0; a < R.rows(); ++a)
         for (int q = 0; q < 3; ++q)
         {
-            double s = 0.0;
-            for (Eigen::Index a = 0; a < R.rows(); ++a)
-                s += H(r, 3 * a + q);
-            trans = std::max(trans, std::abs(s));
+            const Eigen::VectorXd col = five_point(g2_at, a, q);
+            w2 = std::max(w2, (col - H2.col(3 * a + q)).cwiseAbs().maxCoeff());
+            s2 = std::max(s2, col.cwiseAbs().maxCoeff());
         }
-    report("1e Hessian translational invariance", trans, H.cwiseAbs().maxCoeff(), 1e-10);
+    report("ERI Hessian vs FD of the 2e gradient", w2, s2, 1e-8);
+    structure("ERI Hessian", H2, R.rows());
     return g_ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

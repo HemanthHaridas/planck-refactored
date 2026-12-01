@@ -2202,6 +2202,155 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_1e_hessian(
     return H;
 }
 
+// ─── ERI second derivatives (docs/ANALYTIC_HESSIAN_SCOPE.md step 6) ──────────
+
+std::array<double, 81> HartreeFock::ObaraSaika::_compute_eri_deriv2_elem(
+    const HartreeFock::ShellPair &spAB, const HartreeFock::ShellPair &spCD)
+{
+    using L4 = std::array<std::array<int, 3>, 4>;
+    const L4 l = {{{spAB.A._cartesian[0], spAB.A._cartesian[1], spAB.A._cartesian[2]},
+                   {spAB.B._cartesian[0], spAB.B._cartesian[1], spAB.B._cartesian[2]},
+                   {spCD.A._cartesian[0], spCD.A._cartesian[1], spCD.A._cartesian[2]},
+                   {spCD.B._cartesian[0], spCD.B._cartesian[1], spCD.B._cartesian[2]}}};
+    const double ABx = spAB.R[0], ABy = spAB.R[1], ABz = spAB.R[2];
+    const double CDx = spCD.R[0], CDy = spCD.R[1], CDz = spCD.R[2];
+    std::array<double, 81> out{};
+    // ponytail: correctness first, up to 4 primitive ERIs per (i, j) entry
+    // and no reuse of repeated shifted tuples; a block kernel replaces it as
+    // the gradient's did (docs/GRADIENT_INTEGRAL_PERFORMANCE.md).
+    for (const auto &ppAB : spAB.primitive_pairs)
+        for (const auto &ppCD : spCD.primitive_pairs)
+        {
+            const double zeta[3] = {ppAB.alpha, ppAB.beta, ppCD.alpha};
+            const double w = ppAB.coeff_product * ppCD.coeff_product;
+            const auto eri = [&](const L4 &L)
+            {
+                return _os_eri_primitive(ppAB, ppCD, L[0][0], L[0][1], L[0][2], L[1][0], L[1][1], L[1][2],
+                                         L[2][0], L[2][1], L[2][2], L[3][0], L[3][1], L[3][2], ABx, ABy, ABz,
+                                         CDx, CDy, CDz, HartreeFock::ERIKernel::Coulomb, 0.0);
+            };
+            for (int i = 0; i < 9; ++i)
+                for (int j = i; j < 9; ++j)
+                {
+                    const int ci = i / 3, p = i % 3, cj = j / 3, q = j % 3;
+                    double v = 0.0;
+                    if (ci == cj)
+                    {
+                        Shifted t[4];
+                        const int n = shift2_terms(l[ci], p, q, zeta[ci], t);
+                        for (int k = 0; k < n; ++k)
+                        {
+                            L4 L = l;
+                            L[ci] = t[k].l;
+                            v += t[k].coef * eri(L);
+                        }
+                    }
+                    else
+                    {
+                        Shifted a[2], b[2];
+                        const int na = shift_terms(l[ci], p, zeta[ci], a);
+                        const int nb = shift_terms(l[cj], q, zeta[cj], b);
+                        for (int x = 0; x < na; ++x)
+                            for (int y = 0; y < nb; ++y)
+                            {
+                                L4 L = l;
+                                L[ci] = a[x].l;
+                                L[cj] = b[y].l;
+                                v += a[x].coef * b[y].coef * eri(L);
+                            }
+                    }
+                    out[9 * i + j] += w * v;
+                }
+        }
+    for (int i = 0; i < 9; ++i)
+        for (int j = 0; j < i; ++j)
+            out[9 * i + j] = out[9 * j + i];
+    return out;
+}
+
+Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+    const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri)
+{
+    const Eigen::Index ncoord = static_cast<Eigen::Index>(3 * natoms);
+    const std::size_t npairs = shell_pairs.size();
+    const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+    { return 2.0 * P(i, j) * P(k, l) - exchange_scale * P(i, k) * P(j, l); };
+    // Γ summed over the (ij), (kl) index swaps, as the gradient's
+    // pair_permuted_gamma (src/gradient/two_electron_gradient.h).
+    const auto pair_gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+    {
+        double g = gamma(i, j, k, l);
+        if (k != l)
+            g += gamma(i, j, l, k);
+        if (i != j)
+            g += gamma(j, i, k, l);
+        if (i != j && k != l)
+            g += gamma(j, i, l, k);
+        return g;
+    };
+    std::vector<double> q(npairs);
+    for (std::size_t p = 0; p < npairs; ++p)
+    {
+        const auto &sp = shell_pairs[p];
+        q[p] = std::sqrt(std::abs(_contracted_eri_elem(
+            sp, sp, sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2], sp.B._cartesian[0],
+            sp.B._cartesian[1], sp.B._cartesian[2], sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2],
+            sp.B._cartesian[0], sp.B._cartesian[1], sp.B._cartesian[2])));
+    }
+    // Centre X's derivative in terms of (A, B, C): D = −(A + B + C), by
+    // translational invariance of the ERI.
+    static constexpr double T[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {-1, -1, -1}};
+
+    constexpr std::size_t kBins = 64;
+    std::vector<Eigen::MatrixXd> bins(kBins, Eigen::MatrixXd::Zero(ncoord, ncoord));
+#pragma omp parallel for schedule(dynamic, 1)
+    for (std::size_t bin = 0; bin < kBins; ++bin)
+    {
+        Eigen::MatrixXd &H = bins[bin];
+        for (std::size_t p = bin; p < npairs; p += kBins)
+        {
+            const auto &spAB = shell_pairs[p];
+            const std::size_t i = spAB.A._index, j = spAB.B._index;
+            for (std::size_t r = p; r < npairs; ++r)
+            {
+                if (q[p] * q[r] < tol_eri)
+                    continue;
+                const auto &spCD = shell_pairs[r];
+                const std::size_t k = spCD.A._index, l = spCD.B._index;
+                double g = pair_gamma(i, j, k, l);
+                if (r != p)
+                    g += pair_gamma(k, l, i, j);
+                if (std::abs(g) < 1e-14)
+                    continue;
+                const auto M = _compute_eri_deriv2_elem(spAB, spCD);
+                const int atom[4] = {ao_atom[i], ao_atom[j], ao_atom[k], ao_atom[l]};
+                const double fac = 0.25 * g;
+                for (int X = 0; X < 4; ++X)
+                    for (int Y = 0; Y < 4; ++Y)
+                        for (int s = 0; s < 3; ++s)
+                            for (int t = 0; t < 3; ++t)
+                            {
+                                double v = 0.0;
+                                for (int a = 0; a < 3; ++a)
+                                {
+                                    if (T[X][a] == 0.0)
+                                        continue;
+                                    for (int b = 0; b < 3; ++b)
+                                        if (T[Y][b] != 0.0)
+                                            v += T[X][a] * T[Y][b] * M[9 * (3 * a + s) + 3 * b + t];
+                                }
+                                H(3 * atom[X] + s, 3 * atom[Y] + t) += fac * v;
+                            }
+            }
+        }
+    }
+    Eigen::MatrixXd H = Eigen::MatrixXd::Zero(ncoord, ncoord);
+    for (const auto &b : bins)
+        H += b;
+    return H;
+}
+
 // ─── Public: ERI derivatives for one contracted (μν|λσ) quartet ──────────────
 //
 // AM shift rule applied to each of the four centres.
