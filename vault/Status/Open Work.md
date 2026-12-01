@@ -77,10 +77,10 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    threaded KS f_xc kernel (step 4); HF Raman fell from 3.7× to 1.7× a
    frequency run, RKS B3LYP from 15× to 2.8×. Part A is done. Part B: step 5
    (1e derivative matrices and the explicit 1e Hessian) and step 6 (the
-   explicit ERI Hessian), both FD-gated, done; the ERI one is per component
-   and >100× the gradient's 2e pass, so step 6b (a ten-accumulator block
-   kernel) must land before the timing decision. Next: step 7, the
-   derivative Fock matrices G^x[P], on the existing derivative block chain.
+   explicit ERI Hessian), both FD-gated, and step 6b (its block kernel:
+   5.68 → 0.12 s on H2O2 / 6-31G*, below one gradient run) done. Next:
+   step 7, the derivative Fock matrices G^x[P], on the existing derivative
+   block chain.
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
    PT2, RI-DH (O9). `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /

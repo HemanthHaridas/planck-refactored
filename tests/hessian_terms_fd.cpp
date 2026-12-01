@@ -17,12 +17,23 @@
 //     built here from the existing first-derivative kernel
 //     (_compute_eri_deriv_elem) over the same quartet walk as the gradient.
 //     Symmetric and translationally invariant too.
+//  4. The block kernel (HgpDeriv2BlockKernel, step 6b) equals the
+//     per-component _compute_eri_deriv2_elem on every component of every
+//     shell-quartet block of water in 6-31G*, cc-pVDZ and cc-pVTZ (d and f
+//     shells; cc-pVTZ one block in 41). The error is relative to the sweep's
+//     largest second derivative, not per block: a block that vanishes by
+//     symmetry gives O(1) relative roundoff.
 //
 // Every displaced geometry re-reads the basis, so the shells move with their
 // atom. HESSIAN_FD_H overrides the step (default 1e-3 Bohr).
+//
+// HESSIAN_TERMS_QUICK=1 skips every comparison and only times the ERI
+// Hessian on the H2O2 fixture, printing a bitwise checksum of it: compare the
+// checksum across OMP_NUM_THREADS to check thread-count independence.
 
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -38,6 +49,8 @@
 #include "base/tables.h"
 #include "base/types.h"
 #include "basis/basis.h"
+#include "integrals/fused_fock.h"
+#include "integrals/hgp_deriv2_block_eri.h"
 #include "integrals/os.h"
 #include "integrals/shellpair.h"
 #include "require_boys_library.h"
@@ -45,6 +58,96 @@
 namespace
 {
     bool g_ok = true;
+    void report(const std::string &what, double worst, double scale, double tol);
+
+    // 4. Block kernel against the per-component kernel, one basis.
+    void check_block_kernel(const std::string &basis_name, std::size_t stride)
+    {
+        HartreeFock::Molecule mol;
+        mol.natoms = 3;
+        mol.atomic_numbers.resize(3);
+        mol.atomic_numbers << 8, 1, 1;
+        Eigen::MatrixXd R(3, 3);
+        R << 0.000, 0.000, 0.117, 0.000, 0.757, -0.469, 0.081, -0.757, -0.469;
+        mol.set_standard_from_bohr(R * ANGSTROM_TO_BOHR);
+        const auto gbs = std::filesystem::path(get_basis_path()) / basis_name;
+        auto basis = HartreeFock::BasisFunctions::read_gbs_basis(gbs.string(), mol, HartreeFock::BasisType::Cartesian);
+        if (!basis)
+        {
+            std::cerr << "[FAIL] " << basis_name << ": " << basis.error() << '\n';
+            g_ok = false;
+            return;
+        }
+        const auto pairs = build_shellpairs(*basis);
+        const std::size_t nb = basis->nbasis();
+        std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
+        for (const auto &sp : pairs)
+            pair_of[sp.A._index * nb + sp.B._index] = &sp;
+        std::vector<const HartreeFock::ContractedView *> views;
+        const auto groups = HartreeFock::Integrals::fused_shell_groups(pairs, nb, views);
+        std::vector<double> norm_ratio(nb, 1.0);
+        std::vector<int> L(groups.size());
+        for (std::size_t g = 0; g < groups.size(); ++g)
+        {
+            const auto &first = *views[groups[g].first_ao];
+            L[g] = first._cartesian[0] + first._cartesian[1] + first._cartesian[2];
+            for (std::size_t c = 0; c < groups[g].n_components; ++c)
+                norm_ratio[groups[g].first_ao + c] = views[groups[g].first_ao + c]->_component_norm / first._component_norm;
+        }
+        HartreeFock::Integrals::HgpDeriv2BlockKernel kernel;
+        HartreeFock::Integrals::BlockEriRequest r;
+        r.norm_ratio = norm_ratio.data();
+        std::array<double, 81> blk{};
+        double worst = 0.0, scale = 0.0;
+        std::size_t nblocks = 0, declined = 0, ncomp = 0, counter = 0;
+        const std::size_t ng = groups.size();
+        for (std::size_t a = 0; a < ng; ++a)
+            for (std::size_t b = a; b < ng; ++b)
+                for (std::size_t c = 0; c < ng; ++c)
+                    for (std::size_t d = c; d < ng; ++d)
+                    {
+                        if (counter++ % stride != 0)
+                            continue;
+                        const std::size_t s4[4] = {a, b, c, d};
+                        r.ab = pair_of[groups[a].first_ao * nb + groups[b].first_ao];
+                        r.cd = pair_of[groups[c].first_ao * nb + groups[d].first_ao];
+                        for (int s = 0; s < 4; ++s)
+                        {
+                            r.views[s] = &views[groups[s4[s]].first_ao];
+                            r.n[s] = groups[s4[s]].n_components;
+                            r.L[s] = L[s4[s]];
+                        }
+                        ++nblocks;
+                        if (!kernel.prepare(r))
+                        {
+                            ++declined;
+                            continue;
+                        }
+                        for (std::size_t ca = 0; ca < r.n[0]; ++ca)
+                            for (std::size_t cb = 0; cb < r.n[1]; ++cb)
+                                for (std::size_t cc = 0; cc < r.n[2]; ++cc)
+                                    for (std::size_t cd = 0; cd < r.n[3]; ++cd)
+                                    {
+                                        const std::size_t i = groups[a].first_ao + ca, j = groups[b].first_ao + cb;
+                                        const std::size_t k = groups[c].first_ao + cc, l = groups[d].first_ao + cd;
+                                        if (i > j || k > l)
+                                            continue;
+                                        kernel.deriv2(ca, cb, cc, cd, blk);
+                                        const auto ref = HartreeFock::ObaraSaika::_compute_eri_deriv2_elem(
+                                            *pair_of[i * nb + j], *pair_of[k * nb + l]);
+                                        for (int x = 0; x < 81; ++x)
+                                        {
+                                            worst = std::max(worst, std::abs(blk[x] - ref[x]));
+                                            scale = std::max(scale, std::abs(ref[x]));
+                                        }
+                                        ++ncomp;
+                                    }
+                    }
+        report(std::format("block vs per-component, water/{} ({} blocks, {} components, {} declined)", basis_name,
+                           nblocks, ncomp, declined),
+               worst, scale, 1e-12);
+        g_ok = g_ok && declined == 0;
+    }
 
     struct Fixture
     {
@@ -80,8 +183,6 @@ namespace
         return f;
     }
 
-    void report(const std::string &what, double worst, double scale, double tol);
-
     // A Hessian is symmetric, and every row sums to zero over atoms in each
     // direction (moving the whole molecule changes nothing).
     void structure(const std::string &what, const Eigen::MatrixXd &H, Eigen::Index natoms)
@@ -113,6 +214,13 @@ int main()
 {
     if (!require_boys_library())
         return EXIT_FAILURE;
+    const bool quick = std::getenv("HESSIAN_TERMS_QUICK") != nullptr;
+    if (!quick)
+    {
+        check_block_kernel("6-31g*", 1);
+        check_block_kernel("cc-pVDZ", 1);
+        check_block_kernel("cc-pVTZ", 41);
+    }
     // C1 H2O2 (Angstrom).
     const std::vector<int> z = {8, 8, 1, 1};
     Eigen::MatrixXd R(4, 3);
@@ -180,6 +288,19 @@ int main()
             P(i, j) = dist(rng), W(i, j) = dist(rng);
     P = 0.5 * (P + P.transpose()).eval();
     W = 0.5 * (W + W.transpose()).eval();
+    if (quick)
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        const Eigen::MatrixXd Hq =
+            HartreeFock::ObaraSaika::_compute_eri_hessian(f0->pairs, z.size(), f0->ao_atom, P, 1.0, 1e-14);
+        const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        std::uint64_t h = 1469598103934665603ULL; // FNV-1a over the bytes
+        const auto *bytes = reinterpret_cast<const unsigned char *>(Hq.data());
+        for (std::size_t b = 0; b < sizeof(double) * static_cast<std::size_t>(Hq.size()); ++b)
+            h = (h ^ bytes[b]) * 1099511628211ULL;
+        std::cout << std::format("[TIME] ERI Hessian {:.3f} s  checksum {:016x}\n", dt, h);
+        return EXIT_SUCCESS;
+    }
     const Eigen::MatrixXd H = HartreeFock::ObaraSaika::_compute_1e_hessian(f0->pairs, f0->mol, f0->ao_atom, P, W);
     const auto g_at = [&](const Eigen::MatrixXd &Rd) -> Eigen::VectorXd
     {

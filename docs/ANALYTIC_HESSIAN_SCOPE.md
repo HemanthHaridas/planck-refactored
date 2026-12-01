@@ -22,12 +22,11 @@ the operator once per iteration.
 **The Hessian's explicit terms exist and are exact.** The 1e derivative
 matrices S^x and h^x, the explicit 1e Hessian and the explicit ERI Hessian
 equal five-point finite differences on C1 H2O2 / 6-31G\* to ≤ 1.3e-11
-relative. They are not yet fast: the explicit ERI Hessian runs per
-component and costs over 100× the gradient's first-derivative pass, so a
-block kernel (step 6b) has to land before the timing decision. What remains
-besides it is the derivative Fock matrices, the 3N CPHF, and assembly,
-where the measurement against the semi-numerical Hessian decides the
-default.
+relative. The explicit ERI Hessian runs on a block kernel: 0.12 s on
+H2O2 / 6-31G\* (8 threads), below the whole production gradient run on the
+same molecule (0.17 s). What remains is the derivative Fock matrices, the
+3N CPHF, and assembly, where the measurement against the semi-numerical
+Hessian decides the default.
 
 | Step | Piece | State |
 |---|---|---|
@@ -38,8 +37,8 @@ default.
 | 4 | Batched KS J/K and f_xc actions | built |
 | **B. Analytic RHF Hessian** | | |
 | 5 | 1e derivative matrices and explicit 1e Hessian | built |
-| 6 | Explicit ERI Hessian | built (per component, correctness first) |
-| 6b | Block kernel for the ERI second derivatives | open; before step 9's measurement |
+| 6 | Explicit ERI Hessian | built |
+| 6b | Block kernel for the ERI second derivatives | built |
 | 7 | Derivative Fock matrices G^x[P] | next |
 | 8 | 3N CPHF on the block solve | open |
 | 9 | Assembly, driver, and the measurement that decides the default | open |
@@ -177,69 +176,79 @@ removes every redundant derivative:
 |---|---|---|
 | `_compute_1e_deriv2_AA` | d²S, d²T, both derivatives on the bra centre | S, T depend on A − B: AB = −AA, BB = AA |
 | `_compute_nuclear_deriv2` | one nucleus's attraction, blocks AA, AB, BB | ∂_C = −(∂_A + ∂_B): CC = AA + AB + ABᵀ + BB, AC = −(AA + AB), BC = −(ABᵀ + BB) |
-| `_compute_eri_deriv2_elem` | one Coulomb quartet, 9 × 9 over centres A, B, C | ∂_D = −(∂_A + ∂_B + ∂_C); the 12 × 12 block is (T ⊗ I) M (T ⊗ I)ᵀ |
+| `_compute_eri_deriv2_elem` | one Coulomb quartet, 9 × 9 over centres A, B, C (per component; the reference and the fallback) | ∂_D = −(∂_A + ∂_B + ∂_C); the 12 × 12 block is (T ⊗ I) M (T ⊗ I)ᵀ |
+| `HgpDeriv2BlockKernel` (`src/integrals/hgp_deriv2_block_eri.h`) | the same for every component of a shell quartet, from one primitive pass (step 6b) | as above |
 | `_compute_1e_first_derivatives` | S^x and h^x = T^x + V^x for every coordinate | from the existing first-derivative kernels |
 | `_compute_1e_hessian` | Σ P h^{xy} − Σ W S^{xy} (3N × 3N) | — |
 | `_compute_eri_hessian` | ¼ Σ Γ ∂²(pq|rs), Γ = 2 P_pq P_rs − c_x P_pr P_qs | — |
 
 The two Hessian contractions are threaded over fixed bins summed in order.
-`_compute_eri_hessian` uses the gradient's quartet walk, Γ permutation sum
-and ¼ factor (`src/gradient/two_electron_gradient.h`) and Schwarz
-screening. `_compute_eri_deriv2_elem` is written for correctness: up to four
-primitive ERIs per derivative entry and no reuse of repeated shifted tuples.
-Step 6b replaces it.
+`_compute_eri_hessian` uses the gradient's shell-group block traversal
+(`accumulate_block_eri_gradient` in `src/gradient/two_electron_gradient.h`):
+the same AO quartets, Γ permutation sum, ¼ factor and Schwarz screening, the
+block kernel prepared at the first surviving component of each block, and
+`_compute_eri_deriv2_elem` for any block the kernel declines.
 
 The nuclear repulsion Hessian joins at assembly (step 9); the ECP term at
 step 11.
 
-### 6b. A block kernel for the ERI second derivatives
+### 6b. The block kernel for the ERI second derivatives (built)
 
-**Why.** On C1 H2O2 / 6-31G\* the per-component explicit ERI Hessian takes
-5.68 s on 8 threads. The whole production RHF gradient run takes 0.17 s, no
-more than the energy run (0.13–0.20 s), so the gradient's first-derivative
-pass, on its block kernels, is well under 0.05 s. The second-derivative pass
-is over 100× it. Per primitive quartet and component, the current kernel
-evaluates up to 4 full primitive ERIs (each its own Boys call and VRR) for
-each of the 45 unique (centre, direction) pairs.
+`HgpDeriv2BlockKernel` (`src/integrals/hgp_deriv2_block_eri.h`) is the
+gradient's `HgpDerivBlockKernel` one order up. A second derivative of a
+Cartesian Gaussian is, on one centre,
 
-**Design: the G3 block kernel, one order up.** `HgpDerivBlockKernel`
-(`src/integrals/hgp_deriv_block_eri.h`) runs one VRR per primitive quartet
-to (L_AB+1 | L_CD+1), contracts it four ways (weights 1, 2α, 2β, 2γ), and
-HRRs each raised or lowered shell quartet. Every second-derivative term is a
-monomial of degree ≤ 2 in the exponents of the shifted centres, times an
-integer AM factor applied after contraction:
+    D_p D_q φ_e = 4ζ² φ_{e+p+q} − 2ζ(e_p + δ_pq) φ_{e+q−p}
+                  − 2ζ e_q φ_{e+p−q} + e_q (e_p − δ_pq) φ_{e−p−q},
 
-- one VRR per primitive quartet to (L_AB+2 | L_CD+2);
-- contracted ten ways, with weights 1, α, β, γ, α², β², γ², αβ, αγ, βγ
-  (the 2s folded in);
-- one HRR (`hgp_block::hrr`) per shifted shell quartet: A or B raised or
-  lowered twice, or once each, on the bra, and the same with C on the ket;
-- the 9 × 9 (A, B, C) block per component from those, the D blocks by
-  ∂_D = −(∂_A + ∂_B + ∂_C) as now.
+and on two centres s ≠ t
 
-It enters `_compute_eri_hessian` the way the derivative chain enters the
-gradient: per shell-group block, with blocks it declines (beyond
-`hgp_block::kMaxL` after the +2 raise) on the per-component kernel. Apply
-the unraised component norm, as the first-derivative kernels do
-(`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`, invariant 8).
+    D^s_p D^t_q = 4ζ_s ζ_t (s+p, t+q) − 2ζ_s e_{t,q} (s+p, t−q)
+                  − 2ζ_t e_{s,p} (s−p, t+q) + e_{s,p} e_{t,q} (s−p, t−q).
 
-**Gates.**
+Every term is a monomial of degree ≤ 2 in the exponents times an integer
+factor of the component. So the kernel runs:
 
-- Every component of every block against the per-component
-  `_compute_eri_deriv2_elem`, on water 6-31G\*, cc-pVDZ and cc-pVTZ (d and f
-  shells), relative to the sweep's largest derivative, not per block (a
-  symmetry-zero block gives O(1) relative roundoff).
-- `planck-hessian-terms` unchanged with the block path.
-- Identical at 1, 2, 4 and 8 threads.
+- one VRR per primitive quartet to (L_AB+2 | L_CD+2), in lanes as the
+  first-derivative kernel does;
+- ten contractions of it, weights 1, 2α, 2β, 2γ, 4α², 4β², 4γ², 4αβ, 4αγ, 4βγ
+  (α, β, γ the A, B, C exponents);
+- 21 HRRs (`hgp_block::hrr`): per centre the quartet raised by 2 (weight ζ²),
+  unshifted (ζ) and lowered by 2 (1); per centre pair the four (±1, ±1)
+  quartets (ζ_sζ_t, ζ_s, ζ_t, 1). Lowered quartets below L = 0 are skipped,
+  since their coefficients vanish.
 
-**Measurement and target.** The ERI Hessian on H2O2 / 6-31G\* and on
-4 H2O / 6-31G\* against the gradient's 2e pass on the same molecule. With a
-+2 raise and ten accumulators instead of +1 and four, expect a small
-multiple of the first-derivative pass, roughly 3–5×. A Rys variant (the G3
-crossover) only if the measurement shows HGP losing on high-L blocks.
+`deriv2()` reads each component's 9 × 9 (A, B, C) block from those, with the
+unraised component norm (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`, invariant
+8). It declines only blocks with L_A + L_B > 10 (`hgp_block::kMaxL` after
+the +2 raise), which then run per component.
 
-**When.** Before step 9's timing decision, which is meaningless with the
-per-component kernel. Steps 7 and 8 do not depend on it.
+**Gates** (`planck-hessian-terms`):
+
+| Check | Result |
+|---|---|
+| block vs per-component, every component, water 6-31G\* (3025 blocks) | 2.8e-15 relative to the sweep's largest derivative, none declined |
+| same, water cc-pVDZ (6084 blocks) | 5.7e-15 |
+| same, water cc-pVTZ, f shells (1562 blocks, one in 41) | 2.9e-15 |
+| explicit ERI Hessian through the block path vs FD of the 2e gradient | 8.4e-12 (unchanged) |
+| bitwise checksum at 1, 2, 4, 8 threads | identical |
+
+**Cost**, explicit ERI Hessian on H2O2 / 6-31G\*:
+
+| Threads | Per component | Block kernel |
+|---|---|---|
+| 1 | — | 0.753 s |
+| 8 | 5.68 s | 0.115 s |
+
+That is about 50× at 8 threads and 6.5× parallel speedup from 1 to 8. The
+whole production RHF gradient run on the same molecule takes 0.17 s, so the
+explicit ERI Hessian now costs less than one gradient. A ratio against the
+gradient's 2e pass alone needs a larger molecule; step 9's driver gives it.
+A Rys variant (the G3 crossover) only if step 9 shows HGP losing on high-L
+blocks.
+
+`HESSIAN_TERMS_QUICK=1` runs only the ERI Hessian with its time and a bitwise
+checksum, for timing work and the thread check.
 
 ### Remaining steps
 
@@ -264,7 +273,7 @@ oracle before anything is assembled.
    - Gates: PySCF `hessian.RHF` on water and C1 H2O2, every element to
      ~1e-7 Ha/Bohr²; Planck's semi-numerical Hessian on every RHF frequency
      case to ~1e-5 (its step-size error).
-   - Measurement (after step 6b): analytic against semi-numerical on C1
+   - Measurement: analytic against semi-numerical on C1
      cyclohexane/6-31G (the `FREQUENCY_COST.md` fixture) and on a
      30–40-atom molecule.
    - The default stays semi-numerical unless analytic wins single-node and
@@ -291,14 +300,19 @@ oracle before anything is assembled.
 | | explicit 1e Hessian vs FD of the 1e gradient at fixed P, W | 2.3e-12 |
 | | explicit ERI Hessian vs FD of the 2e gradient at fixed P (built from `_compute_eri_deriv_elem`) | 8.4e-12 |
 | | both Hessians symmetric and translationally invariant | ≤ 5e-15 |
+| | ERI block kernel vs per-component, every component, water 6-31G\*, cc-pVDZ, cc-pVTZ (sampled) | ≤ 5.7e-15, none declined |
+| | ERI Hessian bitwise at 1, 2, 4, 8 threads (`HESSIAN_TERMS_QUICK=1`) | identical |
 | Regression cases on the batched operators | 74 spectroscopy, polarizability, MP2-gradient, MP2 geometry/frequency and SOSCF cases; 65 KS polarizability, Raman, TDDFT, KS stability and KS SOSCF cases | all pass |
 
-Each finite-difference gate was checked against a deliberate error: dropping
+The block-kernel sweep, the FD comparisons and the thread checksum are all in
+`planck-hessian-terms`. Each finite-difference gate was checked against a
+deliberate error: dropping
 the cross terms from the nuclear CC block fails the 1e check at relative
 error 31; giving the ERI cross-centre shift the wrong exponent keeps
 symmetry and invariance but fails the ERI check at relative error 13.
-`planck-hessian-terms` takes about 3.5 minutes, almost all in the serial FD
-oracle, and prints the ERI Hessian's own time. It links the Boys library (`require_boys_library`), as every
+`planck-hessian-terms` takes about 4 minutes, almost all in the serial
+per-component references (the block sweep and the FD oracle), and prints
+the ERI Hessian's own time. It links the Boys library (`require_boys_library`), as every
 integral test that reaches a Boys-function kernel must.
 
 Two things the regression cases do not establish. Bitwise equality of the

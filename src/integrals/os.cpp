@@ -5,6 +5,7 @@
 #include "quartet_layout.h"
 #include "fock_accumulate.h"
 #include "fused_fock.h"
+#include "hgp_deriv2_block_eri.h"
 
 #ifdef USE_OPENMP
 #include <omp.h>
@@ -2272,8 +2273,9 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
     const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
     const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri)
 {
+    using HartreeFock::Integrals::BlockEriRequest;
     const Eigen::Index ncoord = static_cast<Eigen::Index>(3 * natoms);
-    const std::size_t npairs = shell_pairs.size();
+    const std::size_t nb = static_cast<std::size_t>(P.rows());
     const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
     { return 2.0 * P(i, j) * P(k, l) - exchange_scale * P(i, k) * P(j, l); };
     // Γ summed over the (ij), (kl) index swaps, as the gradient's
@@ -2289,60 +2291,135 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
             g += gamma(j, i, l, k);
         return g;
     };
-    std::vector<double> q(npairs);
-    for (std::size_t p = 0; p < npairs; ++p)
+
+    // AO Schwarz table, shell groups, first-component pairs and component
+    // norm ratios: the gradient's block traversal
+    // (accumulate_block_eri_gradient), which visits exactly the AO quartets
+    // of the per-pair loop (unordered pairs i <= j, k <= l, each unordered
+    // pair of pairs once).
+    Eigen::MatrixXd Qs = Eigen::MatrixXd::Zero(nb, nb);
+    std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
+    for (const auto &sp : shell_pairs)
     {
-        const auto &sp = shell_pairs[p];
-        q[p] = std::sqrt(std::abs(_contracted_eri_elem(
+        const std::size_t i = sp.A._index, j = sp.B._index;
+        pair_of[i * nb + j] = &sp;
+        const double v = std::sqrt(std::abs(_contracted_eri_elem(
             sp, sp, sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2], sp.B._cartesian[0],
             sp.B._cartesian[1], sp.B._cartesian[2], sp.A._cartesian[0], sp.A._cartesian[1], sp.A._cartesian[2],
             sp.B._cartesian[0], sp.B._cartesian[1], sp.B._cartesian[2])));
+        Qs(i, j) = Qs(j, i) = v;
     }
+    std::vector<const HartreeFock::ContractedView *> views;
+    const auto groups = HartreeFock::Integrals::fused_shell_groups(shell_pairs, nb, views);
+    const std::size_t ng = groups.size();
+    std::vector<int> group_L(ng);
+    std::vector<double> norm_ratio(nb, 1.0);
+    for (std::size_t g = 0; g < ng; ++g)
+    {
+        const auto &first = *views[groups[g].first_ao];
+        group_L[g] = first._cartesian[0] + first._cartesian[1] + first._cartesian[2];
+        for (std::size_t c = 0; c < groups[g].n_components; ++c)
+            norm_ratio[groups[g].first_ao + c] = views[groups[g].first_ao + c]->_component_norm / first._component_norm;
+    }
+    struct GroupPair
+    {
+        std::size_t a, b;
+        double qmax;
+    };
+    std::vector<GroupPair> gpairs;
+    for (std::size_t a = 0; a < ng; ++a)
+        for (std::size_t b = a; b < ng; ++b)
+            gpairs.push_back({a, b,
+                              Qs.block(groups[a].first_ao, groups[b].first_ao, groups[a].n_components,
+                                       groups[b].n_components)
+                                  .maxCoeff()});
+    const std::size_t ngp = gpairs.size();
+
     // Centre X's derivative in terms of (A, B, C): D = −(A + B + C), by
     // translational invariance of the ERI.
     static constexpr double T[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {-1, -1, -1}};
+    const auto scatter = [&](Eigen::MatrixXd &H, const std::array<double, 81> &M, const int (&atom)[4], double fac)
+    {
+        for (int X = 0; X < 4; ++X)
+            for (int Y = 0; Y < 4; ++Y)
+                for (int s = 0; s < 3; ++s)
+                    for (int t = 0; t < 3; ++t)
+                    {
+                        double v = 0.0;
+                        for (int a = 0; a < 3; ++a)
+                        {
+                            if (T[X][a] == 0.0)
+                                continue;
+                            for (int b = 0; b < 3; ++b)
+                                if (T[Y][b] != 0.0)
+                                    v += T[X][a] * T[Y][b] * M[9 * (3 * a + s) + 3 * b + t];
+                        }
+                        H(3 * atom[X] + s, 3 * atom[Y] + t) += fac * v;
+                    }
+    };
 
     constexpr std::size_t kBins = 64;
     std::vector<Eigen::MatrixXd> bins(kBins, Eigen::MatrixXd::Zero(ncoord, ncoord));
-#pragma omp parallel for schedule(dynamic, 1)
-    for (std::size_t bin = 0; bin < kBins; ++bin)
+#pragma omp parallel
     {
-        Eigen::MatrixXd &H = bins[bin];
-        for (std::size_t p = bin; p < npairs; p += kBins)
+        HartreeFock::Integrals::HgpDeriv2BlockKernel kernel;
+        BlockEriRequest r;
+        r.norm_ratio = norm_ratio.data();
+        std::array<double, 81> M{};
+#pragma omp for schedule(dynamic, 1)
+        for (std::size_t bin = 0; bin < kBins; ++bin)
         {
-            const auto &spAB = shell_pairs[p];
-            const std::size_t i = spAB.A._index, j = spAB.B._index;
-            for (std::size_t r = p; r < npairs; ++r)
-            {
-                if (q[p] * q[r] < tol_eri)
-                    continue;
-                const auto &spCD = shell_pairs[r];
-                const std::size_t k = spCD.A._index, l = spCD.B._index;
-                double g = pair_gamma(i, j, k, l);
-                if (r != p)
-                    g += pair_gamma(k, l, i, j);
-                if (std::abs(g) < 1e-14)
-                    continue;
-                const auto M = _compute_eri_deriv2_elem(spAB, spCD);
-                const int atom[4] = {ao_atom[i], ao_atom[j], ao_atom[k], ao_atom[l]};
-                const double fac = 0.25 * g;
-                for (int X = 0; X < 4; ++X)
-                    for (int Y = 0; Y < 4; ++Y)
-                        for (int s = 0; s < 3; ++s)
-                            for (int t = 0; t < 3; ++t)
-                            {
-                                double v = 0.0;
-                                for (int a = 0; a < 3; ++a)
+            Eigen::MatrixXd &H = bins[bin];
+            for (std::size_t Pp = bin; Pp < ngp; Pp += kBins)
+                for (std::size_t Qp = Pp; Qp < ngp; ++Qp)
+                {
+                    if (gpairs[Pp].qmax * gpairs[Qp].qmax < tol_eri)
+                        continue;
+                    const std::size_t s4[4] = {gpairs[Pp].a, gpairs[Pp].b, gpairs[Qp].a, gpairs[Qp].b};
+                    r.ab = pair_of[groups[s4[0]].first_ao * nb + groups[s4[1]].first_ao];
+                    r.cd = pair_of[groups[s4[2]].first_ao * nb + groups[s4[3]].first_ao];
+                    for (int s = 0; s < 4; ++s)
+                    {
+                        r.views[s] = &views[groups[s4[s]].first_ao];
+                        r.n[s] = groups[s4[s]].n_components;
+                        r.L[s] = group_L[s4[s]];
+                    }
+                    bool prepared = false, block_ok = false;
+                    for (std::size_t ca = 0; ca < r.n[0]; ++ca)
+                        for (std::size_t cb = 0; cb < r.n[1]; ++cb)
+                        {
+                            const std::size_t i = groups[s4[0]].first_ao + ca;
+                            const std::size_t j = groups[s4[1]].first_ao + cb;
+                            if (i > j)
+                                continue;
+                            for (std::size_t cc = 0; cc < r.n[2]; ++cc)
+                                for (std::size_t cd = 0; cd < r.n[3]; ++cd)
                                 {
-                                    if (T[X][a] == 0.0)
+                                    const std::size_t k = groups[s4[2]].first_ao + cc;
+                                    const std::size_t l = groups[s4[3]].first_ao + cd;
+                                    if (k > l || (Pp == Qp && i * nb + j > k * nb + l))
                                         continue;
-                                    for (int b = 0; b < 3; ++b)
-                                        if (T[Y][b] != 0.0)
-                                            v += T[X][a] * T[Y][b] * M[9 * (3 * a + s) + 3 * b + t];
+                                    if (Qs(i, j) * Qs(k, l) < tol_eri)
+                                        continue;
+                                    double g = pair_gamma(i, j, k, l);
+                                    if (i != k || j != l)
+                                        g += pair_gamma(k, l, i, j);
+                                    if (std::abs(g) < 1e-14)
+                                        continue;
+                                    if (!prepared)
+                                    {
+                                        block_ok = kernel.prepare(r);
+                                        prepared = true;
+                                    }
+                                    if (block_ok)
+                                        kernel.deriv2(ca, cb, cc, cd, M);
+                                    else
+                                        M = _compute_eri_deriv2_elem(*pair_of[i * nb + j], *pair_of[k * nb + l]);
+                                    const int atom[4] = {ao_atom[i], ao_atom[j], ao_atom[k], ao_atom[l]};
+                                    scatter(H, M, atom, 0.25 * g);
                                 }
-                                H(3 * atom[X] + s, 3 * atom[Y] + t) += fac * v;
-                            }
-            }
+                        }
+                }
         }
     }
     Eigen::MatrixXd H = Eigen::MatrixXd::Zero(ncoord, ncoord);
