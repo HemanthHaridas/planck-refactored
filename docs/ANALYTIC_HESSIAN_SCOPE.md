@@ -5,33 +5,47 @@ lands; rewrite it then as the answer. Status lives in `vault/Status/`. It
 builds on `docs/FREQUENCY_COST.md`, which made the semi-numerical Hessian as
 cheap as it gets without second derivatives.
 
-**Why two parts, in this order.** The analytic Hessian pays only if its
-coupled-perturbed solves share one integral pass for all right-hand sides
-(below). That shared pass, a block response solve, does not need any
-Hessian integral, and it has users today. Polarizability and Raman solve
-three field directions per solve, one after another, and Raman pays that
-at every displaced geometry: 3.7× a frequency run for RHF and 15× for RKS
-B3LYP (`docs/IR_RAMAN_SPECTRA.md`, Cost). So part A builds the block
-response and measures it on those solves. Part B builds the Hessian on top
-of it. If part A does not deliver its speedup, part B does not start.
+## Where it stands (2026-12-01)
+
+**Part A, the block response solve, is done.** Response solves now share
+one integral pass (and, for KS, one grid pass) per iteration for all their
+right-hand sides. The GMRES under them applies the operator once per
+iteration instead of twice. Measured on Raman, water 6-31G\*, 18
+displacements:
+
+| Case | Raman before | Raman now | Ratio to a frequency run |
+|---|---|---|---|
+| RHF | 1.16 s | 0.56 s | 3.7× → 1.7× |
+| RKS B3LYP, unpruned 150 × 590 | 89.1 s | 18.8 s | 15× → 2.8× |
+| One CPKS α (RKS B3LYP) | 4.45 s | 1.25 s | |
+
+That was the condition for part B: the shared pass delivers the speedup the
+Hessian's CPHF depends on.
+
+**Part B, the analytic RHF Hessian, has its 1e terms.** S^x, h^x and the
+explicit 1e Hessian Σ P h^{xy} − Σ W S^{xy} equal five-point finite
+differences on C1 H2O2 / 6-31G\* to ≤ 1.3e-11 relative (`planck-hessian-1e`).
+
+**Next: step 6**, ERI second derivatives contracted with P⊗P, the largest
+new kernel.
 
 | Step | What | State |
 |---|---|---|
 | **A. Block response** | | |
-| 1 | Batched integral pass | done 2026-12-01 (`1b6c3487`) |
-| 2 | Batched orbital-Hessian actions and block GMRES | done 2026-12-01 |
-| 3 | Polarizability and Raman on the block solve, re-timed | done 2026-12-01: RHF Raman 3.7× → 1.7× a frequency run, RKS 15× → 8.2× |
-| 4 | KS: batched J/K and f_xc actions for CPKS | done 2026-12-01: RKS Raman 8.2× → 2.8× a frequency run |
+| 1 | Batched integral pass | done (`1b6c3487`) |
+| 2 | Batched orbital-Hessian actions and block GMRES | done (`820ac225`) |
+| 3 | Polarizability and Raman on the block solve | done (`820ac225`): RHF Raman 3.7× → 1.7× |
+| 4 | KS: batched J/K and f_xc actions | done (`4c67f790`): RKS Raman 8.2× → 2.8× |
 | **B. Analytic RHF Hessian** | | |
-| 5 | 1e derivative matrices | done 2026-12-01 |
-| 6 | ERI second derivatives contracted with P⊗P | not started |
+| 5 | 1e derivative matrices and the 1e Hessian | done (`01714763`) |
+| 6 | ERI second derivatives contracted with P⊗P | next |
 | 7 | Derivative Fock matrices G^x[P] | not started |
 | 8 | 3N CPHF on the block solve | not started |
 | 9 | Assembly, driver, and the measurement that decides the default | not started |
 | 10 | Symmetry-unique columns and MPI | not started |
 | 11 | Spherical, ECP and RI | not started |
 
-## Why, and the bar the Hessian has to clear
+## Why this order, and the bar the Hessian has to clear
 
 The semi-numerical Hessian costs 6U gradients (U symmetry-unique atoms),
 each a warm-started SCF of about 14 Fock builds plus one gradient pass:
@@ -51,13 +65,18 @@ integrals per CPHF iteration.** Then an iteration costs about one Fock
 build, the whole Hessian costs roughly 15 Fock builds + a few gradient
 passes regardless of N, and the gap grows linearly with system size.
 
-It also removes the step-size noise floor: grid-orientation and SCF
-convergence noise in finite differences of gradients (`docs/DFT_DEFAULT_GRID_SCOPE.md`
-S4 measured it for DFT).
+That shared pass needs no Hessian integral, and it had users already:
+polarizability and Raman solved three field directions one after another,
+at every displaced geometry. So part A built it and measured it there
+first, and part B started only once it delivered.
 
-## Part A: block response
+The analytic Hessian also removes the step-size noise floor: grid-orientation
+and SCF convergence noise in finite differences of gradients
+(`docs/DFT_DEFAULT_GRID_SCOPE.md` S4 measured it for DFT).
 
-### 1. Batched integral pass (done)
+## Part A: block response (done)
+
+### 1. Batched integral pass
 
 A batch is a list of channels `FockChannel {Pj, cj, Pk, ck}`
 (`src/integrals/fock_accumulate.h`), each giving one output
@@ -117,21 +136,10 @@ solver call (`SpinResponseSolver` takes k right-hand sides).
 `static_response_solver` and `frequency_response_solver` both run
 `gmres_batch`. HF passes the batched `OrbitalHessian`.
 
-Gates: the 16 spectroscopy cases and every polarizability case unchanged.
-Measurement: re-time `water_rhf_ir_raman_631gd` and
-`water_rks_b3lyp_ir_raman_631gd` against the Cost table in
-`docs/IR_RAMAN_SPECTRA.md` (1.16 s and 89.1 s with Raman, 0.31 s and 6.0 s
-without). RHF should approach ~1.5–2× a frequency run.
-
-Result (water 6-31G\*, 18 displacements, `docs/IR_RAMAN_SPECTRA.md` Cost):
-
-| Case | Raman before | Raman after | Ratio to frequency + IR |
-|---|---|---|---|
-| RHF | 1.16 s | 0.56 s | 3.7× → 1.7× |
-| RKS B3LYP, 150 × 590 | 89.1 s | 51.8 s | 15× → 8.2× |
-
-RHF reached the ~1.5–2× the shared pass predicted. KS gained only from the
-halved GMRES action count, since its operator is not batched yet (step 4).
+With steps 1–3, RHF Raman went from 1.16 s to 0.56 s (3.7× → 1.7× a
+frequency run), inside the 1.5–2× the shared pass predicted. KS gained only
+from the halved action count at this point (89.1 → 51.8 s), since its
+operator was not batched yet.
 
 Gates: all 74 spectroscopy, polarizability, MP2-gradient, MP2
 geometry/frequency and SOSCF cases pass. One of them,
@@ -175,8 +183,7 @@ values for every vector.
 - `build_spin_conserving_ks_hessian` prepares the kernel once for both
   forms, and the KS polarizability passes the batched operator.
 
-**Result:** one CPKS α 4.45 → 1.25 s. RKS B3LYP Raman 51.8 → 18.8 s, so
-8.2× → 2.8× a frequency run (89.1 s, 15×, before part A).
+**Result:** one CPKS α 4.45 → 1.25 s; RKS B3LYP Raman 51.8 → 18.8 s.
 
 **Gates:** all 65 KS cases touching the response operator or the kernel
 pass: polarizability (static, dynamic, RI-JK, spherical), Raman, TDDFT,
@@ -211,30 +218,21 @@ PySCF's `partial_hess_elec`, `make_h1`, `solve_mo1` and `hess_elec`. PySCF
 
 | Piece | Exists | Missing |
 |---|---|---|
-| 1e first derivatives | `_compute_1e_deriv_A` (S, T), `_compute_nuclear_deriv_{A,C}` (V) per shell pair, contracted into the gradient | as 3N AO matrices S^x, h^x |
-| 1e second derivatives | — | S^{xy}, T^{xy}, V^{xy} contracted with P and W |
+| 1e first derivatives | S^x, h^x as 3N AO matrices (`_compute_1e_first_derivatives`, step 5) | — |
+| 1e second derivatives | the explicit 1e Hessian (`_compute_1e_hessian`, step 5) | the ECP term (step 11) |
 | ERI first derivatives | `_compute_eri_deriv_elem` (OS, HGP via `compute_eri_deriv_dispatch`), contracted with P⊗P in the gradient | scattered into 3N derivative Fock matrices G^x[P] |
 | ERI second derivatives | the AM-shift construction (`wceri_A/B/C` weighting a generic `_os_eri_primitive` at shifted angular momentum) | the doubly shifted, doubly weighted version |
 | CPHF | the block solve of part A (`OrbitalHessian::apply`, `gmres_batch`) | 3N right-hand sides from F^x and S^x |
 | Symmetry and MPI over coordinates | `cartesian_symmetry_operations`, the D_R column fill, `Mpi::Stripe` / `ScopedLocal` in `compute_hessian` | reuse for the response columns |
 | Oracle | the semi-numerical Hessian, bitwise-stable across ranks | — |
 
-Second derivatives of the nuclear-attraction operator centre follow from
-translational invariance per nucleus (∂_C = −(∂_A + ∂_B) on the
-one-nucleus integral), so every V^{xy} term comes from A/B shifts. No
-C-centre second-derivative kernel is needed.
-
 ### Steps
 
 Each step has its own oracle before anything is assembled. Cartesian RHF,
 no ECP, no PCM, no RI until step 11.
 
-5. **1e derivative matrices.** S^x and h^x as 3N AO matrices, plus the 1e
-   explicit Hessian Σ P h^{xy} − Σ W S^{xy}. Oracle: central differences of
-   the 1e matrices and of the 1e gradient terms at fixed P and W
-   (`planck-hessian-1e`, C1 H2O2 so no component is zero by symmetry).
-
-   **Done.** In `src/integrals/os.cpp`, next to the first-derivative kernels:
+5. **1e derivative matrices and the 1e Hessian (done).** In
+   `src/integrals/os.cpp`, next to the first-derivative kernels:
    - `_compute_1e_deriv2_AA`: d²S and d²T with both derivatives on the bra
      centre. S and T depend on A − B only, so AB = −AA and BB = AA, and
      this one block is all they need.
@@ -250,19 +248,22 @@ no ECP, no PCM, no RI until step 11.
      fixed bins summed in order.
 
    Gate (`planck-hessian-1e`, C1 H2O2 / Cartesian 6-31G\*, d shells so the
-   shifts reach L = 4, five-point FD at h = 1e-3 Bohr):
+   shifts reach L = 4, five-point FD at h = 1e-3 Bohr; C1 so no component
+   is zero by symmetry):
 
    | Check | max \|FD − analytic\|, relative |
    |---|---|
    | S^x vs FD of S | 1.1e-12 |
    | h^x vs FD of T + V | 1.3e-11 |
-   | 1e Hessian vs FD of the 1e gradient | 2.3e-12 |
+   | 1e Hessian vs FD of the 1e gradient at fixed P, W | 2.3e-12 |
    | Hessian symmetry | 7e-17 |
    | Translational invariance (rows sum to 0 over atoms) | 8e-16 |
 
    Mutation check: dropping the cross terms from CC fails the FD check at
-   relative error 31 and breaks translational invariance. No ECP term yet
-   (step 11); the nuclear repulsion Hessian joins at assembly (step 9).
+   relative error 31 and breaks translational invariance. The gate links
+   the Boys library (`require_boys_library`), as every integral test that
+   reaches the nuclear-attraction kernel must. No ECP term yet (step 11);
+   the nuclear repulsion Hessian joins at assembly (step 9).
 6. **ERI second derivatives contracted with P⊗P** (Coulomb and exchange
    patterns), OS first, by the same AM-shift construction as the gradient.
    Correctness first; the gradient's own history
@@ -302,9 +303,9 @@ no ECP, no PCM, no RI until step 11.
 ## Ruled out or deferred, with reasons
 
 - **Building the Hessian integrals first** (the original order). The
-  shared pass decides whether the Hessian pays, and it can be measured on
+  shared pass decides whether the Hessian pays, and it could be measured on
   the polarizability and Raman solves before any second-derivative
-  integral exists.
+  integral existed.
 - **A naive 3N-sequential CPHF as the end state.** At about 2× it does not
   beat MPI across displacements; part A is not optional.
 - **A true block Krylov method** (one shared subspace for all right-hand
