@@ -23,8 +23,9 @@ integral class, and a few batched integral passes.**
 
 Every frequency run with `hessian analytic` (or the default `hessian auto`
 where it applies) prints IR intensities. With `raman .true.` it also prints
-static Raman activities and depolarization ratios. RHF, Cartesian or
-spherical, with ECPs, with symmetry and under MPI.
+Raman activities and depolarization ratios: static, or from α(ω) with
+`laser_wavelength` (`docs/ANALYTIC_DYNAMIC_RAMAN.md`). RHF, Cartesian or
+spherical, with ECPs, with symmetry, under MPI and under RI-JK.
 
 | Fixture | IR vs semi-numerical | Raman vs semi-numerical | ∂μ/∂x two routes | ∂α_ab − ∂α_ba |
 |---|---|---|---|---|
@@ -34,8 +35,10 @@ spherical, with ECPs, with symmetry and under MPI.
 | C1 CH3I / def2-SVP, iodine ECP | 8.7e-4 (of 62) | 1.4e-3 (of 138) | 8.9e-10 | 3.4e-10 |
 
 The semi-numerical values carry their step error, about 1e-5 relative,
-and the differences above are that error. The last two columns are exact
-checks with no step error (below).
+and the differences above are that error. The ∂μ/∂x column is an exact
+check with no step error (below). The ∂α_ab − ∂α_ba column was exact for
+the earlier V_vo derivation. The Lagrangian form that replaced it is
+symmetric by construction, so that metric now reads ~0.
 
 ## How it works
 
@@ -82,44 +85,18 @@ fixture) proves the APT. The field route is the one reported.
 
 ### The polarizability derivatives (2n+1)
 
-Write the mixed second derivative of the orbitals as C^{ax} = C V. Its vo
-block follows from differentiating the vo stationarity condition F_ci = 0
-in F_a and in x:
+∂α_ab/∂x is the derivative of the response Lagrangian of α, at fixed field
+responses, along the nuclear orbital response U^x. That needs U^x and the
+three field responses only, and no second-order solve. The derivation and
+its evidence are in `docs/ANALYTIC_DYNAMIC_RAMAN.md`. It covers α(ω) at a
+laser frequency, and the static case is its ω = 0 limit.
 
-    L V_vo = −R^{ax},
-    R_ci = ε_i s_ci + [U^aᵀ ε U^x + U^xᵀ ε U^a + U^aᵀ F̄^x + F̄^x U^a
-           + U^xᵀ F̄^a + F̄^a U^x + Cᵀ(∂d^a/∂x + G^x[P^a] + G[C Q Cᵀ]) C]_ci.
-
-The pieces of R:
-
-- **s:** s = V + Vᵀ = −(U^aᵀ S^x + S^x U^a + U^aᵀ U^x + U^xᵀ U^a), from
-  differentiating orthonormality twice; S^x is in the MO basis.
-- **Q:** Q = 2(s_oo ⊕ 0) + 2(U^a_o U^x_oᵀ + U^x_o U^a_oᵀ), the part of the
-  second-order density that does not involve V_vo.
-- **F̄^x:** F̄^x = Cᵀ(F^x + G[dP^x])C, the total first-order Fock matrix,
-  with G[dP^x] already built by the Hessian.
-- **G^x[P^a]:** the derivative two-electron term on the field densities,
-  for all three densities in one pass. `_compute_derivative_fock` takes a
-  list of densities and writes output x·nd + m.
-- **U^a and U^x:** U^a has only its vo block and the negative transpose.
-  U^x is the nuclear response with U^x_oo = −½ S^x_oo, U^x_ov = −S^x_ov −
-  U^xᵀ_vo and the free choice U^x_vv = −½ S^x_vv. The result does not depend
-  on that choice, since only the vo condition is imposed.
-
-Then α_ab = −tr(P^a d^b) differentiates to
-
-    ∂α_ab/∂x = −tr(P^{ax} d^b) − tr(P^a ∂d^b/∂x),
-    tr(P^{ax} d^b) = 4 V_vo·d^b + 2 s_oo·d^b_oo + 4 tr(U^a_oᵀ d^b U^x_o).
-
-Since L is symmetric and L U^b = −d^b_vo, the first term is
-V_vo·d^b = −V_vo·L U^b = −(L V_vo)·U^b = R·U^b. So no second-order solve
-is needed:
-
-    ∂α_ab/∂x = −[4 R·U^b + 2 s_oo·d^b_oo + 4 tr(U^a_oᵀ d^b U^x_o)] − tr(P^a ∂d^b/∂x).
-
-The expression is not manifestly symmetric in a and b. Its symmetry
-(≤ 3.4e-10 on every fixture) is an exact internal check on every term of R,
-and the reported value is the symmetrized one.
+It replaced an earlier static-only derivation. That one differentiated the
+vo stationarity condition in F_a and x (L V_vo = −R^{ax}) and used the
+symmetry of L to avoid the solve for V_vo. Before it was deleted the two
+agreed to within its own a↔b asymmetry (≤ 3.4e-10). That asymmetry column
+in the table above is the old derivation's; the Lagrangian form is
+symmetric by construction.
 
 **Symmetry and MPI.** The α rows are built for the symmetry-unique atoms'
 columns and filled for the images with `property_transform` (α → R α Rᵀ),
@@ -151,9 +128,9 @@ displaced geometry (1.7× a semi-numerical frequency run on water,
 
 | Gate | What it checks | Result |
 |---|---|---|
-| `h2o2_rhf_analytic_ir_raman_631gd`, `ch4_rhf_analytic_ir_raman_631gd_symm`, `ch3i_rhf_analytic_ir_raman_def2svp_ecp` | every IR intensity and Raman activity against the semi-numerical run of the same input, atol 5e-3; both exact checks ≤ 1e-8 (`dipole_derivative_interchange`, `alpha_derivative_asymmetry`) | pass |
+| `h2o2_rhf_analytic_ir_raman_631gd`, `ch4_rhf_analytic_ir_raman_631gd_symm`, `ch3i_rhf_analytic_ir_raman_def2svp_ecp` | every IR intensity and Raman activity against the semi-numerical run of the same input, atol 5e-3; `dipole_derivative_interchange` ≤ 1e-8 (exact), `alpha_derivative_asymmetry` ≤ 1e-8 (now ~0 by construction) | pass |
 | analytic vs semi-numerical IR and Raman | the four fixtures in the table above | ≤ 1.4e-3, the step error |
-| `water_rhf_analytic_hessian_raman_laser_rejected` | `raman` with `laser_wavelength` refused by name under `hessian analytic` | pass |
+| `water_rhf_analytic_raman_532nm_631gd`, `h2o2_rhf_analytic_raman_532nm_631gd`, `h2o2_rhf_rijk_analytic_raman_532nm_631gd` | Raman at 532 nm against the semi-numerical run of the same input (`docs/ANALYTIC_DYNAMIC_RAMAN.md`) | pass |
 
 The semi-numerical IR and Raman are themselves pinned to an analysis built
 from PySCF quantities (`docs/IR_RAMAN_SPECTRA.md`). The installed
@@ -173,13 +150,8 @@ direct external reference for the analytic values.
 
 ## Not done
 
-- **Raman at a laser wavelength (dynamic α).** The field response becomes
-  the (X, Y) pair of (A + B) and (A − B), and the response densities lose
-  their symmetry. So the derivative accumulator needs an exchange-only
-  channel for antisymmetric densities, and R^{ax} gains the (A − B)^x
-  terms. 2n+1 still holds (quasienergy formulation). `hessian analytic`
-  refuses `raman` with `laser_wavelength` by name, and `hessian auto`
-  falls back to the semi-numerical Hessian.
+- Nothing within this scope. Raman at a laser wavelength, once listed here,
+  is answered in `docs/ANALYTIC_DYNAMIC_RAMAN.md`.
 
 ## Not in this scope
 

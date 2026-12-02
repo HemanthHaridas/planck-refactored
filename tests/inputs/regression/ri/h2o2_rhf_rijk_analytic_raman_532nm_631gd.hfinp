@@ -1,4 +1,4 @@
-# Analytic Raman at 532 nm under RI-JK (docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md),
+# Analytic Raman at 532 nm under RI-JK (docs/ANALYTIC_DYNAMIC_RAMAN.md),
 # C1 H2O2 / spherical 6-31G* / def2-universal-JKFIT: K^x of the antisymmetric
 # response densities through the fitted derivative Fock. Expected: the
 # semi-numerical run of the same input (hessian numerical), within its step

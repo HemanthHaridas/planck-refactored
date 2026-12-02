@@ -7,7 +7,7 @@ Scope, open. Status lives in `vault/Status/`. It builds on
 
 ## Answer so far
 
-**Two code pieces and one measurement close item 7. The UHF and KS
+**One measurement closes item 7; one optional code piece remains. The UHF and KS
 Hessians are a separate item.**
 
 Item 7 closes when every frequency-type run the HF binary can do takes the
@@ -18,7 +18,7 @@ cost has been measured:
 |---|---|---|
 | A. Imaginary-mode following through `hessian auto` | small | done 2026-12-02 |
 | B. The RI-JK analytic Hessian, with IR and Raman | large | done 2026-12-02 |
-| C. Analytic Raman at a laser wavelength (dynamic α) | medium | nothing |
+| C. Analytic Raman at a laser wavelength (dynamic α) | medium | done 2026-12-02 |
 | D. The scaling measurements: multi-node MPI, a 30–40-atom molecule, the analytic path's memory | measurement | cluster time |
 | E. One pass for (A + B) and (A − B) in the dynamic response | small, optional | nothing |
 
@@ -57,50 +57,21 @@ the analytic Hessian, with IR and static Raman, under `hessian auto`.
 - **Other gates:** symmetry on against off; MPI at 2 and 3 ranks;
   IR and Raman against the semi-numerical run.
 
-## C. Analytic Raman at a laser wavelength
+## C. Analytic Raman at a laser wavelength (done 2026-12-02)
 
-Scoped in `docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md`: the derivative of the
-response Lagrangian of α(ω) in AO-invariant form, one formula for ω ≥ 0,
-replacing the static V_vo derivation. The sketch below is the original
-outline; the scope supersedes it where they differ.
+Answer: `docs/ANALYTIC_DYNAMIC_RAMAN.md`. `raman` with `laser_wavelength`
+takes the analytic Hessian under `hessian auto`.
 
-With `laser_wavelength` the Raman activities use α(ω₀). The dynamic
-response is the pair z = (u, v):
-
-    (A + B) u − ω v = d,   (A − B) v − ω u = 0,
-
-as `frequency_response_solver` solves it. u gives the symmetric response
-density, and α_ab(ω) = −tr(P^a(ω) d^b). The 2n+1 rule still holds in the
-quasienergy formulation, so ∂α_ab(ω)/∂x again needs only first-order
-quantities: U^x, and u^a, v^a for the three fields.
-
-**What changes from the static derivation:**
-
-- **The v^a residual.** The second-order equation gains a residual R_v
-  alongside R_u, contracted with v^b. It holds the (A − B)^x terms: orbital
-  rotation of the antisymmetric response densities by U^x, and the
-  exchange-only derivative K^x on those densities.
-- **An exchange-only derivative channel** in `_compute_derivative_fock`
-  for antisymmetric densities (Pj = null, a non-symmetric Pk). The batched
-  Fock pass already gates raw K of an antisymmetric density; the derivative
-  accumulator needs its own gate (each channel against FD of K at fixed
-  density). Under RI-JK, `build_ri_derivative_fock` needs the same channel:
-  its K^x formula holds for any D, but the M + Mᵀ assembly assumes D = Dᵀ,
-  so today it refuses a non-symmetric density.
-- **An antisymmetric known density** in the batched Fock pass, as
-  `OrbitalHessian::minus` already uses.
-
-**Gates:**
-
-- **ω → 0:** the result equals the static ∂α to roundoff. This is exact
-  and checks continuity of every new term.
-- **Symmetry:** ∂α_ab(ω) = ∂α_ba(ω), as for the static case.
-- **Against the semi-numerical run:** activities and Stokes cross-sections
-  equal the semi-numerical run of `water_rhf_raman_532nm_631gd` within its
-  step error, plus a C1 case.
-
-Lifting the refusal then makes `hessian auto` take the analytic path for
-laser Raman too.
+- **Method.** ∂α(ω)/∂x is the derivative of the response Lagrangian of
+  α(ω), in AO-invariant form, along U^x: one formula for ω ≥ 0. It
+  replaced the static V_vo derivation, agreeing with it at ω = 0 to that
+  derivation's own 3.4e-10 noise.
+- **New integral term.** Raw K^x of the antisymmetric response densities,
+  through the exact and the fitted derivative Fock, which now take
+  `FockChannel`s.
+- **Gates.** Activities equal the semi-numerical run within its step error
+  (≤ 8.2e-4 Å⁴/amu) on water (pinned to pyscf-properties at 532 nm),
+  C1 H2O2, and C1 H2O2 under RI-JK.
 
 ## D. The scaling measurements
 
@@ -131,9 +102,9 @@ existing `pyscf-properties` cases.
 
 ## Order
 
-A and B are done. C is next, and E with it, since C is its main
-beneficiary. D runs whenever cluster time exists,
-alongside the code.
+A, B and C are done. D runs whenever cluster time exists. E is optional:
+it halves the integral passes of every dynamic-α solve, which C made part of
+every laser-Raman frequency run.
 
 ## Not in this scope
 

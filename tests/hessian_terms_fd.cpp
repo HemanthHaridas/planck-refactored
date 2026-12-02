@@ -359,7 +359,7 @@ int main()
         report("G^x translational invariance", trans, sG, 1e-10);
 
         // The channel form with raw K^x of an antisymmetric density
-        // (dynamic Raman, docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md step 1), against
+        // (dynamic Raman, docs/ANALYTIC_DYNAMIC_RAMAN.md, the derivative Fock on channels), against
         // FD of the batched direct Fock build of the same channel.
         Eigen::MatrixXd Araw = Eigen::MatrixXd::Random(nb, nb);
         const Eigen::MatrixXd A = 0.2 * (Araw - Araw.transpose()); // not in place: aliasing

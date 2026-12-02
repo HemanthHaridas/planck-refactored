@@ -77,7 +77,9 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    - B. the RI-JK analytic Hessian, with IR and Raman: done 2026-12-02
      (`docs/RI_JK_HESSIAN.md`; every element equal to PySCF
      `df.hessian.rhf`);
-   - C. analytic Raman at a laser wavelength (dynamic α);
+   - C. analytic Raman at a laser wavelength (dynamic α): done 2026-12-02
+     (`docs/ANALYTIC_DYNAMIC_RAMAN.md`; activities equal the
+     semi-numerical run within its step error, ≤ 8.2e-4 Å⁴/amu);
    - D. the multi-node, 30–40-atom and memory measurements (cluster);
    - E. optional: one pass for (A + B) and (A − B).
 
@@ -129,7 +131,7 @@ the table). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 7. Cheaper frequencies (finish) | nothing (D: cluster time) | dynamic-α Raman (+ one-pass dynamic response); measurements alongside (`docs/FREQUENCY_CLOSURE_SCOPE.md`) |
+| 1 | 7. Cheaper frequencies (finish) | D: cluster time | the scaling measurements; optional one-pass dynamic response (`docs/FREQUENCY_CLOSURE_SCOPE.md`) |
 | 2 | 3. Meta-GGA | nothing | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
 | 3 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
 | 4 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
@@ -140,8 +142,9 @@ the table). Item numbers stay as above.
 
 Why this order:
 
-- **Item 7 stays first** because it is nearly closed and every remaining
-  step builds on code that just landed.
+- **Item 7 stays first** because its code is done (A–C, 2026-12-02); only
+  the cluster measurements (D) and the optional one-pass response (E) are
+  left, so it closes as soon as cluster time exists.
 - **Meta-GGA moves up to second**, ahead of D4 and ROHF correlation. It is
   the only open "Necessary" item that needs no hardware, and it carries the
   functionals routine work now uses (r2SCAN, ωB97M-V).
@@ -191,10 +194,6 @@ Why this order:
   correlated gradients (MP2, double hybrids) needs their relaxed dipole;
   resonance Raman needs damped (complex-ω) response; ROHF and PCM Raman
   wait on their orbital-response operators.
-- **Dynamic-α Raman on the analytic Hessian path**
-  (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`, Not done): IR and static Raman
-  are analytic; `raman` with `laser_wavelength` falls back to the
-  semi-numerical Hessian (item 7).
 
 ### DFT
 

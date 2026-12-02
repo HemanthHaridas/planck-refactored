@@ -262,7 +262,7 @@ namespace HartreeFock::Freq
         // with W^k = ∂W/∂F_k = 2(C_v U^k ε_o C_oᵀ + transpose) + 2 C_o F̄^k_oo C_oᵀ.
         //
         // ∂α_ab(ω)/∂x by Wigner's 2n+1 rule, from the response Lagrangian
-        // (docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md). With z^a = (U^a, W^a) solving
+        // (docs/ANALYTIC_DYNAMIC_RAMAN.md). With z^a = (U^a, W^a) solving
         // M(ω) z^a = (−d^a_vo, 0), M = [[A + B, −ω], [−ω, A − B]] (at ω = 0
         // the static L U^a = −d^a_vo and W = 0), α_ab = −4 d^a·U^b is the
         // stationary value of

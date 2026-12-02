@@ -232,13 +232,20 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   the integral passes split over MPI ranks (frequencies equal to serial at
   atol 0). 6.7× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G,
   6.3× at equal ranks (2 × 4 threads), so it is the default (`hessian auto`;
-  UHF, ROHF, KS, correlated, PCM and laser-wavelength Raman fall back
-  to the semi-numerical Hessian). IR intensities and static Raman activities
-  from analytic dipole and polarizability derivatives (2n+1, no second-order
-  solve; `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`): equal to the
-  semi-numerical values within its step error, with two exact internal
-  checks (∂μ/∂x by the nuclear and field routes ≤ 9e-10, ∂α_ab = ∂α_ba
-  ≤ 3.4e-10).
+  UHF, ROHF, KS, correlated and PCM fall back to the semi-numerical
+  Hessian). IR intensities and Raman activities from analytic dipole and
+  polarizability derivatives (2n+1, no second-order solve;
+  `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`): equal to the semi-numerical
+  values within its step error; ∂μ/∂x by the nuclear and field routes
+  agrees to ≤ 9e-10.
+- **Analytic Raman at a laser wavelength** (`docs/ANALYTIC_DYNAMIC_RAMAN.md`):
+  ∂α(ω)/∂x as the derivative of the response Lagrangian of α(ω) along U^x,
+  one formula for ω ≥ 0 that replaced the static V_vo derivation (equal at
+  ω = 0 to its 3.4e-10 noise). The new term is K^x of the antisymmetric
+  response densities, through both derivative Fock builds on
+  `FockChannel`s. At 532 nm, activities equal the semi-numerical run within
+  its step error (≤ 8.2e-4 Å⁴/amu) on water (pinned to pyscf-properties),
+  C1 H2O2 and RI-JK H2O2.
 - **Analytic RHF Hessian under RI-JK** (`docs/RI_JK_HESSIAN.md`): fitted
   twins of the explicit ERI Hessian (frozen-fit term on 3c/2c second
   derivatives, plus the fit response) and of the derivative Fock, on the

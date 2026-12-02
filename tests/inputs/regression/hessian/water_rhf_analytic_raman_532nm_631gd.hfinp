@@ -1,4 +1,4 @@
-# Analytic Raman at 532 nm (docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md): the analytic
+# Analytic Raman at 532 nm (docs/ANALYTIC_DYNAMIC_RAMAN.md): the analytic
 # twin of water_rhf_raman_532nm_631gd, whose semi-numerical values are pinned
 # to pyscf-properties polarizability_with_freq at every displacement.
 # Expected: those values, within the semi-numerical step error.

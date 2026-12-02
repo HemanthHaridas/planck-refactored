@@ -179,7 +179,7 @@ int main()
         }
 
         // Raw K^x of an antisymmetric density through the channel form
-        // (dynamic Raman, docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md step 1),
+        // (dynamic Raman, docs/ANALYTIC_DYNAMIC_RAMAN.md, the derivative Fock on channels),
         // against FD of build_ri_k at fixed A.
         const Eigen::MatrixXd Ar = Eigen::MatrixXd::Random(n, n);
         const Eigen::MatrixXd A = 0.2 * (Ar - Ar.transpose());

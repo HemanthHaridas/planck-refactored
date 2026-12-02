@@ -3,7 +3,7 @@
 # linear-response pair (A + B) U - omega W = -D, (A - B) W - omega U = 0, against
 # pyscf-properties polarizability_with_freq (tests/pyscf/vibrational_spectrum_references.py).
 # Pinned to the semi-numerical Hessian: the control for the analytic dynamic
-# Raman (water_rhf_analytic_raman_532nm_631gd, docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md).
+# Raman (water_rhf_analytic_raman_532nm_631gd, docs/ANALYTIC_DYNAMIC_RAMAN.md).
 %begin_control
     basis            6-31g*
     basis_type       cartesian
