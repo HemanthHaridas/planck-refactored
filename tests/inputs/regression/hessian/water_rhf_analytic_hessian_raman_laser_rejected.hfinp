@@ -1,10 +1,12 @@
-# Boundary marker: raman needs the semi-numerical Hessian.
+# Boundary marker: analytic Raman is static; raman at a laser wavelength (dynamic alpha)
+# needs the semi-numerical Hessian.
 %begin_control
     basis          6-31g*
     calculation    frequency
     verbosity      normal
     basis_type     cartesian
     raman          .true.
+    laser_wavelength 532
 %end_control
 
 %begin_scf

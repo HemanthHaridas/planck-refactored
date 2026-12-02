@@ -40,12 +40,16 @@ it is exact where the semi-numerical one carries a 1e-5 step error.**
   | C1 cyclohexane 6-31G (18 atoms), 1 rank × 8 threads | 135.8 s | 20.2 s (6.7×) |
   | the same, 2 ranks × 4 threads | 137.1 s | 21.7 s (6.3×) |
 
-  The rule for the default, a win on one node and at equal ranks, is met.
-  The default stays semi-numerical for a product reason. Every frequency run
-  prints IR intensities, and the analytic path has no dipole derivatives
-  yet (`docs/ANALYTIC_PROPERTY_DERIVATIVES_SCOPE.md`).
+  It wins on one node and at equal ranks, so it is the default: `hessian
+  auto` takes it wherever it applies. It also gives IR intensities and,
+  with `raman`, static Raman activities from analytic dipole and
+  polarizability derivatives (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`), so
+  the switch costs a frequency run none of its output.
 - **Coverage.** Closed-shell RHF, Cartesian or spherical, with ECPs, with
-  point-group symmetry, and under MPI. RI-JK and PCM are refused by name.
+  point-group symmetry, and under MPI. Everything else (UHF, ROHF, KS,
+  correlated methods, RI-JK, PCM, Raman at a laser wavelength) falls back to
+  the semi-numerical Hessian under `hessian auto` and is refused by name
+  under `hessian analytic`.
 
 The shared pass pays on its own as well. Polarizability and Raman solve
 three field directions per solve, and Raman does so at every displaced
@@ -59,15 +63,23 @@ geometry:
 
 ## Using it
 
-`hessian analytic` in `%begin_geom` selects the analytic Hessian in
-frequency and geomopt+frequency runs; `hessian numerical` (the default)
-keeps finite differences of analytic gradients. Both feed the same
-`vibrational_analysis`, so frequencies, normal modes, ZPE and symmetry
-labels are reported the same way.
+`hessian` in `%begin_geom` picks the Hessian of frequency and
+geomopt+frequency runs:
 
-The analytic path prints no IR intensities (the run says so). It refuses,
-by name: `raman`, MP2 and CC, UHF and ROHF, RI-JK and PCM. With symmetry on,
-the Hessian is built in the reoriented frame.
+- `auto` (the default): analytic wherever it applies, semi-numerical
+  otherwise, with a log line naming the reason;
+- `analytic`: analytic, or an error naming what it cannot do;
+- `numerical`: finite differences of analytic gradients, always.
+
+One function, `analytic_hessian_refusal`, holds the list behind both the
+fallback and the error. Both routes feed the same `vibrational_analysis`
+and `vibrational_intensities`, so frequencies, normal modes, ZPE, symmetry
+labels, IR and Raman are reported the same way. With symmetry on, the
+Hessian is built in the reoriented frame.
+
+Regression cases that exist to test the semi-numerical machinery (the Td
+displacement count, the MPI displacement split, the IR/Raman analysis
+pinned to PySCF quantities) say `hessian numerical`.
 
 ## Why the shared pass decides it
 
@@ -352,7 +364,7 @@ CODATA 2018 Bohr and `mol.cart` following `basis_type`.
 | `water_rhf_analytic_hessian_631gd_symm` | symmetry on (C2v, reoriented frame) | equal to symmetry off, same labels |
 | `ch4_rhf_analytic_hessian_631gd_symm` | Td, response for 2 of 5 atoms (6 of 15 columns), images from C3 and S4 | frequencies equal to symmetry off to every printed digit |
 | `h2o2_rhf_analytic_hessian_mpi_smoke` | 2 and 3 ranks against serial | frequencies and ZPE at atol 0; elements ≤ 3.5e-14 |
-| `water_rhf_analytic_hessian_raman_rejected`, `water_uhf_analytic_hessian_rejected` | refusals by name | pass |
+| `water_rhf_analytic_hessian_raman_laser_rejected`, `water_uhf_analytic_hessian_rejected` | refusals by name | pass |
 | `planck-hessian-terms` (C1 H2O2 / Cartesian 6-31G\*, d shells so shifts reach L = 4; five-point FD at h = 1e-3 Bohr) | S^x vs FD of S | 1.1e-12 relative |
 | | h^x vs FD of T + V | 1.3e-11 |
 | | explicit 1e Hessian vs FD of the 1e gradient at fixed P, W | 2.3e-12 |
@@ -435,12 +447,12 @@ second-derivative kernel (the gradient's G3 crossover).
 
 ## Not done
 
-- **The default switch.** The measured rule is met. The switch waits on
-  analytic IR, so frequency runs keep their intensities. It would then
-  apply to RHF only, falling back to semi-numerical where the analytic path
-  refuses: UHF, ROHF, KS, correlated methods, RI-JK and PCM. A 30–40-atom
-  and a multi-node measurement would confirm the trend but do not gate the
-  switch.
+- **A larger and a multi-node measurement.** A 30–40-atom molecule and a
+  multi-node run would confirm the trend behind the default; neither gates
+  it.
+- **Raman at a laser wavelength** on the analytic path
+  (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`, Not done); `hessian auto` falls
+  back to the semi-numerical Hessian for it.
 - **RI-JK.** The explicit term needs the 3c and 2c ERI second derivatives
   contracted with the fitted Γ, and G^x needs the fitted derivative Fock.
   The RI-JK gradient's first derivatives are the starting point
@@ -455,8 +467,8 @@ second-derivative kernel (the gradient's G3 crossover).
 - UHF Hessian (the UHF `OrbitalHessian` exists and batches already; it is
   the next scope after RHF), RKS/UKS Hessians, PCM (cavity second
   derivatives), ROHF.
-- Analytic dipole and polarizability derivatives, so IR and Raman on the
-  analytic path: `docs/ANALYTIC_PROPERTY_DERIVATIVES_SCOPE.md`.
+- The analytic dipole and polarizability derivatives themselves (IR and
+  Raman on this path): answered in `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`.
 
 ## Step numbers cited in the code
 

@@ -230,9 +230,14 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   is solved for the symmetry-unique atoms only (CH4/Td: 6 of 15 columns) and
   the integral passes split over MPI ranks (frequencies equal to serial at
   atol 0). 6.7× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G,
-  6.3× at equal ranks (2 × 4 threads). No IR intensities on this path yet, so
-  the default stays semi-numerical until analytic IR lands
-  (`docs/ANALYTIC_PROPERTY_DERIVATIVES_SCOPE.md`). RI-JK and PCM refused.
+  6.3× at equal ranks (2 × 4 threads), so it is the default (`hessian auto`;
+  UHF, ROHF, KS, correlated, RI-JK, PCM and laser-wavelength Raman fall back
+  to the semi-numerical Hessian). IR intensities and static Raman activities
+  from analytic dipole and polarizability derivatives (2n+1, no second-order
+  solve; `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`): equal to the
+  semi-numerical values within its step error, with two exact internal
+  checks (∂μ/∂x by the nuclear and field routes ≤ 9e-10, ∂α_ab = ∂α_ba
+  ≤ 3.4e-10).
 - One per-geometry routine (`Opt::run_scf_gradient`) serves the optimizer and
   the Hessian; `rebuild_basis_dependent_state` rebuilds the working basis at
   every geometry.

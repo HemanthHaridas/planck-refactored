@@ -130,6 +130,11 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
             rf"Spectrum Mode\s+{n}\s*:\s+\S+(?:\s+[-+0-9Ee\.]+){{3}}\s+([-+0-9Ee\.]+)", re.MULTILINE)
         for n in range(1, 13)
     },
+    # Analytic Hessian property checks (src/freq/analytic_hessian.cpp):
+    # dipole derivatives from the nuclear vs the field responses, and the
+    # a/b asymmetry of the 2n+1 polarizability derivatives.
+    "dipole_derivative_interchange": re.compile(r"nuclear vs field response: max diff ([-+0-9Ee\.]+)"),
+    "alpha_derivative_asymmetry": re.compile(r"max \|d alpha_ab - d alpha_ba\| ([-+0-9Ee\.]+)"),
     # Orbital-gradient norm at a DFT SOSCF step ("DFT SOSCF : step at iter N:
     # |g|=..." for RKS, "DFT UKS SOSCF : ..." for UKS). MULTILINE + last-match
     # => the FINAL SOSCF-window step, so a metric_le on this asserts the window

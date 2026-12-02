@@ -20,7 +20,7 @@ namespace
         // integrals. Returning all three orders together keeps the shell-pair
         // loop below compact and avoids recomputing the same recurrence tables
         // three separate times for x, y, and z.
-        double M[MAX_L + 1][MAX_L + 1][3] = {};
+        double M[MAX_L + 2][MAX_L + 1][3] = {}; // lA up to MAX_L + 1: the derivative raises the bra
 
         M[0][0][0] = 1.0;
         M[0][0][1] = distPC;
@@ -174,6 +174,77 @@ HartreeFock::MultipoleMatrices HartreeFock::ObaraSaika::_compute_multipole_matri
     }
 
     return matrices;
+}
+
+std::array<std::vector<Eigen::MatrixXd>, 3> HartreeFock::ObaraSaika::_compute_dipole_first_derivatives(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t nbasis, std::size_t natoms,
+    const std::vector<int> &ao_atom, const Eigen::Vector3d &origin)
+{
+    // d^k = <mu|(r - O)_k|nu> is a product of 1D moments. The bra-centre
+    // derivative shifts the bra's 1D factor in direction q only:
+    //   d/dA_q -> 2 alpha M(l_q + 1) - l_q M(l_q - 1),
+    // and translational invariance (A, B and the origin moving together leave
+    // the integral unchanged; d/dO_q = -delta_kq S) gives the ket centre:
+    //   d/dB_q = -d/dA_q + delta_kq S.
+    const std::size_t ncoord = 3 * natoms;
+    std::array<std::vector<Eigen::MatrixXd>, 3> dD;
+    for (auto &v : dD)
+        v.assign(ncoord, Eigen::MatrixXd::Zero(nbasis, nbasis));
+
+    // Each AO pair (i <= j) writes only its own (i, j) and (j, i) elements.
+#pragma omp parallel for schedule(dynamic)
+    for (std::size_t p = 0; p < shell_pairs.size(); ++p)
+    {
+        const auto &sp = shell_pairs[p];
+        const std::size_t i = sp.A._index, j = sp.B._index;
+        const auto &la = sp.A._cartesian;
+        const auto &lb = sp.B._cartesian;
+        double dA[3][3] = {}; // [k][q]
+        double S = 0.0;
+        for (const auto &pp : sp.primitive_pairs)
+        {
+            const double gamma = 0.5 * pp.inv_zeta;
+            const double scale = pp.prefactor * pp.coeff_product;
+            std::array<double, 3> m0[3], dm[3]; // per direction: moments n = 0, 1, 2
+            for (int d = 0; d < 3; ++d)
+            {
+                const double pc = pp.center[d] - origin[d];
+                m0[d] = os_1d_moments(gamma, pp.pA[d], pp.pB[d], pc, la[d], lb[d]);
+                const auto up = os_1d_moments(gamma, pp.pA[d], pp.pB[d], pc, la[d] + 1, lb[d]);
+                const auto dn = la[d] > 0 ? os_1d_moments(gamma, pp.pA[d], pp.pB[d], pc, la[d] - 1, lb[d])
+                                          : std::array<double, 3>{};
+                for (int n = 0; n < 3; ++n)
+                    dm[d][n] = 2.0 * pp.alpha * up[n] - la[d] * dn[n];
+            }
+            S += scale * m0[0][0] * m0[1][0] * m0[2][0];
+            for (int k = 0; k < 3; ++k)
+                for (int q = 0; q < 3; ++q)
+                {
+                    double v = scale;
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const int n = d == k ? 1 : 0;
+                        v *= d == q ? dm[d][n] : m0[d][n];
+                    }
+                    dA[k][q] += v;
+                }
+        }
+        const std::size_t ai = static_cast<std::size_t>(ao_atom[i]), aj = static_cast<std::size_t>(ao_atom[j]);
+        for (int k = 0; k < 3; ++k)
+            for (int q = 0; q < 3; ++q)
+            {
+                const double vA = dA[k][q], vB = -dA[k][q] + (k == q ? S : 0.0);
+                const auto put = [&](std::size_t x, double v)
+                {
+                    dD[k][x](i, j) += v;
+                    if (i != j)
+                        dD[k][x](j, i) += v;
+                };
+                put(3 * ai + q, vA);
+                put(3 * aj + q, vB);
+            }
+    }
+    return dD;
 }
 
 std::expected<HartreeFock::MultipoleMoments, std::string>

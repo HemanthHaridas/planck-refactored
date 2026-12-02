@@ -1,3 +1,4 @@
+# This case gates the semi-numerical (finite-difference) Hessian: hessian numerical.
 %begin_control
     basis       sto-3g
     calculation frequency
@@ -13,6 +14,7 @@
 %end_scf
 
 %begin_geom
+    hessian     numerical
     coord_type  cartesian
     coord_units angstrom
     use_symm    .true.

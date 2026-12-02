@@ -1,3 +1,4 @@
+# This case gates the semi-numerical (finite-difference) Hessian: hessian numerical.
 # Water RHF 6-31G*.
 # IR intensities and Raman activities (docs/IR_RAMAN_SPECTRA.md steps 4-5), against
 # finite differences of PySCF gradients, dipoles and polarizabilities at the
@@ -20,6 +21,7 @@
 %end_scf
 
 %begin_geom
+    hessian     numerical
     coord_type  cartesian
     coord_units angstrom
     use_symm    .false.

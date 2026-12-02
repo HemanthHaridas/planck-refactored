@@ -4,6 +4,7 @@
 // Analytic RHF Hessian (docs/ANALYTIC_HESSIAN.md, part B).
 
 #include <expected>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,11 @@ namespace HartreeFock::Freq
         std::vector<Eigen::MatrixXd> U;
         int batched_actions = 0; // operator applications, all coordinates together
     };
+
+    // Why the analytic Hessian cannot run this calculation, or nothing when it
+    // can: the one list of refusals behind `hessian analytic` (which reports
+    // it) and `hessian auto` (which falls back to finite differences).
+    std::optional<std::string> analytic_hessian_refusal(const HartreeFock::Calculator &calculator);
 
     // The 3N coupled-perturbed HF equations on the SCF's own orbital Hessian,
     // all right-hand sides in one block solve (one integral pass per
@@ -58,11 +64,23 @@ namespace HartreeFock::Freq
     // e1^y_ij = F^y_ij + [C_oᵀ G(dP^y) C_o]_ij − ½ S^y_ij (ε_i + ε_j).
     // The response is solved only for the columns of symmetry-unique atoms;
     // the images' columns come from H = D_R H D_Rᵀ (step 10).
-    // `asymmetry` receives max |H − Hᵀ| before symmetrizing, a diagnostic.
+    struct AnalyticHessianExtras
+    {
+        bool raman = false; // in: also the polarizability derivatives
+
+        double asymmetry = 0.0; // max |H − Hᵀ| before symmetrizing
+        // ∂p/∂x, rows in the HessianResult property layout: μ (3), then with
+        // `raman` the static α (6); columns 3N atom-major, a.u. per Bohr.
+        Eigen::MatrixXd property_derivatives;
+        // ∂μ/∂x two ways: from the nuclear responses U^x and from the field
+        // responses U^k (interchange); their max difference, a check.
+        double dipole_interchange = 0.0;
+        double alpha_asymmetry = 0.0; // max |∂α_ab/∂x − ∂α_ba/∂x|, a check
+    };
     std::expected<Eigen::MatrixXd, std::string> analytic_rhf_hessian(
         const HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        double *asymmetry = nullptr);
+        AnalyticHessianExtras *extras = nullptr);
 }
 
 #include "freq/hessian.h"
@@ -71,8 +89,11 @@ namespace HartreeFock::Freq
 {
     // A frequency run's Hessian with `hessian analytic`: analytic_rhf_hessian
     // at the converged geometry, then vibrational_analysis, as compute_hessian
-    // does after its displacements. No property derivatives (IR and Raman need
-    // the semi-numerical loop); `raman` and correlated methods are refused.
+    // does after its displacements, with IR intensities from the analytic
+    // dipole derivatives and, with `raman`, Raman activities from the analytic
+    // static polarizability derivatives (Wigner 2n+1: first-order responses
+    // only; docs/ANALYTIC_PROPERTY_DERIVATIVES.md). Correlated methods
+    // and a laser wavelength (dynamic α) are refused.
     std::expected<HessianResult, std::string> compute_analytic_hessian(HartreeFock::Calculator &calculator);
 }
 

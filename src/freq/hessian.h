@@ -50,6 +50,10 @@ namespace HartreeFock
             Eigen::VectorXd raman_cross_sections;
         };
 
+        // How the property vector (layout above) transforms under a symmetry
+        // operation R of the nuclear frame: μ → R μ, α → R α Rᵀ.
+        Eigen::MatrixXd property_transform(const Eigen::Matrix3d &R, Eigen::Index np);
+
         // The atoms' symmetry orbits under the point group, for building only
         // the Hessian columns of one atom per orbit. Atom b = R(a) with
         // source_atom[b] = a and source_op[b] = R (an index into ops, the

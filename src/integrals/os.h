@@ -302,6 +302,13 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
             const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri);
 
+        // The same for several symmetric densities in one integral pass
+        // (analytic Raman): output x·nd + m holds G^x[P_m], nd = densities.size().
+        std::vector<Eigen::MatrixXd> _compute_derivative_fock(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const std::vector<const Eigen::MatrixXd *> &densities,
+            double exchange_scale, double tol_eri);
+
         // Returns flat array of ERI derivatives for one (μν|λσ) contracted quartet.
         // Layout: [cen*3 + dir], cen∈{0=A,1=B,2=C,3=D}, dir∈{0,1,2}
         std::array<double, 12> _compute_eri_deriv_elem(

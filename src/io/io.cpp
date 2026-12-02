@@ -1736,12 +1736,15 @@ namespace HartreeFock::IO
                  }},
                 {"hessian", [&geom](const std::string &value) -> std::expected<void, std::string>
                  {
-                     if (value == "analytic")
-                         geom._analytic_hessian = true;
+                     using M = HartreeFock::OptionsGeometry::HessianMethod;
+                     if (value == "auto")
+                         geom._hessian = M::Auto;
+                     else if (value == "analytic")
+                         geom._hessian = M::Analytic;
                      else if (value == "numerical" || value == "semi-numerical")
-                         geom._analytic_hessian = false;
+                         geom._hessian = M::Numerical;
                      else
-                         return std::unexpected("hessian must be analytic or numerical, got: " + value);
+                         return std::unexpected("hessian must be auto, analytic or numerical, got: " + value);
                      return std::expected<void, std::string>{};
                  }},
                 {"imag_follow_step", [&imag_follow_step](const std::string &value) -> std::expected<void, std::string>

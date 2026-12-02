@@ -254,24 +254,25 @@ namespace
         return a;
     }
 
-    // How the property vector transforms under a symmetry operation R of the
-    // nuclear frame: μ → R μ, α → R α Rᵀ. The derivative columns then obey
-    // dp/dx_b = T_R (dp/dx_a) Rᵀ for b = R(a), the Hessian's own relation
-    // with D_R replaced by T_R.
-    Eigen::MatrixXd property_transform(const Eigen::Matrix3d &R, Eigen::Index np)
-    {
-        Eigen::MatrixXd T = Eigen::MatrixXd::Zero(np, np);
-        T.topLeftCorner<3, 3>() = R;
-        if (np == HartreeFock::Freq::kDipolePolarizabilityProperties)
-            for (Eigen::Index k = 0; k < 6; ++k)
-            {
-                Eigen::VectorXd e = Eigen::VectorXd::Zero(6);
-                e(k) = 1.0;
-                const Eigen::Matrix3d m = R * alpha_matrix(e, 0) * R.transpose();
-                T.block<6, 1>(3, 3 + k) << m(0, 0), m(0, 1), m(0, 2), m(1, 1), m(1, 2), m(2, 2);
-            }
-        return T;
-    }
+}
+
+// How the property vector transforms under a symmetry operation R of the
+// nuclear frame: μ → R μ, α → R α Rᵀ. The derivative columns then obey
+// dp/dx_b = T_R (dp/dx_a) Rᵀ for b = R(a), the Hessian's own relation
+// with D_R replaced by T_R.
+Eigen::MatrixXd HartreeFock::Freq::property_transform(const Eigen::Matrix3d &R, Eigen::Index np)
+{
+    Eigen::MatrixXd T = Eigen::MatrixXd::Zero(np, np);
+    T.topLeftCorner<3, 3>() = R;
+    if (np == HartreeFock::Freq::kDipolePolarizabilityProperties)
+        for (Eigen::Index k = 0; k < 6; ++k)
+        {
+            Eigen::VectorXd e = Eigen::VectorXd::Zero(6);
+            e(k) = 1.0;
+            const Eigen::Matrix3d m = R * alpha_matrix(e, 0) * R.transpose();
+            T.block<6, 1>(3, 3 + k) << m(0, 0), m(0, 1), m(0, 2), m(1, 1), m(1, 2), m(2, 2);
+        }
+    return T;
 }
 
 std::expected<Eigen::VectorXd, std::string> HartreeFock::Freq::vibrational_properties(

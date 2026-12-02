@@ -1893,10 +1893,17 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         //  also updates _gradient, so we don't need a separate gradient call here.)
 
         HartreeFock::Logger::blank();
-        const bool analytic_hessian = calculator._geometry._analytic_hessian;
+        using HessianMethod = HartreeFock::OptionsGeometry::HessianMethod;
+        const HessianMethod hessian_method = calculator._geometry._hessian;
+        const auto refusal = HartreeFock::Freq::analytic_hessian_refusal(calculator);
+        const bool analytic_hessian = hessian_method == HessianMethod::Analytic ||
+                                      (hessian_method == HessianMethod::Auto && !refusal);
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Frequency :",
                                      analytic_hessian ? "Computing analytic Hessian"
                                                       : "Computing semi-numerical Hessian (analytic gradients)");
+        if (hessian_method == HessianMethod::Auto && refusal)
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Frequency :",
+                                         "hessian auto: semi-numerical, since " + *refusal);
 
         auto freq_result = analytic_hessian ? HartreeFock::Freq::compute_analytic_hessian(calculator)
                                             : HartreeFock::Freq::compute_hessian(calculator);
@@ -1985,9 +1992,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         HartreeFock::Freq::log_vibrational_spectrum(*freq_result);
         if (freq_result->ir_intensities.size() == 0)
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Vibrational Spectrum :",
-                                         analytic_hessian
-                                             ? "IR intensities need the semi-numerical Hessian (hessian numerical); not computed."
-                                             : "IR intensities need the correlated relaxed dipole; not computed for this method.");
+                                         "IR intensities need the correlated relaxed dipole; not computed for this method.");
 
         // ── Normal mode displacements (mass-unweighted, Cartesian-normalised) ──
         HartreeFock::Logger::blank();

@@ -2439,12 +2439,26 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
     const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
     const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri)
 {
+    return _compute_derivative_fock(shell_pairs, natoms, ao_atom, std::vector<const Eigen::MatrixXd *>{&P},
+                                    exchange_scale, tol_eri);
+}
+
+std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+    const std::vector<int> &ao_atom, const std::vector<const Eigen::MatrixXd *> &densities,
+    double exchange_scale, double tol_eri)
+{
     using HartreeFock::Integrals::BlockEriRequest;
     using HartreeFock::Integrals::FockChannel;
-    const std::size_t nb = static_cast<std::size_t>(P.rows());
+    const std::size_t nd = densities.size();
+    const std::size_t nb = static_cast<std::size_t>(densities.front()->rows());
     const std::size_t ncoord = 3 * natoms;
-    // G^x = J^x[P] − ½ c K^x[P], one channel in raw orbit units.
-    const FockChannel channel{&P, 1.0, &P, -0.5 * exchange_scale};
+    // G^x[P_m] = J^x[P_m] − ½ c K^x[P_m], one channel per density in raw
+    // orbit units; output x·nd + m, so each coordinate's nd outputs are
+    // contiguous for the accumulator.
+    std::vector<FockChannel> channel(nd);
+    for (std::size_t m = 0; m < nd; ++m)
+        channel[m] = {densities[m], 1.0, densities[m], -0.5 * exchange_scale};
 
     Eigen::MatrixXd Qs = Eigen::MatrixXd::Zero(nb, nb);
     std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
@@ -2487,10 +2501,10 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
     // ponytail: 64 bins, fewer once 64 x 3N x nb^2 doubles pass 256 MB (down
     // to 1, i.e. serial); an owner-computes split by atom would remove the
     // copies if large molecules need the threads.
-    const std::size_t per_bin = sizeof(double) * ncoord * nb * nb;
+    const std::size_t per_bin = sizeof(double) * nd * ncoord * nb * nb;
     const std::size_t n_bins = std::clamp<std::size_t>((std::size_t{256} << 20) / std::max<std::size_t>(per_bin, 1), 1, 64);
     std::vector<std::vector<Eigen::MatrixXd>> bins(
-        n_bins, std::vector<Eigen::MatrixXd>(ncoord, Eigen::MatrixXd::Zero(nb, nb)));
+        n_bins, std::vector<Eigen::MatrixXd>(nd * ncoord, Eigen::MatrixXd::Zero(nb, nb)));
     const HartreeFock::Mpi::Stripe stripe; // bra group pairs over ranks, as the ERI Hessian
 #pragma omp parallel
     {
@@ -2551,16 +2565,16 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
                                         for (int d = 0; d < 3; ++d)
                                             if (dI[3 * X + d] != 0.0)
                                                 HartreeFock::Integrals::channel_accumulate(
-                                                    &G[static_cast<std::size_t>(3 * atom[X] + d)], &channel, 1, i, j,
-                                                    k, l, dI[3 * X + d]);
+                                                    &G[nd * static_cast<std::size_t>(3 * atom[X] + d)],
+                                                    channel.data(), nd, i, j, k, l, dI[3 * X + d]);
                                 }
                         }
                 }
         }
     }
-    std::vector<Eigen::MatrixXd> G(ncoord, Eigen::MatrixXd::Zero(nb, nb));
+    std::vector<Eigen::MatrixXd> G(nd * ncoord, Eigen::MatrixXd::Zero(nb, nb));
     for (const auto &b : bins)
-        for (std::size_t x = 0; x < ncoord; ++x)
+        for (std::size_t x = 0; x < nd * ncoord; ++x)
             G[x] += b[x];
     for (auto &g : G)
         HartreeFock::Mpi::allreduce_inplace(g.data(), static_cast<std::size_t>(g.size()));

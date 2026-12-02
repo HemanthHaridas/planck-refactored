@@ -61,23 +61,21 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    need); PySCF has no ROMP2 gradient, so its gate is energy FD.
    ROHF-CCSD needs f_ov ≠ 0, which the generated kernels assume away.
    `docs/ROHF_CORRELATION_SCOPE.md`.
-7. **Cheaper frequencies.** Mostly done. The semi-numerical Hessian has
+7. **Cheaper frequencies.** Nearly closed. The semi-numerical Hessian has
    symmetry-unique displacements and MPI across displacements
-   (`docs/FREQUENCY_COST.md`). The analytic RHF Hessian (`hessian analytic`,
-   `docs/ANALYTIC_HESSIAN.md`) has every element equal to PySCF to
-   ≤ 7.8e-10. It runs Cartesian and spherical, with symmetry-unique response
-   columns, and under MPI (frequencies equal to serial at atol 0), all
-   landed 2026-12-02. It is 6.7× faster on one node (C1 cyclohexane /
-   6-31G, 135.8 → 20.2 s; 6.3× at equal ranks, 2 × 4 threads, so the
-   measured rule for the default is met). ECPs too (CH3I / def2-SVP equals
-   PySCF to 1.6e-10). Left, in order:
-   - **analytic IR** (`docs/ANALYTIC_PROPERTY_DERIVATIVES_SCOPE.md` steps
-     1–2). Every frequency run prints IR intensities today, so flipping the
-     default before the analytic path has them would silently drop them;
-   - **flip the default** to analytic for RHF;
-   - **analytic Raman** (same scope, steps 3–5);
-   - **the RI-JK Hessian** (3c/2c second derivatives; the RHF+RI frequency
-     run stays semi-numerical until then).
+   (`docs/FREQUENCY_COST.md`). The analytic RHF Hessian
+   (`docs/ANALYTIC_HESSIAN.md`) is the default since 2026-12-02
+   (`hessian auto`; everything it cannot do falls back to finite
+   differences). It has every element equal to PySCF to ≤ 7.8e-10,
+   Cartesian and spherical, with ECPs, symmetry and MPI. It is 6.7× faster on
+   one node and 6.3× at equal ranks (C1 cyclohexane / 6-31G). It gives IR
+   and static Raman from analytic property derivatives
+   (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`). Left:
+   - **Raman at a laser wavelength** on the analytic path (dynamic α: the
+     (X, Y) response pair and an exchange-only derivative channel for
+     antisymmetric densities); falls back to semi-numerical today;
+   - **the RI-JK Hessian** (3c/2c second derivatives); RHF + RI-JK
+     frequency runs stay semi-numerical until then.
 
    UHF and KS Hessians are separate scopes after these.
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
@@ -108,7 +106,7 @@ the table). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 7. Cheaper frequencies (finish) | nothing | analytic IR (property scope 1–2) → analytic Hessian the RHF default → analytic Raman (3–5) → RI-JK Hessian |
+| 1 | 7. Cheaper frequencies (finish) | nothing | dynamic-α analytic Raman → RI-JK Hessian (analytic IR, static Raman and the default switch done 2026-12-02) |
 | 2 | 3. Meta-GGA | nothing | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
 | 3 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
 | 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
@@ -119,8 +117,7 @@ the table). Item numbers stay as above.
 Why this order:
 
 - **Item 7 stays first** because it is nearly closed and every remaining
-  step builds on code that just landed. Analytic IR is cheap (the U^x
-  already exist) and is the precondition for the default.
+  step builds on code that just landed.
 - **Meta-GGA moves up to second**, ahead of D4 and ROHF correlation. It is
   the only open "Necessary" item that needs no hardware, and it carries the
   functionals routine work now uses (r2SCAN, ωB97M-V).
@@ -165,12 +162,10 @@ Why this order:
   correlated gradients (MP2, double hybrids) needs their relaxed dipole;
   resonance Raman needs damped (complex-ω) response; ROHF and PCM Raman
   wait on their orbital-response operators.
-- **IR and Raman on the analytic Hessian path**
-  (`docs/ANALYTIC_PROPERTY_DERIVATIVES_SCOPE.md`): `hessian analytic`
-  prints no intensities and refuses `raman`. The dipole derivatives come from
-  the U^x already solved plus the dipole derivative integrals (steps 1–2,
-  IR). The static and dynamic ∂α/∂x come by 2n+1 from U^x and the three
-  field responses, with no second-order response (steps 3–5). Not started.
+- **Dynamic-α Raman on the analytic Hessian path**
+  (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`, Not done): IR and static Raman
+  are analytic; `raman` with `laser_wavelength` falls back to the
+  semi-numerical Hessian (item 7).
 
 ### DFT
 
@@ -247,6 +242,12 @@ Why this order:
   plus a small `planck_dft`.
 
 ## 4. Verification gaps
+
+- **A published head-to-head benchmark against PySCF**
+  (`docs/PYSCF_BENCHMARK_SCOPE.md`): Baker's 30-molecule optimization set
+  (energies, optimization steps, frequencies) and S66 (energies, SCF
+  iterations, time per iteration, memory). Both codes run on the same
+  machine under one condition table. Not started.
 
 - **Full symmetry:** D∞h, C∞v and Kh do not use the full-group ERI
   reduction; the spherical full-symmetry ladder should grow beyond NH3/CH4.

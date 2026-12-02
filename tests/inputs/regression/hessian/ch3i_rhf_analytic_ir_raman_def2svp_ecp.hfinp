@@ -1,0 +1,37 @@
+# Analytic IR and Raman (docs/ANALYTIC_PROPERTY_DERIVATIVES.md): C1 CH3I / spherical def2-SVP, iodine ECP.
+# Dipole derivatives from the nuclear responses, checked against the field route; static
+# polarizability derivatives by Wigner's 2n+1 rule. Pinned against the semi-numerical run.
+%begin_control
+    raman          .true.
+    basis          def2-SVP
+    calculation    frequency
+    verbosity      normal
+    basis_type     spherical
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             sad
+    max_cycles        200
+    tol_energy        1.0e-11
+    tol_density       1.0e-11
+    tol_eri           1.0e-12
+    save_checkpoint   .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+    hessian     analytic
+%end_geom
+
+%begin_coords
+5
+0 1
+C   0.000000   0.000000   0.000000
+I   0.030000  -0.020000   2.140000
+H   1.030000   0.040000  -0.350000
+H  -0.540000   0.900000  -0.330000
+H  -0.490000  -0.910000  -0.380000
+%end_coords
