@@ -137,13 +137,9 @@ HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::static_resp
     };
 }
 
-HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::frequency_response_solver(
-    const ResponsePair &pair, double omega)
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::Properties::solve_frequency_response(
+    const ResponsePair &pair, double omega, const Eigen::MatrixXd &Bu)
 {
-    return [pair, omega](const std::vector<Eigen::MatrixXd> &Da, const std::vector<Eigen::MatrixXd> &Db)
-               -> std::expected<std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>>, std::string>
-    {
-        const Eigen::MatrixXd Bu = pack_rhs(pair, Da, Db);
         const Eigen::Index n = Bu.rows();
         if (pair.diagonal.size() != n)
             return std::unexpected("dynamic response: operator size does not match the rotations.");
@@ -176,16 +172,27 @@ HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::frequency_r
                 "the laser frequency may be near an excitation.",
                 omega, *std::max_element(solve->iterations.begin(), solve->iterations.end()),
                 *std::max_element(solve->residuals.begin(), solve->residuals.end())));
+        return std::move(solve->x);
+}
+
+HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::frequency_response_solver(
+    const ResponsePair &pair, double omega)
+{
+    return [pair, omega](const std::vector<Eigen::MatrixXd> &Da, const std::vector<Eigen::MatrixXd> &Db)
+               -> std::expected<std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>>, std::string>
+    {
+        auto x = solve_frequency_response(pair, omega, pack_rhs(pair, Da, Db));
+        if (!x)
+            return std::unexpected(x.error());
         std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>> U;
-        for (Eigen::Index l = 0; l < B.cols(); ++l)
-            U.push_back(unpack_rotation(pair, solve->x.col(l).data()));
+        for (Eigen::Index l = 0; l < x->cols(); ++l)
+            U.push_back(unpack_rotation(pair, x->col(l).data()));
         return U;
     };
 }
 
-std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::compute_scf_polarizability(
-    HartreeFock::Calculator &calculator,
-    const std::vector<HartreeFock::ShellPair> &shell_pairs)
+HartreeFock::Properties::ResponsePair HartreeFock::Properties::scf_response_pair(
+    const HartreeFock::Calculator &calculator, const std::vector<HartreeFock::ShellPair> &shell_pairs)
 {
     // The SCF's own (A + B) and (A − B) (OrbitalHessian, exact or fitted),
     // each action one batched integral pass for all columns.
@@ -214,6 +221,14 @@ std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::compute_scf
     pair.n_virt_a = static_cast<int>(scf.alpha.mo_coefficients.cols()) - pair.n_occ_a;
     pair.n_occ_b = pair.restricted ? pair.n_occ_a : n_beta;
     pair.n_virt_b = static_cast<int>(scf.beta.mo_coefficients.cols()) - pair.n_occ_b;
+    return pair;
+}
+
+std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::compute_scf_polarizability(
+    HartreeFock::Calculator &calculator,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs)
+{
+    const ResponsePair pair = scf_response_pair(calculator, shell_pairs);
     const double omega = laser_frequency(calculator);
     return polarizability_from_response(
         calculator, shell_pairs, omega > 0.0 ? frequency_response_solver(pair, omega) : static_response_solver(pair));

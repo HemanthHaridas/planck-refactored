@@ -130,6 +130,30 @@ explicit derivative two-electron builds at fixed density. Then
        CH4 Td, CH3I with ECP), to ≤ 1e-10. Run both side by side once,
        record the result, then delete the old block;
      - the existing static IR/Raman regression pins, unchanged.
+   - **Done.** `property_derivatives` computes ∂α from the Lagrangian; the
+     R / V_vo block, its G[C Q Cᵀ] pass and its separate G^x[P^f] pass are
+     gone.
+     - `polarizability.cpp` exposes the pair solve (`solve_frequency_response`,
+       the stacked [U; W]) and the SCF's operator pair (`scf_response_pair`),
+       which `frequency_response_solver` and the Hessian share.
+     - Run side by side once at ω = 0 against the old derivation:
+
+       | Fixture | Lagrangian vs old | old derivation's own a↔b asymmetry |
+       |---|---|---|
+       | H2O2 Cartesian 6-31G* | 2.5e-10 | 2.7e-10 |
+       | H2O2 spherical 6-31G* | 7.9e-11 | 5.4e-11 |
+       | CH4 Td, symmetry fill | 3.7e-11 | 2.2e-12 |
+       | CH3I def2-SVP, iodine ECP | 2.7e-10 | 3.4e-10 |
+       | H2O2 RI-JK, spherical | 7.9e-11 | 5.4e-11 |
+
+       The two derivations differ by no more than the old one's own noise,
+       so the ≤ 1e-10 target above was set too tight for the old side.
+     - **Regressions:** the static analytic IR/Raman pins (H2O2, CH4,
+       CH3I, RI-JK H2O2), the semi-numerical IR/Raman cases and the 13
+       polarizability cases (static, 532 nm and 1064 nm α, the 532 nm
+       Raman) all pass.
+     - `alpha_derivative_asymmetry` is now ~0 by construction. The gate
+       that replaces it is the ω = 0 comparison above.
 3. **Lift the refusal and gate the dynamic case.** Drop the laser-wavelength
    refusal; `hessian auto` then takes laser Raman.
    - **Gates against the semi-numerical run of the same input**, at its step

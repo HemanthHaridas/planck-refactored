@@ -13,6 +13,7 @@
 #include "basis/spherical.h"
 #include "integrals/ecp.h"
 #include "populations/multipole.h"
+#include "populations/polarizability.h"
 #include "integrals/hgp_block_eri.h"
 #include "post_hf/orbital_hessian.h"
 #include "post_hf/ri/ri_eri.h"
@@ -64,16 +65,20 @@ namespace HartreeFock::Freq
         // Everything else (CPHF, G(dP), field responses) already goes through
         // the SCF's own Fock build, which is fitted under RI-JK.
         //
-        // G^x[D_m] = J^x − ½ K^x, Cartesian densities in and out, x·nd + m.
+        // One output per channel, cj J^x[Pj] + ck K^x[Pk] at fixed density,
+        // Cartesian densities in and out, x·nd + m. Pk may be antisymmetric.
         std::expected<std::vector<Eigen::MatrixXd>, std::string> derivative_fock(
             const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
-            const std::vector<int> &ao_atom, const std::vector<const Eigen::MatrixXd *> &densities)
+            const std::vector<int> &ao_atom, const std::vector<HartreeFock::Integrals::FockChannel> &channels)
         {
             if (calc._scf._ri_jk)
-                return HartreeFock::Correlation::RI::build_ri_derivative_fock(calc, densities);
+                return HartreeFock::Correlation::RI::build_ri_derivative_fock(calc, channels);
             return HartreeFock::ObaraSaika::_compute_derivative_fock(shell_pairs, calc._molecule.natoms, ao_atom,
-                                                                     densities, 1.0, calc._integral._tol_eri);
+                                                                     channels, calc._integral._tol_eri);
         }
+
+        // The RHF channel G = J − ½ K of a symmetric density.
+        HartreeFock::Integrals::FockChannel rhf_channel(const Eigen::MatrixXd &P) { return {&P, 1.0, &P, -0.5}; }
 
         // The explicit two-electron Hessian at fixed P (P working, P_cart its
         // Cartesian lift; the fitted twin takes the working density).
@@ -169,7 +174,7 @@ namespace HartreeFock::Freq
             for (std::size_t x = 0; x < ncoord; ++x)
                 d1.h[x] += dU[x];
         }
-        auto Gx = derivative_fock(calc, shell_pairs, *ao_atom, {&*P_cart});
+        auto Gx = derivative_fock(calc, shell_pairs, *ao_atom, {rhf_channel(*P_cart)});
         if (!Gx)
             return std::unexpected("analytic Hessian: " + Gx.error());
         NuclearResponse out;
@@ -258,19 +263,26 @@ namespace HartreeFock::Freq
         //   field:   Z_A δ − tr(P ∂d^k/∂x) − tr(P^k F^x) + tr(W^k S^x)  (all x)
         // with W^k = ∂W/∂F_k = 2(C_v U^k ε_o C_oᵀ + transpose) + 2 C_o F̄^k_oo C_oᵀ.
         //
-        // ∂α_ab/∂x by Wigner's 2n+1 rule. Write C^{ax} = C V. Differentiating the
-        // vo stationarity condition F_ci = 0 in F_a and x gives L V_vo = −R^{ax},
-        //   R_ci = ε_i s_ci + [U^aᵀ ε U^x + U^xᵀ ε U^a + U^aᵀ F̄^x + F̄^x U^a
-        //          + U^xᵀ F̄^a + F̄^a U^x + Cᵀ(∂d^a/∂x + G^x[P^a] + G[C Q Cᵀ]) C]_ci,
-        // s = V + Vᵀ = −(U^aᵀ S^x + S^x U^a + U^aᵀ U^x + U^xᵀ U^a) from
-        // orthonormality, Q = 2(s_oo ⊕ 0) + 2(U^a_o U^x_oᵀ + U^x_o U^a_oᵀ), and
-        // F̄^λ = Cᵀ F^{(λ)} C the total first-order Fock matrices in the MO basis.
-        // U^a has only the vo block and its −transpose; U^x is the nuclear
-        // response with U^x_oo = −½ S^x_oo, U^x_ov = −S^x_ov − U^xᵀ_vo and the
-        // free choice U^x_vv = −½ S^x_vv. Since L is symmetric and L U^b = −d^b,
-        // Σ V_vo·d^b = Σ R·U^b, so no second-order solve:
-        //   ∂α_ab/∂x = −[4 R·U^b + 2 s_oo·d^b_oo + 4 tr(U^a_oᵀ d^b U^x_o)]
-        //              − tr(P^a ∂d^b/∂x).
+        // ∂α_ab(ω)/∂x by Wigner's 2n+1 rule, from the response Lagrangian
+        // (docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md). With z^a = (U^a, W^a) solving
+        // M(ω) z^a = (−d^a_vo, 0), M = [[A + B, −ω], [−ω, A − B]] (at ω = 0
+        // the static L U^a = −d^a_vo and W = 0), α_ab = −4 d^a·U^b is the
+        // stationary value of
+        //   Λ = 4[−d^a·U^b − d^b·U^a − T₊ − T₋ + ω(U^a·W^b + W^a·U^b)],
+        //   T₊ = Δε(U^a, U^b) + ¼ tr(P^a G[P^b]),  P = 2(D + Dᵀ),
+        //   T₋ = Δε(W^a, W^b) + ½ tr(A^a K[A^b]),  A = D − Dᵀ,  D = C_v z C_oᵀ,
+        // Δε(X, Y) = tr(Xᵀ F̃_vv Y) − tr(X F̃_oo Yᵀ), F̃ = Cᵀ F C. Λ is
+        // stationary in z, so ∂α/∂x is its derivative at fixed amplitudes
+        // along C(x) = C(1 + U^x), U^x the nuclear response (U^x + U^xᵀ =
+        // −S^x_MO keeps the orbitals orthonormal, so the ω terms do not move):
+        //   ∂(d^a·U^b) = [Cᵀ ∂d^a C + U^xᵀ d^a + d^a U^x]_vo · U^b
+        //   ∂F̃ = Cᵀ(F^x + G[dP^x]) C + U^xᵀ ε + ε U^x
+        //   ∂¼ tr(P^a G[P^b]) = ¼ tr(P^a G^x[P^b]) + tr(U^x Š^a G̃^b) + (a ↔ b)
+        //   ∂½ tr(A^a K[A^b]) = ½ tr(A^a K^x[A^b]) + tr(U^x Ă^a K̃^b) + (a ↔ b)
+        // with Š, Ă the MO-basis P/2 and A, and G̃, K̃ the MO-basis G[P], K[A].
+        // Symmetric in a, b by construction. At ω = 0 it equals the earlier
+        // V_vo derivation of the static Raman to that derivation's own a ↔ b
+        // asymmetry (≤ 2.7e-10 a.u. on the scope's fixtures).
         std::expected<void, std::string> property_derivatives(
             const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const SymmetryOrbits &orbits, const NuclearResponse &resp, const Eigen::MatrixXd &P_cart,
@@ -314,7 +326,7 @@ namespace HartreeFock::Freq
             auto Xf = solve_cphf_block(calc, shell_pairs, C, eps, nocc, B);
             if (!Xf)
                 return fail("field CPHF: " + Xf.error());
-            std::array<Eigen::MatrixXd, 3> Uf, Pf, Ufull;
+            std::array<Eigen::MatrixXd, 3> Uf, Pf;
             std::vector<HartreeFock::Integrals::FockChannel> fch(3);
             for (int k = 0; k < 3; ++k)
             {
@@ -323,9 +335,6 @@ namespace HartreeFock::Freq
                 const Eigen::MatrixXd D = Cv * Uf[kk] * Co.transpose();
                 Pf[kk] = 2.0 * (D + D.transpose());
                 fch[kk] = {&Pf[kk], 1.0, &Pf[kk], -0.5};
-                Ufull[kk] = Eigen::MatrixXd::Zero(nmo, nmo);
-                Ufull[kk].block(nocc, 0, nvir, nocc) = Uf[kk];
-                Ufull[kk].block(0, nocc, nocc, nvir) = -Uf[kk].transpose();
             }
             auto GPf = HartreeFock::SCF::fock_batch(calc, shell_pairs, fch);
             if (!GPf)
@@ -366,84 +375,121 @@ namespace HartreeFock::Freq
 
             if (raman)
             {
-                // G^x[P^a] for the three field densities in one derivative pass.
-                std::array<Eigen::MatrixXd, 3> Pf_cart;
-                for (std::size_t k = 0; k < 3; ++k)
-                {
-                    auto pc = HartreeFock::BasisFunctions::to_cartesian(calc._shells, Pf[k]);
-                    if (!pc)
-                        return fail(pc.error());
-                    Pf_cart[k] = std::move(*pc);
-                }
-                auto GxPf_or = derivative_fock(calc, shell_pairs, ao_atom, {&Pf_cart[0], &Pf_cart[1], &Pf_cart[2]});
-                if (!GxPf_or)
-                    return fail(GxPf_or.error());
-                const std::vector<Eigen::MatrixXd> &GxPf = *GxPf_or;
-
-                // Per (solved column, field): U^x, s, and the known density C Q Cᵀ.
-                std::vector<Eigen::MatrixXd> Ux(ncol), Smo(ncol), s(3 * ncol), Dq(3 * ncol);
-                std::vector<HartreeFock::Integrals::FockChannel> qch(3 * ncol);
+                // U^x per solved column: U^x_oo = −½ S^x_oo, U^x_ov = −S^x_ov −
+                // U^xᵀ_vo, and the free choice U^x_vv = −½ S^x_vv (Λ is
+                // stationary in z, so the oo and vv choice does not matter).
+                std::vector<Eigen::MatrixXd> Ux(ncol);
                 for (std::size_t c = 0; c < ncol; ++c)
                 {
-                    Smo[c] = C.transpose() * resp.S1[resp.columns[c]] * C;
-                    Ux[c] = -0.5 * Smo[c];
+                    const Eigen::MatrixXd Smo = C.transpose() * resp.S1[resp.columns[c]] * C;
+                    Ux[c] = -0.5 * Smo;
                     Ux[c].block(nocc, 0, nvir, nocc) = resp.U[c];
-                    Ux[c].block(0, nocc, nocc, nvir) =
-                        -Smo[c].block(0, nocc, nocc, nvir) - resp.U[c].transpose();
-                    for (std::size_t a = 0; a < 3; ++a)
+                    Ux[c].block(0, nocc, nocc, nvir) = -Smo.block(0, nocc, nocc, nvir) - resp.U[c].transpose();
+                }
+                const Eigen::MatrixXd eps_d = eps.asDiagonal();
+
+                // The field responses at the laser frequency (static: the IR
+                // field responses, W = 0), their densities P and A, G[P] and
+                // K[A] in one batched Fock pass, G^x[P] and K^x[A] in one
+                // derivative pass.
+                const double omega = HartreeFock::Properties::laser_frequency(calc);
+                const bool dynamic = omega > 0.0;
+                std::array<Eigen::MatrixXd, 3> Ul = Uf, Wl;
+                for (auto &w : Wl)
+                    w = Eigen::MatrixXd::Zero(nvir, nocc);
+                if (dynamic)
+                {
+                    const auto rpair = HartreeFock::Properties::scf_response_pair(calc, shell_pairs);
+                    auto zx = HartreeFock::Properties::solve_frequency_response(rpair, omega, B);
+                    if (!zx)
+                        return fail("dynamic field response: " + zx.error());
+                    for (int k = 0; k < 3; ++k)
                     {
-                        const std::size_t m = 3 * c + a;
-                        const Eigen::MatrixXd &Ua = Ufull[a];
-                        s[m] = -(Ua.transpose() * Smo[c] + Smo[c] * Ua + Ua.transpose() * Ux[c] +
-                                 Ux[c].transpose() * Ua);
-                        Eigen::MatrixXd Q = 2.0 * (Ua.leftCols(nocc) * Ux[c].leftCols(nocc).transpose() +
-                                                   Ux[c].leftCols(nocc) * Ua.leftCols(nocc).transpose());
-                        Q.topLeftCorner(nocc, nocc) += 2.0 * s[m].topLeftCorner(nocc, nocc);
-                        Dq[m] = C * Q * C.transpose();
-                        qch[m] = {&Dq[m], 1.0, &Dq[m], -0.5};
+                        Ul[static_cast<std::size_t>(k)] = vo_block(zx->col(k).head(n), nvir, nocc);
+                        Wl[static_cast<std::size_t>(k)] = vo_block(zx->col(k).tail(n), nvir, nocc);
                     }
                 }
-                auto GQ = HartreeFock::SCF::fock_batch(calc, shell_pairs, qch);
-                if (!GQ)
-                    return fail(GQ.error());
+                std::array<Eigen::MatrixXd, 3> Su, Aw, Pl, Al, Pl_cart, Al_cart;
+                for (std::size_t k = 0; k < 3; ++k)
+                {
+                    Eigen::MatrixXd Du = Eigen::MatrixXd::Zero(nmo, nmo), Dw = Eigen::MatrixXd::Zero(nmo, nmo);
+                    Du.block(nocc, 0, nvir, nocc) = Ul[k];
+                    Dw.block(nocc, 0, nvir, nocc) = Wl[k];
+                    Su[k] = Du + Du.transpose();
+                    Aw[k] = Dw - Dw.transpose();
+                    Pl[k] = 2.0 * C * Su[k] * C.transpose();
+                    Al[k] = C * Aw[k] * C.transpose();
+                    auto pc = HartreeFock::BasisFunctions::to_cartesian(calc._shells, Pl[k]);
+                    auto ac = HartreeFock::BasisFunctions::to_cartesian(calc._shells, Al[k]);
+                    if (!pc || !ac)
+                        return fail(pc ? ac.error() : pc.error());
+                    Pl_cart[k] = std::move(*pc);
+                    Al_cart[k] = std::move(*ac);
+                }
+                std::vector<HartreeFock::Integrals::FockChannel> lch, lxch;
+                for (std::size_t k = 0; k < 3; ++k)
+                {
+                    lch.push_back(rhf_channel(Pl[k]));
+                    lxch.push_back(rhf_channel(Pl_cart[k]));
+                }
+                if (dynamic)
+                    for (std::size_t k = 0; k < 3; ++k)
+                    {
+                        lch.push_back({nullptr, 0.0, &Al[k], 1.0});
+                        lxch.push_back({nullptr, 0.0, &Al_cart[k], 1.0});
+                    }
+                auto Gl = HartreeFock::SCF::fock_batch(calc, shell_pairs, lch);
+                if (!Gl)
+                    return fail(Gl.error());
+                auto Glx = derivative_fock(calc, shell_pairs, ao_atom, lxch);
+                if (!Glx)
+                    return fail(Glx.error());
+                const std::size_t nl = lch.size();
+                std::array<Eigen::MatrixXd, 3> Gt, Kt;
+                for (std::size_t k = 0; k < 3; ++k)
+                {
+                    Gt[k] = C.transpose() * (*Gl)[k] * C;
+                    Kt[k] = dynamic ? Eigen::MatrixXd(C.transpose() * (*Gl)[3 + k] * C)
+                                    : Eigen::MatrixXd::Zero(nmo, nmo);
+                }
+                const auto delta_eps = [&](const Eigen::MatrixXd &dF, const Eigen::MatrixXd &X, const Eigen::MatrixXd &Y)
+                {
+                    return (X.transpose() * dF.block(nocc, nocc, nvir, nvir) * Y).trace() -
+                           (X * dF.topLeftCorner(nocc, nocc) * Y.transpose()).trace();
+                };
 
-                const Eigen::MatrixXd eps_d = eps.asDiagonal();
                 Eigen::MatrixXd dalpha = Eigen::MatrixXd::Zero(6, static_cast<Eigen::Index>(ncoord));
                 static constexpr int pair[6][2] = {{0, 0}, {0, 1}, {0, 2}, {1, 1}, {1, 2}, {2, 2}};
                 for (std::size_t c = 0; c < ncol; ++c)
                 {
                     const std::size_t x = resp.columns[c];
-                    const Eigen::MatrixXd Fbar_x = C.transpose() * (resp.F1[x] + GdP[c]) * C;
-                    std::array<Eigen::MatrixXd, 3> dDw;
+                    const Eigen::MatrixXd &U = Ux[c];
+                    const Eigen::MatrixXd dF =
+                        C.transpose() * (resp.F1[x] + GdP[c]) * C + U.transpose() * eps_d + eps_d * U;
+                    std::array<Eigen::MatrixXd, 3> dd; // ∂d^k_vo along U^x
                     for (std::size_t k = 0; k < 3; ++k)
                     {
                         auto w = HartreeFock::BasisFunctions::to_working(calc._shells, dD[k][x]);
                         if (!w)
                             return fail(w.error());
-                        dDw[k] = std::move(*w);
+                        dd[k] = (C.transpose() * *w * C + U.transpose() * d_mo[k] + d_mo[k] * U)
+                                    .block(nocc, 0, nvir, nocc);
                     }
                     Eigen::Matrix3d da; // da(a, b) = ∂α_ab/∂x
                     for (std::size_t a = 0; a < 3; ++a)
-                    {
-                        const std::size_t m = 3 * c + a;
-                        const Eigen::MatrixXd &Ua = Ufull[a];
-                        auto Gx = HartreeFock::BasisFunctions::to_working(calc._shells, GxPf[3 * x + a]);
-                        if (!Gx)
-                            return fail(Gx.error());
-                        const Eigen::MatrixXd M =
-                            Ua.transpose() * eps_d * Ux[c] + Ux[c].transpose() * eps_d * Ua +
-                            Ua.transpose() * Fbar_x + Fbar_x * Ua + Ux[c].transpose() * Fbar_f[a] + Fbar_f[a] * Ux[c] +
-                            C.transpose() * (dDw[a] + *Gx + (*GQ)[m]) * C;
-                        const Eigen::MatrixXd R =
-                            M.block(nocc, 0, nvir, nocc) +
-                            s[m].block(nocc, 0, nvir, nocc) * e_occ.asDiagonal(); // ε_i s_ci
                         for (std::size_t b = 0; b < 3; ++b)
-                            da(static_cast<Eigen::Index>(a), static_cast<Eigen::Index>(b)) =
-                                -(4.0 * R.cwiseProduct(Uf[b]).sum() +
-                                  2.0 * s[m].topLeftCorner(nocc, nocc).cwiseProduct(d_mo[b].topLeftCorner(nocc, nocc)).sum() +
-                                  4.0 * (Ua.leftCols(nocc).transpose() * d_mo[b] * Ux[c].leftCols(nocc)).trace()) -
-                                Pf[a].cwiseProduct(dDw[b]).sum();
-                    }
+                        {
+                            const double dterm = dd[a].cwiseProduct(Ul[b]).sum() + dd[b].cwiseProduct(Ul[a]).sum();
+                            const double tp = delta_eps(dF, Ul[a], Ul[b]) +
+                                              0.25 * Pl_cart[a].cwiseProduct((*Glx)[x * nl + b].transpose()).sum() +
+                                              (U * Su[a] * Gt[b]).trace() + (U * Su[b] * Gt[a]).trace();
+                            double tm = 0.0;
+                            if (dynamic)
+                                tm = delta_eps(dF, Wl[a], Wl[b]) +
+                                     0.5 * Al_cart[a].cwiseProduct((*Glx)[x * nl + 3 + b].transpose()).sum() +
+                                     (U * Aw[a] * Kt[b]).trace() + (U * Aw[b] * Kt[a]).trace();
+                            da(static_cast<Eigen::Index>(a), static_cast<Eigen::Index>(b)) = -4.0 * (dterm + tp + tm);
+                        }
                     out.alpha_asymmetry = std::max(out.alpha_asymmetry, (da - da.transpose()).cwiseAbs().maxCoeff());
                     for (int k = 0; k < 6; ++k)
                         dalpha(k, static_cast<Eigen::Index>(x)) =

@@ -63,6 +63,15 @@ namespace HartreeFock::Properties
     // (A + B) U = −D_vo, the static response.
     SpinResponseSolver static_response_solver(const ResponsePair &pair);
     SpinResponseSolver frequency_response_solver(const ResponsePair &pair, double omega);
+    // The pair solve itself: B holds the packed right-hand sides −D_vo (one
+    // column per field), the result the stacked solutions [U; W], 2n rows.
+    std::expected<Eigen::MatrixXd, std::string> solve_frequency_response(const ResponsePair &pair, double omega,
+                                                                         const Eigen::MatrixXd &B);
+
+    // The SCF's own (A + B) and (A − B) (OrbitalHessian::apply / minus, exact
+    // or RI-fitted), RHF or UHF from the converged reference.
+    ResponsePair scf_response_pair(const HartreeFock::Calculator &calculator,
+                                   const std::vector<HartreeFock::ShellPair> &shell_pairs);
 
     // The SCF's α: static, or at the laser frequency when `laser_wavelength`
     // is set (the SCF's own (A − B) from OrbitalHessian::minus).
