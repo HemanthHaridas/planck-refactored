@@ -125,6 +125,17 @@ namespace HartreeFock::Correlation::RI
     std::expected<std::vector<Eigen::MatrixXd>, std::string>
     compute_2c_eri_deriv(const HartreeFock::Calculator &calculator);
 
+    // Second nuclear derivatives of the packed 3-center tensor and of the
+    // metric (docs/RI_JK_HESSIAN_SCOPE.md step 1), whole-tensor oracles for
+    // the FD gate: (3N)² matrices, index (3·atom_x + axis_x)·3N + 3·atom_y +
+    // axis_y, each shaped as compute_3c_eri_deriv's / compute_2c_eri_deriv's.
+    // Cartesian AO and aux legs, Coulomb kernel only; a shell block beyond the
+    // second-derivative kernel's L limit is an error.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_3c_eri_deriv2(const HartreeFock::Calculator &calculator);
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_2c_eri_deriv2(const HartreeFock::Calculator &calculator);
+
     // Fitted 3-index 2-particle density for the RI-MP2 gradient:
     //   Γ3_{(ia),Q} = Σ_{jb} D_{(ia),(jb)} · B_{(jb),Q}
     // where D is the MP2 amplitude 2-particle density in the occupied-virtual ×

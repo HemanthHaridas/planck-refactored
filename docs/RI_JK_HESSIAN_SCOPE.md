@@ -115,8 +115,21 @@ leg, and from the B leg transposed, per aux shell. Each thread holds
    - **Threading and MPI:** threaded over aux shells, MPI-striped like the
      first-derivative loops.
    - **Gate:** each block against a five-point FD of the first-derivative
-     loop, every leg pair (AA, AB, AC, BB, BC, CC; 2c: PP, PQ). Cartesian
-     and spherical aux.
+     loop, every leg pair (AA, AB, AC, BB, BC, CC; 2c: PP, PQ). The loops
+     are Cartesian on every leg; callers lift the aux index, as the gradient
+     does.
+   - **Done 2026-12-02.** `for_each_3c_deriv2` and `for_each_2c_deriv2`,
+     with the oracles `compute_3c_eri_deriv2` / `compute_2c_eri_deriv2`,
+     gated by `planck-ri-derivative2-fd`. The fixture is C1-distorted water,
+     cc-pVDZ, h = 1e-3 Bohr, checked on every element of every (x, y)
+     block:
+
+     | Aux set | 3c worst / max element | 2c worst / max element |
+     |---|---|---|
+     | cc-pVDZ-RIFIT | 1.9e-11 / 4.8 | 6.1e-11 / 3.1 |
+     | def2-universal-JKFIT | 2.9e-11 / 5.5 | 7.0e-11 / 4.9 |
+
+     Translational residual ≤ 2e-12, x ↔ y asymmetry ≤ 1e-15.
 2. **The ip1 block pass.** `for_each_3c_ip1_block(calc, stripe, fn)`.
    - **Gate:** scattered to atoms, it equals `compute_3c_eri_deriv`
      exactly.

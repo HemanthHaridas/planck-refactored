@@ -17,6 +17,7 @@
 #include "lookup/boys.h"        // HartreeFock::Lookup::boys
 #include "integrals/shellpair.h"
 #include "ri_block.h"           // shell-block 3c/2c kernels (docs/RI_KERNEL_PERFORMANCE.md)
+#include "integrals/hgp_deriv2_block_eri.h" // second derivatives (docs/RI_JK_HESSIAN_SCOPE.md)
 
 namespace
 {
@@ -1435,6 +1436,130 @@ namespace HartreeFock::Correlation::RI
             }
             return {};
         }
+
+        // Second derivatives (docs/RI_JK_HESSIAN_SCOPE.md step 1): the loops
+        // above one order up, on HgpDeriv2BlockKernel. The unit function on
+        // the aux centre has exponent 0, so its derivatives vanish and the
+        // kernel's A, B, C legs are the whole answer. Coulomb only, and there
+        // is no per-element fallback: a block the kernel declines is an error.
+        //
+        // 3c: fn(K, row, col, atomA, atomB, atomC, d), d[9 (3s + p) + 3t + q]
+        // = ∂²(μν|P)/∂(leg s, axis p)∂(leg t, axis q), legs μ, ν, aux.
+        // Same threading contract as for_each_3c_deriv.
+        template <typename Fn>
+        std::expected<void, std::string> for_each_3c_deriv2(
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+        {
+            if (!calculator._ri_aux_basis)
+                return std::unexpected("RI 3-center second derivative: RI auxiliary basis is not loaded.");
+            const auto &aux = *calculator._ri_aux_basis;
+            const block::Layout layout(calculator._shells, aux);
+            bool declined = false;
+#pragma omp parallel
+            {
+                HartreeFock::Integrals::HgpDeriv2BlockKernel kern;
+                std::array<double, 81> out{};
+#pragma omp for schedule(dynamic)
+                for (std::size_t K = 0; K < aux.shells.size(); ++K)
+                {
+                    if (!stripe.owns(K))
+                        continue;
+                    const auto &C = layout.aux[K];
+                    const std::size_t atomC = static_cast<std::size_t>(aux.shells[K]._atom_index);
+                    for (std::size_t p = 0; p < layout.ao_pairs.size(); ++p)
+                    {
+                        const auto &A = layout.ao[layout.ao_pairs[p].a].views;
+                        const auto &B = layout.ao[layout.ao_pairs[p].b].views;
+                        const auto req = layout.request_3c(p, K, HartreeFock::ERIKernel::Coulomb, 0.0);
+                        if (!kern.prepare(req))
+                        {
+#pragma omp atomic write
+                            declined = true;
+                            continue;
+                        }
+                        for (std::size_t ca = 0; ca < A.size(); ++ca)
+                            for (std::size_t cb = 0; cb < B.size(); ++cb)
+                            {
+                                const std::size_t mu = A[ca]->_index, nu = B[cb]->_index;
+                                if (A.data() == B.data() && nu > mu)
+                                    continue; // diagonal shell pair: μ ≥ ν once
+                                const std::size_t hi = std::max(mu, nu), lo = std::min(mu, nu);
+                                for (std::size_t cc = 0; cc < C.size(); ++cc)
+                                {
+                                    kern.deriv2(ca, cb, cc, 0, out);
+                                    fn(K, static_cast<Eigen::Index>(hi * (hi + 1) / 2 + lo),
+                                       static_cast<Eigen::Index>(aux.offsets[K] + cc), A[ca]->_shell->_atom_index,
+                                       B[cb]->_shell->_atom_index, atomC, out);
+                                }
+                            }
+                    }
+                }
+            }
+            if (declined)
+                return std::unexpected("RI 3-center second derivative: a shell block exceeds the "
+                                       "second-derivative kernel's angular momentum limit.");
+            return {};
+        }
+
+        // 2c: fn(K, r, c, atomP, atomQ, d), d[6 (3l + p) + 3m + q] =
+        // ∂²(P|Q)/∂(leg l, axis p)∂(leg m, axis q), legs P, Q (the kernel's
+        // A and C; its B is P's unit partner). Same contract as
+        // for_each_2c_deriv.
+        template <typename Fn>
+        std::expected<void, std::string> for_each_2c_deriv2(
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+        {
+            if (!calculator._ri_aux_basis)
+                return std::unexpected("RI 2-center second derivative: RI auxiliary basis is not loaded.");
+            const HartreeFock::AuxBasis &aux = *calculator._ri_aux_basis;
+            const std::size_t nshells = aux.shells.size();
+            const HartreeFock::Basis no_orbitals{};
+            const block::Layout layout(no_orbitals, aux);
+            bool declined = false;
+#pragma omp parallel
+            {
+                HartreeFock::Integrals::HgpDeriv2BlockKernel kern;
+                std::array<double, 81> out{};
+                std::array<double, 36> d{};
+#pragma omp for schedule(dynamic)
+                for (std::size_t K = 0; K < nshells; ++K)
+                {
+                    if (!stripe.owns(K))
+                        continue;
+                    const auto &compP = layout.aux[K];
+                    for (std::size_t Lsh = 0; Lsh < nshells; ++Lsh)
+                    {
+                        const auto &compQ = layout.aux[Lsh];
+                        const auto req = layout.request_2c(K, Lsh, HartreeFock::ERIKernel::Coulomb, 0.0);
+                        if (!kern.prepare(req))
+                        {
+#pragma omp atomic write
+                            declined = true;
+                            continue;
+                        }
+                        for (std::size_t p = 0; p < compP.size(); ++p)
+                            for (std::size_t q = 0; q < compQ.size(); ++q)
+                            {
+                                kern.deriv2(p, 0, q, 0, out);
+                                static constexpr int leg[2] = {0, 2}; // P → A, Q → C
+                                for (int l = 0; l < 2; ++l)
+                                    for (int a = 0; a < 3; ++a)
+                                        for (int m = 0; m < 2; ++m)
+                                            for (int b = 0; b < 3; ++b)
+                                                d[6 * (3 * l + a) + 3 * m + b] =
+                                                    out[9 * (3 * leg[l] + a) + 3 * leg[m] + b];
+                                fn(K, static_cast<Eigen::Index>(aux.offsets[K] + p),
+                                   static_cast<Eigen::Index>(aux.offsets[Lsh] + q), aux.shells[K]._atom_index,
+                                   aux.shells[Lsh]._atom_index, d);
+                            }
+                    }
+                }
+            }
+            if (declined)
+                return std::unexpected("RI 2-center second derivative: a shell block exceeds the "
+                                       "second-derivative kernel's angular momentum limit.");
+            return {};
+        }
     }
 
     std::expected<std::vector<Eigen::MatrixXd>, std::string>
@@ -1557,6 +1682,61 @@ namespace HartreeFock::Correlation::RI
         if (!ok)
             return std::unexpected("compute_2c_eri_deriv: " + ok.error());
         return dV;
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_3c_eri_deriv2(const HartreeFock::Calculator &calculator)
+    {
+        if (!calculator._ri_aux_basis)
+            return std::unexpected("compute_3c_eri_deriv2: RI auxiliary basis is not loaded.");
+        const std::size_t n_cart = calculator._shells.nbasis();
+        const std::size_t ncoord = calculator._molecule.natoms * 3;
+        std::vector<Eigen::MatrixXd> d2J(
+            ncoord * ncoord,
+            Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(n_cart * (n_cart + 1) / 2),
+                                  static_cast<Eigen::Index>(calculator._ri_aux_basis->nfunctions)));
+        auto ok = for_each_3c_deriv2(
+            calculator, HartreeFock::Mpi::Stripe{0, 1}, // whole tensor on every rank
+            [&](std::size_t, Eigen::Index row, Eigen::Index col, std::size_t atomA, std::size_t atomB,
+                std::size_t atomC, const std::array<double, 81> &d)
+            {
+                const std::size_t atom[3] = {atomA, atomB, atomC};
+                for (int s = 0; s < 3; ++s)
+                    for (int p = 0; p < 3; ++p)
+                        for (int t = 0; t < 3; ++t)
+                            for (int q = 0; q < 3; ++q)
+                                d2J[(3 * atom[s] + p) * ncoord + 3 * atom[t] + q](row, col) +=
+                                    d[9 * (3 * s + p) + 3 * t + q];
+            });
+        if (!ok)
+            return std::unexpected("compute_3c_eri_deriv2: " + ok.error());
+        return d2J;
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_2c_eri_deriv2(const HartreeFock::Calculator &calculator)
+    {
+        if (!calculator._ri_aux_basis)
+            return std::unexpected("compute_2c_eri_deriv2: RI auxiliary basis is not loaded.");
+        const auto naux = static_cast<Eigen::Index>(calculator._ri_aux_basis->nfunctions);
+        const std::size_t ncoord = calculator._molecule.natoms * 3;
+        std::vector<Eigen::MatrixXd> d2V(ncoord * ncoord, Eigen::MatrixXd::Zero(naux, naux));
+        auto ok = for_each_2c_deriv2(
+            calculator, HartreeFock::Mpi::Stripe{0, 1},
+            [&](std::size_t, Eigen::Index r, Eigen::Index c, std::size_t atomP, std::size_t atomQ,
+                const std::array<double, 36> &d)
+            {
+                const std::size_t atom[2] = {atomP, atomQ};
+                for (int l = 0; l < 2; ++l)
+                    for (int a = 0; a < 3; ++a)
+                        for (int m = 0; m < 2; ++m)
+                            for (int b = 0; b < 3; ++b)
+                                d2V[(3 * atom[l] + a) * ncoord + 3 * atom[m] + b](r, c) +=
+                                    d[6 * (3 * l + a) + 3 * m + b];
+            });
+        if (!ok)
+            return std::unexpected("compute_2c_eri_deriv2: " + ok.error());
+        return d2V;
     }
 
     Eigen::MatrixXd build_ri_gamma3_ov(
