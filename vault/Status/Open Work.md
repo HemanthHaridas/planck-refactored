@@ -9,7 +9,7 @@ tags: [status, open-work, canonical, roadmap]
 
 # Open Work
 
-Last rewritten: 2026-11-29; priorities updated 2026-11-30. This is the canonical list of what remains; what
+Last rewritten: 2026-11-29; priorities updated 2026-12-02. This is the canonical list of what remains; what
 is done lives in `vault/Status/Completion.md`. Each item names its scope or
 answer doc, which holds the measurements and the ruled-out routes. Superseded
 plans are in
@@ -61,29 +61,25 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    need); PySCF has no ROMP2 gradient, so its gate is energy FD.
    ROHF-CCSD needs f_ov ≠ 0, which the generated kernels assume away.
    `docs/ROHF_CORRELATION_SCOPE.md`.
-7. **Cheaper frequencies.** Semi-numerical frequencies work; cost is gradient
-   cost (warm-starting the displaced SCFs gave 1.04×). Symmetry-unique
-   atoms and displacements across MPI ranks landed 2026-11-29 (CH4 30 → 12
-   gradients; MPI bitwise equal to serial; `docs/FREQUENCY_COST.md`). Next:
-   measure the MPI speedup on a cluster. The analytic RHF Hessian is scoped
-   (`docs/ANALYTIC_HESSIAN_SCOPE.md`): 1e and ERI second derivatives,
-   derivative Fock matrices, 3N CPHF, and the deciding step, a
-   multi-density Fock build so all right-hand sides share one integral pass
-   per CPHF iteration; without it the analytic route is ~2×, no better than
-   MPI across displacements. **In progress, rescoped 2026-12-01:** part A, a
-   block response solve, comes first (steps 1–4), then the Hessian (5–11). The
-   batched integral pass, batched orbital-Hessian actions and a block GMRES
-   (one action per iteration instead of two) landed, then the batched,
-   threaded KS f_xc kernel (step 4); HF Raman fell from 3.7× to 1.7× a
-   frequency run, RKS B3LYP from 15× to 2.8×. Part A is done. Part B: step 5
-   (1e derivative matrices and the explicit 1e Hessian) and step 6 (the
-   explicit ERI Hessian), both FD-gated, and step 6b (its block kernel:
-   5.68 → 0.12 s on H2O2 / 6-31G*, below one gradient run), step 7 (the
-   derivative Fock matrices), step 8 (the 3N CPHF on the block solve) and
-   step 9 (assembly, `hessian analytic`; every element equals PySCF to
-   ≤ 7.8e-10; 6.9× faster on 18-atom cyclohexane) done. Left: step 10
-   (symmetry-unique columns and MPI), which decides the default at equal
-   ranks, and step 11 (spherical, ECP and RI).
+7. **Cheaper frequencies.** Mostly done. The semi-numerical Hessian has
+   symmetry-unique displacements and MPI across displacements
+   (`docs/FREQUENCY_COST.md`). The analytic RHF Hessian (`hessian analytic`,
+   `docs/ANALYTIC_HESSIAN.md`) has every element equal to PySCF to
+   ≤ 7.8e-10. It runs Cartesian and spherical, with symmetry-unique response
+   columns, and under MPI (frequencies equal to serial at atol 0), all
+   landed 2026-12-02. It is 6.7× faster on one node (C1 cyclohexane /
+   6-31G, 135.8 → 20.2 s; 6.3× at equal ranks, 2 × 4 threads, so the
+   measured rule for the default is met). ECPs too (CH3I / def2-SVP equals
+   PySCF to 1.6e-10). Left, in order:
+   - **analytic IR** (`docs/ANALYTIC_PROPERTY_DERIVATIVES_SCOPE.md` steps
+     1–2). Every frequency run prints IR intensities today, so flipping the
+     default before the analytic path has them would silently drop them;
+   - **flip the default** to analytic for RHF;
+   - **analytic Raman** (same scope, steps 3–5);
+   - **the RI-JK Hessian** (3c/2c second derivatives; the RHF+RI frequency
+     run stays semi-numerical until then).
+
+   UHF and KS Hessians are separate scopes after these.
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
    PT2, RI-DH (O9). `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /
@@ -107,27 +103,36 @@ checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
 ### Closing order
 
 The priority above is importance; this is the order the open items can
-close, by their dependency chains (updated 2026-11-30; closed items leave
+close, by their dependency chains (re-ranked 2026-12-02; closed items leave
 the table). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 7. Cheaper frequencies | nothing (only the MPI speedup measurement needs a cluster) | **in progress**: block response solve (part A) done 2026-12-01 → analytic RHF Hessian steps 5–9 → flip the default only on a measured win (`docs/ANALYTIC_HESSIAN_SCOPE.md`) |
-| 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
-| 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
-| 4 | 3. Meta-GGA | nothing (the qualified grid landed) | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
+| 1 | 7. Cheaper frequencies (finish) | nothing | analytic IR (property scope 1–2) → analytic Hessian the RHF default → analytic Raman (3–5) → RI-JK Hessian |
+| 2 | 3. Meta-GGA | nothing | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
+| 3 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
+| 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
 | 5 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
 | 6 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
 | 7 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
 
-Orders 6–7 wait on hardware, not code: run them whenever cluster or
-large-memory time exists, alongside the code item in progress. Item 2 is
-last only because it is blocked; it remains the top open "Necessary" item.
-Item 7 moved first (2026-12-01): its deciding step, the multi-density Fock
-build, pays off at once in the Raman and polarizability solves (three field
-directions per solve), so it is measurable before the Hessian integrals
-exist. Item 7 also unblocks work outside this list: analytic Raman and the
-κ-response engine's AO lowering (`docs/KAPPA_RESPONSE_ENGINE_SCOPE.md`).
+Why this order:
+
+- **Item 7 stays first** because it is nearly closed and every remaining
+  step builds on code that just landed. Analytic IR is cheap (the U^x
+  already exist) and is the precondition for the default.
+- **Meta-GGA moves up to second**, ahead of D4 and ROHF correlation. It is
+  the only open "Necessary" item that needs no hardware, and it carries the
+  functionals routine work now uses (r2SCAN, ωB97M-V).
+- **D4 follows meta-GGA.** r2SCAN-D4 needs both, and D3 is the workaround
+  until then.
+- **ROHF correlation and the DH extensions are narrower.** Each serves a
+  smaller set of runs and has a working alternative (UHF-based methods,
+  Cartesian DH gradients).
+- **Orders 6–7 wait on hardware, not code.** Run them whenever cluster or
+  large-memory time exists, alongside the code item in progress. Item 2 is
+  last only because it is blocked; it remains the top open "Necessary"
+  item.
 
 ## 1. Correctness decisions and external dependencies
 
@@ -160,6 +165,12 @@ exist. Item 7 also unblocks work outside this list: analytic Raman and the
   correlated gradients (MP2, double hybrids) needs their relaxed dipole;
   resonance Raman needs damped (complex-ω) response; ROHF and PCM Raman
   wait on their orbital-response operators.
+- **IR and Raman on the analytic Hessian path**
+  (`docs/ANALYTIC_PROPERTY_DERIVATIVES_SCOPE.md`): `hessian analytic`
+  prints no intensities and refuses `raman`. The dipole derivatives come from
+  the U^x already solved plus the dipole derivative integrals (steps 1–2,
+  IR). The static and dynamic ∂α/∂x come by 2n+1 from U^x and the three
+  field responses, with no second-order response (steps 3–5). Not started.
 
 ### DFT
 

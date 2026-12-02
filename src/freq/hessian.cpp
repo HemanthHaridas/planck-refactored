@@ -386,6 +386,48 @@ void HartreeFock::Freq::log_vibrational_spectrum(const HessianResult &result)
     }
 }
 
+HartreeFock::Freq::SymmetryOrbits HartreeFock::Freq::symmetry_orbits(const HartreeFock::Calculator &calc)
+{
+    // ponytail: atoms only; the site stabilizer could also drop directions
+    // within a unique atom (e.g. the O of water), add if it shows in a profile.
+    const std::size_t N = calc._molecule.natoms;
+    SymmetryOrbits o;
+    o.ops = HartreeFock::Symmetry::cartesian_symmetry_operations(calc);
+    o.source_atom.assign(N, -1);
+    o.source_op.assign(N, -1);
+    for (std::size_t a = 0; a < N; ++a)
+    {
+        if (o.source_atom[a] >= 0)
+            continue;
+        o.unique_atoms.push_back(a);
+        o.source_atom[a] = static_cast<int>(a);
+        for (std::size_t r = 0; r < o.ops.size(); ++r)
+            for (std::size_t b = 0; b < N; ++b)
+                if (o.source_atom[b] < 0 &&
+                    o.ops[r].block<3, 3>(3 * static_cast<int>(b), 3 * static_cast<int>(a)).norm() > 0.5)
+                {
+                    o.source_atom[b] = static_cast<int>(a);
+                    o.source_op[b] = static_cast<int>(r);
+                }
+    }
+    return o;
+}
+
+void HartreeFock::Freq::fill_symmetry_images(
+    Eigen::MatrixXd &M, const SymmetryOrbits &orbits,
+    const std::function<Eigen::MatrixXd(const Eigen::MatrixXd &, const Eigen::Matrix3d &)> &row_transform)
+{
+    for (std::size_t b = 0; b < orbits.source_op.size(); ++b)
+    {
+        if (orbits.source_op[b] < 0)
+            continue;
+        const int a = orbits.source_atom[b];
+        const Eigen::MatrixXd &D = orbits.ops[static_cast<std::size_t>(orbits.source_op[b])];
+        const Eigen::Matrix3d R = D.block<3, 3>(3 * static_cast<int>(b), 3 * a);
+        M.middleCols<3>(3 * static_cast<int>(b)) = row_transform(D, R) * M.middleCols<3>(3 * a) * R.transpose();
+    }
+}
+
 // ─── Compute semi-numerical Hessian ──────────────────────────────────────────
 
 std::expected<HartreeFock::Freq::HessianResult, std::string>
@@ -423,30 +465,11 @@ HartreeFock::Freq::compute_hessian(
     HessianResult result;
     result.hessian = Eigen::MatrixXd::Zero(n3, n3);
 
-    // Displace one atom per symmetry orbit. Every other atom b = R(a) gets its
-    // columns from H = D_R H D_Rᵀ: H[:, b] = D_R H[:, a] Rᵀ. Built before the
-    // loop, on the reference geometry (the runner moves the frames).
-    // ponytail: atoms only; the site stabilizer could also drop directions
-    // within a unique atom (e.g. the O of water), add if it shows in a profile.
-    const std::vector<Eigen::MatrixXd> ops =
-        HartreeFock::Symmetry::cartesian_symmetry_operations(calc);
-    std::vector<int> source_atom(N, -1), source_op(N, -1);
-    std::vector<std::size_t> unique_atoms;
-    for (std::size_t a = 0; a < N; ++a)
-    {
-        if (source_atom[a] >= 0)
-            continue;
-        unique_atoms.push_back(a);
-        source_atom[a] = static_cast<int>(a);
-        for (std::size_t r = 0; r < ops.size(); ++r)
-            for (std::size_t b = 0; b < N; ++b)
-                if (source_atom[b] < 0 &&
-                    ops[r].block<3, 3>(3 * static_cast<int>(b), 3 * static_cast<int>(a)).norm() > 0.5)
-                {
-                    source_atom[b] = static_cast<int>(a);
-                    source_op[b] = static_cast<int>(r);
-                }
-    }
+    // Displace one atom per symmetry orbit; the images' columns are filled
+    // after the loop. Built on the reference geometry (the runner moves the
+    // frames).
+    const SymmetryOrbits orbits = symmetry_orbits(calc);
+    const auto &unique_atoms = orbits.unique_atoms;
 
     const int n_disp = static_cast<int>(3 * unique_atoms.size());
     const HartreeFock::Mpi::Stripe stripe; // over displacements, taken on the outer communicator
@@ -537,19 +560,11 @@ HartreeFock::Freq::compute_hessian(
         HartreeFock::Mpi::allreduce_inplace(dprop.data(), static_cast<std::size_t>(dprop.size()));
     }
 
-    for (std::size_t b = 0; b < N; ++b)
-    {
-        if (source_op[b] < 0)
-            continue;
-        const int a = source_atom[b];
-        const Eigen::MatrixXd &D = ops[static_cast<std::size_t>(source_op[b])];
-        const Eigen::Matrix3d R = D.block<3, 3>(3 * static_cast<int>(b), 3 * a);
-        result.hessian.middleCols<3>(3 * static_cast<int>(b)) =
-            D * result.hessian.middleCols<3>(3 * a) * R.transpose();
-        if (np > 0)
-            dprop.middleCols<3>(3 * static_cast<int>(b)) =
-                property_transform(R, np) * dprop.middleCols<3>(3 * a) * R.transpose();
-    }
+    fill_symmetry_images(result.hessian, orbits,
+                         [](const Eigen::MatrixXd &D, const Eigen::Matrix3d &) { return D; });
+    if (np > 0)
+        fill_symmetry_images(dprop, orbits, [np](const Eigen::MatrixXd &, const Eigen::Matrix3d &R)
+                             { return property_transform(R, np); });
     result.property_derivatives = std::move(dprop);
 
     // Symmetrise to remove numerical noise

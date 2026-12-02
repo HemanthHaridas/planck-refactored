@@ -305,7 +305,7 @@ five SCFs, because every GMRES action applies the f_xc kernel over the full
 grid, and 18 of them account for ~67 s of the 83 s difference. The default
 pruned grid is smaller, but that case has not been timed.
 
-**After the block response solve** (`docs/ANALYTIC_HESSIAN_SCOPE.md`
+**After the block response solve** (`docs/ANALYTIC_HESSIAN.md`
 steps 1–3, same machine and inputs, HF best of three):
 
 | Case | frequency + IR | + Raman | Ratio |
@@ -331,7 +331,7 @@ Three changes did this.
   step 1.
 - **Analytic ∂α/∂x** by the 2n+1 rule. It needs U^x, the CPHF response to
   nuclear coordinates, which is the analytic Hessian's own machinery
-  (`docs/ANALYTIC_HESSIAN_SCOPE.md`). It follows that work rather than
+  (`docs/ANALYTIC_HESSIAN.md`). It follows that work rather than
   leading it.
 - **DFT grid noise.** Finite differences of α inherit the grid's
   orientation noise, as the frequencies do, and on `legacy` grids that is

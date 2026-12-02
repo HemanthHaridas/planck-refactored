@@ -1,5 +1,5 @@
 // hgp_deriv2_block_eri.h — second nuclear derivatives of a whole shell quartet
-// from one primitive pass (docs/ANALYTIC_HESSIAN_SCOPE.md step 6b).
+// from one primitive pass (docs/ANALYTIC_HESSIAN.md step 6b).
 //
 // The first-derivative block kernel (hgp_deriv_block_eri.h) one order up.
 // Differentiating a Cartesian Gaussian raises or lowers one index,

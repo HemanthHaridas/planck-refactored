@@ -1,4 +1,5 @@
-# Boundary marker: the analytic Hessian is Cartesian only (scope step 11).
+# Analytic RHF Hessian (docs/ANALYTIC_HESSIAN.md steps 9 and 11), C1 H2O2 / spherical 6-31G*: no element zero by symmetry.
+# Pinned element by element to PySCF hessian.RHF (tests/pyscf/analytic_hessian_references.py).
 %begin_control
     basis          6-31g*
     calculation    frequency
@@ -23,9 +24,10 @@
 %end_geom
 
 %begin_coords
-3
+4
 0 1
-O  0.000000  0.000000  0.117000
-H  0.000000  0.757000 -0.469000
-H  0.000000 -0.757000 -0.469000
+O  0.000  0.000  0.000
+O  1.452  0.031 -0.018
+H -0.297  0.903  0.142
+H  1.738 -0.215  0.884
 %end_coords

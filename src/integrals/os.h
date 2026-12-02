@@ -241,7 +241,7 @@ namespace HartreeFock
             const HartreeFock::ShellPair &sp,
             const Eigen::Vector3d &C, double Z);
 
-        // ── Analytic Hessian, 1e terms (docs/ANALYTIC_HESSIAN_SCOPE.md step 5) ──
+        // ── Analytic Hessian, 1e terms (docs/ANALYTIC_HESSIAN.md step 5) ──
 
         // d²S/dA_p dA_q [0..8] and d²T/dA_p dA_q [9..17] of one contracted pair,
         // both derivatives on the bra centre, row-major (p, q). S and T depend
@@ -273,7 +273,7 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs, const HartreeFock::Molecule &mol,
             const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, const Eigen::MatrixXd &W);
 
-        // ── Analytic Hessian, ERI terms (docs/ANALYTIC_HESSIAN_SCOPE.md step 6) ──
+        // ── Analytic Hessian, ERI terms (docs/ANALYTIC_HESSIAN.md step 6) ──
 
         // Second derivatives of one contracted Coulomb quartet (AB|CD) with
         // respect to the centres A, B, C: 9 × 9, row-major, index 3·centre + dir.

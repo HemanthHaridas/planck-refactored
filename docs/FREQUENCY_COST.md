@@ -99,9 +99,9 @@ Rank 0 logs only its own displacements, so the progress lines skip numbers.
 
 ## The analytic RHF Hessian
 
-Its own scope: `docs/ANALYTIC_HESSIAN_SCOPE.md`. It beats the semi-numerical
-route only with a multi-density Fock build that shares one integral pass
-across all CPHF right-hand sides.
+Answered in `docs/ANALYTIC_HESSIAN.md`. With a multi-density Fock build
+that shares one integral pass across all CPHF right-hand sides, it beats
+the semi-numerical route by 4–12× on one node and 6.3× at equal MPI ranks.
 
 ## Not done
 
@@ -114,7 +114,6 @@ across all CPHF right-hand sides.
 - **Site-stabilizer reduction.** Within a unique atom, the directions its
   own site symmetry relates are still all displaced (water's O on the C2
   axis). Worth adding only if a profile shows it.
-- **The analytic Hessian** (`docs/ANALYTIC_HESSIAN_SCOPE.md`).
 
 ## Not in this scope
 

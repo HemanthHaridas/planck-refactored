@@ -83,6 +83,11 @@ def build_molecule(spec: dict[str, Any]) -> gto.Mole:
         for symbol, xyz in coords["atoms"]
     )
     mol.basis = {symbol: parse_gaussian.load(gbs, symbol) for symbol, _ in coords["atoms"]}
+    # ECP blocks from the same GBS file; PySCF's Gaussian94 reader skips them,
+    # and a missing ECP gives an all-electron atom with the wrong core.
+    from def2_ecp_references import load_ecp  # noqa: E402 (sibling module)
+    ecp = {symbol: load_ecp(gbs, symbol) for symbol, _ in coords["atoms"]}
+    mol.ecp = {symbol: v for symbol, v in ecp.items() if v}
     mol.charge = coords["charge"]
     mol.spin = coords["multiplicity"] - 1
     mol.cart = control.get("basis_type", "cartesian").lower() == "cartesian"

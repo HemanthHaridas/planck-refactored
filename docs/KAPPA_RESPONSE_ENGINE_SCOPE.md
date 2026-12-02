@@ -32,7 +32,7 @@ to derive by hand.**
   onto AO primitives: J/K, derivative J/K, and 1e and ERI derivative
   contractions.
 - **Those primitives come first.** They are steps 1–3 and 7 of
-  `docs/ANALYTIC_HESSIAN_SCOPE.md`, and the hand-written RHF Hessian needs
+  `docs/ANALYTIC_HESSIAN.md`, and the hand-written RHF Hessian needs
   them anyway.
 - **The decider is a second method.** For RHF alone the engine costs more
   than the ~10 terms it replaces. It pays when it serves orbital-relaxed
@@ -72,7 +72,7 @@ B = ⟨ij||ab⟩, so A + B, the CPHF operator, is already derivable.
 | CPHF solves | `solve_rhf_cphf`, `solve_uhf_cphf` | exists |
 | Direct J and K | `_compute_2e_j_direct`, `_compute_2e_k_direct` (`src/integrals/base.h`) | exists |
 | First-derivative ERI contraction | `Gradient::compute_eri_deriv_dispatch` | exists, gradient-shaped (contracted to 3N) |
-| S^x, h^x as 3N AO matrices | — | `ANALYTIC_HESSIAN_SCOPE` step 5 |
+| S^x, h^x as 3N AO matrices | — | `ANALYTIC_HESSIAN` step 5 |
 | ERI second derivatives contracted with P⊗P | — | step 2 |
 | Derivative Fock matrices G^x[P] | — | step 3 |
 | Multi-density Fock build | — | step 7 |
@@ -135,7 +135,7 @@ Each step has its own gate. Step K3 is the decision point.
     instead of MO tensor contractions. For example, tr(P G^x[P]) becomes a
     derivative J/K contraction, and Σ U^x (A+B) U^y becomes CPHF plus the
     orbital Hessian action.
-  - Requires `ANALYTIC_HESSIAN_SCOPE` steps 1 and 5–7 to exist.
+  - Requires `ANALYTIC_HESSIAN` steps 1 and 5–7 to exist.
   - Gate: the generated RHF Hessian equals the hand-written one to 1e-10
     and PySCF `hessian.RHF` to the printed digits, at the same cost (no MO
     transform of derivative ERIs).

@@ -3447,7 +3447,7 @@ if(BUILD_TESTING)
     add_test(NAME planck-ecp-gradient-fd COMMAND planck-ecp-gradient-fd)
 
     # Analytic Hessian 1e and ERI terms vs finite differences
-    # (docs/ANALYTIC_HESSIAN_SCOPE.md steps 5-6).
+    # (docs/ANALYTIC_HESSIAN.md steps 5-6).
     add_executable(planck-hessian-terms
         ${CMAKE_SOURCE_DIR}/tests/hessian_terms_fd.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp

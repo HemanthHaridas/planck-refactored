@@ -3858,7 +3858,7 @@ namespace DFT::Driver
                 return std::unexpected("no occupied-virtual rotations.");
             // Stacked α/β even for RKS (equal right-hand sides). Every
             // action covers all field directions: one XC grid pass and one
-            // integral pass per kernel (ANALYTIC_HESSIAN_SCOPE step 4).
+            // integral pass per kernel (ANALYTIC_HESSIAN step 4).
             const auto finite = [](Eigen::MatrixXd Y) -> std::expected<Eigen::MatrixXd, std::string>
             {
                 if (!Y.allFinite())

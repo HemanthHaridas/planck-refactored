@@ -1,4 +1,4 @@
-# Analytic RHF Hessian (docs/ANALYTIC_HESSIAN_SCOPE.md step 9), C1 H2O2 / Cartesian 6-31G*: no element zero by symmetry.
+# Analytic RHF Hessian (docs/ANALYTIC_HESSIAN.md step 9), C1 H2O2 / Cartesian 6-31G*: no element zero by symmetry.
 # Pinned element by element to PySCF hessian.RHF (tests/pyscf/analytic_hessian_references.py).
 %begin_control
     basis          6-31g*

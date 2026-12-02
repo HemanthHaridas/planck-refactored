@@ -1,4 +1,4 @@
-// Analytic Hessian explicit terms (docs/ANALYTIC_HESSIAN_SCOPE.md steps 5-6).
+// Analytic Hessian explicit terms (docs/ANALYTIC_HESSIAN.md steps 5-6).
 //
 // On C1 H2O2 / 6-31G* (Cartesian; d shells, so the second-derivative shifts
 // reach L = 4; C1, so no component vanishes by symmetry):

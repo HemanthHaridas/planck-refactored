@@ -176,7 +176,7 @@ namespace HartreeFock::Integrals
     // are {P, 1, -, -} and {-, -, P, 1}), so a batch of k response densities
     // is k channels read off each integral, the integral computed once. The
     // response solvers (CPHF, CPKS, polarizability) are its users
-    // (docs/ANALYTIC_HESSIAN_SCOPE.md part A).
+    // (docs/ANALYTIC_HESSIAN.md part A).
     struct FockChannel
     {
         const Eigen::MatrixXd *Pj = nullptr;

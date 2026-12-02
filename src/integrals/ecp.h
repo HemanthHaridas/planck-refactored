@@ -26,6 +26,21 @@ namespace HartreeFock
                                               std::size_t natoms,
                                               const Eigen::MatrixXd &D);
 
+        // The 3N first-derivative matrices dU/dx (x = 3·atom + dir), Cartesian AO
+        // (analytic Hessian, docs/ANALYTIC_HESSIAN.md step 11). Empty when
+        // there is no ECP. Precondition: describe_ecps(..., 1) succeeded.
+        std::vector<Eigen::MatrixXd> _compute_ecp_first_derivatives(const HartreeFock::Basis &basis,
+                                                                    const std::vector<int> &shell_atom,
+                                                                    std::size_t natoms);
+
+        // The explicit ECP Hessian sum_{mu nu} D_mu_nu d²U_mu_nu/dx dy, 3N x 3N
+        // (Ha/Bohr²), for a symmetric Cartesian AO density D. Zero when there is no
+        // ECP. Precondition: describe_ecps(..., 2) succeeded.
+        Eigen::MatrixXd _compute_ecp_hessian(const HartreeFock::Basis &basis,
+                                             const std::vector<int> &shell_atom,
+                                             std::size_t natoms,
+                                             const Eigen::MatrixXd &D);
+
         // One line per ECP atom (core electrons, Z_eff, channel term counts), or an
         // error when an angular momentum exceeds what libecpint was built for:
         // derivatives need basis L + deriv <= LIBECPINT_MAX_L.

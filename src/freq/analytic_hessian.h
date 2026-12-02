@@ -1,7 +1,7 @@
 #ifndef HF_FREQ_ANALYTIC_HESSIAN_H
 #define HF_FREQ_ANALYTIC_HESSIAN_H
 
-// Analytic RHF Hessian (docs/ANALYTIC_HESSIAN_SCOPE.md, part B).
+// Analytic RHF Hessian (docs/ANALYTIC_HESSIAN.md, part B).
 
 #include <expected>
 #include <string>
@@ -17,11 +17,13 @@ namespace HartreeFock::Freq
     // (step 8), with the first-derivative matrices it is built from.
     struct NuclearResponse
     {
-        // Cartesian AO basis, one per coordinate.
+        // Working AO basis (spherical or Cartesian), one per coordinate.
         std::vector<Eigen::MatrixXd> S1; // S^x
         std::vector<Eigen::MatrixXd> F1; // F^x = h^x + G^x[P], the Fock derivative at fixed density
-        // U^x: the vo block (n_virt × n_occ) from the CPHF; the oo block is
-        // −½ S^x_oo by orthonormality and is not stored.
+        // The coordinates solved for (all 3N, or those of the symmetry-unique
+        // atoms), and U^x for each: the vo block (n_virt × n_occ) from the
+        // CPHF; the oo block is −½ S^x_oo by orthonormality and is not stored.
+        std::vector<std::size_t> columns;
         std::vector<Eigen::MatrixXd> U;
         int batched_actions = 0; // operator applications, all coordinates together
     };
@@ -35,11 +37,15 @@ namespace HartreeFock::Freq
     // response of the fixed oo block U_oo = −½ S^x_oo. Convention as PySCF's
     // hessian.rhf.solve_mo1 (cphf.solve with s1).
     //
-    // Converged closed-shell RHF, Cartesian basis, no RI-JK, ECP or PCM; each
-    // refused by name (scope step 11).
+    // `columns` limits the solve to those coordinates (empty: all 3N); S^x
+    // and F^x are built for every coordinate.
+    //
+    // Converged closed-shell RHF, Cartesian or spherical basis, ECPs included;
+    // RI-JK and PCM refused by name (scope step 11).
     std::expected<NuclearResponse, std::string> solve_nuclear_response(
         const HartreeFock::Calculator &calculator,
-        const std::vector<HartreeFock::ShellPair> &shell_pairs);
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        std::vector<std::size_t> columns = {});
 
     // The nuclear repulsion Hessian, 3N × 3N, Ha/Bohr², on _standard.
     Eigen::MatrixXd nuclear_repulsion_hessian(const HartreeFock::Molecule &mol);
@@ -50,6 +56,8 @@ namespace HartreeFock::Freq
     //   4 Σ F^x ∘ (C U^y C_oᵀ) − 4 Σ S^x ∘ (C U^y ε_o C_oᵀ) − 2 Σ S^x_oo ∘ e1^y,
     // with U^y the full occupied-column response (oo block −½ S^y_oo) and
     // e1^y_ij = F^y_ij + [C_oᵀ G(dP^y) C_o]_ij − ½ S^y_ij (ε_i + ε_j).
+    // The response is solved only for the columns of symmetry-unique atoms;
+    // the images' columns come from H = D_R H D_Rᵀ (step 10).
     // `asymmetry` receives max |H − Hᵀ| before symmetrizing, a diagnostic.
     std::expected<Eigen::MatrixXd, std::string> analytic_rhf_hessian(
         const HartreeFock::Calculator &calculator,

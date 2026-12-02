@@ -1,4 +1,4 @@
-"""Analytic RHF Hessian references (docs/ANALYTIC_HESSIAN_SCOPE.md step 9).
+"""Analytic RHF Hessian references (docs/ANALYTIC_HESSIAN.md step 9).
 
 PySCF's hessian.RHF on a Planck input, through input_utils (Planck's GBS
 files, CODATA 2018 Bohr, cart=True for a Cartesian basis), as the 3N x 3N
@@ -28,6 +28,7 @@ def pyscf_hessian(input_path: Path) -> np.ndarray:
     mf = scf.RHF(mol)
     mf.conv_tol = 1e-13
     mf.conv_tol_grad = 1e-9  # the default sqrt(conv_tol) is too loose for a reference
+    mf.max_cycle = 200  # heavy-atom ECP cases sit at the 1e-12 energy noise floor for a while
     mf.kernel()
     if not mf.converged:
         raise RuntimeError("PySCF RHF did not converge")

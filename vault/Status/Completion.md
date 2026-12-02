@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-11-30
+Last updated: 2026-12-02
 
 What Planck can do today and how each piece is validated. What remains is in
 `vault/Status/Open Work.md`. How each piece landed (the dated log, with its
@@ -221,13 +221,18 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   rest from the point-group operations) and split across MPI ranks;
   geomopt+frequency; imaginary-mode following
   (HF binary only, not under PCM).
-- **Analytic RHF Hessian** (`hessian analytic`, `docs/ANALYTIC_HESSIAN_SCOPE.md`):
+- **Analytic RHF Hessian** (`hessian analytic`, `docs/ANALYTIC_HESSIAN.md`):
   explicit 1e and ERI terms (ERI on a second-derivative block kernel), derivative
   Fock matrices, 3N CPHF in one block solve, assembled as PySCF's `hess_elec`.
   Every element equals PySCF `hessian.RHF` to ≤ 7.8e-10 Ha/Bohr² (water, C1 H2O2
-  6-31G*). 6.9× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G.
-  Cartesian closed-shell RHF; no IR intensities on this path; the default stays
-  semi-numerical until the analytic path runs under MPI (scope step 10).
+  6-31G*, Cartesian; spherical H2O2 5.3e-10; CH3I / def2-SVP with the I ECP
+  1.6e-10). Closed-shell RHF, Cartesian or spherical, with ECPs; the response
+  is solved for the symmetry-unique atoms only (CH4/Td: 6 of 15 columns) and
+  the integral passes split over MPI ranks (frequencies equal to serial at
+  atol 0). 6.7× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G,
+  6.3× at equal ranks (2 × 4 threads). No IR intensities on this path yet, so
+  the default stays semi-numerical until analytic IR lands
+  (`docs/ANALYTIC_PROPERTY_DERIVATIVES_SCOPE.md`). RI-JK and PCM refused.
 - One per-geometry routine (`Opt::run_scf_gradient`) serves the optimizer and
   the Hessian; `rebuild_basis_dependent_state` rebuilds the working basis at
   every geometry.

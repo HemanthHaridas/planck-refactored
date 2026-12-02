@@ -50,6 +50,24 @@ namespace HartreeFock
             Eigen::VectorXd raman_cross_sections;
         };
 
+        // The atoms' symmetry orbits under the point group, for building only
+        // the Hessian columns of one atom per orbit. Atom b = R(a) with
+        // source_atom[b] = a and source_op[b] = R (an index into ops, the
+        // 3N × 3N Cartesian operations); −1 for the orbit's representative.
+        struct SymmetryOrbits
+        {
+            std::vector<Eigen::MatrixXd> ops;
+            std::vector<std::size_t> unique_atoms;
+            std::vector<int> source_atom, source_op;
+        };
+        SymmetryOrbits symmetry_orbits(const HartreeFock::Calculator &calc);
+
+        // Fill the columns of every image atom from its representative's,
+        // H = D_R H D_Rᵀ: H[:, b] = D_R H[:, a] Rᵀ. M has 3N columns and its
+        // rows transform as `row_transform(R)` (D_R itself for a Hessian).
+        void fill_symmetry_images(Eigen::MatrixXd &M, const SymmetryOrbits &orbits,
+                                  const std::function<Eigen::MatrixXd(const Eigen::MatrixXd &D, const Eigen::Matrix3d &R)> &row_transform);
+
         // Compute the semi-numerical Hessian via central finite differences of
         // analytic gradients:  H[:,j] = (g(x+h·ê_j) - g(x-h·ê_j)) / (2h),
         // and the same for the runner's property vector. Requires a converged

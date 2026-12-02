@@ -1982,7 +1982,7 @@ std::array<double, 3> HartreeFock::ObaraSaika::_compute_nuclear_deriv_C_xyz(
     return dV;
 }
 
-// ─── 1e second derivatives (docs/ANALYTIC_HESSIAN_SCOPE.md step 5) ───────────
+// ─── 1e second derivatives (docs/ANALYTIC_HESSIAN.md step 5) ───────────
 //
 // The AM shift rule, D_q φ_a = 2ζ φ_{a+q} − a_q φ_{a−q} (ζ the primitive's
 // exponent), applied twice. Shifts commute, so the order does not matter.
@@ -2204,7 +2204,7 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_1e_hessian(
     return H;
 }
 
-// ─── ERI second derivatives (docs/ANALYTIC_HESSIAN_SCOPE.md step 6) ──────────
+// ─── ERI second derivatives (docs/ANALYTIC_HESSIAN.md step 6) ──────────
 
 std::array<double, 81> HartreeFock::ObaraSaika::_compute_eri_deriv2_elem(
     const HartreeFock::ShellPair &spAB, const HartreeFock::ShellPair &spCD)
@@ -2361,6 +2361,9 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
 
     constexpr std::size_t kBins = 64;
     std::vector<Eigen::MatrixXd> bins(kBins, Eigen::MatrixXd::Zero(ncoord, ncoord));
+    // Under MPI each rank takes a round-robin share of the bra group pairs and
+    // one reduction sums the result (step 10); serial: every pair.
+    const HartreeFock::Mpi::Stripe stripe;
 #pragma omp parallel
     {
         HartreeFock::Integrals::HgpDeriv2BlockKernel kernel;
@@ -2372,7 +2375,7 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
         {
             Eigen::MatrixXd &H = bins[bin];
             for (std::size_t Pp = bin; Pp < ngp; Pp += kBins)
-                for (std::size_t Qp = Pp; Qp < ngp; ++Qp)
+                for (std::size_t Qp = Pp; Qp < ngp && stripe.owns(Pp); ++Qp)
                 {
                     if (gpairs[Pp].qmax * gpairs[Qp].qmax < tol_eri)
                         continue;
@@ -2426,10 +2429,11 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
     Eigen::MatrixXd H = Eigen::MatrixXd::Zero(ncoord, ncoord);
     for (const auto &b : bins)
         H += b;
+    HartreeFock::Mpi::allreduce_inplace(H.data(), static_cast<std::size_t>(H.size()));
     return H;
 }
 
-// ─── Derivative Fock matrices (docs/ANALYTIC_HESSIAN_SCOPE.md step 7) ────────
+// ─── Derivative Fock matrices (docs/ANALYTIC_HESSIAN.md step 7) ────────
 
 std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
     const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
@@ -2487,6 +2491,7 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
     const std::size_t n_bins = std::clamp<std::size_t>((std::size_t{256} << 20) / std::max<std::size_t>(per_bin, 1), 1, 64);
     std::vector<std::vector<Eigen::MatrixXd>> bins(
         n_bins, std::vector<Eigen::MatrixXd>(ncoord, Eigen::MatrixXd::Zero(nb, nb)));
+    const HartreeFock::Mpi::Stripe stripe; // bra group pairs over ranks, as the ERI Hessian
 #pragma omp parallel
     {
         auto kernel = HartreeFock::Integrals::auto_deriv_kernel();
@@ -2498,7 +2503,7 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
         {
             std::vector<Eigen::MatrixXd> &G = bins[bin];
             for (std::size_t Pp = bin; Pp < ngp; Pp += n_bins)
-                for (std::size_t Qp = Pp; Qp < ngp; ++Qp)
+                for (std::size_t Qp = Pp; Qp < ngp && stripe.owns(Pp); ++Qp)
                 {
                     if (gpairs[Pp].qmax * gpairs[Qp].qmax < tol_eri)
                         continue;
@@ -2557,6 +2562,8 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
     for (const auto &b : bins)
         for (std::size_t x = 0; x < ncoord; ++x)
             G[x] += b[x];
+    for (auto &g : G)
+        HartreeFock::Mpi::allreduce_inplace(g.data(), static_cast<std::size_t>(g.size()));
     return G;
 }
 
