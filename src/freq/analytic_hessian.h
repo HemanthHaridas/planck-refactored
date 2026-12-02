@@ -95,6 +95,12 @@ namespace HartreeFock::Freq
     // only; docs/ANALYTIC_PROPERTY_DERIVATIVES.md). Correlated methods
     // and a laser wavelength (dynamic α) are refused.
     std::expected<HessianResult, std::string> compute_analytic_hessian(HartreeFock::Calculator &calculator);
+
+    // The `hessian` keyword's choice, logged under `label`: analytic for
+    // `analytic`, and for `auto` unless analytic_hessian_refusal names a
+    // reason; otherwise compute_hessian. Every frequency-type run calls this.
+    std::expected<HessianResult, std::string> compute_selected_hessian(HartreeFock::Calculator &calculator,
+                                                                      const std::string &label);
 }
 
 #endif // HF_FREQ_ANALYTIC_HESSIAN_H

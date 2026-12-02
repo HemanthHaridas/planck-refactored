@@ -1545,9 +1545,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         calculator._calculation == HartreeFock::CalculationType::ImaginaryFollow)
     {
         HartreeFock::Logger::blank();
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info,
-                                     "Imaginary Follow :", "Computing semi-numerical Hessian");
-        auto freq_result = HartreeFock::Freq::compute_hessian(calculator);
+        auto freq_result = HartreeFock::Freq::compute_selected_hessian(calculator, "Imaginary Follow :");
         if (!freq_result)
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,
@@ -1893,20 +1891,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         //  also updates _gradient, so we don't need a separate gradient call here.)
 
         HartreeFock::Logger::blank();
-        using HessianMethod = HartreeFock::OptionsGeometry::HessianMethod;
-        const HessianMethod hessian_method = calculator._geometry._hessian;
-        const auto refusal = HartreeFock::Freq::analytic_hessian_refusal(calculator);
-        const bool analytic_hessian = hessian_method == HessianMethod::Analytic ||
-                                      (hessian_method == HessianMethod::Auto && !refusal);
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Frequency :",
-                                     analytic_hessian ? "Computing analytic Hessian"
-                                                      : "Computing semi-numerical Hessian (analytic gradients)");
-        if (hessian_method == HessianMethod::Auto && refusal)
-            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Frequency :",
-                                         "hessian auto: semi-numerical, since " + *refusal);
-
-        auto freq_result = analytic_hessian ? HartreeFock::Freq::compute_analytic_hessian(calculator)
-                                            : HartreeFock::Freq::compute_hessian(calculator);
+        auto freq_result = HartreeFock::Freq::compute_selected_hessian(calculator, "Frequency :");
         if (!freq_result)
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,

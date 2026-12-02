@@ -70,14 +70,19 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    Cartesian and spherical, with ECPs, symmetry and MPI. It is 6.7× faster on
    one node and 6.3× at equal ranks (C1 cyclohexane / 6-31G). It gives IR
    and static Raman from analytic property derivatives
-   (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`). Left:
-   - **Raman at a laser wavelength** on the analytic path (dynamic α: the
-     (X, Y) response pair and an exchange-only derivative channel for
-     antisymmetric densities); falls back to semi-numerical today;
-   - **the RI-JK Hessian** (3c/2c second derivatives); RHF + RI-JK
-     frequency runs stay semi-numerical until then.
+   (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`). What closes it is scoped in
+   `docs/FREQUENCY_CLOSURE_SCOPE.md`:
+   - A. imaginary-mode following through `hessian auto`: done 2026-12-02
+     (`Freq::compute_selected_hessian`);
+   - B. the RI-JK analytic Hessian, with IR and Raman (3c/2c second
+     derivatives on the existing unit-function HGP kernels; PySCF
+     `df.hessian.rhf` as the reference);
+   - C. analytic Raman at a laser wavelength (dynamic α);
+   - D. the multi-node, 30–40-atom and memory measurements (cluster);
+   - E. optional: one pass for (A + B) and (A − B).
 
-   UHF and KS Hessians are separate scopes after these.
+   The UHF and KS analytic Hessians are item 12 (moved out 2026-12-02), so
+   item 7 closes with A–D.
 8. **Double-hybrid gradient extensions:** spherical (first), frozen-core
    PT2, RI-DH (O9). `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 9. **D4 dispersion.** Three steps mirroring D3; the risks are the dftd4 /
@@ -89,6 +94,24 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
 11. **IR and Raman spectra: closed 2026-11-30.** IR on every HF/KS
     frequency run, Raman with `raman`, α(ω) and Stokes cross-sections with
     `laser_wavelength`. Answer: `docs/IR_RAMAN_SPECTRA.md`.
+12. **Analytic UHF and KS Hessians** (moved out of item 7, 2026-12-02).
+    UHF, ROHF, RKS and UKS frequencies run on the semi-numerical Hessian,
+    which is the workaround. KS frequencies are most of the routine
+    frequency runs, and the RHF analytic Hessian was 4–12× faster at
+    equal accuracy. In order:
+    - **UHF:** the RHF route with spin-resolved pieces. The UHF
+      `OrbitalHessian` already batches. Needed: the UHF derivative Fock
+      G^x[Pα, Pβ] (two channels of the multi-density derivative pass), the
+      spin-blocked CPHF and the UHF assembly. PySCF `hessian.UHF` is the
+      reference.
+    - **RKS, then UKS:** the XC second derivatives on the grid (explicit
+      term), the XC derivative Fock (V_xc^x), the analytic f_xc kernel in the
+      response (exists: `UKSXCKernel::apply_batch`), and the grid-weight
+      derivatives. PySCF `hessian.RKS`/`UKS` on the same grid is the
+      reference.
+    - Range-separated exchange, IR and Raman follow each.
+
+    ROHF needs the ROHF orbital Hessian of item 6 first. Not scoped yet.
 
 **Nice to have.** Imaginary-mode following in `planck-dft` and under PCM;
 HF-D3 and modified D3 damping; counterpoise gradients and N-body
@@ -106,13 +129,14 @@ the table). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 7. Cheaper frequencies (finish) | nothing | dynamic-α analytic Raman → RI-JK Hessian (analytic IR, static Raman and the default switch done 2026-12-02) |
+| 1 | 7. Cheaper frequencies (finish) | nothing (D: cluster time) | RI-JK Hessian → dynamic-α Raman (+ one-pass dynamic response); measurements alongside (`docs/FREQUENCY_CLOSURE_SCOPE.md`) |
 | 2 | 3. Meta-GGA | nothing | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
 | 3 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
-| 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
-| 5 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 6 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
-| 7 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
+| 4 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
+| 5 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
+| 6 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
+| 7 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
+| 8 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
 
 Why this order:
 
@@ -123,10 +147,15 @@ Why this order:
   functionals routine work now uses (r2SCAN, ωB97M-V).
 - **D4 follows meta-GGA.** r2SCAN-D4 needs both, and D3 is the workaround
   until then.
+- **Analytic UHF and KS Hessians (item 12) come before ROHF correlation**:
+  KS frequencies are the bulk of routine frequency runs, and the RHF
+  Hessian's response machinery, block solve and property route carry over.
+  They follow meta-GGA and D4, which change which functionals users can
+  run at all.
 - **ROHF correlation and the DH extensions are narrower.** Each serves a
   smaller set of runs and has a working alternative (UHF-based methods,
   Cartesian DH gradients).
-- **Orders 6–7 wait on hardware, not code.** Run them whenever cluster or
+- **Orders 7–8 wait on hardware, not code.** Run them whenever cluster or
   large-memory time exists, alongside the code item in progress. Item 2 is
   last only because it is blocked; it remains the top open "Necessary"
   item.

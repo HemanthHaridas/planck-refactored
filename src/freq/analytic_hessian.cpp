@@ -539,4 +539,20 @@ namespace HartreeFock::Freq
         vibrational_intensities(result, calc);
         return result;
     }
+
+    std::expected<HessianResult, std::string> compute_selected_hessian(HartreeFock::Calculator &calc,
+                                                                      const std::string &label)
+    {
+        using HessianMethod = HartreeFock::OptionsGeometry::HessianMethod;
+        const HessianMethod method = calc._geometry._hessian;
+        const auto refusal = analytic_hessian_refusal(calc);
+        const bool analytic = method == HessianMethod::Analytic || (method == HessianMethod::Auto && !refusal);
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, label,
+                                     analytic ? "Computing analytic Hessian"
+                                              : "Computing semi-numerical Hessian (analytic gradients)");
+        if (method == HessianMethod::Auto && refusal)
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, label,
+                                         "hessian auto: semi-numerical, since " + *refusal);
+        return analytic ? compute_analytic_hessian(calc) : compute_hessian(calc);
+    }
 }
