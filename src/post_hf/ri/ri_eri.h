@@ -136,6 +136,12 @@ namespace HartreeFock::Correlation::RI
     std::expected<std::vector<Eigen::MatrixXd>, std::string>
     compute_2c_eri_deriv2(const HartreeFock::Calculator &calculator);
 
+    // compute_3c_eri_deriv rebuilt from the ip1 block pass (scope step 2):
+    // orbital legs from ip1(μ,ν) and ip1(ν,μ), the aux leg by translational
+    // invariance. The oracle that gates the pass; Cartesian, Coulomb.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_3c_eri_deriv_from_ip1(const HartreeFock::Calculator &calculator);
+
     // Fitted 3-index 2-particle density for the RI-MP2 gradient:
     //   Γ3_{(ia),Q} = Σ_{jb} D_{(ia),(jb)} · B_{(jb),Q}
     // where D is the MP2 amplitude 2-particle density in the occupied-virtual ×

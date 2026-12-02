@@ -1290,6 +1290,58 @@ namespace HartreeFock::Correlation::RI
 
     namespace
     {
+        // Every 3-center derivative element (μν|P)' of one aux shell K: each
+        // AO pair (μ ≥ ν once on a diagonal shell pair) × each component cc of
+        // K. fn(cc, mu, nu, atomA, atomB, d) gets the unpacked AO indices
+        // (μ on leg A, ν on leg B), their atoms and the 9 components
+        // ([leg][axis], legs μ, ν, aux). Shell blocks (ri_block.h): one
+        // primitive pass per (orbital shell pair, aux shell); a block the
+        // kernel declines takes compute_3c_deriv_elem per element.
+        template <typename Fn>
+        void visit_3c_deriv_shell(const block::Layout &layout, const HartreeFock::Shell &shellC, std::size_t K,
+                                  HartreeFock::Integrals::HgpDerivBlockKernel &kern, HartreeFock::ERIKernel kernel,
+                                  double omega, Fn &&fn)
+        {
+            std::array<double, 12> out{};
+            const auto &C = layout.aux[K];
+            for (std::size_t p = 0; p < layout.ao_pairs.size(); ++p)
+            {
+                const auto &A = layout.ao[layout.ao_pairs[p].a].views;
+                const auto &B = layout.ao[layout.ao_pairs[p].b].views;
+                const auto req = layout.request_3c(p, K, kernel, omega); // the kernel keeps &req
+                const bool blocked = kern.prepare(req);
+                for (std::size_t ca = 0; ca < A.size(); ++ca)
+                    for (std::size_t cb = 0; cb < B.size(); ++cb)
+                    {
+                        const std::size_t mu = A[ca]->_index, nu = B[cb]->_index;
+                        if (A.data() == B.data() && nu > mu)
+                            continue; // diagonal shell pair: μ ≥ ν once
+                        const HartreeFock::ShellPair *element = nullptr;
+                        std::optional<HartreeFock::ShellPair> fallback;
+                        if (!blocked)
+                            element = &fallback.emplace(*A[ca], *B[cb]);
+                        for (std::size_t cc = 0; cc < C.size(); ++cc)
+                        {
+                            std::array<double, 9> d;
+                            if (blocked)
+                            {
+                                kern.deriv(ca, cb, cc, 0, out);
+                                std::copy_n(out.begin(), 9, d.begin());
+                            }
+                            else
+                            {
+                                const auto &lc = C[cc]->_cartesian;
+                                d = compute_3c_deriv_elem(
+                                    *element, A[ca]->_cartesian[0], A[ca]->_cartesian[1], A[ca]->_cartesian[2],
+                                    B[cb]->_cartesian[0], B[cb]->_cartesian[1], B[cb]->_cartesian[2], shellC,
+                                    lc[0], lc[1], lc[2], kernel, omega);
+                            }
+                            fn(cc, mu, nu, A[ca]->_shell->_atom_index, B[cb]->_shell->_atom_index, d);
+                        }
+                    }
+            }
+        }
+
         // The one loop over every 3-center derivative element (μν|Q)': each aux
         // Cartesian component × each AO pair (μ≥ν). fn(K, row, aux_col, atomA,
         // atomB, atomC, d) receives the aux shell K, the packed pair row, the
@@ -1311,64 +1363,76 @@ namespace HartreeFock::Correlation::RI
         {
             if (!calculator._ri_aux_basis)
                 return std::unexpected("RI 3-center derivative: RI auxiliary basis is not loaded.");
-
-            // Shell blocks (ri_block.h): one primitive pass per (orbital shell
-            // pair, aux shell) gives every component's 9 derivatives; a block
-            // the kernel declines takes compute_3c_deriv_elem per element.
             const auto &aux = *calculator._ri_aux_basis;
             const block::Layout layout(calculator._shells, aux);
 #pragma omp parallel
             {
                 HartreeFock::Integrals::HgpDerivBlockKernel kern;
                 kern.allow_attenuated = true;
-                std::array<double, 12> out{};
 #pragma omp for schedule(dynamic)
                 for (std::size_t K = 0; K < aux.shells.size(); ++K)
                 {
                     if (!stripe.owns(K))
                         continue;
                     const auto &shellC = aux.shells[K];
-                    const auto &C = layout.aux[K];
-                    for (std::size_t p = 0; p < layout.ao_pairs.size(); ++p)
-                    {
-                        const auto &A = layout.ao[layout.ao_pairs[p].a].views;
-                        const auto &B = layout.ao[layout.ao_pairs[p].b].views;
-                        const auto req = layout.request_3c(p, K, kernel, omega);
-                        const bool blocked = kern.prepare(req);
-                        for (std::size_t ca = 0; ca < A.size(); ++ca)
-                            for (std::size_t cb = 0; cb < B.size(); ++cb)
+                    visit_3c_deriv_shell(
+                        layout, shellC, K, kern, kernel, omega,
+                        [&](std::size_t cc, std::size_t mu, std::size_t nu, std::size_t atomA, std::size_t atomB,
+                            const std::array<double, 9> &d)
+                        {
+                            const std::size_t hi = std::max(mu, nu), lo = std::min(mu, nu);
+                            fn(K, static_cast<Eigen::Index>(hi * (hi + 1) / 2 + lo),
+                               static_cast<Eigen::Index>(aux.offsets[K] + cc), atomA, atomB,
+                               static_cast<std::size_t>(shellC._atom_index), d);
+                        });
+                }
+            }
+            return {};
+        }
+
+        // The ip1 block pass (docs/RI_JK_HESSIAN_SCOPE.md step 2): per aux
+        // shell K, ip1[3 cc + q](μ, ν) = ∂/∂μ_q (μν|P), P = offsets[K] + cc,
+        // the derivative on the bra function only, as a full nb × nb Cartesian
+        // matrix (PySCF's int3c2e_ip1). Filled from the kernel's A leg at
+        // (μ, ν) and its B leg at (ν, μ); every element is written, so the
+        // buffer is reused across K without zeroing. For x = (atom a, q):
+        //   ∂_x (μν|P) = [μ on a] ip1(μ,ν) + [ν on a] ip1(ν,μ)   (orbital legs)
+        //              − [P on a] (ip1(μ,ν) + ip1(ν,μ))         (aux leg, by
+        //                translational invariance; the unit partner is fixed).
+        // fn(K, ip1) runs concurrently for different K: same threading and
+        // stripe contract as for_each_3c_deriv. Each thread holds 3·nb²·|K|.
+        template <typename Fn>
+        std::expected<void, std::string> for_each_3c_ip1_block(
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+        {
+            if (!calculator._ri_aux_basis)
+                return std::unexpected("RI 3-center ip1 block: RI auxiliary basis is not loaded.");
+            const auto &aux = *calculator._ri_aux_basis;
+            const block::Layout layout(calculator._shells, aux);
+            const auto nb = static_cast<Eigen::Index>(calculator._shells.nbasis());
+#pragma omp parallel
+            {
+                HartreeFock::Integrals::HgpDerivBlockKernel kern;
+                std::vector<Eigen::MatrixXd> ip1;
+#pragma omp for schedule(dynamic)
+                for (std::size_t K = 0; K < aux.shells.size(); ++K)
+                {
+                    if (!stripe.owns(K))
+                        continue;
+                    ip1.resize(3 * layout.aux[K].size(), Eigen::MatrixXd(nb, nb));
+                    visit_3c_deriv_shell(
+                        layout, aux.shells[K], K, kern, HartreeFock::ERIKernel::Coulomb, 0.0,
+                        [&](std::size_t cc, std::size_t mu, std::size_t nu, std::size_t, std::size_t,
+                            const std::array<double, 9> &d)
+                        {
+                            const auto m = static_cast<Eigen::Index>(mu), n = static_cast<Eigen::Index>(nu);
+                            for (int q = 0; q < 3; ++q)
                             {
-                                const std::size_t mu = A[ca]->_index, nu = B[cb]->_index;
-                                if (A.data() == B.data() && nu > mu)
-                                    continue; // diagonal shell pair: μ ≥ ν once
-                                const std::size_t hi = std::max(mu, nu), lo = std::min(mu, nu);
-                                const HartreeFock::ShellPair *element = nullptr;
-                                std::optional<HartreeFock::ShellPair> fallback;
-                                if (!blocked)
-                                    element = &fallback.emplace(*A[ca], *B[cb]);
-                                for (std::size_t cc = 0; cc < C.size(); ++cc)
-                                {
-                                    std::array<double, 9> d;
-                                    if (blocked)
-                                    {
-                                        kern.deriv(ca, cb, cc, 0, out);
-                                        std::copy_n(out.begin(), 9, d.begin());
-                                    }
-                                    else
-                                    {
-                                        const auto &lc = C[cc]->_cartesian;
-                                        d = compute_3c_deriv_elem(
-                                            *element, A[ca]->_cartesian[0], A[ca]->_cartesian[1], A[ca]->_cartesian[2],
-                                            B[cb]->_cartesian[0], B[cb]->_cartesian[1], B[cb]->_cartesian[2],
-                                            shellC, lc[0], lc[1], lc[2], kernel, omega);
-                                    }
-                                    fn(K, static_cast<Eigen::Index>(hi * (hi + 1) / 2 + lo),
-                                       static_cast<Eigen::Index>(aux.offsets[K] + cc),
-                                       A[ca]->_shell->_atom_index, B[cb]->_shell->_atom_index,
-                                       static_cast<std::size_t>(shellC._atom_index), d);
-                                }
+                                ip1[3 * cc + q](m, n) = d[q];
+                                ip1[3 * cc + q](n, m) = d[3 + q];
                             }
-                    }
+                        });
+                    fn(K, std::as_const(ip1));
                 }
             }
             return {};
@@ -1588,6 +1652,48 @@ namespace HartreeFock::Correlation::RI
             });
         if (!ok)
             return std::unexpected("compute_3c_eri_deriv: " + ok.error());
+        return dJ;
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_3c_eri_deriv_from_ip1(const HartreeFock::Calculator &calculator)
+    {
+        if (!calculator._ri_aux_basis)
+            return std::unexpected("compute_3c_eri_deriv_from_ip1: RI auxiliary basis is not loaded.");
+        const auto &aux = *calculator._ri_aux_basis;
+        const std::size_t nb = calculator._shells.nbasis();
+        std::vector<std::size_t> atom_of(nb);
+        for (const auto &v : calculator._shells._basis_functions)
+            atom_of[v._index] = v._shell->_atom_index;
+        std::vector<Eigen::MatrixXd> dJ(
+            calculator._molecule.natoms * 3,
+            Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(nb * (nb + 1) / 2),
+                                  static_cast<Eigen::Index>(aux.nfunctions)));
+        auto ok = for_each_3c_ip1_block(
+            calculator, HartreeFock::Mpi::Stripe{0, 1},
+            [&](std::size_t K, const std::vector<Eigen::MatrixXd> &ip1)
+            {
+                const std::size_t atomP = aux.shells[K]._atom_index;
+                for (std::size_t cc = 0; 3 * cc < ip1.size(); ++cc)
+                {
+                    const auto col = static_cast<Eigen::Index>(aux.offsets[K] + cc);
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::MatrixXd &g = ip1[3 * cc + q];
+                        for (std::size_t mu = 0; mu < nb; ++mu)
+                            for (std::size_t nu = 0; nu <= mu; ++nu)
+                            {
+                                const auto row = static_cast<Eigen::Index>(mu * (mu + 1) / 2 + nu);
+                                const double a = g(mu, nu), b = g(nu, mu);
+                                dJ[3 * atom_of[mu] + q](row, col) += a;
+                                dJ[3 * atom_of[nu] + q](row, col) += b;
+                                dJ[3 * atomP + q](row, col) -= a + b;
+                            }
+                    }
+                }
+            });
+        if (!ok)
+            return std::unexpected("compute_3c_eri_deriv_from_ip1: " + ok.error());
         return dJ;
     }
 

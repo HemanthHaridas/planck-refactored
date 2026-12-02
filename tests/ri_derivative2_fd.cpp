@@ -153,6 +153,28 @@ int main()
             report("3c", check(*d2J, 3, [&](std::size_t a, int ax, double s)
                                { return *RI::compute_3c_eri_deriv(displaced(a, ax, s)); }));
 
+        // Step 2: the ip1 block pass, scattered to atoms, is the first
+        // derivative (aux leg by translational invariance, so roundoff only).
+        {
+            auto from_ip1 = RI::compute_3c_eri_deriv_from_ip1(calc);
+            auto ref = RI::compute_3c_eri_deriv(calc);
+            if (!from_ip1 || !ref)
+                fail(aux + ": ip1 pass or first derivative failed");
+            else
+            {
+                double worst = 0.0, scale = 0.0;
+                for (std::size_t x = 0; x < ref->size(); ++x)
+                {
+                    worst = std::max(worst, ((*from_ip1)[x] - (*ref)[x]).cwiseAbs().maxCoeff());
+                    scale = std::max(scale, (*ref)[x].cwiseAbs().maxCoeff());
+                }
+                std::cout << "  ip1: worst |scattered - first derivative| = " << worst << " (max element "
+                          << scale << ")\n";
+                if (scale < 1e-3 || worst > 1e-12 * scale)
+                    fail(aux + ": ip1 block pass does not reproduce compute_3c_eri_deriv");
+            }
+        }
+
         auto d2V = RI::compute_2c_eri_deriv2(calc);
         if (!d2V)
             fail(aux + ": compute_2c_eri_deriv2: " + d2V.error());

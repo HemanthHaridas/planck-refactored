@@ -1,8 +1,29 @@
 # How does the analytic RHF Hessian work under RI-JK?
 
-Scope, open. Piece B of `docs/FREQUENCY_CLOSURE_SCOPE.md` (Open Work item 7).
-Builds on `docs/ANALYTIC_HESSIAN.md` (the exact-integral Hessian) and
-`docs/RI_JK_ROUTINE.md` (the RI-JK energy, gradient and frequencies).
+Scope, open: steps 1–2 of 6 done. Piece B of `docs/FREQUENCY_CLOSURE_SCOPE.md`
+(Open Work item 7). Builds on `docs/ANALYTIC_HESSIAN.md` (the exact-integral
+Hessian) and `docs/RI_JK_ROUTINE.md` (the RI-JK energy, gradient and
+frequencies).
+
+## Where it stands (2026-12-02)
+
+**Both new integral passes exist and are gated. Next is step 3, the explicit
+RI Hessian.**
+
+| Piece | Entry (`src/post_hf/ri/ri_eri.cpp`) | Gate (`planck-ri-derivative2-fd`, C1 water / cc-pVDZ) |
+|---|---|---|
+| 3c second derivatives | `for_each_3c_deriv2`, oracle `compute_3c_eri_deriv2` | vs five-point FD of the first derivative: ≤ 2.9e-11 (max element 5.5) |
+| 2c second derivatives | `for_each_2c_deriv2`, oracle `compute_2c_eri_deriv2` | the same: ≤ 7.0e-11 (max element 4.9) |
+| ip1 block pass | `for_each_3c_ip1_block`, oracle `compute_3c_eri_deriv_from_ip1` | vs `compute_3c_eri_deriv`: ≤ 1.3e-14 (max element 3.1) |
+
+Both aux sets (cc-pVDZ-RIFIT, def2-universal-JKFIT) are checked. The
+first-derivative loop and the ip1 pass share one per-aux-shell visitor
+(`visit_3c_deriv_shell`), so they read identical kernel output.
+
+Still open: the explicit Hessian (step 3), the fitted derivative Fock
+(step 4), wiring and PySCF gates (step 5), docs (step 6). Nothing
+user-facing has changed yet: `scf_ri_jk` with `hessian analytic` is still
+refused.
 
 ## Answer so far
 
@@ -133,6 +154,14 @@ leg, and from the B leg transposed, per aux shell. Each thread holds
 2. **The ip1 block pass.** `for_each_3c_ip1_block(calc, stripe, fn)`.
    - **Gate:** scattered to atoms, it equals `compute_3c_eri_deriv`
      exactly.
+   - **Done 2026-12-02.** `for_each_3c_ip1_block` and the first-derivative
+     loop share one per-aux-shell visitor (`visit_3c_deriv_shell`), so they
+     read the same kernel output. Block layout: `ip1[3 cc + q]` for aux
+     function `offsets[K] + cc`. The oracle `compute_3c_eri_deriv_from_ip1`
+     rebuilds the first derivative from it, with the aux leg taken by
+     translational invariance. `planck-ri-derivative2-fd` checks the oracle
+     on the same fixture: it differs by ≤ 1.3e-14 (elements up to 3.1) with
+     both aux sets.
 3. **Explicit RI Hessian.** `build_ri_scf_two_electron_hessian(calc, P)` =
    frozen-fit term + fit-response term.
    - **Shared Γ.** Factor the Γ/γ builder out of
