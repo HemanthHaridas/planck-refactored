@@ -1855,6 +1855,78 @@ namespace HartreeFock::Correlation::RI
         return D_ovov * b_ov;
     }
 
+    namespace
+    {
+        // The contraction densities of the RI 2e derivative, lifted to the
+        // Cartesian legs the derivative loops run on: wg (packed Cartesian
+        // pair × Cartesian aux, bra weight folded in) pairs with d(μν|P), and
+        // γ_PQ (Cartesian aux²) with −½ d(P|Q). Shared by the gradient (first
+        // derivatives) and the Hessian's frozen-fit term (second derivatives),
+        // so both contract the identical density.
+        struct RIContraction
+        {
+            Eigen::MatrixXd wg, gamma_pq;
+        };
+
+        std::expected<RIContraction, std::string> lift_ri_contraction(
+            const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &gamma3, const Eigen::MatrixXd &x_proj,
+            bool bra_prefolded)
+        {
+            // gamma3 and x_proj live in the working (fitted) space: working AO
+            // pairs × fitted aux functions, spherical when the run is. The
+            // derivative loops are Cartesian on both legs, so wg and γ_PQ are
+            // lifted to Cartesian below (docs/RI_JK_ROUTINE.md step 16).
+            const std::size_t nb = calculator.working_nbasis();
+            const auto npair = static_cast<Eigen::Index>(nb * (nb + 1) / 2);
+            if (!calculator._ri_aux_basis)
+                return std::unexpected("RI auxiliary basis is not loaded.");
+            if (gamma3.rows() != npair || x_proj.rows() != npair || gamma3.cols() != x_proj.cols())
+                return std::unexpected("gamma3/x_proj shape does not match the working AO pair count.");
+
+            // Bra pair weight. When gamma3's bra is a SINGLE ordering (μ≥ν only, e.g.
+            // a bra-symmetric density), off-diagonal packed pairs stand in for both
+            // (μν) and (νμ), so w=(μ==ν?1:2) recovers the full bra sum (build_ri_j
+            // convention). When gamma3 is already the sum of both orderings
+            // (bra_prefolded — the general non-bra-symmetric dm2buf case), w=1.
+            Eigen::VectorXd w(npair);
+            {
+                Eigen::Index row = 0;
+                for (std::size_t mu = 0; mu < nb; ++mu)
+                    for (std::size_t nu = 0; nu <= mu; ++nu, ++row)
+                        w(row) = (bra_prefolded || mu == nu) ? 1.0 : 2.0;
+            }
+
+            // Both terms couple through V^{-1}, not V^{-1/2}: the fitted ERI is
+            // (μν|λσ) = J V^{-1} Jᵀ, so d(μν|λσ) pairs dJ with (V^{-1}Jᵀ) and dV with
+            // (J V^{-1})…(V^{-1}Jᵀ). gamma3 = Σ_{λσ} Γ·X (X = J V^{-1}) carries one
+            // V^{-1}; x_proj is the raw X factors (the other leg of the metric fold).
+            Eigen::MatrixXd wg = w.asDiagonal() * gamma3; // w · Σ Γ·X, bra fold
+
+            // Metric-derivative charge γ_{PQ} = Σ_{(μν)} w·x_{(μν),P}·gamma3_{(μν),Q}.
+            Eigen::MatrixXd gamma_pq = (w.asDiagonal() * x_proj).transpose() * gamma3;
+
+            // Spherical orbital basis: Σ_{μν} G_Q(μν) d(μν|Q) with d_sph = C d_cart Cᵀ
+            // equals Σ_{ab} (Cᵀ G_Q C)(ab) d_cart(ab|Q). Unpack each column to the
+            // symmetric full G_Q (the packed sum w·gamma3 over μ≥ν, halved off the
+            // diagonal), lift it, and repack with the Cartesian pair weight.
+            if (calculator._shells._spherical)
+            {
+                auto lifted = transform_packed_pairs(wg, calculator._shells, true, 0.5, 2.0);
+                if (!lifted)
+                    return std::unexpected(lifted.error());
+                wg = std::move(*lifted);
+            }
+            // Spherical aux: d(·|P)_sph = Σ_c T_Pc d(·|c)_cart, dV_sph = T dV_cart Tᵀ,
+            // so wg → wg T and γ → Tᵀ γ T = ((γ T)ᵀ T)ᵀ, by aux shell block.
+            const HartreeFock::AuxBasis &aux_basis = *calculator._ri_aux_basis;
+            wg = transform_aux_columns(wg, aux_basis, true);
+            gamma_pq = transform_aux_columns(Eigen::MatrixXd(transform_aux_columns(gamma_pq, aux_basis, true).transpose()),
+                                             aux_basis, true)
+                           .transpose();
+            return RIContraction{std::move(wg), std::move(gamma_pq)};
+        }
+    } // namespace
+
     std::expected<Eigen::MatrixXd, std::string> build_ri_two_electron_gradient(
         const HartreeFock::Calculator &calculator,
         const Eigen::MatrixXd &gamma3,
@@ -1863,59 +1935,11 @@ namespace HartreeFock::Correlation::RI
         HartreeFock::ERIKernel kernel,
         double omega)
     {
-        // gamma3 and x_proj live in the working (fitted) space: working AO
-        // pairs × fitted aux functions, spherical when the run is. The
-        // derivative loops are Cartesian on both legs, so wg and γ_PQ are
-        // lifted to Cartesian below (docs/RI_JK_ROUTINE.md step 16).
+        auto lifted = lift_ri_contraction(calculator, gamma3, x_proj, bra_prefolded);
+        if (!lifted)
+            return std::unexpected("build_ri_two_electron_gradient: " + lifted.error());
+        const Eigen::MatrixXd &wg = lifted->wg, &gamma_pq = lifted->gamma_pq;
         const std::size_t natoms = calculator._molecule.natoms;
-        const std::size_t nb = calculator.working_nbasis();
-        const auto npair = static_cast<Eigen::Index>(nb * (nb + 1) / 2);
-        if (!calculator._ri_aux_basis)
-            return std::unexpected("build_ri_two_electron_gradient: RI auxiliary basis is not loaded.");
-        if (gamma3.rows() != npair || x_proj.rows() != npair || gamma3.cols() != x_proj.cols())
-            return std::unexpected("build_ri_two_electron_gradient: gamma3/x_proj shape does not "
-                                   "match the working AO pair count.");
-
-        // Bra pair weight. When gamma3's bra is a SINGLE ordering (μ≥ν only, e.g.
-        // a bra-symmetric density), off-diagonal packed pairs stand in for both
-        // (μν) and (νμ), so w=(μ==ν?1:2) recovers the full bra sum (build_ri_j
-        // convention). When gamma3 is already the sum of both orderings
-        // (bra_prefolded — the general non-bra-symmetric dm2buf case), w=1.
-        Eigen::VectorXd w(npair);
-        {
-            Eigen::Index row = 0;
-            for (std::size_t mu = 0; mu < nb; ++mu)
-                for (std::size_t nu = 0; nu <= mu; ++nu, ++row)
-                    w(row) = (bra_prefolded || mu == nu) ? 1.0 : 2.0;
-        }
-
-        // Both terms couple through V^{-1}, not V^{-1/2}: the fitted ERI is
-        // (μν|λσ) = J V^{-1} Jᵀ, so d(μν|λσ) pairs dJ with (V^{-1}Jᵀ) and dV with
-        // (J V^{-1})…(V^{-1}Jᵀ). gamma3 = Σ_{λσ} Γ·X (X = J V^{-1}) carries one
-        // V^{-1}; x_proj is the raw X factors (the other leg of the metric fold).
-        Eigen::MatrixXd wg = w.asDiagonal() * gamma3; // w · Σ Γ·X, bra fold
-
-        // Metric-derivative charge γ_{PQ} = Σ_{(μν)} w·x_{(μν),P}·gamma3_{(μν),Q}.
-        Eigen::MatrixXd gamma_pq = (w.asDiagonal() * x_proj).transpose() * gamma3;
-
-        // Spherical orbital basis: Σ_{μν} G_Q(μν) d(μν|Q) with d_sph = C d_cart Cᵀ
-        // equals Σ_{ab} (Cᵀ G_Q C)(ab) d_cart(ab|Q). Unpack each column to the
-        // symmetric full G_Q (the packed sum w·gamma3 over μ≥ν, halved off the
-        // diagonal), lift it, and repack with the Cartesian pair weight.
-        if (calculator._shells._spherical)
-        {
-            auto lifted = transform_packed_pairs(wg, calculator._shells, true, 0.5, 2.0);
-            if (!lifted)
-                return std::unexpected("build_ri_two_electron_gradient: " + lifted.error());
-            wg = std::move(*lifted);
-        }
-        // Spherical aux: d(·|P)_sph = Σ_c T_Pc d(·|c)_cart, dV_sph = T dV_cart Tᵀ,
-        // so wg → wg T and γ → Tᵀ γ T = ((γ T)ᵀ T)ᵀ, by aux shell block.
-        const HartreeFock::AuxBasis &aux_basis = *calculator._ri_aux_basis;
-        wg = transform_aux_columns(wg, aux_basis, true);
-        gamma_pq = transform_aux_columns(Eigen::MatrixXd(transform_aux_columns(gamma_pq, aux_basis, true).transpose()),
-                                         aux_basis, true)
-                       .transpose();
 
         // Streamed: each derivative element is contracted the moment it is
         // computed, so the 3·natoms × npair × naux derivative tensor is never
@@ -2081,59 +2105,50 @@ namespace HartreeFock::Correlation::RI
         return {gamma3, x_pair};
     }
 
-    std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_gradient(
-        const HartreeFock::Calculator &calculator,
-        const Eigen::MatrixXd &Pa,
-        const Eigen::MatrixXd &Pb,
-        const std::vector<RIExchangeTerm> &exchange)
+    namespace
     {
-        // Working-basis densities: the fitted factors X are in the working
-        // basis, and build_ri_two_electron_gradient lifts to Cartesian.
-        const auto n = static_cast<Eigen::Index>(calculator.working_nbasis());
-        const Eigen::Index npair = n * (n + 1) / 2;
-        if (!calculator._ri_metric_factor || calculator._ri_pair_factors.rows() != npair)
-            return std::unexpected("RI-JK gradient: the RI cache is not ready for this basis.");
-        if (Pa.rows() != n || Pa.cols() != n || Pb.rows() != n || Pb.cols() != n)
-            return std::unexpected("RI-JK gradient: density size does not match the AO basis.");
-
-        // build_ri_two_electron_gradient returns ½ Σ G d(μν|λσ)_fit for the
-        // three-index density of G; the SCF term is ¼ Σ Γ d, so G = Γ/2. Per
-        // fit (Coulomb, then each attenuated exchange kernel) with its own X:
+        // The SCF three-index density of one fit (X = J V⁻¹ packed, working
+        // basis). build_ri_two_electron_gradient returns ½ Σ G d(μν|λσ)_fit
+        // for the three-index density of G; the SCF term is ¼ Σ Γ d, so
+        // G = Γ/2:
         //   G = Pt⊗Pt [Coulomb fit only] − k (Pa·Pa + Pb·Pb)
         //   gamma3_{μν,Q} = Σ_λσ G_{μν,λσ} X_{λσ,Q}
         //                 = Pt_μν c_Q − k (Pa X[Q] Pa + Pb X[Q] Pb)_μν,
         //   c_Q = Σ_λσ Pt_λσ X_{λσ,Q}  (full λσ sum: packed with weight 2).
-        const Eigen::MatrixXd Pt = Pa + Pb;
-        const bool same_spin = (&Pa == &Pb) || (Pa.array() == Pb.array()).all();
+        // Shared by the RI-JK gradient and the Hessian's frozen-fit term.
+        Eigen::MatrixXd build_scf_gamma3(const Eigen::MatrixXd &Pa, const Eigen::MatrixXd &Pb,
+                                         const Eigen::MatrixXd &X, double k, bool coulomb)
+        {
+            const Eigen::Index n = Pa.rows();
+            const Eigen::Index npair = n * (n + 1) / 2;
+            const Eigen::MatrixXd Pt = Pa + Pb;
+            const bool same_spin = (&Pa == &Pb) || (Pa.array() == Pb.array()).all();
 
-        // Pσ X[Q] Pσ through Pσ = U s Uᵀ (symmetric_low_rank): U s (Uᵀ X[Q] U) s Uᵀ
-        // costs 2 nb²·rank per aux function instead of 2 nb³
-        // (docs/RI_KERNEL_PERFORMANCE.md K4); a full-rank or non-symmetric
-        // density keeps the dense product.
-        struct Factored
-        {
-            Eigen::MatrixXd U;
-            Eigen::VectorXd s;
-            bool low = false;
-        };
-        const auto factor = [&](const Eigen::MatrixXd &P)
-        {
-            Factored f;
-            f.low = symmetric_low_rank(P, f.U, f.s) && f.U.cols() < n;
-            return f;
-        };
-        const Factored fa = factor(Pa), fb = same_spin ? Factored{} : factor(Pb);
-        const auto sandwich = [](const Eigen::MatrixXd &P, const Factored &f, const Eigen::MatrixXd &XQ)
-        {
-            if (!f.low)
-                return Eigen::MatrixXd(P * XQ * P);
-            const Eigen::MatrixXd M = f.s.asDiagonal() * (f.U.transpose() * (XQ * f.U)) * f.s.asDiagonal();
-            return Eigen::MatrixXd((f.U * M) * f.U.transpose());
-        };
+            // Pσ X[Q] Pσ through Pσ = U s Uᵀ (symmetric_low_rank): U s (Uᵀ X[Q] U) s Uᵀ
+            // costs 2 nb²·rank per aux function instead of 2 nb³
+            // (docs/RI_KERNEL_PERFORMANCE.md K4); a full-rank or non-symmetric
+            // density keeps the dense product.
+            struct Factored
+            {
+                Eigen::MatrixXd U;
+                Eigen::VectorXd s;
+                bool low = false;
+            };
+            const auto factor = [&](const Eigen::MatrixXd &P)
+            {
+                Factored f;
+                f.low = symmetric_low_rank(P, f.U, f.s) && f.U.cols() < n;
+                return f;
+            };
+            const Factored fa = factor(Pa), fb = same_spin ? Factored{} : factor(Pb);
+            const auto sandwich = [](const Eigen::MatrixXd &P, const Factored &f, const Eigen::MatrixXd &XQ)
+            {
+                if (!f.low)
+                    return Eigen::MatrixXd(P * XQ * P);
+                const Eigen::MatrixXd M = f.s.asDiagonal() * (f.U.transpose() * (XQ * f.U)) * f.s.asDiagonal();
+                return Eigen::MatrixXd((f.U * M) * f.U.transpose());
+            };
 
-        const auto fit_gradient = [&](const Eigen::MatrixXd &X, double k, bool coulomb,
-                                      HartreeFock::ERIKernel kernel, double omega)
-        {
             const Eigen::Index naux = X.cols();
             Eigen::RowVectorXd c = Eigen::RowVectorXd::Zero(naux);
             if (coulomb)
@@ -2165,7 +2180,31 @@ namespace HartreeFock::Correlation::RI
                         gamma3(r, Q) = Pt(mu, nu) * c(Q) - k * K(mu, nu);
             }
             sum_over_ranks(gamma3);
-            return build_ri_two_electron_gradient(calculator, gamma3, X, false, kernel, omega);
+            return gamma3;
+        }
+    } // namespace
+
+    std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_gradient(
+        const HartreeFock::Calculator &calculator,
+        const Eigen::MatrixXd &Pa,
+        const Eigen::MatrixXd &Pb,
+        const std::vector<RIExchangeTerm> &exchange)
+    {
+        // Working-basis densities: the fitted factors X are in the working
+        // basis, and build_ri_two_electron_gradient lifts to Cartesian.
+        const auto n = static_cast<Eigen::Index>(calculator.working_nbasis());
+        const Eigen::Index npair = n * (n + 1) / 2;
+        if (!calculator._ri_metric_factor || calculator._ri_pair_factors.rows() != npair)
+            return std::unexpected("RI-JK gradient: the RI cache is not ready for this basis.");
+        if (Pa.rows() != n || Pa.cols() != n || Pb.rows() != n || Pb.cols() != n)
+            return std::unexpected("RI-JK gradient: density size does not match the AO basis.");
+
+        // Per fit (Coulomb, then each attenuated exchange kernel) with its own X.
+        const auto fit_gradient = [&](const Eigen::MatrixXd &X, double k, bool coulomb,
+                                      HartreeFock::ERIKernel kernel, double omega)
+        {
+            return build_ri_two_electron_gradient(calculator, build_scf_gamma3(Pa, Pb, X, k, coulomb), X, false,
+                                                  kernel, omega);
         };
 
         double k_coulomb = 0.0;
@@ -2190,6 +2229,232 @@ namespace HartreeFock::Correlation::RI
             *two_e += *part;
         }
         return two_e;
+    }
+
+    std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_hessian(
+        const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &P)
+    {
+        const auto n = static_cast<Eigen::Index>(calculator.working_nbasis());
+        if (!calculator._ri_aux_basis || !calculator._ri_metric_factor ||
+            calculator._ri_pair_factors.rows() != n * (n + 1) / 2)
+            return std::unexpected("RI-JK Hessian: the RI cache is not ready for this basis.");
+        if (P.rows() != n || P.cols() != n)
+            return std::unexpected("RI-JK Hessian: density size does not match the AO basis.");
+        const auto &aux = *calculator._ri_aux_basis;
+        const std::size_t natoms = calculator._molecule.natoms;
+        const auto ncoord = static_cast<Eigen::Index>(3 * natoms);
+        const Eigen::MatrixXd X = build_ri_x_pair_factors(calculator);
+        const HartreeFock::Mpi::Stripe stripe;
+
+        // ── Frozen-fit term: the gradient's contraction (same Γ, same lift)
+        // against second-derivative integrals.
+        const Eigen::MatrixXd half = 0.5 * P;
+        auto lifted = lift_ri_contraction(calculator, build_scf_gamma3(half, half, X, 1.0, true), X, false);
+        if (!lifted)
+            return std::unexpected("RI-JK Hessian: " + lifted.error());
+        const Eigen::MatrixXd &wg = lifted->wg, &gamma_pq = lifted->gamma_pq;
+        std::vector<Eigen::MatrixXd> part(aux.shells.size(), Eigen::MatrixXd::Zero(ncoord, ncoord));
+        auto ok3 = for_each_3c_deriv2(
+            calculator, stripe,
+            [&](std::size_t K, Eigen::Index row, Eigen::Index col, std::size_t atomA, std::size_t atomB,
+                std::size_t atomC, const std::array<double, 81> &d)
+            {
+                const double g = wg(row, col);
+                const std::size_t atom[3] = {atomA, atomB, atomC};
+                for (int s = 0; s < 3; ++s)
+                    for (int p = 0; p < 3; ++p)
+                        for (int t = 0; t < 3; ++t)
+                            for (int q = 0; q < 3; ++q)
+                                part[K](3 * atom[s] + p, 3 * atom[t] + q) += g * d[9 * (3 * s + p) + 3 * t + q];
+            });
+        if (!ok3)
+            return std::unexpected("RI-JK Hessian: " + ok3.error());
+        auto ok2 = for_each_2c_deriv2(
+            calculator, stripe,
+            [&](std::size_t K, Eigen::Index r, Eigen::Index c, std::size_t atomP, std::size_t atomQ,
+                const std::array<double, 36> &d)
+            {
+                const double g = -0.5 * gamma_pq(r, c);
+                const std::size_t atom[2] = {atomP, atomQ};
+                for (int l = 0; l < 2; ++l)
+                    for (int a = 0; a < 3; ++a)
+                        for (int m = 0; m < 2; ++m)
+                            for (int b = 0; b < 3; ++b)
+                                part[K](3 * atom[l] + a, 3 * atom[m] + b) += g * d[6 * (3 * l + a) + 3 * m + b];
+            });
+        if (!ok2)
+            return std::unexpected("RI-JK Hessian: " + ok2.error());
+        Eigen::MatrixXd H = Eigen::MatrixXd::Zero(ncoord, ncoord);
+        for (const auto &p : part)
+            H += p;
+        part.clear();
+        sum_over_ranks(H);
+
+        // ── Fit-response term Σ_t w_t r_tᵀ V⁻¹ r_t (scope "The math").
+        // P = U s Uᵀ in the working basis; the exchange terms are the pairs
+        // d_kl = u_k u_lᵀ with w_kl = −½ s_k s_l (s = 2 for RHF gives −2), the
+        // Coulomb term is d = P = Σ_k s_k d_kk with w = 1. Integrals are
+        // Cartesian on every leg: u lifts as Cᵀ u, and r is built on the
+        // Cartesian aux and taken to the fitted space as r Tᵀ.
+        Eigen::MatrixXd Uw;
+        Eigen::VectorXd s;
+        if (!symmetric_low_rank(P, Uw, s))
+            return std::unexpected("RI-JK Hessian: the density is not symmetric.");
+        const Eigen::Index r = Uw.cols();
+        const Eigen::MatrixXd U = calculator._shells._spherical
+                                      ? Eigen::MatrixXd(calculator._shells._cart_to_sph.transpose() * Uw)
+                                      : Uw;
+        const auto nb = static_cast<Eigen::Index>(calculator._shells.nbasis());
+        const auto naux = static_cast<Eigen::Index>(aux.nfunctions);
+        const Eigen::Index nfit = X.cols();
+
+        std::vector<std::size_t> ao_atom(static_cast<std::size_t>(nb));
+        for (const auto &v : calculator._shells._basis_functions)
+            ao_atom[v._index] = v._shell->_atom_index;
+        std::vector<std::size_t> aux_atom(static_cast<std::size_t>(naux));
+        std::vector<std::vector<Eigen::Index>> aux_on(natoms);
+        for (std::size_t K = 0; K < aux.shells.size(); ++K)
+        {
+            const std::size_t end = K + 1 < aux.shells.size() ? aux.offsets[K + 1] : aux.nfunctions;
+            for (std::size_t P = aux.offsets[K]; P < end; ++P)
+            {
+                aux_atom[P] = aux.shells[K]._atom_index;
+                aux_on[aux_atom[P]].push_back(static_cast<Eigen::Index>(P));
+            }
+        }
+
+        // Fitted charges c_kl,Q = u_kᵀ X[Q] u_l (working basis, row k r + l),
+        // lifted to the Cartesian aux: c̃ = c T.
+        Eigen::MatrixXd cfit(r * r, nfit);
+#pragma omp parallel for schedule(dynamic)
+        for (Eigen::Index Q = 0; Q < nfit; ++Q)
+        {
+            Eigen::MatrixXd XQ(n, n);
+            for (Eigen::Index mu = 0, row = 0; mu < n; ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                    XQ(mu, nu) = XQ(nu, mu) = X(row, Q);
+            const Eigen::MatrixXd M = Uw.transpose() * XQ * Uw; // M(k, l)
+            const Eigen::MatrixXd Mt = M.transpose();           // row k r + l = M(k, l)
+            cfit.col(Q) = Eigen::Map<const Eigen::VectorXd>(Mt.data(), r * r);
+        }
+        const Eigen::MatrixXd ctil = transform_aux_columns(cfit, aux, true);
+
+        // D^q(P, Q) = ∂/∂P_q (P|Q): the metric derivative is
+        // V^x_PQ = [P on a] D^q(P,Q) + [Q on a] D^q(Q,P) for x = (a, q).
+        std::array<Eigen::MatrixXd, 3> D;
+        D.fill(Eigen::MatrixXd::Zero(naux, naux));
+        auto okd = for_each_2c_deriv(
+            calculator, stripe,
+            [&](std::size_t, Eigen::Index row, Eigen::Index col, std::size_t, std::size_t,
+                const std::array<double, 6> &d)
+            {
+                for (int q = 0; q < 3; ++q)
+                    D[q](row, col) = d[q];
+            });
+        if (!okd)
+            return std::unexpected("RI-JK Hessian: " + okd.error());
+        for (auto &Dq : D)
+            sum_over_ranks(Dq);
+
+        // T^q_P = ip1^q_P U, column 3P + q, held whole (3 naux nb r). The
+        // ip1 pass is striped over aux shells; the k stream below reads every
+        // column, so T is summed onto every rank.
+        Eigen::MatrixXd T = Eigen::MatrixXd::Zero(nb * r, 3 * naux);
+        auto oki = for_each_3c_ip1_block(
+            calculator, stripe,
+            [&](std::size_t K, const std::vector<Eigen::MatrixXd> &ip1)
+            {
+                for (std::size_t c = 0; 3 * c < ip1.size(); ++c)
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::Index col = 3 * static_cast<Eigen::Index>(aux.offsets[K] + c) + q;
+                        Eigen::Map<Eigen::MatrixXd>(T.col(col).data(), nb, r).noalias() = ip1[3 * c + q] * U;
+                    }
+            });
+        if (!oki)
+            return std::unexpected("RI-JK Hessian: " + oki.error());
+        sum_over_ranks(T);
+
+        // Stream over k: rows l·3N + x of R hold r^x_kl on the Cartesian aux.
+        //   ρ^x_kl,P = Σ_{μ on a} [u_k(μ) T^q_P(μ,l) + u_l(μ) T^q_P(μ,k)] − [P on a] Σ_all
+        //   r^x_kl   = ρ^x_kl − V^x c̃_kl
+        // The Coulomb residual is Σ_k s_k r_kk.
+        const auto gram = [&](const Eigen::MatrixXd &Rc)
+        {
+            return apply_metric_to_rows(transform_aux_columns(Rc, aux, false), *calculator._ri_metric_factor, false);
+        };
+        // k is striped over ranks: Rcoul and the exchange Gram are summed
+        // over ranks after the loop (the frozen part of H already was).
+        Eigen::MatrixXd Rcoul = Eigen::MatrixXd::Zero(ncoord, naux);
+        Eigen::MatrixXd Hx = Eigen::MatrixXd::Zero(ncoord, ncoord);
+        std::vector<Eigen::MatrixXd> gram_l(static_cast<std::size_t>(r));
+        for (Eigen::Index k = 0; k < r; ++k)
+        {
+            if (!stripe.owns(static_cast<std::size_t>(k)))
+                continue;
+            Eigen::MatrixXd R(r * ncoord, naux);
+#pragma omp parallel
+            {
+                Eigen::MatrixXd acc(r, static_cast<Eigen::Index>(natoms));
+#pragma omp for schedule(static)
+                for (Eigen::Index Pa = 0; Pa < naux; ++Pa)
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::Map<const Eigen::MatrixXd> Tq(T.col(3 * Pa + q).data(), nb, r);
+                        acc.setZero();
+                        for (Eigen::Index mu = 0; mu < nb; ++mu)
+                            acc.col(static_cast<Eigen::Index>(ao_atom[mu])) +=
+                                U(mu, k) * Tq.row(mu).transpose() + Tq(mu, k) * U.row(mu).transpose();
+                        const Eigen::VectorXd tot = acc.rowwise().sum();
+                        const auto atomP = static_cast<Eigen::Index>(aux_atom[Pa]);
+                        for (Eigen::Index a = 0; a < static_cast<Eigen::Index>(natoms); ++a)
+                        {
+                            Eigen::VectorXd v = acc.col(a);
+                            if (a == atomP)
+                                v -= tot;
+                            for (Eigen::Index l = 0; l < r; ++l)
+                                R(l * ncoord + 3 * a + q, Pa) = v(l);
+                        }
+                    }
+            }
+            // − V^x c̃_kl: [P on a] (D^q c̃)_P + Σ_{Q on a} D^q(Q,P) c̃_Q.
+            const Eigen::MatrixXd Ck = ctil.middleRows(k * r, r); // r × naux
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::MatrixXd G1 = Ck * D[q].transpose();
+                // Each atom writes its own rows of R.
+#pragma omp parallel for schedule(dynamic)
+                for (std::size_t a = 0; a < natoms; ++a)
+                {
+                    const auto &idx = aux_on[a];
+                    if (idx.empty())
+                        continue;
+                    Eigen::MatrixXd G = Ck(Eigen::all, idx) * D[q](idx, Eigen::all);
+                    for (const Eigen::Index Pa : idx)
+                        G.col(Pa) += G1.col(Pa);
+                    for (Eigen::Index l = 0; l < r; ++l)
+                        R.row(l * ncoord + 3 * static_cast<Eigen::Index>(a) + q) -= G.row(l);
+                }
+            }
+            Rcoul += s(k) * R.middleRows(k * ncoord, ncoord);
+            const Eigen::MatrixXd S = gram(R);
+            // One product per l in parallel, summed in l order: the same H
+            // at any thread count.
+#pragma omp parallel for schedule(static)
+            for (Eigen::Index l = 0; l < r; ++l)
+            {
+                const auto Sl = S.middleRows(l * ncoord, ncoord);
+                gram_l[static_cast<std::size_t>(l)].noalias() = (-0.5 * s(k) * s(l)) * (Sl * Sl.transpose());
+            }
+            for (const auto &g : gram_l)
+                Hx += g;
+        }
+        sum_over_ranks(Rcoul);
+        sum_over_ranks(Hx);
+        H += Hx;
+        const Eigen::MatrixXd Sc = gram(Rcoul);
+        H.noalias() += Sc * Sc.transpose();
+        return H;
     }
 
     std::vector<RIExchangeTerm> ri_exchange_terms(double c_fr, double c_sr, double omega)

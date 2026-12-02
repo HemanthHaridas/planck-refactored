@@ -1,27 +1,31 @@
 # How does the analytic RHF Hessian work under RI-JK?
 
-Scope, open: steps 1–2 of 6 done. Piece B of `docs/FREQUENCY_CLOSURE_SCOPE.md`
+Scope, open: steps 1–3 of 6 done. Piece B of `docs/FREQUENCY_CLOSURE_SCOPE.md`
 (Open Work item 7). Builds on `docs/ANALYTIC_HESSIAN.md` (the exact-integral
 Hessian) and `docs/RI_JK_ROUTINE.md` (the RI-JK energy, gradient and
 frequencies).
 
 ## Where it stands (2026-12-02)
 
-**Both new integral passes exist and are gated. Next is step 3, the explicit
-RI Hessian.**
+**The explicit RI Hessian exists and is FD-gated. Next is step 4, the
+fitted derivative Fock.**
 
-| Piece | Entry (`src/post_hf/ri/ri_eri.cpp`) | Gate (`planck-ri-derivative2-fd`, C1 water / cc-pVDZ) |
+| Piece | Entry (`src/post_hf/ri/ri_eri.cpp`) | Gate |
 |---|---|---|
 | 3c second derivatives | `for_each_3c_deriv2`, oracle `compute_3c_eri_deriv2` | vs five-point FD of the first derivative: ≤ 2.9e-11 (max element 5.5) |
 | 2c second derivatives | `for_each_2c_deriv2`, oracle `compute_2c_eri_deriv2` | the same: ≤ 7.0e-11 (max element 4.9) |
 | ip1 block pass | `for_each_3c_ip1_block`, oracle `compute_3c_eri_deriv_from_ip1` | vs `compute_3c_eri_deriv`: ≤ 1.3e-14 (max element 3.1) |
+| Explicit RI Hessian | `build_ri_scf_two_electron_hessian(calc, P)` | vs five-point FD of the RI-JK gradient on C1 H2O2: ≤ 2.4e-10 (max element 9.2) |
 
-Both aux sets (cc-pVDZ-RIFIT, def2-universal-JKFIT) are checked. The
-first-derivative loop and the ip1 pass share one per-aux-shell visitor
-(`visit_3c_deriv_shell`), so they read identical kernel output.
+The first three gates (`planck-ri-derivative2-fd`) run on C1 water /
+cc-pVDZ with both aux sets (cc-pVDZ-RIFIT and def2-universal-JKFIT). The
+Hessian gate is `planck-ri-jk-hessian-fd`, Cartesian and spherical. One
+per-aux-shell visitor (`visit_3c_deriv_shell`) feeds both the
+first-derivative loop and the ip1 pass. The gradient and the Hessian share
+their Γ and their lift.
 
-Still open: the explicit Hessian (step 3), the fitted derivative Fock
-(step 4), wiring and PySCF gates (step 5), docs (step 6). Nothing
+Still open: the fitted derivative Fock (step 4), wiring and PySCF gates
+(step 5), docs (step 6). Nothing
 user-facing has changed yet: `scf_ri_jk` with `hessian analytic` is still
 refused.
 
@@ -173,6 +177,42 @@ leg, and from the B leg transposed, per aux shell. Each thread holds
    - **Gate:** against FD of `build_ri_scf_two_electron_gradient` at fixed
      P, with the RI caches rebuilt at each displaced geometry. Use C1 H2O2:
      water's C2v has too few independent components to tell terms apart.
+   - **Done 2026-12-02.** `build_ri_scf_two_electron_hessian(calc, P)`.
+     - The gradient and the frozen-fit term share `build_scf_gamma3` (Γ)
+       and `lift_ri_contraction` (the spherical and aux lift). Only the
+       derivative order of the loop they feed differs.
+     - Fit response:
+       - P = U s Uᵀ is factored in the working basis and lifted as Cᵀ U.
+       - T = ip1 · U is held whole, and r^x streams over k.
+       - V^x c uses the three P-leg metric derivatives D^q (3 · naux²), not
+         3N full dV matrices.
+     - Gated by `planck-ri-jk-hessian-fd` against a five-point FD
+       (h = 1e-3) of the RI-JK gradient on C1 H2O2, with a fixed random
+       rank-9 P:
+
+       | Basis / aux | worst \|H − FD\| / max element | max \|H − Hᵀ\| |
+       |---|---|---|
+       | cc-pVDZ / cc-pVDZ-RIFIT (Cartesian) | 2.4e-10 / 9.2 | 4.6e-15 |
+       | 6-31G* / def2-universal-JKFIT (spherical) | 4.6e-11 / 8.8 | 4.4e-15 |
+
+       The gate catches a dropped response term: without it the error is
+       0.75 and 0.59.
+     - **Profile.** One call on C1 cyclohexane, 6-31G* spherical /
+       def2-universal-JKFIT (nb 108, naux 774 Cartesian, rank 24):
+
+       | Phase | 8 threads | 1 thread |
+       |---|---|---|
+       | frozen-fit 3c (second-derivative pass) | 2.11 s | 11.58 s |
+       | frozen-fit 2c | 0.23 | 1.25 |
+       | T = ip1 · U | 0.21 | 1.08 |
+       | k stream (ρ^x, V^x c, Gram) | 0.28 | 0.75 |
+       | total | 2.86 | 14.78 |
+
+       Before the fix, the k stream took 0.40 s of 2.93 s at 8 threads, and
+       every MPI rank repeated it. It is now striped over ranks, with
+       V^x c and the Gram threaded. The Gram partials are summed in fixed
+       order, so H is bitwise equal at 1 and 8 threads. The frozen 3c pass is
+       the remaining lever, at 74 %; that is the deferred 3c screening (K2).
 4. **Fitted derivative Fock.** `build_ri_derivative_fock(calc, densities)`,
    with the same output layout as the multi-density
    `_compute_derivative_fock`: x · nd + m, Cartesian AOs.

@@ -2410,6 +2410,26 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
 
+    # Explicit RI-JK Hessian against FD of the RI-JK gradient (docs/RI_JK_HESSIAN_SCOPE.md step 3).
+    add_executable(planck-ri-jk-hessian-fd
+        ${CMAKE_SOURCE_DIR}/tests/ri_jk_hessian_fd.cpp
+        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
+        ${SRC_DIR}/basis/gaussian.cpp
+        ${SRC_DIR}/basis/rifit.cpp
+        ${SRC_DIR}/basis/gbs_parser.cpp
+        ${SRC_DIR}/basis/basis.cpp
+        ${SRC_DIR}/basis/spherical.cpp
+        ${SRC_DIR}/basis/spherical_recurrence.cpp
+        ${SRC_DIR}/integrals/os.cpp
+        ${SRC_DIR}/integrals/hgp.cpp
+        ${SRC_DIR}/integrals/rys.cpp
+        ${SRC_DIR}/integrals/rys_roots.cpp
+        ${SRC_DIR}/integrals/screening.cpp
+        ${SRC_DIR}/integrals/shellpair.cpp
+        ${LOOKUP_SRC}
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+
     # Contract test for the working-state rebuild helper that will drive
     # spherical geomopt and freq in Phase 3. Currently the helper has no live
     # caller (the driver keeps its inline copy for ordering reasons around the
@@ -2838,6 +2858,11 @@ if(BUILD_TESTING)
     )
 
     target_include_directories(planck-ri-derivative2-fd PRIVATE
+        ${SRC_DIR}
+        ${eigen_SOURCE_DIR}
+    )
+
+    target_include_directories(planck-ri-jk-hessian-fd PRIVATE
         ${SRC_DIR}
         ${eigen_SOURCE_DIR}
     )
@@ -3714,6 +3739,12 @@ if(BUILD_TESTING)
     add_test(
         NAME planck-ri-derivative2-fd
         COMMAND planck-ri-derivative2-fd
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+
+    add_test(
+        NAME planck-ri-jk-hessian-fd
+        COMMAND planck-ri-jk-hessian-fd
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     )
 

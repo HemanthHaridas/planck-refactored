@@ -218,6 +218,17 @@ namespace HartreeFock::Correlation::RI
         const Eigen::MatrixXd &Pb,
         const std::vector<RIExchangeTerm> &exchange = {{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}});
 
+    // Explicit two-electron term of the RHF RI-JK Hessian
+    // (docs/RI_JK_HESSIAN_SCOPE.md step 3): ∂²/∂x∂y of
+    // ½ Σ P P (μν|λσ)_fit − ¼ Σ P P (μλ|νσ)_fit at fixed P, 3N × 3N, the
+    // fitted twin of ObaraSaika::_compute_eri_hessian(P, 1.0). Frozen-fit term
+    // (the gradient's own contraction against second-derivative integrals)
+    // plus the fit response Σ_t w_t r_tᵀ V⁻¹ r_t. P is the total density in
+    // the working basis; Coulomb fit only; needs the RI caches primed at the
+    // current geometry.
+    std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_hessian(
+        const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &P);
+
     // One block of an MP2 AO pair density, kept in factored form:
     //   B[p,q,r,s] = Σ L_o(p,i) L_v(q,a) t[(ia),(jb)] R_v(r,b) R_o(s,j)
     // (t rows i*n_a+a, columns j*n_b+b). The pair density is
