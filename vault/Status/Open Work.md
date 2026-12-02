@@ -74,9 +74,10 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    `docs/FREQUENCY_CLOSURE_SCOPE.md`:
    - A. imaginary-mode following through `hessian auto`: done 2026-12-02
      (`Freq::compute_selected_hessian`);
-   - B. the RI-JK analytic Hessian, with IR and Raman (3c/2c second
-     derivatives on the existing unit-function HGP kernels; PySCF
-     `df.hessian.rhf` as the reference);
+   - B. the RI-JK analytic Hessian, with IR and Raman: fitted twins of the
+     explicit ERI Hessian and the derivative Fock, on the existing
+     `HgpDeriv2BlockKernel`; PySCF `df.hessian.rhf` as the reference
+     (`docs/RI_JK_HESSIAN_SCOPE.md`);
    - C. analytic Raman at a laser wavelength (dynamic α);
    - D. the multi-node, 30–40-atom and memory measurements (cluster);
    - E. optional: one pass for (A + B) and (A − B).

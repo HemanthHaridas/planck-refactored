@@ -44,70 +44,20 @@ printed digit.
 
 ## B. The RI-JK analytic Hessian
 
-With `scf_ri_jk` the SCF energy is the fitted one. Its exact Hessian needs
-the derivatives of the fitted J and K, not the exact-integral ones the
-analytic Hessian uses today. So `hessian auto` falls back to finite
-differences of the RI gradient, which is exact for the RI energy
-(`docs/RI_JK_ROUTINE.md` step 9). Scope: RHF, Cartesian and spherical, the
-Coulomb kernel (HF exchange). Range-separated fits belong to the KS item.
-
-**Reference:** PySCF's `df.hessian.rhf` (in the venv), element by element,
-as `tests/pyscf/analytic_hessian_references.py` does for the exact Hessian.
-Use spherical JKFIT or an RIFIT set for the gates. The Cartesian JKFIT
-metric has cond 8e11 (`RI_JK_ROUTINE.md` step 9) and would make the
-reference the noisy side.
-
-### What it needs
-
-1. **3c and 2c second-derivative integrals.**
-   - **Kernel:** none new. `src/post_hf/ri/ri_block.h` already writes
-     (ab|P) as (ab|P 1) with a unit s function (exponent 0) on the aux
-     centre, and runs the 4-centre HGP block kernels. The second-derivative
-     kernel `HgpDeriv2BlockKernel` (step 6b) therefore applies unchanged.
-   - **3c:** its A, B and C blocks are the orbital-bra and aux derivatives.
-     The unit function's own derivative vanishes, consistent with
-     translational invariance.
-   - **2c:** (P 1|Q 1) gives the P-P and P-Q blocks; Q-Q follows by
-     symmetry.
-   - **New code:** an RI block request for second derivatives and the
-     loops, threaded and MPI-striped like the first-derivative ones.
-   - **L limit:** aux L ≤ 6 raised by 2 stays inside `hgp_block::kMaxL`
-     (2 MAX_L).
-2. **The explicit RI two-electron Hessian.**
-   - **J part:** with fit coefficients c = V⁻¹ρ, ρ_P = Σ (ab|P) P_ab, the
-     terms are:
-     - c·(3c)''·P;
-     - −½ c·(2c)''·c;
-     - the cross terms of first derivatives, (3c)'·V⁻¹·(3c)',
-       (3c)'·V⁻¹·(2c)'·c and c·(2c)'·V⁻¹·(2c)'·c.
-   - **K part:** the same with the occupied-factorized fitted tensors.
-     PySCF's `_partial_hess_ejk` is the term list to match, one term at a
-     time.
-   - **Memory:** the K cross terms are the memory risk. PySCF holds
-     naux × nocc × nao per atom block. Stream over atoms, as the RI gradient
-     streams its γ3 (`build_ri_two_electron_gradient`).
-3. **The fitted derivative Fock matrices G^x[P]** for all 3N coordinates
-   (J^x and K^x of the fitted operator). They come from the existing 3c and
-   2c first-derivative kernels, which today are contracted straight into
-   the gradient. Their matrix-valued form must be added. Raman also needs
-   the several-density form, as `_compute_derivative_fock` has for exact
-   integrals.
-4. **CPHF, assembly, IR and Raman: no change.** Under RI, `SCF::fock_batch`
-   and `OrbitalHessian` already build the fitted operator. So the response,
-   the oo-block term, the field route and the 2n+1 Raman assembly carry
-   over once F^x and the explicit term are fitted.
-
-### Gates
-
-- Each new integral class against a five-point FD of the first-derivative
-  kernel, as `planck-ri-3c-derivative-fd` does for the first derivatives.
-- The explicit RI Hessian term against FD of the RI gradient's 2e term at
-  fixed P.
-- The assembled Hessian against PySCF `df.hessian.rhf`, every element, on
-  water and C1 H2O2 (≤ 1e-8 Ha/Bohr²). Then against the semi-numerical RI
-  frequencies already pinned (`water_rhf_rijk_freq_631gd`).
-- Both exact property checks (∂μ two routes, ∂α_ab = ∂α_ba) under RI.
-- MPI against serial at printed precision.
+Scoped in `docs/RI_JK_HESSIAN_SCOPE.md`. In short:
+- **Fitted twins.** Three exact-integral calls get fitted versions: the
+  explicit ERI Hessian, and the derivative Fock matrices for one density and
+  for several. The CPHF, assembly, IR and Raman carry over, because
+  `fock_batch` and `OrbitalHessian` already build the fitted operator.
+- **The explicit term** splits in two. The frozen-fit part is the RI
+  gradient's 2e contraction on second-derivative integrals; the fit-response
+  part is a Gram matrix in the metric.
+- **New code:** second-derivative 3c/2c loops on the existing
+  `HgpDeriv2BlockKernel`, plus one first-derivative "ip1 block" pass that
+  feeds the fit response and F^x through GEMMs.
+- **Reference:** PySCF `df.hessian.rhf` (default `auxbasis_response = 2`,
+  the exact RI Hessian), every element, spherical 6-31G* with
+  def2-universal-JKFIT on water and C1 H2O2.
 
 ## C. Analytic Raman at a laser wavelength
 
