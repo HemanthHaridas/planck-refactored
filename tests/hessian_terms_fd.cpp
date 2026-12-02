@@ -53,6 +53,7 @@
 #include "base/tables.h"
 #include "base/types.h"
 #include "basis/basis.h"
+#include "integrals/base.h"
 #include "integrals/fused_fock.h"
 #include "integrals/hgp_deriv2_block_eri.h"
 #include "integrals/os.h"
@@ -356,6 +357,33 @@ int main()
             trans = std::max(trans, sum.cwiseAbs().maxCoeff());
         }
         report("G^x translational invariance", trans, sG, 1e-10);
+
+        // The channel form with raw K^x of an antisymmetric density
+        // (dynamic Raman, docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md step 1), against
+        // FD of the batched direct Fock build of the same channel.
+        Eigen::MatrixXd Araw = Eigen::MatrixXd::Random(nb, nb);
+        const Eigen::MatrixXd A = 0.2 * (Araw - Araw.transpose()); // not in place: aliasing
+        const std::vector<HartreeFock::Integrals::FockChannel> kch{{nullptr, 0.0, &A, 1.0}};
+        const auto Kx = HartreeFock::ObaraSaika::_compute_derivative_fock(f0->pairs, z.size(), f0->ao_atom, kch, 1e-14);
+        const auto K_at = [&](const Eigen::MatrixXd &Rd) -> Eigen::MatrixXd
+        {
+            auto f = build(z, Rd);
+            return _compute_2e_fock_batch(f->pairs, kch, nb, HartreeFock::IntegralMethod::ObaraSaika,
+                                                      HartreeFock::ERIKernel::Coulomb, 0.0, 1e-14)
+                .front();
+        };
+        double wK = 0, sK = 0, aK = 0;
+        for (Eigen::Index a = 0; a < R.rows(); ++a)
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::MatrixXd &k = Kx[static_cast<std::size_t>(3 * a + q)];
+                const Eigen::MatrixXd fd = five_point(K_at, a, q);
+                wK = std::max(wK, (fd - k).cwiseAbs().maxCoeff());
+                sK = std::max(sK, fd.cwiseAbs().maxCoeff());
+                aK = std::max(aK, (k + k.transpose()).cwiseAbs().maxCoeff());
+            }
+        report("K^x of an antisymmetric density vs FD at fixed A", wK, sK, 1e-8);
+        report("K^x of an antisymmetric density is antisymmetric", aK, sK, 1e-12);
     }
 
     // 3. The explicit ERI Hessian at a fixed random P (RHF Γ).

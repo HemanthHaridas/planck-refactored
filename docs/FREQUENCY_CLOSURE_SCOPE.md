@@ -59,6 +59,11 @@ the analytic Hessian, with IR and static Raman, under `hessian auto`.
 
 ## C. Analytic Raman at a laser wavelength
 
+Scoped in `docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md`: the derivative of the
+response Lagrangian of α(ω) in AO-invariant form, one formula for ω ≥ 0,
+replacing the static V_vo derivation. The sketch below is the original
+outline; the scope supersedes it where they differ.
+
 With `laser_wavelength` the Raman activities use α(ω₀). The dynamic
 response is the pair z = (u, v):
 

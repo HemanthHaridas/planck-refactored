@@ -309,6 +309,15 @@ namespace HartreeFock
             const std::vector<int> &ao_atom, const std::vector<const Eigen::MatrixXd *> &densities,
             double exchange_scale, double tol_eri);
 
+        // The general form the two above wrap: one output per FockChannel,
+        // cj J^x[Pj] + ck K^x[Pk] at fixed densities, output x·nd + m. Pj must
+        // be symmetric; Pk may be symmetric or antisymmetric (raw K^x of an
+        // antisymmetric density: dynamic Raman, docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md).
+        std::vector<Eigen::MatrixXd> _compute_derivative_fock(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const std::vector<HartreeFock::Integrals::FockChannel> &channels,
+            double tol_eri);
+
         // Returns flat array of ERI derivatives for one (μν|λσ) contracted quartet.
         // Layout: [cen*3 + dir], cen∈{0=A,1=B,2=C,3=D}, dir∈{0,1,2}
         std::array<double, 12> _compute_eri_deriv_elem(

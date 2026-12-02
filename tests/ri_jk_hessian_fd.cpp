@@ -141,7 +141,7 @@ int main()
         std::vector<Eigen::MatrixXd> dens_cart;
         for (const auto *D : dens)
             dens_cart.push_back(*HartreeFock::BasisFunctions::to_cartesian(calc->_shells, *D));
-        auto Gx = RI::build_ri_derivative_fock(*calc, {&dens_cart[0], &dens_cart[1]});
+        auto Gx = RI::build_ri_derivative_fock(*calc, std::vector<const Eigen::MatrixXd *>{&dens_cart[0], &dens_cart[1]});
         if (!Gx)
         {
             std::cerr << "FAIL: build_ri_derivative_fock: " << Gx.error() << '\n';
@@ -175,6 +175,45 @@ int main()
         if (gscale < 1e-2 || gworst > 1e-7 || gasym > 1e-10)
         {
             std::cerr << "FAIL: " << c.basis << ": fitted derivative Fock disagrees with FD of the RI Fock build\n";
+            ok = false;
+        }
+
+        // Raw K^x of an antisymmetric density through the channel form
+        // (dynamic Raman, docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md step 1),
+        // against FD of build_ri_k at fixed A.
+        const Eigen::MatrixXd Ar = Eigen::MatrixXd::Random(n, n);
+        const Eigen::MatrixXd A = 0.2 * (Ar - Ar.transpose());
+        const Eigen::MatrixXd A_cart = *HartreeFock::BasisFunctions::to_cartesian(calc->_shells, A);
+        auto Kx = RI::build_ri_derivative_fock(
+            *calc, std::vector<HartreeFock::Integrals::FockChannel>{{nullptr, 0.0, &A_cart, 1.0}});
+        if (!Kx)
+        {
+            std::cerr << "FAIL: antisymmetric K^x: " << Kx.error() << '\n';
+            ok = false;
+            continue;
+        }
+        double kworst = 0.0, kscale = 0.0, kanti = 0.0;
+        for (Eigen::Index x = 0; x < ncoord; ++x)
+        {
+            const auto kmat = [&](double step)
+            {
+                Eigen::MatrixXd g = geom;
+                g(x / 3, x % 3) += step;
+                auto cd = make_calc(root, c, g);
+                return RI::build_ri_k(*cd, A);
+            };
+            const Eigen::MatrixXd fdK = (-kmat(2 * h) + 8.0 * kmat(h) - 8.0 * kmat(-h) + kmat(-2 * h)) / (12.0 * h);
+            const Eigen::MatrixXd &kc = (*Kx)[static_cast<std::size_t>(x)];
+            const Eigen::MatrixXd an = *HartreeFock::BasisFunctions::to_working(calc->_shells, kc);
+            kworst = std::max(kworst, (an - fdK).cwiseAbs().maxCoeff());
+            kscale = std::max(kscale, an.cwiseAbs().maxCoeff());
+            kanti = std::max(kanti, (kc + kc.transpose()).cwiseAbs().maxCoeff());
+        }
+        std::cout << "  antisymmetric K^x: worst |analytic - FD| = " << kworst << " (max element " << kscale
+                  << "), max |K^x + K^xᵀ| " << kanti << '\n';
+        if (kscale < 1e-2 || kworst > 1e-7 || kanti > 1e-10)
+        {
+            std::cerr << "FAIL: " << c.basis << ": fitted antisymmetric K^x disagrees with FD of build_ri_k\n";
             ok = false;
         }
     }

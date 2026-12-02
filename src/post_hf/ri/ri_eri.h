@@ -21,6 +21,7 @@
 
 #include "base/types.h"
 #include "basis/rifit.h"
+#include "integrals/fock_accumulate.h"
 
 namespace HartreeFock::Correlation::RI
 {
@@ -238,6 +239,13 @@ namespace HartreeFock::Correlation::RI
     // only; needs the RI metric primed at the current geometry.
     std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
         const HartreeFock::Calculator &calculator, const std::vector<const Eigen::MatrixXd *> &densities);
+
+    // The general form the one above wraps: one output per FockChannel,
+    // cj J^x[Pj] + ck K^x[Pk], as the exact channel _compute_derivative_fock.
+    // Pj symmetric; Pk symmetric or antisymmetric (raw K^x of an
+    // antisymmetric density for dynamic Raman); anything else is refused.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
+        const HartreeFock::Calculator &calculator, const std::vector<HartreeFock::Integrals::FockChannel> &channels);
 
     // One block of an MP2 AO pair density, kept in factored form:
     //   B[p,q,r,s] = Σ L_o(p,i) L_v(q,a) t[(ia),(jb)] R_v(r,b) R_o(s,j)

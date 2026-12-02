@@ -2493,22 +2493,46 @@ namespace HartreeFock::Correlation::RI
     std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
         const HartreeFock::Calculator &calculator, const std::vector<const Eigen::MatrixXd *> &densities)
     {
+        std::vector<HartreeFock::Integrals::FockChannel> channels(densities.size());
+        for (std::size_t m = 0; m < densities.size(); ++m)
+            channels[m] = {densities[m], 1.0, densities[m], -0.5};
+        return build_ri_derivative_fock(calculator, channels);
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
+        const HartreeFock::Calculator &calculator, const std::vector<HartreeFock::Integrals::FockChannel> &channels)
+    {
         if (!calculator._ri_aux_basis || !calculator._ri_metric_factor)
             return std::unexpected("RI derivative Fock: the RI cache is not ready.");
         const auto &aux = *calculator._ri_aux_basis;
         const auto nb = static_cast<Eigen::Index>(calculator._shells.nbasis());
         const Eigen::Index npair = nb * (nb + 1) / 2;
         const auto naux = static_cast<Eigen::Index>(aux.nfunctions);
-        const std::size_t natoms = calculator._molecule.natoms, nd = densities.size();
+        const std::size_t natoms = calculator._molecule.natoms, nd = channels.size();
         const auto ncoord = static_cast<Eigen::Index>(3 * natoms);
-        for (const auto *D : densities)
+        // Pj must be symmetric; Pk symmetric (s = +1) or antisymmetric
+        // (s = −1). The K^x assembly is M + s Mᵀ − (N + s Nᵀ); any other Pk
+        // would come back silently wrong, so it is refused.
+        const auto parity = [&](const Eigen::MatrixXd &D) -> int
         {
-            if (D->rows() != nb || D->cols() != nb)
-                return std::unexpected("RI derivative Fock: densities must be Cartesian nb × nb.");
-            // The K^x assembly (M + Mᵀ) assumes D = Dᵀ; a non-symmetric D
-            // would come back silently wrong.
-            if ((*D - D->transpose()).cwiseAbs().maxCoeff() > 1e-12 * std::max(1.0, D->cwiseAbs().maxCoeff()))
-                return std::unexpected("RI derivative Fock: densities must be symmetric.");
+            const double tol = 1e-12 * std::max(1.0, D.cwiseAbs().maxCoeff());
+            if ((D - D.transpose()).cwiseAbs().maxCoeff() <= tol)
+                return 1;
+            if ((D + D.transpose()).cwiseAbs().maxCoeff() <= tol)
+                return -1;
+            return 0;
+        };
+        std::vector<int> sk(nd, 1);
+        for (std::size_t m = 0; m < nd; ++m)
+        {
+            const auto &ch = channels[m];
+            for (const Eigen::MatrixXd *D : {ch.Pj, ch.Pk})
+                if (D && (D->rows() != nb || D->cols() != nb))
+                    return std::unexpected("RI derivative Fock: densities must be Cartesian nb × nb.");
+            if (ch.Pj && parity(*ch.Pj) != 1)
+                return std::unexpected("RI derivative Fock: a Coulomb density must be symmetric.");
+            if (ch.Pk && (sk[m] = parity(*ch.Pk)) == 0)
+                return std::unexpected("RI derivative Fock: an exchange density must be symmetric or antisymmetric.");
         }
         const HartreeFock::Mpi::Stripe stripe;
 
@@ -2518,7 +2542,7 @@ namespace HartreeFock::Correlation::RI
         // with Ỹ = J M and c̃[D] = M ρ[D]:
         //   J^x = Σ_P ∂J_P c̃_P + Σ_P Ỹ_P r^x_P,   r^x = ρ^x − V^x c̃
         //   K^x = Σ_P (∂J_P D Ỹ_P + Ỹ_P D ∂J_P) − Σ_PQ V^x_PQ Ỹ_P D Ỹ_Q
-        //   G^x = J^x − ½ K^x
+        //   G^x = cj J^x[Pj] + ck K^x[Pk]   (per channel)
         const Eigen::MatrixXd Yt = transform_aux_columns(
             apply_metric_to_rows(
                 apply_metric_to_rows(
@@ -2553,12 +2577,14 @@ namespace HartreeFock::Correlation::RI
             }
         }
 
-        // c̃ for every density (column m): Σ_λσ D_λσ Ỹ_P(λσ), packed weight 2.
-        Eigen::MatrixXd dpk(npair, static_cast<Eigen::Index>(nd));
+        // c̃ for every Coulomb density (column m): Σ_λσ D_λσ Ỹ_P(λσ), packed
+        // weight 2 (symmetric Pj); zero for a channel without one.
+        Eigen::MatrixXd dpk = Eigen::MatrixXd::Zero(npair, static_cast<Eigen::Index>(nd));
         for (std::size_t m = 0; m < nd; ++m)
-            for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
-                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
-                    dpk(row, static_cast<Eigen::Index>(m)) = (mu == nu ? 1.0 : 2.0) * (*densities[m])(mu, nu);
+            if (channels[m].Pj)
+                for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                        dpk(row, static_cast<Eigen::Index>(m)) = (mu == nu ? 1.0 : 2.0) * (*channels[m].Pj)(mu, nu);
         const Eigen::MatrixXd ctil = Yt.transpose() * dpk; // naux × nd
 
         // ── Pass over ip1 blocks. With ∂_x J_P = R_a ip1 + ip1ᵀ R_a −
@@ -2605,14 +2631,28 @@ namespace HartreeFock::Correlation::RI
                         const Eigen::MatrixXd YP = unpack(P);
                         for (std::size_t m = 0; m < nd; ++m)
                         {
-                            const Eigen::MatrixXd &D = *densities[m];
-                            const Eigen::MatrixXd W = D * YP;
+                            const Eigen::MatrixXd *Dj = channels[m].Pj, *Dk = channels[m].Pk;
                             const double c = ctil(P, static_cast<Eigen::Index>(m));
                             for (int q = 0; q < 3; ++q)
                             {
                                 const Eigen::MatrixXd &g = ip1[3 * cc + q];
-                                S[slot(m, q, 0)] += c * g;
-                                S[slot(m, q, 2 + atomP)] += c * g;
+                                if (Dj)
+                                {
+                                    S[slot(m, q, 0)] += c * g;
+                                    S[slot(m, q, 2 + atomP)] += c * g;
+                                    const Eigen::VectorXd u = Dj->cwiseProduct(g).rowwise().sum();
+                                    ua.setZero();
+                                    for (Eigen::Index mu = 0; mu < nb; ++mu)
+                                        ua(static_cast<Eigen::Index>(ao_atom[mu])) += u(mu);
+                                    const double tot = ua.sum();
+                                    for (std::size_t a = 0; a < natoms; ++a)
+                                        rho(P, static_cast<Eigen::Index>(m) * ncoord + static_cast<Eigen::Index>(3 * a) +
+                                                   q) = 2.0 * ua(static_cast<Eigen::Index>(a)) -
+                                                        (a == atomP ? 2.0 * tot : 0.0);
+                                }
+                                if (!Dk)
+                                    continue;
+                                const Eigen::MatrixXd W = *Dk * YP;
                                 const Eigen::MatrixXd E = g * W;
                                 S[slot(m, q, 1)] += E;
                                 Eigen::MatrixXd F = Eigen::MatrixXd::Zero(nb, nb); // ip1ᵀ W
@@ -2624,14 +2664,6 @@ namespace HartreeFock::Correlation::RI
                                     F += Ga;
                                 }
                                 S[slot(m, q, 2 + 2 * natoms + atomP)] += E + F;
-                                const Eigen::VectorXd u = D.cwiseProduct(g).rowwise().sum();
-                                ua.setZero();
-                                for (Eigen::Index mu = 0; mu < nb; ++mu)
-                                    ua(static_cast<Eigen::Index>(ao_atom[mu])) += u(mu);
-                                const double tot = ua.sum();
-                                for (std::size_t a = 0; a < natoms; ++a)
-                                    rho(P, static_cast<Eigen::Index>(m) * ncoord + static_cast<Eigen::Index>(3 * a) +
-                                               q) = 2.0 * ua(static_cast<Eigen::Index>(a)) - (a == atomP ? 2.0 * tot : 0.0);
                             }
                         }
                     }
@@ -2661,7 +2693,8 @@ namespace HartreeFock::Correlation::RI
         };
         for (std::size_t m = 0; m < nd; ++m)
         {
-            const Eigen::MatrixXd &D = *densities[m];
+            const auto &ch = channels[m];
+            const double s = sk[m];
             const Eigen::VectorXd c = ctil.col(static_cast<Eigen::Index>(m));
             // r^x = ρ^x − V^x c̃, rows of other ranks' aux functions zeroed.
             Eigen::MatrixXd r = rho.middleCols(static_cast<Eigen::Index>(m) * ncoord, ncoord);
@@ -2694,9 +2727,9 @@ namespace HartreeFock::Correlation::RI
                 const Eigen::MatrixXd Mx = rows_of(acc[slot(m, q, 1)], a) + acc[slot(m, q, 2 + natoms + a)] -
                                            acc[slot(m, q, 2 + 2 * natoms + a)];
                 // K2: N = Σ_{P on a} Ỹ_P D Z^q_P, Z^q_P = Σ_Q D^q(P,Q) Ỹ_Q;
-                // the V^x term is N + Nᵀ.
+                // the V^x term is N + s Nᵀ.
                 Eigen::MatrixXd N = Eigen::MatrixXd::Zero(nb, nb);
-                for (const Eigen::Index P : aux_on[a])
+                for (const Eigen::Index P : ch.Pk ? aux_on[a] : std::vector<Eigen::Index>{})
                 {
                     if (!stripe.owns(aux_shell[P]))
                         continue;
@@ -2705,17 +2738,22 @@ namespace HartreeFock::Correlation::RI
                     for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
                         for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
                             Z(mu, nu) = Z(nu, mu) = z(row);
-                    N += unpack(P) * D * Z;
+                    N += unpack(P) * *ch.Pk * Z;
                 }
-                Eigen::MatrixXd out = RA + RA.transpose() - Ba - Ba.transpose() - 0.5 * (Mx + Mx.transpose()) +
-                                      0.5 * (N + N.transpose());
-                for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
-                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
-                    {
-                        out(mu, nu) += J2(row, x);
-                        if (nu != mu)
-                            out(nu, mu) += J2(row, x);
-                    }
+                Eigen::MatrixXd out = Eigen::MatrixXd::Zero(nb, nb);
+                if (ch.Pj)
+                {
+                    out = ch.cj * (RA + RA.transpose() - Ba - Ba.transpose());
+                    for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                        for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                        {
+                            out(mu, nu) += ch.cj * J2(row, x);
+                            if (nu != mu)
+                                out(nu, mu) += ch.cj * J2(row, x);
+                        }
+                }
+                if (ch.Pk)
+                    out += ch.ck * (Mx + s * Mx.transpose() - (N + s * N.transpose()));
                 G[static_cast<std::size_t>(x) * nd + m] = std::move(out);
             }
         }

@@ -2448,17 +2448,28 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
     const std::vector<int> &ao_atom, const std::vector<const Eigen::MatrixXd *> &densities,
     double exchange_scale, double tol_eri)
 {
+    // G^x[P_m] = J^x[P_m] − ½ c K^x[P_m]: the RHF channel per density.
+    std::vector<HartreeFock::Integrals::FockChannel> channel(densities.size());
+    for (std::size_t m = 0; m < densities.size(); ++m)
+        channel[m] = {densities[m], 1.0, densities[m], -0.5 * exchange_scale};
+    return _compute_derivative_fock(shell_pairs, natoms, ao_atom, channel, tol_eri);
+}
+
+std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+    const std::vector<int> &ao_atom, const std::vector<HartreeFock::Integrals::FockChannel> &channel,
+    double tol_eri)
+{
     using HartreeFock::Integrals::BlockEriRequest;
     using HartreeFock::Integrals::FockChannel;
-    const std::size_t nd = densities.size();
-    const std::size_t nb = static_cast<std::size_t>(densities.front()->rows());
+    // One output per channel, cj J^x[Pj] + ck K^x[Pk], in raw orbit units;
+    // output x·nd + m, so each coordinate's nd outputs are contiguous for the
+    // accumulator. The accumulator walks the full orbit, so Pk may be
+    // antisymmetric (K^x of an antisymmetric density, as fock_batch's raw K).
+    const std::size_t nd = channel.size();
+    const Eigen::MatrixXd &first = channel.front().Pj ? *channel.front().Pj : *channel.front().Pk;
+    const std::size_t nb = static_cast<std::size_t>(first.rows());
     const std::size_t ncoord = 3 * natoms;
-    // G^x[P_m] = J^x[P_m] − ½ c K^x[P_m], one channel per density in raw
-    // orbit units; output x·nd + m, so each coordinate's nd outputs are
-    // contiguous for the accumulator.
-    std::vector<FockChannel> channel(nd);
-    for (std::size_t m = 0; m < nd; ++m)
-        channel[m] = {densities[m], 1.0, densities[m], -0.5 * exchange_scale};
 
     Eigen::MatrixXd Qs = Eigen::MatrixXd::Zero(nb, nb);
     std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
