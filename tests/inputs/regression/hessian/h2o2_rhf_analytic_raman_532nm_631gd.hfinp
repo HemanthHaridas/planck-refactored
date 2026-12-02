@@ -1,10 +1,12 @@
-# Boundary marker: analytic Raman is static; raman at a laser wavelength (dynamic alpha)
-# needs the semi-numerical Hessian.
+# Analytic Raman at 532 nm (docs/ANALYTIC_DYNAMIC_RAMAN_SCOPE.md), C1 H2O2 /
+# spherical 6-31G*: the dynamic response pair and the Lagrangian derivative
+# of alpha(omega). Expected: the semi-numerical run of the same input
+# (hessian numerical), within its step error.
 %begin_control
     basis          6-31g*
     calculation    frequency
     verbosity      normal
-    basis_type     cartesian
+    basis_type     spherical
     raman          .true.
     laser_wavelength 532
 %end_control
@@ -26,9 +28,10 @@
 %end_geom
 
 %begin_coords
-3
+4
 0 1
-O  0.000000  0.000000  0.117000
-H  0.000000  0.757000 -0.469000
-H  0.000000 -0.757000 -0.469000
+O  0.000  0.000  0.000
+O  1.452  0.031 -0.018
+H -0.297  0.903  0.142
+H  1.738 -0.215  0.884
 %end_coords

@@ -168,6 +168,29 @@ explicit derivative two-electron builds at fixed density. Then
      the semi-numerical comparison carry the weight.
    - `water_rhf_analytic_hessian_raman_laser_rejected` becomes an accepted
      analytic twin.
+   - **Done.** The refusal is gone. Analytic against the semi-numerical
+     run of the same input, every mode:
+
+     | Case | Activities | IR | Depolarization | Cross-sections |
+     |---|---|---|---|---|
+     | `water_rhf_analytic_raman_532nm_631gd` (Cartesian) | 5.5e-4 (of 67) | 8.0e-4 | 6.9e-6 | 1.5e-5 (of 0.35) |
+     | `h2o2_rhf_analytic_raman_532nm_631gd` (C1, spherical) | 8.2e-4 (of 85) | 9.9e-4 | 6.3e-6 | 8.5e-5 (of 2.4) |
+     | `h2o2_rhf_rijk_analytic_raman_532nm_631gd` (RI-JK) | 8.2e-4 (of 85) | 9.9e-4 | 6.3e-6 | 8.5e-5 (of 2.4) |
+
+     Units are Å⁴/amu, km/mol and 1e-30 cm²/sr. These are the
+     semi-numerical step errors, the same size as for static Raman
+     (`ANALYTIC_PROPERTY_DERIVATIVES.md`). The cross-section differences
+     come mostly from the 0.07–0.09 cm⁻¹ frequency step error.
+     - **Water references.** The water twin's expected values are those of
+       `water_rhf_raman_532nm_631gd`, which is pinned to pyscf-properties
+       `polarizability_with_freq` at every displacement. That case now
+       sets `hessian numerical`, the semi-numerical control.
+     - **No other case moved.** It was the only regression input that
+       would switch under `hessian auto`; the other `laser_wavelength`
+       inputs are energy-only α runs.
+     - **MPI.** H2O2 at 532 nm under 3 ranks equals serial to roundoff:
+       activities 4.1e-13, IR 1.2e-12, frequencies 6.8e-12 cm⁻¹. Checked
+       by hand, not a registered case.
 4. **Docs.** Rewrite this file as the answer. Update
    `ANALYTIC_PROPERTY_DERIVATIVES.md` (Not done) and
    `FREQUENCY_CLOSURE_SCOPE.md` (C done), and `vault/Status`.

@@ -120,8 +120,6 @@ namespace HartreeFock::Freq
         }
         if (calc._solvation._model != HartreeFock::SolvationModel::None)
             return "PCM is not implemented";
-        if (calc._output._raman && calc._output._laser_wavelength_nm > 0.0)
-            return "raman at a laser wavelength (dynamic polarizability) is not implemented";
         // ECP second derivatives need basis L + 2 within libecpint's limit.
         if (auto ecp = HartreeFock::ECP::describe_ecps(calc._shells, mol, 2); !ecp)
             return ecp.error();
