@@ -126,7 +126,7 @@ namespace HartreeFock::Correlation::RI
     compute_2c_eri_deriv(const HartreeFock::Calculator &calculator);
 
     // Second nuclear derivatives of the packed 3-center tensor and of the
-    // metric (docs/RI_JK_HESSIAN_SCOPE.md step 1), whole-tensor oracles for
+    // metric (docs/RI_JK_HESSIAN.md, second-derivative loops), whole-tensor oracles for
     // the FD gate: (3N)² matrices, index (3·atom_x + axis_x)·3N + 3·atom_y +
     // axis_y, each shaped as compute_3c_eri_deriv's / compute_2c_eri_deriv's.
     // Cartesian AO and aux legs, Coulomb kernel only; a shell block beyond the
@@ -136,7 +136,7 @@ namespace HartreeFock::Correlation::RI
     std::expected<std::vector<Eigen::MatrixXd>, std::string>
     compute_2c_eri_deriv2(const HartreeFock::Calculator &calculator);
 
-    // compute_3c_eri_deriv rebuilt from the ip1 block pass (scope step 2):
+    // compute_3c_eri_deriv rebuilt from the ip1 block pass (docs/RI_JK_HESSIAN.md, the ip1 block):
     // orbital legs from ip1(μ,ν) and ip1(ν,μ), the aux leg by translational
     // invariance. The oracle that gates the pass; Cartesian, Coulomb.
     std::expected<std::vector<Eigen::MatrixXd>, std::string>
@@ -219,7 +219,7 @@ namespace HartreeFock::Correlation::RI
         const std::vector<RIExchangeTerm> &exchange = {{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}});
 
     // Explicit two-electron term of the RHF RI-JK Hessian
-    // (docs/RI_JK_HESSIAN_SCOPE.md step 3): ∂²/∂x∂y of
+    // (docs/RI_JK_HESSIAN.md, explicit RI Hessian): ∂²/∂x∂y of
     // ½ Σ P P (μν|λσ)_fit − ¼ Σ P P (μλ|νσ)_fit at fixed P, 3N × 3N, the
     // fitted twin of ObaraSaika::_compute_eri_hessian(P, 1.0). Frozen-fit term
     // (the gradient's own contraction against second-derivative integrals)
@@ -229,7 +229,7 @@ namespace HartreeFock::Correlation::RI
     std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_hessian(
         const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &P);
 
-    // Fitted derivative Fock (docs/RI_JK_HESSIAN_SCOPE.md step 4), the twin of
+    // Fitted derivative Fock (docs/RI_JK_HESSIAN.md), the twin of
     // the multi-density ObaraSaika::_compute_derivative_fock(.., 1.0, ..):
     // G^x[D_m] = J^x − ½ K^x of the RI-JK Fock build at fixed D_m with the
     // basis and the fit moved. Densities and output are Cartesian AO (the

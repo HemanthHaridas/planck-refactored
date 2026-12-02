@@ -17,7 +17,7 @@
 #include "lookup/boys.h"        // HartreeFock::Lookup::boys
 #include "integrals/shellpair.h"
 #include "ri_block.h"           // shell-block 3c/2c kernels (docs/RI_KERNEL_PERFORMANCE.md)
-#include "integrals/hgp_deriv2_block_eri.h" // second derivatives (docs/RI_JK_HESSIAN_SCOPE.md)
+#include "integrals/hgp_deriv2_block_eri.h" // second derivatives (docs/RI_JK_HESSIAN.md)
 
 namespace
 {
@@ -1402,7 +1402,7 @@ namespace HartreeFock::Correlation::RI
             return {};
         }
 
-        // The ip1 block pass (docs/RI_JK_HESSIAN_SCOPE.md step 2): per aux
+        // The ip1 block pass (docs/RI_JK_HESSIAN.md, the ip1 block): per aux
         // shell K, ip1[3 cc + q](μ, ν) = ∂/∂μ_q (μν|P), P = offsets[K] + cc,
         // the derivative on the bra function only, as a full nb × nb Cartesian
         // matrix (PySCF's int3c2e_ip1). Filled from the kernel's A leg at
@@ -1520,7 +1520,7 @@ namespace HartreeFock::Correlation::RI
             return {};
         }
 
-        // Second derivatives (docs/RI_JK_HESSIAN_SCOPE.md step 1): the loops
+        // Second derivatives (docs/RI_JK_HESSIAN.md, second-derivative loops): the loops
         // above one order up, on HgpDeriv2BlockKernel. The unit function on
         // the aux centre has exponent 0, so its derivatives vanish and the
         // kernel's A, B, C legs are the whole answer. Coulomb only, and there
@@ -2335,7 +2335,7 @@ namespace HartreeFock::Correlation::RI
         part.clear();
         sum_over_ranks(H);
 
-        // ── Fit-response term Σ_t w_t r_tᵀ V⁻¹ r_t (scope "The math").
+        // ── Fit-response term Σ_t w_t r_tᵀ V⁻¹ r_t (docs/RI_JK_HESSIAN.md, "The math").
         // P = U s Uᵀ in the working basis; the exchange terms are the pairs
         // d_kl = u_k u_lᵀ with w_kl = −½ s_k s_l (s = 2 for RHF gives −2), the
         // Coulomb term is d = P = Σ_k s_k d_kk with w = 1. Integrals are
@@ -2512,7 +2512,7 @@ namespace HartreeFock::Correlation::RI
         }
         const HartreeFock::Mpi::Stripe stripe;
 
-        // Every leg Cartesian (scope "The math", fitted derivative Fock). The
+        // Every leg Cartesian (docs/RI_JK_HESSIAN.md, "The math"). The
         // fit is (μλ|νσ) = Σ_cd J_c(μλ) M_cd J_d(νσ), M = Tᵀ V⁻¹ T on the
         // Cartesian aux (T = aux cart_to_sph, identity for a Cartesian fit), so
         // with Ỹ = J M and c̃[D] = M ρ[D]:

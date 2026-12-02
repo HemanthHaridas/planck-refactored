@@ -1,11 +1,10 @@
 # How does the analytic RHF Hessian work under RI-JK?
 
-Scope, open only for its docs step. Piece B of `docs/FREQUENCY_CLOSURE_SCOPE.md`
-(Open Work item 7). Builds on `docs/ANALYTIC_HESSIAN.md` (the exact-integral
-Hessian) and `docs/RI_JK_ROUTINE.md` (the RI-JK energy, gradient and
-frequencies).
+Answer doc. Piece B of `docs/FREQUENCY_CLOSURE_SCOPE.md` (Open Work item 7).
+Builds on `docs/ANALYTIC_HESSIAN.md` (the exact-integral Hessian) and
+`docs/RI_JK_ROUTINE.md` (the RI-JK energy, gradient and frequencies).
 
-**RHF frequencies under `scf_ri_jk` now run on the analytic Hessian**, with
+**RHF frequencies under `scf_ri_jk` run on the analytic Hessian**, with
 IR and static Raman, under `hessian analytic` or the default `hessian auto`.
 The Hessian equals PySCF `df.hessian.rhf` element by element to ≤ 3.2e-9
 Ha/Bohr², and that gap is PySCF's (see Evidence). Basis sets beyond the
@@ -298,23 +297,14 @@ Held at once, beyond the exact Hessian's O(N · nb²) matrices:
 | Ỹ, packed (derivative Fock) | naux · nb²/2 | small | 0.96 GB |
 | derivative-Fock bins | ≤ 256 MB total, ≤ 64 bins | — | — |
 
-Two shortcuts, each marked in the code with a `ponytail:` comment:
+Two shortcuts, with their ceilings:
 - **T is held whole.** Past the budget, the ip1 pass can be recomputed per
   k block (one 3c pass each).
 - **The derivative Fock forms W_P = D Ỹ_P densely**, nb³ per aux function
-  and density. A low-rank D = U s Uᵀ (P and the field densities) cuts that
-  to nb² r.
+  and density (marked `ponytail:` in the code). A low-rank D = U s Uᵀ (P and
+  the field densities) cuts that to nb² r.
 
 The 30–40-atom run in piece D decides whether either is needed.
-
-## What is left
-
-**Docs.**
-- Rename this file to `RI_JK_HESSIAN.md`, keeping it as the answer.
-- Update `ANALYTIC_HESSIAN.md`: RI-JK moves from the fall-back list to the
-  supported set.
-- Update `FREQUENCY_CLOSURE_SCOPE.md`: piece B is done.
-- Update `vault/Status`.
 
 ## Not in this scope
 

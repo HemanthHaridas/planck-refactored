@@ -1,5 +1,5 @@
 // RI 3c/2c second derivatives against finite differences
-// (docs/RI_JK_HESSIAN_SCOPE.md step 1).
+// (docs/RI_JK_HESSIAN.md, second-derivative loops).
 //
 // compute_3c_eri_deriv2 / compute_2c_eri_deriv2 run the second-derivative
 // block kernel on the unit-function RI requests. Each (x, y) block must equal
@@ -153,7 +153,7 @@ int main()
             report("3c", check(*d2J, 3, [&](std::size_t a, int ax, double s)
                                { return *RI::compute_3c_eri_deriv(displaced(a, ax, s)); }));
 
-        // Step 2: the ip1 block pass, scattered to atoms, is the first
+        // The ip1 block pass, scattered to atoms, is the first
         // derivative (aux leg by translational invariance, so roundoff only).
         {
             auto from_ip1 = RI::compute_3c_eri_deriv_from_ip1(calc);

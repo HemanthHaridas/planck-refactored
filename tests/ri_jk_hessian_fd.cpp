@@ -1,5 +1,5 @@
 // Explicit RI-JK Hessian against finite differences
-// (docs/RI_JK_HESSIAN_SCOPE.md step 3).
+// (docs/RI_JK_HESSIAN.md, explicit RI Hessian).
 //
 // build_ri_scf_two_electron_hessian(P) must equal the five-point difference of
 // build_ri_scf_two_electron_gradient(P/2, P/2) at fixed P, with the RI caches
@@ -9,7 +9,7 @@
 // C2v has too few independent components to tell the terms apart.
 // Cartesian cc-pVDZ / cc-pVDZ-RIFIT and spherical 6-31G* / def2-universal-JKFIT.
 //
-// Step 4: build_ri_derivative_fock({P, D}) must equal the five-point
+// Also: build_ri_derivative_fock({P, D}) must equal the five-point
 // difference of build_ri_fock_rhf at fixed density, for that P and for a
 // full-rank random symmetric D, every element (output taken to the working
 // basis, as the analytic Hessian does).
@@ -132,7 +132,7 @@ int main()
             ok = false;
         }
 
-        // Step 4: build_ri_derivative_fock against FD of build_ri_fock_rhf at
+        // The fitted derivative Fock: build_ri_derivative_fock against FD of build_ri_fock_rhf at
         // fixed D, for the low-rank P above and a full-rank random symmetric
         // D, both in one call (the multi-density layout x·nd + m).
         const Eigen::MatrixXd R = Eigen::MatrixXd::Random(n, n);

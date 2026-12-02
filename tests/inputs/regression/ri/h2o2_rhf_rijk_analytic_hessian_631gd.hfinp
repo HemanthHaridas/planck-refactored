@@ -1,4 +1,4 @@
-# Analytic RHF Hessian under RI-JK (docs/RI_JK_HESSIAN_SCOPE.md), C1 H2O2 /
+# Analytic RHF Hessian under RI-JK (docs/RI_JK_HESSIAN.md), C1 H2O2 /
 # spherical 6-31G* / def2-universal-JKFIT: no element zero by symmetry.
 # Pinned element by element to PySCF df.hessian.rhf
 # (tests/pyscf/analytic_hessian_references.py); raman on for the

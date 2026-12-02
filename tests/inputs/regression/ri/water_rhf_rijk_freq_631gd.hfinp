@@ -3,7 +3,7 @@
 # differences of PySCF mf.density_fit() gradients at Planck's 5e-3 Bohr step
 # (tests/pyscf/ri_jk_gradient_references.py). Pinned to the semi-numerical
 # Hessian: the control for the analytic RI-JK Hessian
-# (water_rhf_rijk_analytic_hessian_631gd, docs/RI_JK_HESSIAN_SCOPE.md).
+# (water_rhf_rijk_analytic_hessian_631gd, docs/RI_JK_HESSIAN.md).
 %begin_control
     basis       6-31g*
     calculation frequency

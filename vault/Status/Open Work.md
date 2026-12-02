@@ -74,10 +74,9 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    `docs/FREQUENCY_CLOSURE_SCOPE.md`:
    - A. imaginary-mode following through `hessian auto`: done 2026-12-02
      (`Freq::compute_selected_hessian`);
-   - B. the RI-JK analytic Hessian, with IR and Raman: fitted twins of the
-     explicit ERI Hessian and the derivative Fock, on the existing
-     `HgpDeriv2BlockKernel`; PySCF `df.hessian.rhf` as the reference
-     (`docs/RI_JK_HESSIAN_SCOPE.md`);
+   - B. the RI-JK analytic Hessian, with IR and Raman: done 2026-12-02
+     (`docs/RI_JK_HESSIAN.md`; every element equal to PySCF
+     `df.hessian.rhf`);
    - C. analytic Raman at a laser wavelength (dynamic α);
    - D. the multi-node, 30–40-atom and memory measurements (cluster);
    - E. optional: one pass for (A + B) and (A − B).
@@ -130,7 +129,7 @@ the table). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 7. Cheaper frequencies (finish) | nothing (D: cluster time) | RI-JK Hessian → dynamic-α Raman (+ one-pass dynamic response); measurements alongside (`docs/FREQUENCY_CLOSURE_SCOPE.md`) |
+| 1 | 7. Cheaper frequencies (finish) | nothing (D: cluster time) | dynamic-α Raman (+ one-pass dynamic response); measurements alongside (`docs/FREQUENCY_CLOSURE_SCOPE.md`) |
 | 2 | 3. Meta-GGA | nothing | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
 | 3 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
 | 4 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |

@@ -60,7 +60,7 @@ namespace HartreeFock::Freq
         }
 
         // The two places the two-electron operator is differentiated at fixed
-        // density, exact or fitted on scf_ri_jk (docs/RI_JK_HESSIAN_SCOPE.md).
+        // density, exact or fitted on scf_ri_jk (docs/RI_JK_HESSIAN.md).
         // Everything else (CPHF, G(dP), field responses) already goes through
         // the SCF's own Fock build, which is fitted under RI-JK.
         //

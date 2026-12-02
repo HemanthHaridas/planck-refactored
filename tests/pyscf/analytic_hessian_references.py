@@ -5,7 +5,7 @@ files, CODATA 2018 Bohr, cart=True for a Cartesian basis), as the 3N x 3N
 matrix in Planck's atom-major order (row 3a+p, column 3b+q), Ha/Bohr^2.
 With scf_ri_jk on, PySCF's df.hessian.rhf (mf.density_fit, defaults kept:
 auxbasis_response = 2) with the auxiliary set read from Planck's GBS file
-(docs/RI_JK_HESSIAN_SCOPE.md).
+(docs/RI_JK_HESSIAN.md).
 
     python analytic_hessian_references.py INPUT [--planck RESULTS_JSON]
 

@@ -7,7 +7,7 @@ Scope, open. Status lives in `vault/Status/`. It builds on
 
 ## Answer so far
 
-**Three code pieces and one measurement close item 7. The UHF and KS
+**Two code pieces and one measurement close item 7. The UHF and KS
 Hessians are a separate item.**
 
 Item 7 closes when every frequency-type run the HF binary can do takes the
@@ -17,7 +17,7 @@ cost has been measured:
 | Piece | Size | Blocked by |
 |---|---|---|
 | A. Imaginary-mode following through `hessian auto` | small | done 2026-12-02 |
-| B. The RI-JK analytic Hessian, with IR and Raman | large | nothing |
+| B. The RI-JK analytic Hessian, with IR and Raman | large | done 2026-12-02 |
 | C. Analytic Raman at a laser wavelength (dynamic α) | medium | nothing |
 | D. The scaling measurements: multi-node MPI, a 30–40-atom molecule, the analytic path's memory | measurement | cluster time |
 | E. One pass for (A + B) and (A − B) in the dynamic response | small, optional | nothing |
@@ -42,22 +42,20 @@ numerical` (`linear_water_imagfollow_numerical_sto3g`). Both follow the same
 mode (2254.93i against 2254.90i cm⁻¹) and reach −74.9659012142 Eh to every
 printed digit.
 
-## B. The RI-JK analytic Hessian
+## B. The RI-JK analytic Hessian (done 2026-12-02)
 
-Scoped in `docs/RI_JK_HESSIAN_SCOPE.md`. In short:
-- **Fitted twins.** Three exact-integral calls get fitted versions: the
-  explicit ERI Hessian, and the derivative Fock matrices for one density and
-  for several. The CPHF, assembly, IR and Raman carry over, because
-  `fock_batch` and `OrbitalHessian` already build the fitted operator.
-- **The explicit term** splits in two. The frozen-fit part is the RI
-  gradient's 2e contraction on second-derivative integrals; the fit-response
-  part is a Gram matrix in the metric.
-- **New code:** second-derivative 3c/2c loops on the existing
-  `HgpDeriv2BlockKernel`, plus one first-derivative "ip1 block" pass that
-  feeds the fit response and F^x through GEMMs.
-- **Reference:** PySCF `df.hessian.rhf` (default `auxbasis_response = 2`,
-  the exact RI Hessian), every element, spherical 6-31G* with
-  def2-universal-JKFIT on water and C1 H2O2.
+Answer: `docs/RI_JK_HESSIAN.md`. RHF frequency runs under `scf_ri_jk` take
+the analytic Hessian, with IR and static Raman, under `hessian auto`.
+
+- **What changed.** The explicit ERI Hessian and the derivative Fock got
+  fitted twins (`build_ri_scf_two_electron_hessian`,
+  `build_ri_derivative_fock`), picked on `scf_ri_jk`. The CPHF, assembly,
+  IR and Raman carry over unchanged.
+- **Accuracy.** Every element equals PySCF `df.hessian.rhf` on water
+  (2.4e-10) and C1 H2O2 (3.2e-9, PySCF's own translational-invariance
+  error), spherical 6-31G* / def2-universal-JKFIT.
+- **Other gates:** symmetry on against off; MPI at 2 and 3 ranks;
+  IR and Raman against the semi-numerical run.
 
 ## C. Analytic Raman at a laser wavelength
 
@@ -81,7 +79,9 @@ quantities: U^x, and u^a, v^a for the three fields.
   for antisymmetric densities (Pj = null, a non-symmetric Pk). The batched
   Fock pass already gates raw K of an antisymmetric density; the derivative
   accumulator needs its own gate (each channel against FD of K at fixed
-  density).
+  density). Under RI-JK, `build_ri_derivative_fock` needs the same channel:
+  its K^x formula holds for any D, but the M + Mᵀ assembly assumes D = Dᵀ,
+  so today it refuses a non-symmetric density.
 - **An antisymmetric known density** in the batched Fock pass, as
   `OrbitalHessian::minus` already uses.
 
@@ -126,10 +126,8 @@ existing `pyscf-properties` cases.
 
 ## Order
 
-A first: small, and imaginary-mode following is the one HF frequency path
-that ignores the default. Then B: RI-JK is the production route for larger
-molecules, where the analytic Hessian's lead grows. Then C, and E with it,
-since C is its main beneficiary. D runs whenever cluster time exists,
+A and B are done. C is next, and E with it, since C is its main
+beneficiary. D runs whenever cluster time exists,
 alongside the code.
 
 ## Not in this scope

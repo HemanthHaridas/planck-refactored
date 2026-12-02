@@ -2390,7 +2390,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
 
-    # RI 3c/2c second derivatives against FD (docs/RI_JK_HESSIAN_SCOPE.md step 1).
+    # RI 3c/2c second derivatives against FD (docs/RI_JK_HESSIAN.md, second-derivative loops).
     add_executable(planck-ri-derivative2-fd
         ${CMAKE_SOURCE_DIR}/tests/ri_derivative2_fd.cpp
         ${SRC_DIR}/post_hf/ri/ri_eri.cpp
@@ -2410,7 +2410,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
 
-    # Explicit RI-JK Hessian against FD of the RI-JK gradient (docs/RI_JK_HESSIAN_SCOPE.md step 3).
+    # Explicit RI-JK Hessian against FD of the RI-JK gradient (docs/RI_JK_HESSIAN.md, explicit RI Hessian).
     add_executable(planck-ri-jk-hessian-fd
         ${CMAKE_SOURCE_DIR}/tests/ri_jk_hessian_fd.cpp
         ${SRC_DIR}/post_hf/ri/ri_eri.cpp

@@ -1,4 +1,4 @@
-# Analytic RHF Hessian under RI-JK (docs/RI_JK_HESSIAN_SCOPE.md), water /
+# Analytic RHF Hessian under RI-JK (docs/RI_JK_HESSIAN.md), water /
 # spherical 6-31G* / def2-universal-JKFIT, symmetry on (C2v, reoriented
 # frame). Expected: the frequencies of the symmetry-off run,
 # water_rhf_rijk_analytic_hessian_631gd, which is pinned element by element

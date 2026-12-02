@@ -1,4 +1,4 @@
-# Analytic twin of water_rhf_rijk_freq_631gd (docs/RI_JK_HESSIAN_SCOPE.md):
+# Analytic twin of water_rhf_rijk_freq_631gd (docs/RI_JK_HESSIAN.md):
 # the same Cartesian RI-JK input through the analytic Hessian. Expected: that
 # case's frequencies, within the semi-numerical step error. Not pinned to
 # PySCF: a Cartesian JKFIT metric has cond 8e11 (docs/RI_JK_ROUTINE.md

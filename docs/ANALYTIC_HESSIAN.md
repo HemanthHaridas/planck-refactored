@@ -46,10 +46,11 @@ it is exact where the semi-numerical one carries a 1e-5 step error.**
   polarizability derivatives (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`), so
   the switch costs a frequency run none of its output.
 - **Coverage.** Closed-shell RHF, Cartesian or spherical, with ECPs, with
-  point-group symmetry, and under MPI. Everything else (UHF, ROHF, KS,
-  correlated methods, RI-JK, PCM, Raman at a laser wavelength) falls back to
-  the semi-numerical Hessian under `hessian auto` and is refused by name
-  under `hessian analytic`.
+  point-group symmetry, under MPI, and under RI-JK (fitted twins of the
+  explicit ERI Hessian and the derivative Fock, `docs/RI_JK_HESSIAN.md`).
+  Everything else (UHF, ROHF, KS, correlated methods, PCM, Raman at a laser
+  wavelength) falls back to the semi-numerical Hessian under `hessian auto`
+  and is refused by name under `hessian analytic`.
 
 The shared pass pays on its own as well. Polarizability and Raman solve
 three field directions per solve, and Raman does so at every displaced
@@ -142,7 +143,10 @@ Entry points:
   each distinct density to Cartesian once.
 
 Under RI-JK, `SCF::fock_batch` builds each channel from the fitted J and K,
-without a shared pass (the fitted build is already cheap).
+without a shared pass (the fitted build is already cheap). The two places
+the Hessian differentiates the two-electron operator at fixed density, the
+explicit ERI Hessian and the derivative Fock, have fitted twins picked on
+`scf_ri_jk` (`docs/RI_JK_HESSIAN.md`).
 
 ### Block response solves
 
@@ -453,11 +457,6 @@ second-derivative kernel (the gradient's G3 crossover).
 - **Raman at a laser wavelength** on the analytic path
   (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`, Not done); `hessian auto` falls
   back to the semi-numerical Hessian for it.
-- **RI-JK.** The explicit term needs the 3c and 2c ERI second derivatives
-  contracted with the fitted Γ, and G^x needs the fitted derivative Fock.
-  The RI-JK gradient's first derivatives are the starting point
-  (`docs/RI_JK_ROUTINE.md`); the HGP second-derivative block kernel is the
-  template for the 3c and 2c kernels. Refused by name until then.
 - **The dynamic polarizability's two passes.** (A + B) and (A − B) are
   applied as two batched passes per iteration; one pass could carry both
   channel sets.

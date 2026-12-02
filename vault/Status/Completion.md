@@ -146,7 +146,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   every printed digit.
 - **RI-JK derivatives:** HF and KS gradients, geomopt and frequencies,
   Cartesian and spherical, range-separated functionals included (each
-  exchange term differentiated in its own attenuated fit; step 18).
+  exchange term differentiated in its own attenuated fit; step 18). The RHF
+  analytic Hessian under RI-JK: `docs/RI_JK_HESSIAN.md`.
 - **RI-JK SOSCF and stability** use the fitted operator, attenuated fits
   included.
 - **RI kernels** (`docs/RI_KERNEL_PERFORMANCE.md`): the 3c/2c integrals and
@@ -231,13 +232,20 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   the integral passes split over MPI ranks (frequencies equal to serial at
   atol 0). 6.7× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G,
   6.3× at equal ranks (2 × 4 threads), so it is the default (`hessian auto`;
-  UHF, ROHF, KS, correlated, RI-JK, PCM and laser-wavelength Raman fall back
+  UHF, ROHF, KS, correlated, PCM and laser-wavelength Raman fall back
   to the semi-numerical Hessian). IR intensities and static Raman activities
   from analytic dipole and polarizability derivatives (2n+1, no second-order
   solve; `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`): equal to the
   semi-numerical values within its step error, with two exact internal
   checks (∂μ/∂x by the nuclear and field routes ≤ 9e-10, ∂α_ab = ∂α_ba
   ≤ 3.4e-10).
+- **Analytic RHF Hessian under RI-JK** (`docs/RI_JK_HESSIAN.md`): fitted
+  twins of the explicit ERI Hessian (frozen-fit term on 3c/2c second
+  derivatives, plus the fit response) and of the derivative Fock, on the
+  ip1 block pass. The CPHF, IR and Raman carry over. Every element equals
+  PySCF `df.hessian.rhf` (water 2.4e-10; C1 H2O2 3.2e-9, PySCF's own
+  translational-invariance error), spherical 6-31G* / def2-universal-JKFIT.
+  Symmetry, MPI and `hessian auto` included; orbital L ≤ 5, aux L ≤ 10.
 - One per-geometry routine (`Opt::run_scf_gradient`) serves the optimizer and
   the Hessian; `rebuild_basis_dependent_state` rebuilds the working basis at
   every geometry.
