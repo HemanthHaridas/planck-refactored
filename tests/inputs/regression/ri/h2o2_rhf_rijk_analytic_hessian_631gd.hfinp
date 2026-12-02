@@ -1,0 +1,40 @@
+# Analytic RHF Hessian under RI-JK (docs/RI_JK_HESSIAN_SCOPE.md), C1 H2O2 /
+# spherical 6-31G* / def2-universal-JKFIT: no element zero by symmetry.
+# Pinned element by element to PySCF df.hessian.rhf
+# (tests/pyscf/analytic_hessian_references.py); raman on for the
+# dipole-interchange and alpha-symmetry checks through the fitted path.
+%begin_control
+    basis          6-31g*
+    calculation    frequency
+    verbosity      normal
+    basis_type     spherical
+    raman          .true.
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             sad
+    max_cycles        100
+    tol_energy        1.0e-11
+    tol_density       1.0e-11
+    save_checkpoint   .false.
+    scf_ri_jk         .true.
+    mp2_ri_basis      def2-universal-JKFIT
+    mp2_ri_basis_path basis-sets
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+    hessian     analytic
+%end_geom
+
+%begin_coords
+4
+0 1
+O  0.000  0.000  0.000
+O  1.452  0.031 -0.018
+H -0.297  0.903  0.142
+H  1.738 -0.215  0.884
+%end_coords

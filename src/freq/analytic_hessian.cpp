@@ -13,7 +13,9 @@
 #include "basis/spherical.h"
 #include "integrals/ecp.h"
 #include "populations/multipole.h"
+#include "integrals/hgp_block_eri.h"
 #include "post_hf/orbital_hessian.h"
+#include "post_hf/ri/ri_eri.h"
 #include "scf/scf.h"
 
 namespace HartreeFock::Freq
@@ -56,6 +58,34 @@ namespace HartreeFock::Freq
         {
             return Eigen::Map<const RowMajor>(column.data(), nvir, nocc);
         }
+
+        // The two places the two-electron operator is differentiated at fixed
+        // density, exact or fitted on scf_ri_jk (docs/RI_JK_HESSIAN_SCOPE.md).
+        // Everything else (CPHF, G(dP), field responses) already goes through
+        // the SCF's own Fock build, which is fitted under RI-JK.
+        //
+        // G^x[D_m] = J^x − ½ K^x, Cartesian densities in and out, x·nd + m.
+        std::expected<std::vector<Eigen::MatrixXd>, std::string> derivative_fock(
+            const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const std::vector<int> &ao_atom, const std::vector<const Eigen::MatrixXd *> &densities)
+        {
+            if (calc._scf._ri_jk)
+                return HartreeFock::Correlation::RI::build_ri_derivative_fock(calc, densities);
+            return HartreeFock::ObaraSaika::_compute_derivative_fock(shell_pairs, calc._molecule.natoms, ao_atom,
+                                                                     densities, 1.0, calc._integral._tol_eri);
+        }
+
+        // The explicit two-electron Hessian at fixed P (P working, P_cart its
+        // Cartesian lift; the fitted twin takes the working density).
+        std::expected<Eigen::MatrixXd, std::string> eri_hessian(
+            const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, const Eigen::MatrixXd &P_cart)
+        {
+            if (calc._scf._ri_jk)
+                return HartreeFock::Correlation::RI::build_ri_scf_two_electron_hessian(calc, P);
+            return HartreeFock::ObaraSaika::_compute_eri_hessian(shell_pairs, calc._molecule.natoms, ao_atom, P_cart,
+                                                                 1.0, calc._integral._tol_eri);
+        }
     } // namespace
 
     std::optional<std::string> analytic_hessian_refusal(const HartreeFock::Calculator &calc)
@@ -68,7 +98,21 @@ namespace HartreeFock::Freq
         if ((mol.total_nuclear_charge() - mol.charge) % 2 != 0)
             return "it needs a closed-shell reference";
         if (calc._scf._ri_jk)
-            return "RI-JK is not implemented";
+        {
+            // The fitted Hessian runs the second-derivative block kernel on
+            // (μν|P 1): it needs L_μ + L_ν + 2 and L_P + 2 within its limit.
+            if (!calc._ri_aux_basis || !calc._ri_metric_factor)
+                return "the RI-JK cache is not ready at this geometry";
+            int l_orb = 0, l_aux = 0;
+            for (const auto &sh : calc._shells._shells)
+                l_orb = std::max(l_orb, static_cast<int>(sh._shell));
+            for (const auto &sh : calc._ri_aux_basis->shells)
+                l_aux = std::max(l_aux, static_cast<int>(sh._shell));
+            const int limit = HartreeFock::Integrals::hgp_block::kMaxL;
+            if (2 * l_orb + 2 > limit || l_aux + 2 > limit)
+                return std::format("RI-JK needs orbital L ≤ {} and auxiliary L ≤ {} (this basis has {} and {})",
+                                   (limit - 2) / 2, limit - 2, l_orb, l_aux);
+        }
         if (calc._solvation._model != HartreeFock::SolvationModel::None)
             return "PCM is not implemented";
         if (calc._output._raman && calc._output._laser_wavelength_nm > 0.0)
@@ -125,15 +169,16 @@ namespace HartreeFock::Freq
             for (std::size_t x = 0; x < ncoord; ++x)
                 d1.h[x] += dU[x];
         }
-        auto Gx = HartreeFock::ObaraSaika::_compute_derivative_fock(shell_pairs, mol.natoms, *ao_atom, *P_cart, 1.0,
-                                                                     calc._integral._tol_eri);
+        auto Gx = derivative_fock(calc, shell_pairs, *ao_atom, {&*P_cart});
+        if (!Gx)
+            return std::unexpected("analytic Hessian: " + Gx.error());
         NuclearResponse out;
         out.S1.resize(ncoord);
         out.F1.resize(ncoord);
         for (std::size_t x = 0; x < ncoord; ++x)
         {
             auto S = HartreeFock::BasisFunctions::to_working(calc._shells, d1.S[x]);
-            auto F = HartreeFock::BasisFunctions::to_working(calc._shells, d1.h[x] + Gx[x]);
+            auto F = HartreeFock::BasisFunctions::to_working(calc._shells, d1.h[x] + (*Gx)[x]);
             if (!S || !F)
                 return std::unexpected("analytic Hessian: " + (S ? F.error() : S.error()));
             out.S1[x] = std::move(*S);
@@ -330,10 +375,10 @@ namespace HartreeFock::Freq
                         return fail(pc.error());
                     Pf_cart[k] = std::move(*pc);
                 }
-                const auto GxPf = HartreeFock::ObaraSaika::_compute_derivative_fock(
-                    shell_pairs, mol.natoms, ao_atom,
-                    std::vector<const Eigen::MatrixXd *>{&Pf_cart[0], &Pf_cart[1], &Pf_cart[2]}, 1.0,
-                    calc._integral._tol_eri);
+                auto GxPf_or = derivative_fock(calc, shell_pairs, ao_atom, {&Pf_cart[0], &Pf_cart[1], &Pf_cart[2]});
+                if (!GxPf_or)
+                    return fail(GxPf_or.error());
+                const std::vector<Eigen::MatrixXd> &GxPf = *GxPf_or;
 
                 // Per (solved column, field): U^x, s, and the known density C Q Cᵀ.
                 std::vector<Eigen::MatrixXd> Ux(ncol), Smo(ncol), s(3 * ncol), Dq(3 * ncol);
@@ -455,8 +500,10 @@ namespace HartreeFock::Freq
         if (!P_cart || !W_cart)
             return std::unexpected("analytic Hessian: " + (P_cart ? W_cart.error() : P_cart.error()));
         Eigen::MatrixXd H = HartreeFock::ObaraSaika::_compute_1e_hessian(shell_pairs, mol, *ao_atom, *P_cart, *W_cart);
-        H += HartreeFock::ObaraSaika::_compute_eri_hessian(shell_pairs, mol.natoms, *ao_atom, *P_cart, 1.0,
-                                                           calc._integral._tol_eri);
+        auto H2 = eri_hessian(calc, shell_pairs, *ao_atom, P, *P_cart);
+        if (!H2)
+            return std::unexpected("analytic Hessian: " + H2.error());
+        H += *H2;
         if (!calc._shells._ecps.empty())
         {
             auto shell_atom = HartreeFock::Gradient::detail::build_shell_atom_map(calc);

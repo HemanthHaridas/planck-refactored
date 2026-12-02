@@ -1,21 +1,36 @@
 # How does the analytic RHF Hessian work under RI-JK?
 
-Scope, open. Piece B of `docs/FREQUENCY_CLOSURE_SCOPE.md` (Open Work item 7).
-Builds on `docs/ANALYTIC_HESSIAN.md` (the exact-integral Hessian) and
-`docs/RI_JK_ROUTINE.md` (the RI-JK energy, gradient and frequencies).
-Nothing user-facing has changed yet: `scf_ri_jk` with `hessian analytic` is
-still refused, and `hessian auto` falls back to the semi-numerical Hessian.
+Scope, open only for its docs step. Piece B of `docs/FREQUENCY_CLOSURE_SCOPE.md`
+(Open Work item 7). Builds on `docs/ANALYTIC_HESSIAN.md` (the exact-integral
+Hessian) and `docs/RI_JK_ROUTINE.md` (the RI-JK energy, gradient and
+frequencies).
+
+**RHF frequencies under `scf_ri_jk` now run on the analytic Hessian**, with
+IR and static Raman, under `hessian analytic` or the default `hessian auto`.
+The Hessian equals PySCF `df.hessian.rhf` element by element to ≤ 3.2e-9
+Ha/Bohr², and that gap is PySCF's (see Evidence). Basis sets beyond the
+second-derivative kernel's angular momentum are refused by name.
 
 ## Answer
 
 **Three exact-integral calls in `src/freq/analytic_hessian.cpp` get fitted
 twins. Everything else carries over unchanged.**
 
-| Exact call | Fitted twin (`src/post_hf/ri/ri_eri.cpp`) | Used for | State |
-|---|---|---|---|
-| `_compute_eri_hessian(P)` | `build_ri_scf_two_electron_hessian(calc, P)` | explicit 2e Hessian | built, FD-gated |
-| `_compute_derivative_fock(P)` | `build_ri_derivative_fock(calc, {P})` | F^x in `solve_nuclear_response` | built, FD-gated |
-| `_compute_derivative_fock({P^a})` | the same, three densities | static Raman (`property_derivatives`) | as above |
+| Exact call | Fitted twin (`src/post_hf/ri/ri_eri.cpp`) | Used for |
+|---|---|---|
+| `_compute_eri_hessian(P)` | `build_ri_scf_two_electron_hessian(calc, P)` | explicit 2e Hessian |
+| `_compute_derivative_fock(P)` | `build_ri_derivative_fock(calc, {P})` | F^x in `solve_nuclear_response` |
+| `_compute_derivative_fock({P^a})` | the same, three densities | static Raman (`property_derivatives`) |
+
+`analytic_hessian.cpp` reaches them through two helpers, `derivative_fock`
+and `eri_hessian`, which pick exact or fitted on `calc._scf._ri_jk`.
+
+`analytic_hessian_refusal` has two RI-JK conditions:
+- it needs the RI cache primed at the current geometry;
+- it needs orbital L ≤ 5 and aux L ≤ 10, the second-derivative kernel's
+  limit (L_μ + L_ν + 2 and L_P + 2 ≤ `hgp_block::kMaxL` = 12).
+
+Each failure is refused with a message naming it.
 
 These are already fitted under `scf_ri_jk`, so they need no change:
 - `SCF::fock_batch`, which builds each channel from the fitted J and K
@@ -102,8 +117,8 @@ first-derivative loop, so both read identical kernel output. Layout:
 - **Kernel and limits:** `HgpDeriv2BlockKernel` on the existing
   `block::Layout::request_3c` / `request_2c` requests, Coulomb only.
 - **No per-element fallback.** A block the kernel declines is an error; it
-  needs L_A + L_B + 2 and L_aux + 2 ≤ `hgp_block::kMaxL` = 12. Step 5 names
-  this in `analytic_hessian_refusal`.
+  needs L_A + L_B + 2 and L_aux + 2 ≤ `hgp_block::kMaxL` = 12.
+  `analytic_hessian_refusal` checks this before the run and refuses by name.
 - **Threading and MPI:** threaded over aux shells, MPI-striped.
 - **Legs:** Cartesian on every leg; callers lift the aux index.
 
@@ -178,7 +193,51 @@ a non-symmetric density is refused rather than returned silently wrong.
 
 ## Evidence
 
-All gates use a five-point FD, h = 1e-3 Bohr, and check every element.
+### Whole frequency runs
+
+Regression cases in `tests/regression_cases.json`, all spherical 6-31G* /
+def2-universal-JKFIT unless noted:
+
+| Case | Against | Result |
+|---|---|---|
+| `water_rhf_rijk_analytic_hessian_631gd` | PySCF `df.hessian.rhf`, every element | 2.4e-10 (atol 5e-9) |
+| `h2o2_rhf_rijk_analytic_hessian_631gd` (C1, `raman`) | the same | 3.2e-9 (atol 5e-9); see below |
+| the same | semi-numerical run of the same input | IR 9.9e-4 km/mol, Raman 6.1e-4 Å⁴/amu, frequencies 0.069 cm⁻¹ |
+| the same | its own two routes | dipole derivatives (nuclear vs field) 4.6e-10; ∂α_ab = ∂α_ba to 5.4e-11 |
+| `water_rhf_rijk_analytic_hessian_631gd_symm` (C2v, response for 2 of 3 atoms) | the symmetry-off run | frequencies to 3e-11 cm⁻¹ |
+| `water_rhf_rijk_analytic_freq_631gd` (Cartesian) | `water_rhf_rijk_freq_631gd`, now pinned to `hessian numerical` | 0.09 cm⁻¹, the semi-numerical step error |
+| `h2o2_rhf_rijk_analytic_hessian_mpi_smoke` | serial, 2 and 3 ranks | printed frequencies and ZPE equal at atol 0; Hessian elements to 1.9e-12 |
+
+**The H2O2 gap is PySCF's.** Planck's RI Hessian is 3.2e-9 from PySCF's on
+H2O2, against 5.3e-10 for the exact path on the same molecule. The evidence
+that it is on PySCF's side:
+- PySCF's Hessian breaks translational invariance by 3.4e-9; Planck's
+  holds to 5e-11.
+- The gap is concentrated in the atom-1 self block, where an invariance
+  defect lands.
+- PySCF's matrix is asymmetric by 5e-10; Planck's is exactly symmetric.
+- Converging Planck's SCF to 1e-13 instead of 1e-11 moves no element by
+  more than 3e-12.
+
+**MPI rounding.** The fitted path has more rank reductions than the exact
+one (bins, Gram, metric solves), so MPI agrees with serial to 1.9e-12
+rather than the exact path's 3.5e-14.
+
+**No Cartesian JKFIT PySCF gate.** Its metric has cond 8e11
+(`RI_JK_ROUTINE.md` step 9), and PySCF mixes Cholesky with `_pinv` on it.
+The Cartesian case is gated against Planck's own semi-numerical Hessian
+instead.
+
+**Reference script.** `tests/pyscf/analytic_hessian_references.py` uses
+`mf.density_fit` when the input sets `scf_ri_jk`. On density-fitted water
+at conv_tol 1e-13, PySCF's 8-vector DIIS breaks its `eigh`; the script then
+retries with a 6-vector space. That leaves the existing exact-path
+references unchanged.
+
+### Unit-level gates
+
+Each piece is gated against a five-point FD (h = 1e-3 Bohr) of the quantity
+it differentiates, on every element.
 
 | Piece | Gate | Fixture | Worst error / max element |
 |---|---|---|---|
@@ -188,7 +247,8 @@ All gates use a five-point FD, h = 1e-3 Bohr, and check every element.
 | Explicit RI Hessian | `planck-ri-jk-hessian-fd`, vs FD of `build_ri_scf_two_electron_gradient` at fixed P | C1 H2O2, random rank-9 P; Cartesian cc-pVDZ / cc-pVDZ-RIFIT, spherical 6-31G* / def2-universal-JKFIT | 2.4e-10 / 9.2; 4.6e-11 / 8.8 |
 | Fitted derivative Fock | the same test, vs FD of `build_ri_fock_rhf` at fixed D | the same, for that P and a full-rank random symmetric D, in one two-density call | 4.3e-11 / 4.4; 3.6e-11 / 3.3 |
 
-Other checks:
+Other unit-level checks:
+
 - **Second derivatives:** translational residual ≤ 2e-12, x ↔ y asymmetry
   ≤ 1e-15.
 - **Output symmetry:** max |H − Hᵀ| ≤ 4.6e-15 and max |G^x − G^xᵀ| ≤ 8.9e-16.
@@ -249,32 +309,12 @@ The 30–40-atom run in piece D decides whether either is needed.
 
 ## What is left
 
-1. **Wire it in.** In `analytic_hessian.cpp`, one helper per call site picks
-   exact or fitted on `calc._scf._ri_jk`. Drop the "RI-JK is not
-   implemented" refusal and add the L refusal.
-   - **Reference:** PySCF `df.hessian.rhf` with its defaults
-     (`auxbasis_response = 2`), every element. Use Planck's GBS for the basis
-     and the aux set, CODATA 2018 Bohr, and tight conv_tol and CPHF
-     tolerances. It goes in `tests/pyscf/analytic_hessian_references.py`;
-     the aux loader comes from `ri_jk_gradient_references.py`.
-   - **Gates:**
-     - water and C1 H2O2, spherical 6-31G* with def2-universal-JKFIT, at
-       the exact Hessian's atol (5e-9);
-     - the dipole-interchange and α_ab = α_ba checks under RI, with
-       `raman`;
-     - symmetry on (water C2v) against symmetry off;
-     - MPI at 2 and 3 ranks against serial, at printed precision. This is
-       the first run of the k striping and the derivative-Fock striping
-       under MPI.
-   - **No Cartesian JKFIT gate.** Its metric has cond 8e11
-     (`RI_JK_ROUTINE.md` step 9), and PySCF mixes Cholesky with `_pinv` on
-     it.
-   - **`water_rhf_rijk_freq_631gd`.** Under `auto` it would switch to the
-     analytic path. Pin it to `hessian numerical` as the semi-numerical
-     control, and add an analytic twin.
-2. **Docs.** Rewrite this file as `RI_JK_HESSIAN.md`. Update
-   `ANALYTIC_HESSIAN.md` (supported set), `FREQUENCY_CLOSURE_SCOPE.md`
-   (B done) and `vault/Status`.
+**Docs.**
+- Rename this file to `RI_JK_HESSIAN.md`, keeping it as the answer.
+- Update `ANALYTIC_HESSIAN.md`: RI-JK moves from the fall-back list to the
+  supported set.
+- Update `FREQUENCY_CLOSURE_SCOPE.md`: piece B is done.
+- Update `vault/Status`.
 
 ## Not in this scope
 

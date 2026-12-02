@@ -3,6 +3,9 @@
 PySCF's hessian.RHF on a Planck input, through input_utils (Planck's GBS
 files, CODATA 2018 Bohr, cart=True for a Cartesian basis), as the 3N x 3N
 matrix in Planck's atom-major order (row 3a+p, column 3b+q), Ha/Bohr^2.
+With scf_ri_jk on, PySCF's df.hessian.rhf (mf.density_fit, defaults kept:
+auxbasis_response = 2) with the auxiliary set read from Planck's GBS file
+(docs/RI_JK_HESSIAN_SCOPE.md).
 
     python analytic_hessian_references.py INPUT [--planck RESULTS_JSON]
 
@@ -18,18 +21,29 @@ from pathlib import Path
 
 import numpy as np
 from pyscf import scf
+from pyscf.gto.basis import parse_gaussian
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from input_utils import build_molecule, parse_input_file  # noqa: E402
+from input_utils import build_molecule, parse_bool, parse_input_file, planck_basis_file  # noqa: E402
 
 
 def pyscf_hessian(input_path: Path) -> np.ndarray:
-    mol = build_molecule(parse_input_file(input_path))
+    spec = parse_input_file(input_path)
+    mol = build_molecule(spec)
     mf = scf.RHF(mol)
+    if parse_bool(spec["scf"].get("scf_ri_jk", ".false.")):
+        aux = str(planck_basis_file(spec["scf"]["mp2_ri_basis"]))
+        mf = mf.density_fit(auxbasis={e: parse_gaussian.load(aux, e) for e in set(mol.elements)})
     mf.conv_tol = 1e-13
     mf.conv_tol_grad = 1e-9  # the default sqrt(conv_tol) is too loose for a reference
     mf.max_cycle = 200  # heavy-atom ECP cases sit at the 1e-12 energy noise floor for a while
-    mf.kernel()
+    try:
+        mf.kernel()
+    except np.linalg.LinAlgError:
+        # Near convergence PySCF's 8-vector DIIS matrix can break its eigh
+        # (density-fitted water at conv_tol 1e-13); a 6-vector space does not.
+        mf.diis_space = 6
+        mf.kernel()
     if not mf.converged:
         raise RuntimeError("PySCF RHF did not converge")
     hobj = mf.Hessian()
