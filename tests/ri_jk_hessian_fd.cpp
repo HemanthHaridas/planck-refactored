@@ -8,6 +8,11 @@
 // exchange pairs and the Coulomb term are both exercised. C1 H2O2: water's
 // C2v has too few independent components to tell the terms apart.
 // Cartesian cc-pVDZ / cc-pVDZ-RIFIT and spherical 6-31G* / def2-universal-JKFIT.
+//
+// Step 4: build_ri_derivative_fock({P, D}) must equal the five-point
+// difference of build_ri_fock_rhf at fixed density, for that P and for a
+// full-rank random symmetric D, every element (output taken to the working
+// basis, as the analytic Hessian does).
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -15,9 +20,11 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "base/types.h"
 #include "basis/basis.h"
+#include "basis/spherical.h"
 #include "post_hf/ri/ri_eri.h"
 #include "require_boys_library.h"
 
@@ -117,11 +124,57 @@ int main()
         }
         const double worst = (*H - fd).cwiseAbs().maxCoeff(), scale = H->cwiseAbs().maxCoeff();
         const double asym = (*H - H->transpose()).cwiseAbs().maxCoeff();
-        std::cout << "  worst |analytic - FD| = " << worst << " (max element " << scale << "), max |H - Hᵀ| "
+        std::cout << "  Hessian: worst |analytic - FD| = " << worst << " (max element " << scale << "), max |H - Hᵀ| "
                   << asym << '\n';
         if (scale < 1e-2 || worst > 1e-7 || asym > 1e-9)
         {
             std::cerr << "FAIL: " << c.basis << ": RI-JK Hessian disagrees with FD of the RI-JK gradient\n";
+            ok = false;
+        }
+
+        // Step 4: build_ri_derivative_fock against FD of build_ri_fock_rhf at
+        // fixed D, for the low-rank P above and a full-rank random symmetric
+        // D, both in one call (the multi-density layout x·nd + m).
+        const Eigen::MatrixXd R = Eigen::MatrixXd::Random(n, n);
+        const Eigen::MatrixXd Dr = 0.1 * (R + R.transpose()); // not in place: Dr = Dr + Drᵀ aliases
+        const std::vector<const Eigen::MatrixXd *> dens{&P, &Dr};
+        std::vector<Eigen::MatrixXd> dens_cart;
+        for (const auto *D : dens)
+            dens_cart.push_back(*HartreeFock::BasisFunctions::to_cartesian(calc->_shells, *D));
+        auto Gx = RI::build_ri_derivative_fock(*calc, {&dens_cart[0], &dens_cart[1]});
+        if (!Gx)
+        {
+            std::cerr << "FAIL: build_ri_derivative_fock: " << Gx.error() << '\n';
+            ok = false;
+            continue;
+        }
+        double gworst = 0.0, gscale = 0.0, gasym = 0.0;
+        for (Eigen::Index x = 0; x < ncoord; ++x)
+        {
+            const auto fock = [&](double step, const Eigen::MatrixXd &D)
+            {
+                Eigen::MatrixXd g = geom;
+                g(x / 3, x % 3) += step;
+                auto cd = make_calc(root, c, g);
+                return RI::build_ri_fock_rhf(*cd, D);
+            };
+            for (std::size_t m = 0; m < dens.size(); ++m)
+            {
+                const Eigen::MatrixXd &D = *dens[m];
+                const Eigen::MatrixXd fdG =
+                    (-fock(2 * h, D) + 8.0 * fock(h, D) - 8.0 * fock(-h, D) + fock(-2 * h, D)) / (12.0 * h);
+                const Eigen::MatrixXd &gc = (*Gx)[static_cast<std::size_t>(x) * dens.size() + m];
+                const Eigen::MatrixXd an = *HartreeFock::BasisFunctions::to_working(calc->_shells, gc);
+                gworst = std::max(gworst, (an - fdG).cwiseAbs().maxCoeff());
+                gscale = std::max(gscale, an.cwiseAbs().maxCoeff());
+                gasym = std::max(gasym, (gc - gc.transpose()).cwiseAbs().maxCoeff());
+            }
+        }
+        std::cout << "  derivative Fock: worst |analytic - FD| = " << gworst << " (max element " << gscale
+                  << "), max |G^x - G^xᵀ| " << gasym << '\n';
+        if (gscale < 1e-2 || gworst > 1e-7 || gasym > 1e-10)
+        {
+            std::cerr << "FAIL: " << c.basis << ": fitted derivative Fock disagrees with FD of the RI Fock build\n";
             ok = false;
         }
     }

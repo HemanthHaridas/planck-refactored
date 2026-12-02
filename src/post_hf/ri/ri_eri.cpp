@@ -1111,14 +1111,15 @@ namespace HartreeFock::Correlation::RI
         return {};
     }
 
-    std::expected<Eigen::MatrixXd, std::string> compute_3c_eri(
-        const HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega)
+    namespace
     {
-        if (!calculator._mp2.use_ri && !calculator._scf._ri_jk)
-            return std::unexpected("compute_3c_eri: RI is disabled (set mp2_use_ri or scf_ri_jk).");
-        if (!calculator._ri_aux_basis)
-            return std::unexpected("compute_3c_eri: RI auxiliary basis is not loaded.");
-
+        // (μν|P) on Cartesian legs throughout: packed Cartesian AO pair ×
+        // Cartesian aux function. compute_3c_eri takes it to the working
+        // basis and the fitted aux; the fitted derivative Fock, whose output
+        // is Cartesian, uses it as is. The aux basis must be loaded.
+        Eigen::MatrixXd compute_3c_eri_cartesian(const HartreeFock::Calculator &calculator,
+                                                 HartreeFock::ERIKernel kernel, double omega)
+        {
         const std::size_t n_cart = calculator._shells.nbasis();
         Eigen::MatrixXd j3c_cart(
             static_cast<Eigen::Index>(n_cart * (n_cart + 1) / 2),
@@ -1166,8 +1167,19 @@ namespace HartreeFock::Correlation::RI
             }
         }
         sum_over_ranks(j3c_cart);
+        return j3c_cart;
+        }
+    }
 
-        Eigen::MatrixXd j3c = std::move(j3c_cart);
+    std::expected<Eigen::MatrixXd, std::string> compute_3c_eri(
+        const HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega)
+    {
+        if (!calculator._mp2.use_ri && !calculator._scf._ri_jk)
+            return std::unexpected("compute_3c_eri: RI is disabled (set mp2_use_ri or scf_ri_jk).");
+        if (!calculator._ri_aux_basis)
+            return std::unexpected("compute_3c_eri: RI auxiliary basis is not loaded.");
+        const auto &aux = *calculator._ri_aux_basis;
+        Eigen::MatrixXd j3c = compute_3c_eri_cartesian(calculator, kernel, omega);
         if (calculator._shells._spherical)
         {
             if (calculator._shells._cart_to_sph.size() == 0)
@@ -1401,6 +1413,25 @@ namespace HartreeFock::Correlation::RI
         //                translational invariance; the unit partner is fixed).
         // fn(K, ip1) runs concurrently for different K: same threading and
         // stripe contract as for_each_3c_deriv. Each thread holds 3·nb²·|K|.
+        // One aux shell's ip1 block (layout below), into a reused buffer.
+        void fill_ip1_block(const block::Layout &layout, const HartreeFock::AuxBasis &aux, std::size_t K,
+                            Eigen::Index nb, HartreeFock::Integrals::HgpDerivBlockKernel &kern,
+                            std::vector<Eigen::MatrixXd> &ip1)
+        {
+            ip1.resize(3 * layout.aux[K].size(), Eigen::MatrixXd(nb, nb));
+            visit_3c_deriv_shell(layout, aux.shells[K], K, kern, HartreeFock::ERIKernel::Coulomb, 0.0,
+                                 [&](std::size_t cc, std::size_t mu, std::size_t nu, std::size_t, std::size_t,
+                                     const std::array<double, 9> &d)
+                                 {
+                                     const auto m = static_cast<Eigen::Index>(mu), n = static_cast<Eigen::Index>(nu);
+                                     for (int q = 0; q < 3; ++q)
+                                     {
+                                         ip1[3 * cc + q](m, n) = d[q];
+                                         ip1[3 * cc + q](n, m) = d[3 + q];
+                                     }
+                                 });
+        }
+
         template <typename Fn>
         std::expected<void, std::string> for_each_3c_ip1_block(
             const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
@@ -1419,19 +1450,7 @@ namespace HartreeFock::Correlation::RI
                 {
                     if (!stripe.owns(K))
                         continue;
-                    ip1.resize(3 * layout.aux[K].size(), Eigen::MatrixXd(nb, nb));
-                    visit_3c_deriv_shell(
-                        layout, aux.shells[K], K, kern, HartreeFock::ERIKernel::Coulomb, 0.0,
-                        [&](std::size_t cc, std::size_t mu, std::size_t nu, std::size_t, std::size_t,
-                            const std::array<double, 9> &d)
-                        {
-                            const auto m = static_cast<Eigen::Index>(mu), n = static_cast<Eigen::Index>(nu);
-                            for (int q = 0; q < 3; ++q)
-                            {
-                                ip1[3 * cc + q](m, n) = d[q];
-                                ip1[3 * cc + q](n, m) = d[3 + q];
-                            }
-                        });
+                    fill_ip1_block(layout, aux, K, nb, kern, ip1);
                     fn(K, std::as_const(ip1));
                 }
             }
@@ -2231,6 +2250,32 @@ namespace HartreeFock::Correlation::RI
         return two_e;
     }
 
+    namespace
+    {
+        // D^q(P, Q) = ∂/∂P_q (P|Q) on Cartesian aux, whole on every rank. The
+        // metric derivative is V^x_PQ = [P on a] D^q(P,Q) + [Q on a] D^q(Q,P)
+        // for x = (a, q): 3 naux² instead of 3N full dV matrices.
+        std::expected<std::array<Eigen::MatrixXd, 3>, std::string> metric_leg_derivative(
+            const HartreeFock::Calculator &calculator)
+        {
+            const auto naux = static_cast<Eigen::Index>(calculator._ri_aux_basis->nfunctions);
+            std::array<Eigen::MatrixXd, 3> D;
+            D.fill(Eigen::MatrixXd::Zero(naux, naux));
+            auto ok = for_each_2c_deriv(calculator, HartreeFock::Mpi::Stripe{},
+                                        [&](std::size_t, Eigen::Index row, Eigen::Index col, std::size_t,
+                                            std::size_t, const std::array<double, 6> &d)
+                                        {
+                                            for (int q = 0; q < 3; ++q)
+                                                D[q](row, col) = d[q];
+                                        });
+            if (!ok)
+                return std::unexpected(ok.error());
+            for (auto &Dq : D)
+                sum_over_ranks(Dq);
+            return D;
+        }
+    }
+
     std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_hessian(
         const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &P)
     {
@@ -2339,22 +2384,10 @@ namespace HartreeFock::Correlation::RI
         }
         const Eigen::MatrixXd ctil = transform_aux_columns(cfit, aux, true);
 
-        // D^q(P, Q) = ∂/∂P_q (P|Q): the metric derivative is
-        // V^x_PQ = [P on a] D^q(P,Q) + [Q on a] D^q(Q,P) for x = (a, q).
-        std::array<Eigen::MatrixXd, 3> D;
-        D.fill(Eigen::MatrixXd::Zero(naux, naux));
-        auto okd = for_each_2c_deriv(
-            calculator, stripe,
-            [&](std::size_t, Eigen::Index row, Eigen::Index col, std::size_t, std::size_t,
-                const std::array<double, 6> &d)
-            {
-                for (int q = 0; q < 3; ++q)
-                    D[q](row, col) = d[q];
-            });
-        if (!okd)
-            return std::unexpected("RI-JK Hessian: " + okd.error());
-        for (auto &Dq : D)
-            sum_over_ranks(Dq);
+        auto Dleg = metric_leg_derivative(calculator);
+        if (!Dleg)
+            return std::unexpected("RI-JK Hessian: " + Dleg.error());
+        const std::array<Eigen::MatrixXd, 3> &D = *Dleg;
 
         // T^q_P = ip1^q_P U, column 3P + q, held whole (3 naux nb r). The
         // ip1 pass is striped over aux shells; the k stream below reads every
@@ -2455,6 +2488,240 @@ namespace HartreeFock::Correlation::RI
         const Eigen::MatrixXd Sc = gram(Rcoul);
         H.noalias() += Sc * Sc.transpose();
         return H;
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
+        const HartreeFock::Calculator &calculator, const std::vector<const Eigen::MatrixXd *> &densities)
+    {
+        if (!calculator._ri_aux_basis || !calculator._ri_metric_factor)
+            return std::unexpected("RI derivative Fock: the RI cache is not ready.");
+        const auto &aux = *calculator._ri_aux_basis;
+        const auto nb = static_cast<Eigen::Index>(calculator._shells.nbasis());
+        const Eigen::Index npair = nb * (nb + 1) / 2;
+        const auto naux = static_cast<Eigen::Index>(aux.nfunctions);
+        const std::size_t natoms = calculator._molecule.natoms, nd = densities.size();
+        const auto ncoord = static_cast<Eigen::Index>(3 * natoms);
+        for (const auto *D : densities)
+        {
+            if (D->rows() != nb || D->cols() != nb)
+                return std::unexpected("RI derivative Fock: densities must be Cartesian nb × nb.");
+            // The K^x assembly (M + Mᵀ) assumes D = Dᵀ; a non-symmetric D
+            // would come back silently wrong.
+            if ((*D - D->transpose()).cwiseAbs().maxCoeff() > 1e-12 * std::max(1.0, D->cwiseAbs().maxCoeff()))
+                return std::unexpected("RI derivative Fock: densities must be symmetric.");
+        }
+        const HartreeFock::Mpi::Stripe stripe;
+
+        // Every leg Cartesian (scope "The math", fitted derivative Fock). The
+        // fit is (μλ|νσ) = Σ_cd J_c(μλ) M_cd J_d(νσ), M = Tᵀ V⁻¹ T on the
+        // Cartesian aux (T = aux cart_to_sph, identity for a Cartesian fit), so
+        // with Ỹ = J M and c̃[D] = M ρ[D]:
+        //   J^x = Σ_P ∂J_P c̃_P + Σ_P Ỹ_P r^x_P,   r^x = ρ^x − V^x c̃
+        //   K^x = Σ_P (∂J_P D Ỹ_P + Ỹ_P D ∂J_P) − Σ_PQ V^x_PQ Ỹ_P D Ỹ_Q
+        //   G^x = J^x − ½ K^x
+        const Eigen::MatrixXd Yt = transform_aux_columns(
+            apply_metric_to_rows(
+                apply_metric_to_rows(
+                    transform_aux_columns(compute_3c_eri_cartesian(calculator, HartreeFock::ERIKernel::Coulomb, 0.0),
+                                          aux),
+                    *calculator._ri_metric_factor, false),
+                *calculator._ri_metric_factor, true),
+            aux, true); // packed Cartesian pair × Cartesian aux
+        const auto unpack = [&](Eigen::Index P)
+        {
+            Eigen::MatrixXd Y(nb, nb);
+            for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                    Y(mu, nu) = Y(nu, mu) = Yt(row, P);
+            return Y;
+        };
+
+        std::vector<std::size_t> ao_atom(static_cast<std::size_t>(nb)), aux_atom(static_cast<std::size_t>(naux)),
+            aux_shell(static_cast<std::size_t>(naux));
+        std::vector<std::vector<Eigen::Index>> ao_on(natoms), aux_on(natoms);
+        for (const auto &v : calculator._shells._basis_functions)
+            ao_atom[v._index] = v._shell->_atom_index;
+        for (Eigen::Index mu = 0; mu < nb; ++mu)
+            ao_on[ao_atom[mu]].push_back(mu);
+        for (std::size_t K = 0; K < aux.shells.size(); ++K)
+        {
+            const std::size_t end = K + 1 < aux.shells.size() ? aux.offsets[K + 1] : aux.nfunctions;
+            for (std::size_t P = aux.offsets[K]; P < end; ++P)
+            {
+                aux_atom[P] = aux.shells[K]._atom_index, aux_shell[P] = K;
+                aux_on[aux_atom[P]].push_back(static_cast<Eigen::Index>(P));
+            }
+        }
+
+        // c̃ for every density (column m): Σ_λσ D_λσ Ỹ_P(λσ), packed weight 2.
+        Eigen::MatrixXd dpk(npair, static_cast<Eigen::Index>(nd));
+        for (std::size_t m = 0; m < nd; ++m)
+            for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                    dpk(row, static_cast<Eigen::Index>(m)) = (mu == nu ? 1.0 : 2.0) * (*densities[m])(mu, nu);
+        const Eigen::MatrixXd ctil = Yt.transpose() * dpk; // naux × nd
+
+        // ── Pass over ip1 blocks. With ∂_x J_P = R_a ip1 + ip1ᵀ R_a −
+        // [P on a](ip1 + ip1ᵀ) (x = (a, q), R_a keeps atom a's rows) and
+        // W_P = D Ỹ_P, per (density, q):
+        //   A = Σ_P c̃_P ip1_P            B_a = Σ_{P on a} c̃_P ip1_P
+        //   E = Σ_P ip1_P W_P            G_a = Σ_P ip1_Pᵀ R_a W_P
+        //   H_a = Σ_{P on a} (ip1_P + ip1_Pᵀ) W_P
+        // so Σ_P c̃_P ∂J_P = R_a A + (R_a A)ᵀ − (B_a + B_aᵀ) and
+        // Σ_P ∂J_P W_P = R_a E + G_a − H_a. ρ^x_P = 2 u_a − 2 [P on a] Σ_b u_b
+        // with u_a = Σ_{μ on a, ν} D_μν ip1_P(μ, ν).
+        // Aux shells go to fixed bins summed in bin order, so the result is
+        // the same at any thread count (as _compute_derivative_fock).
+        // ponytail: dense W_P = D Ỹ_P, nb³ per aux function and density; a
+        // low-rank D = U s Uᵀ (P, the field densities) cuts it to nb² r.
+        const std::size_t nslot = 2 + 3 * natoms; // A, E, B_a, G_a, H_a
+        const auto slot = [&](std::size_t m, int q, std::size_t s) { return (m * 3 + q) * nslot + s; };
+        const std::size_t per_bin = sizeof(double) * nd * 3 * nslot * static_cast<std::size_t>(nb * nb);
+        const std::size_t n_bins =
+            std::clamp<std::size_t>((std::size_t{256} << 20) / std::max<std::size_t>(per_bin, 1), 1, 64);
+        std::vector<std::vector<Eigen::MatrixXd>> bins(
+            n_bins, std::vector<Eigen::MatrixXd>(nd * 3 * nslot, Eigen::MatrixXd::Zero(nb, nb)));
+        Eigen::MatrixXd rho = Eigen::MatrixXd::Zero(naux, static_cast<Eigen::Index>(nd) * ncoord);
+        const block::Layout layout(calculator._shells, aux);
+        const std::size_t nshells = aux.shells.size();
+#pragma omp parallel
+        {
+            HartreeFock::Integrals::HgpDerivBlockKernel kern;
+            std::vector<Eigen::MatrixXd> ip1;
+            Eigen::VectorXd ua(static_cast<Eigen::Index>(natoms));
+#pragma omp for schedule(dynamic, 1)
+            for (std::size_t bin = 0; bin < n_bins; ++bin)
+            {
+                auto &S = bins[bin];
+                for (std::size_t K = bin; K < nshells; K += n_bins)
+                {
+                    if (!stripe.owns(K))
+                        continue;
+                    fill_ip1_block(layout, aux, K, nb, kern, ip1);
+                    for (std::size_t cc = 0; 3 * cc < ip1.size(); ++cc)
+                    {
+                        const auto P = static_cast<Eigen::Index>(aux.offsets[K] + cc);
+                        const std::size_t atomP = aux_atom[P];
+                        const Eigen::MatrixXd YP = unpack(P);
+                        for (std::size_t m = 0; m < nd; ++m)
+                        {
+                            const Eigen::MatrixXd &D = *densities[m];
+                            const Eigen::MatrixXd W = D * YP;
+                            const double c = ctil(P, static_cast<Eigen::Index>(m));
+                            for (int q = 0; q < 3; ++q)
+                            {
+                                const Eigen::MatrixXd &g = ip1[3 * cc + q];
+                                S[slot(m, q, 0)] += c * g;
+                                S[slot(m, q, 2 + atomP)] += c * g;
+                                const Eigen::MatrixXd E = g * W;
+                                S[slot(m, q, 1)] += E;
+                                Eigen::MatrixXd F = Eigen::MatrixXd::Zero(nb, nb); // ip1ᵀ W
+                                for (std::size_t a = 0; a < natoms; ++a)
+                                {
+                                    const auto &rows = ao_on[a];
+                                    const Eigen::MatrixXd Ga = g(rows, Eigen::all).transpose() * W(rows, Eigen::all);
+                                    S[slot(m, q, 2 + natoms + a)] += Ga;
+                                    F += Ga;
+                                }
+                                S[slot(m, q, 2 + 2 * natoms + atomP)] += E + F;
+                                const Eigen::VectorXd u = D.cwiseProduct(g).rowwise().sum();
+                                ua.setZero();
+                                for (Eigen::Index mu = 0; mu < nb; ++mu)
+                                    ua(static_cast<Eigen::Index>(ao_atom[mu])) += u(mu);
+                                const double tot = ua.sum();
+                                for (std::size_t a = 0; a < natoms; ++a)
+                                    rho(P, static_cast<Eigen::Index>(m) * ncoord + static_cast<Eigen::Index>(3 * a) +
+                                               q) = 2.0 * ua(static_cast<Eigen::Index>(a)) - (a == atomP ? 2.0 * tot : 0.0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::vector<Eigen::MatrixXd> acc = std::move(bins[0]);
+        for (std::size_t b = 1; b < n_bins; ++b)
+            for (std::size_t i = 0; i < acc.size(); ++i)
+                acc[i] += bins[b][i];
+        bins.clear();
+        sum_over_ranks(rho);
+
+        auto Dleg = metric_leg_derivative(calculator);
+        if (!Dleg)
+            return std::unexpected("RI derivative Fock: " + Dleg.error());
+        const std::array<Eigen::MatrixXd, 3> &Dq = *Dleg;
+
+        // Partial G on this rank (K1, J1 from its aux shells; J2, K2 from its
+        // aux functions), summed over ranks at the end.
+        std::vector<Eigen::MatrixXd> G(static_cast<std::size_t>(ncoord) * nd);
+        const auto rows_of = [&](const Eigen::MatrixXd &X, std::size_t a)
+        {
+            Eigen::MatrixXd R = Eigen::MatrixXd::Zero(nb, nb);
+            R(ao_on[a], Eigen::all) = X(ao_on[a], Eigen::all);
+            return R;
+        };
+        for (std::size_t m = 0; m < nd; ++m)
+        {
+            const Eigen::MatrixXd &D = *densities[m];
+            const Eigen::VectorXd c = ctil.col(static_cast<Eigen::Index>(m));
+            // r^x = ρ^x − V^x c̃, rows of other ranks' aux functions zeroed.
+            Eigen::MatrixXd r = rho.middleCols(static_cast<Eigen::Index>(m) * ncoord, ncoord);
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::VectorXd G1 = Dq[q] * c;
+                for (std::size_t a = 0; a < natoms; ++a)
+                {
+                    const auto &idx = aux_on[a];
+                    const auto x = static_cast<Eigen::Index>(3 * a) + q;
+                    if (idx.empty())
+                        continue;
+                    r.col(x) -= Dq[q](idx, Eigen::all).transpose() * c(idx);
+                    for (const Eigen::Index P : idx)
+                        r(P, x) -= G1(P);
+                }
+            }
+            for (Eigen::Index P = 0; P < naux; ++P)
+                if (!stripe.owns(aux_shell[P]))
+                    r.row(P).setZero();
+            const Eigen::MatrixXd J2 = Yt * r; // packed × 3N
+
+#pragma omp parallel for schedule(dynamic)
+            for (Eigen::Index x = 0; x < ncoord; ++x)
+            {
+                const auto a = static_cast<std::size_t>(x / 3);
+                const int q = static_cast<int>(x % 3);
+                const Eigen::MatrixXd RA = rows_of(acc[slot(m, q, 0)], a);
+                const Eigen::MatrixXd &Ba = acc[slot(m, q, 2 + a)];
+                const Eigen::MatrixXd Mx = rows_of(acc[slot(m, q, 1)], a) + acc[slot(m, q, 2 + natoms + a)] -
+                                           acc[slot(m, q, 2 + 2 * natoms + a)];
+                // K2: N = Σ_{P on a} Ỹ_P D Z^q_P, Z^q_P = Σ_Q D^q(P,Q) Ỹ_Q;
+                // the V^x term is N + Nᵀ.
+                Eigen::MatrixXd N = Eigen::MatrixXd::Zero(nb, nb);
+                for (const Eigen::Index P : aux_on[a])
+                {
+                    if (!stripe.owns(aux_shell[P]))
+                        continue;
+                    const Eigen::VectorXd z = Yt * Dq[q].row(P).transpose();
+                    Eigen::MatrixXd Z(nb, nb);
+                    for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                        for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                            Z(mu, nu) = Z(nu, mu) = z(row);
+                    N += unpack(P) * D * Z;
+                }
+                Eigen::MatrixXd out = RA + RA.transpose() - Ba - Ba.transpose() - 0.5 * (Mx + Mx.transpose()) +
+                                      0.5 * (N + N.transpose());
+                for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                    {
+                        out(mu, nu) += J2(row, x);
+                        if (nu != mu)
+                            out(nu, mu) += J2(row, x);
+                    }
+                G[static_cast<std::size_t>(x) * nd + m] = std::move(out);
+            }
+        }
+        for (auto &g : G)
+            sum_over_ranks(g);
+        return G;
     }
 
     std::vector<RIExchangeTerm> ri_exchange_terms(double c_fr, double c_sr, double omega)

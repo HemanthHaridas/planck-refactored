@@ -229,6 +229,16 @@ namespace HartreeFock::Correlation::RI
     std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_hessian(
         const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &P);
 
+    // Fitted derivative Fock (docs/RI_JK_HESSIAN_SCOPE.md step 4), the twin of
+    // the multi-density ObaraSaika::_compute_derivative_fock(.., 1.0, ..):
+    // G^x[D_m] = J^x − ½ K^x of the RI-JK Fock build at fixed D_m with the
+    // basis and the fit moved. Densities and output are Cartesian AO (the
+    // caller lifts in and takes the output to the working basis, as on the
+    // exact path); output x·nd + m. Densities must be symmetric; Coulomb fit
+    // only; needs the RI metric primed at the current geometry.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
+        const HartreeFock::Calculator &calculator, const std::vector<const Eigen::MatrixXd *> &densities);
+
     // One block of an MP2 AO pair density, kept in factored form:
     //   B[p,q,r,s] = Σ L_o(p,i) L_v(q,a) t[(ia),(jb)] R_v(r,b) R_o(s,j)
     // (t rows i*n_a+a, columns j*n_b+b). The pair density is
