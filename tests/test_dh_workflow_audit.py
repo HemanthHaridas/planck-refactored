@@ -55,11 +55,22 @@ class WorkflowRoutingTests(unittest.TestCase):
         cls.driver = (ROOT / "src/dft/driver.cpp").read_text()
 
     def test_both_workflows_use_full_gradient_callback(self):
-        for name, end in (("run_frequency_analysis(", "run_geometry_optimization("),
-                          ("run_geometry_optimization(", "} // namespace")):
-            block = self.driver.split(name, 1)[1].split(end, 1)[0]
-            self.assertIn("run_analytic_gradient_current_geometry(inner, functionals)", block)
-            self.assertNotIn("compute_analytic_ks_gradient(", block)
+        # Frequencies return both the full gradient and displaced properties;
+        # optimization needs only the gradient from the same DH-aware callback.
+        workflows = (
+            ("run_frequency_analysis(", "run_geometry_optimization(",
+             "run_analytic_gradient_current_geometry(inner, functionals, &r.properties)",
+             "compute_hessian(calculator, runner)"),
+            ("run_geometry_optimization(", "} // namespace",
+             "run_analytic_gradient_current_geometry(inner, functionals)",
+             "run_geomopt(calculator, gradient_runner)"),
+        )
+        for name, end, callback, consumer in workflows:
+            with self.subTest(workflow=name):
+                block = self.driver.split(name, 1)[1].split(end, 1)[0]
+                self.assertIn(callback, block)
+                self.assertIn(consumer, block)
+                self.assertNotIn("compute_analytic_ks_gradient(", block)
 
     def test_new_geometry_gets_matching_pt2_snapshot_and_full_gradient(self):
         block = self.driver.split("run_analytic_gradient_current_geometry(", 1)[1].split(
@@ -76,8 +87,9 @@ class WorkflowRoutingTests(unittest.TestCase):
 
     def test_frequency_restores_state_before_publishing(self):
         block = self.driver.split("run_frequency_analysis(", 1)[1].split("run_geometry_optimization(", 1)[0]
-        markers = ["compute_hessian(calculator, gradient_runner)",
+        markers = ["compute_hessian(calculator, runner)",
                    "set_standard_from_bohr(reference_geometry)",
+                   "sync_coordinate_frames_from_standard()",
                    "store_frequency_result(calculator, *result)"]
         offsets = [block.index(marker) for marker in markers]
         self.assertEqual(offsets, sorted(offsets))
@@ -85,8 +97,16 @@ class WorkflowRoutingTests(unittest.TestCase):
         # compute_hessian itself rebuilds the reference state (since 33944891),
         # after the displacement loop and before the vibrational analysis.
         hessian = (ROOT / "src" / "freq" / "hessian.cpp").read_text()
+        # The shared wrapper restores both spin densities before invoking the
+        # displacement callback, including the final reference-state rebuild.
+        wrapper = hessian.split("auto run_from_reference = [&]()", 1)[1].split("};", 1)[0]
+        restore = ["calc._info._scf.alpha.density = reference_alpha",
+                   "calc._info._scf.beta.density = reference_beta", "return runner(calc)"]
+        offsets = [wrapper.index(marker) for marker in restore]
+        self.assertEqual(offsets, sorted(offsets))
         tail = hessian.split("result.hessian = (0.5 * (result.hessian + result.hessian.transpose())).eval();", 1)[1]
-        rebuild = ["sync_coordinate_frames_from_standard()", "gradient_runner(calc)",
+        rebuild = ["sync_coordinate_frames_from_standard()", "run_from_reference()",
+                   "return std::unexpected(\"Hessian reference restoration failed:",
                    "vibrational_analysis(result, calc)"]
         offsets = [tail.index(marker) for marker in rebuild]
         self.assertEqual(offsets, sorted(offsets))
