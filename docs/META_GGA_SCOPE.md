@@ -19,8 +19,9 @@ in `vault/Status/Open Work.md` (item 3).
   - Long term, a τ-aware pruning rule ("V5") should replace that
     requirement (step 5).
 - **The response properties work:** TDDFT (Casida and TDA, singlet,
-  triplet and spin-conserving UKS), SOSCF, stability analysis and the static
-  and dynamic polarizability. All are equal to PySCF to every printed digit.
+  triplet and spin-conserving UKS), SOSCF, stability analysis, the static
+  and dynamic polarizability, and IR and Raman spectra (on `grid
+  ultrafine`). All are equal to PySCF to every printed digit.
 - **Refused by name:** double hybrids with meta-GGA parts,
   Laplacian-dependent functionals and VV10.
 - **Next:** step 4 (VV10), step 5 (the τ-aware pruning rule).
@@ -35,7 +36,7 @@ in `vault/Status/Open Work.md` (item 3).
 | Response | TDDFT, SOSCF, stability and polarizability: RKS and UKS on any grid |
 | Refused by name | double hybrids with meta-GGA parts |
 | Refused by name, in the grid layer | Laplacian-dependent functionals (BR89, TB09); VV10 functionals (ωB97M-V, B97M-V, ωB97X-V) |
-| Not tested | PCM and D3 with a meta-GGA; Raman (a frequency run with `raman`, so `grid ultrafine`). None of these adds a meta-GGA term of its own, but no case covers them |
+| Not tested | PCM and D3 with a meta-GGA. Neither adds a meta-GGA term of its own, but no case covers them |
 
 Input needs nothing new. A libxc name or id resolves through the `Custom`
 path (`resolve_libxc_name_or_id`, `src/io/io.cpp`):
@@ -309,7 +310,10 @@ What the gradient audit shows:
 ### 3. Response kernel: TDDFT, SOSCF, stability, polarizability: done 2026-12-04
 
 See "How it works" and "Evidence: response". Raman runs on the same kernel
-and the frequency path, but is not gated yet.
+and the frequency path: `water_rks_r2scan_ir_raman_631gd` (extended, `grid
+ultrafine`) matches PySCF's central differences of gradients, dipoles and
+`pyscf-properties` polarizabilities at level 7. The frequencies are
+identical; IR is within 1e-5 km/mol and Raman within 8e-6 Å⁴/amu.
 
 ### 4. VV10 nonlocal correlation
 
