@@ -1,0 +1,24 @@
+[
+ {
+  "case": "water4_b3lyp",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "energy",
+  "natoms": 12,
+  "points": 360232,
+  "wall_mean_s": 26.344666739499985,
+  "peak_max_bytes": 1953695520,
+  "max_dE": 9.92065452010138e-08
+ },
+ {
+  "case": "water4_b3lyp",
+  "policy": "legacy",
+  "grid": "normal",
+  "mode": "energy",
+  "natoms": 12,
+  "points": 90152,
+  "wall_mean_s": 22.447952562749947,
+  "peak_max_bytes": 489652968,
+  "max_dE": 0.00018456626509077978
+ }
+]

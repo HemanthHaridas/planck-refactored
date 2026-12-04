@@ -10,7 +10,7 @@ from typing import Any
 
 from pyscf import dft, mp
 
-from input_utils import build_molecule, grid_level, parse_input_file
+from input_utils import build_molecule, grid_level, parse_input_file, pyscf_xc
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLANCK_DFT_EXE = REPO_ROOT / "build/planck-dft"
@@ -22,19 +22,6 @@ def parse_last_float(pattern: re.Pattern[str], text: str, label: str) -> float:
     if not matches:
         raise RuntimeError(f"Could not parse {label} from output")
     return float(matches[-1])
-
-
-def manual_reference_spec(exchange_name: str) -> tuple[str, float]:
-    exchange = exchange_name.strip().lower()
-    if exchange == "b3lyp":
-        return "b3lyp", 0.0
-    if exchange == "hse06":
-        return "hse06", 0.0
-    if exchange == "b2plyp":
-        return "0.53*HF + 0.47*B88, 0.73*LYP", 0.27
-    raise ValueError(
-        f"PySCF reference mapping is not implemented for exchange functional {exchange_name!r}"
-    )
 
 
 def run_planck_dft(input_path: Path) -> tuple[float, float]:
@@ -105,14 +92,14 @@ def run_pyscf_reference(input_path: Path, grid_name: str | None = None) -> dict[
     mol = build_molecule(spec)
     dft_section = spec["dft"]
     scf_section = spec["scf"]
-    xc_string, pt2_scale = manual_reference_spec(dft_section["exchange"])
+    xc_string, pt2_scale = pyscf_xc(dft_section)
 
     if scf_section.get("scf_type", "rhf").lower() not in {"rhf", "rks"}:
         raise ValueError(f"Only closed-shell RKS/RHF DFT references are supported for {input_path}")
 
     mf = dft.RKS(mol)
     mf.conv_tol = float(scf_section.get("tol_energy", "1e-10"))
-    mf.grids.level = grid_level(dft_section.get("grid", dft_section.get("grid_level", "normal")))
+    mf.grids.level = grid_level(dft_section.get("grid", dft_section.get("grid_level")))
     mf.xc = xc_string
 
     start = time.perf_counter()

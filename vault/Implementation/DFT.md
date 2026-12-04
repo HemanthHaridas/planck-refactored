@@ -44,7 +44,10 @@ largest (valence) region:
 
 `grid_radial_points` / `grid_angular_points` override the counts, and
 `grid_policy` selects a versioned pruning schedule (`GridPruningPolicy`).
-`legacy` is the default. `g4-3-v4` is a qualified opt-in policy, and it is
+The default is `pyscf-nwchem-2.13@fine` (PySCF level 5, `_default_ang` +
+`nwchem_prune`, the same grid as PySCF point for point); it replaced
+`legacy@normal` on 2026-11-29 (`docs/DFT_DEFAULT_GRID_SCOPE.md`). The angular
+column above is the `legacy` schedule. `g4-3-v4` is a qualified opt-in policy, and it is
 mandatory (with `grid_radial_points 135` and no angular override) for UKS
 double-hybrid gradients. See `docs/DFT_GRID_CONVERGENCE.md`.
 
@@ -59,7 +62,7 @@ its result back to its kept AOs. On a 3 Å water chain 27 % of the entries
 are kept, on naphthalene 83 %. The consumers not yet ported (SOSCF and
 stability Hessian products, TDDFT, the DH paths) get dense
 `AOGridEvaluation` arrays from `PreparedSystem::dense_ao()`, built from the
-blocks on first use (`docs/DFT_DEFAULT_GRID_SCOPE.md`, S7).
+blocks on first use (`docs/DFT_DEFAULT_GRID_SCOPE.md`, per-block AO screening).
 
 ## Density and XC
 

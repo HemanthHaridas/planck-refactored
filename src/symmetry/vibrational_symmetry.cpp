@@ -207,6 +207,48 @@ namespace
     }
 } // namespace
 
+std::vector<Eigen::MatrixXd> HartreeFock::Symmetry::cartesian_symmetry_operations(
+    const HartreeFock::Calculator &calc)
+{
+    if (!calc._molecule._symmetry || calc._molecule._point_group.find("inf") != std::string::npos)
+        return {};
+
+    auto ctx_result = HartreeFock::Symmetry::SymmetryContext::create();
+    if (!ctx_result)
+        return {};
+    HartreeFock::Symmetry::SymmetryContext ctx = std::move(*ctx_result);
+    // The Hessian displaces _standard (Bohr); build the operations on that frame.
+    HartreeFock::Molecule mol = calc._molecule;
+    mol.set_standard_from_bohr(calc._molecule._standard);
+    HartreeFock::Symmetry::SymmetryElements atoms(mol.natoms);
+    for (std::size_t i = 0; i < mol.natoms; ++i)
+    {
+        atoms.data()[i].m = mol.atomic_masses[i];
+        atoms.data()[i].n = mol.atomic_numbers[i];
+        for (int k = 0; k < 3; ++k)
+            atoms.data()[i].v[k] = mol.standard(i, k);
+    }
+    if (MSYM_SUCCESS != msymSetElements(ctx.get(), atoms.size(), atoms.data()) ||
+        MSYM_SUCCESS != msymFindSymmetry(ctx.get()))
+        return {};
+
+    int nsops = 0;
+    const msym_symmetry_operation_t *sops = nullptr;
+    if (MSYM_SUCCESS != msymGetSymmetryOperations(ctx.get(), &nsops, &sops) || sops == nullptr)
+        return {};
+
+    std::vector<Eigen::MatrixXd> reps;
+    reps.reserve(static_cast<std::size_t>(nsops));
+    for (int k = 0; k < nsops; ++k)
+    {
+        auto rep = build_cartesian_representation(mol, sops[k]);
+        if (!rep)
+            return {}; // an operation that does not map the geometry: use no symmetry
+        reps.push_back(std::move(*rep));
+    }
+    return reps;
+}
+
 std::expected<std::vector<std::string>, std::string> HartreeFock::Symmetry::assign_vibrational_symmetry(
     const HartreeFock::Calculator &calc,
     const Eigen::MatrixXd &normal_modes)

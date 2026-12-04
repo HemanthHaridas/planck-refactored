@@ -3,8 +3,10 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 #include "base/mpi_env.h"      // RI under MPI: docs/RI_MPI_SCOPE.md (M1)
@@ -14,6 +16,8 @@
 #include "lookup/elements.h"
 #include "lookup/boys.h"        // HartreeFock::Lookup::boys
 #include "integrals/shellpair.h"
+#include "ri_block.h"           // shell-block 3c/2c kernels (docs/RI_KERNEL_PERFORMANCE.md)
+#include "integrals/hgp_deriv2_block_eri.h" // second derivatives (docs/RI_JK_HESSIAN.md)
 
 namespace
 {
@@ -270,12 +274,16 @@ namespace
         const Eigen::Vector3d &A, double alpha,
         const Eigen::Vector3d &B, double beta,
         int lAx, int lAy, int lAz,
-        int lBx, int lBy, int lBz)
+        int lBx, int lBy, int lBz,
+        double omega = 0.0)
     {
         const double zeta = alpha + beta;
         const double rho = alpha * beta / zeta;
         const Eigen::Vector3d AB = A - B;
-        const double T = rho * AB.squaredNorm();
+        // erf(ω r)/r (ω > 0): every ρ in the recurrence becomes λρ and the
+        // seed gains √λ, λ = ω²/(ω² + ρ) (screened_kernel_data in os.cpp).
+        const double lam = omega > 0.0 ? omega * omega / (omega * omega + rho) : 1.0;
+        const double T = lam * rho * AB.squaredNorm();
 
         // Seed prefactor K = 2π^(5/2) / (αβ √(α+β)). This is the
         // (s|s) ERI scaling for two Gaussians of unit contraction coefficient.
@@ -284,7 +292,7 @@ namespace
         static const double TWO_PI_TO_5_2 =
             2.0 * std::numbers::pi * std::numbers::pi *
             std::sqrt(std::numbers::pi);
-        const double K = TWO_PI_TO_5_2 / (alpha * beta * std::sqrt(zeta));
+        const double K = std::sqrt(lam) * TWO_PI_TO_5_2 / (alpha * beta * std::sqrt(zeta));
 
         const int LA = lAx + lAy + lAz;
         const int LB = lBx + lBy + lBz;
@@ -297,9 +305,9 @@ namespace
         // Materialize the displacement before scaling so editor linters don't
         // trip over Eigen's expression-template operator* here.
         Eigen::Vector3d WmA = B - A;
-        WmA *= (beta / zeta);
+        WmA *= lam * (beta / zeta);
         const double inv_2alpha = 0.5 / alpha;
-        const double rho_over_alpha = rho / alpha; // (β/(α+β)) = ρ/α
+        const double rho_over_alpha = lam * rho / alpha; // (β/(α+β)) = ρ/α
 
         TwoCenterScratch scratch(lAx, lAy, lAz, lBx, lBy, lBz, LT);
         double F[4 * MAX_L + 1]; // one vector Boys call, bitwise = per-order loop
@@ -371,10 +379,10 @@ namespace
         // Same linter-safe pattern as WmA: keep this as a concrete Vector3d
         // before applying the scalar factor.
         Eigen::Vector3d WmB = A - B;
-        WmB *= (alpha / zeta);
+        WmB *= lam * (alpha / zeta);
         const double inv_2beta = 0.5 / beta;
-        const double rho_over_beta = rho / beta;
-        const double inv_2zeta = 0.5 / zeta;
+        const double rho_over_beta = lam * rho / beta;
+        const double inv_2zeta = lam * 0.5 / zeta;
 
         // Build B-side angular momentum against every lower-A intermediate so
         // the OS cross term can couple already-raised A quanta into B.
@@ -477,7 +485,8 @@ namespace
         const int lBx, const int lBy, const int lBz,
         const Eigen::Vector3d &AB,
         const Eigen::Vector3d &centerC, const double gamma,
-        const int lCx, const int lCy, const int lCz)
+        const int lCx, const int lCy, const int lCz,
+        const double omega = 0.0)
     {
         const int lABx = lAx + lBx;
         const int lABy = lAy + lBy;
@@ -488,10 +497,14 @@ namespace
 
         const double zetaAB = ppAB.zeta;
         const double delta = zetaAB + gamma;
-        const double rho = zetaAB * gamma / delta;
+        const double rho0 = zetaAB * gamma / delta;
+        // erf(ω r)/r (ω > 0): ρ → λρ everywhere, including the 1/(2δ) cross
+        // term (= ρ/(2 ζ γ)), and the seed gains √λ (see _2c_eri_primitive).
+        const double lam = omega > 0.0 ? omega * omega / (omega * omega + rho0) : 1.0;
+        const double rho = lam * rho0;
         const double inv_2zetaAB = 0.5 / zetaAB;
         const double inv_2gamma = 0.5 / gamma;
-        const double inv_2delta = 0.5 / delta;
+        const double inv_2delta = lam * 0.5 / delta;
         const double rho_over_zetaAB = rho / zetaAB;
         const double rho_over_gamma = rho / gamma;
 
@@ -500,14 +513,15 @@ namespace
 
         const double T = rho * PC.squaredNorm();
         const double prefac =
+            std::sqrt(lam) *
             ppAB.prefactor *
             (2.0 * std::numbers::pi / gamma) *
             std::sqrt(zetaAB / delta);
 
         Eigen::Vector3d WmP = centerC - P;
-        WmP *= (gamma / delta);
+        WmP *= lam * (gamma / delta);
         Eigen::Vector3d WmC = P - centerC;
-        WmC *= (zetaAB / delta);
+        WmC *= lam * (zetaAB / delta);
 
         ThreeCenterScratch scratch(lABx, lABy, lABz, lCx, lCy, lCz, LT);
         double F[4 * MAX_L + 1]; // one vector Boys call, bitwise = per-order loop
@@ -644,45 +658,231 @@ namespace
             scratch, lAx, lAy, lAz, lBx, lBy, lBz, lCx, lCy, lCz, AB);
     }
 
-    Eigen::MatrixXd unpack_transform_repack_3c(
-        const Eigen::MatrixXd &j3c_cart,
-        const Eigen::MatrixXd &cart_to_sph)
+    // The AO leg's Cartesian↔spherical map C = basis._cart_to_sph is
+    // block-diagonal by shell (build_cart_to_sph: each shell's block at the
+    // cumulative Cartesian/spherical offsets, row-renormalized per geometry);
+    // likewise the aux map T = aux.cart_to_sph by aux shell. Every transform
+    // of a packed-pair or aux index therefore goes shell block by shell block
+    // from the stored blocks: the dense products multiplied zeros, ~2 n³
+    // flops per aux function, single threaded (docs/RI_KERNEL_PERFORMANCE.md
+    // K3).
+    struct ShellBlock
     {
-        const std::size_t n_cart = static_cast<std::size_t>(cart_to_sph.cols());
-        const std::size_t n_sph = static_cast<std::size_t>(cart_to_sph.rows());
-        const std::size_t naux = static_cast<std::size_t>(j3c_cart.cols());
-        const std::size_t npair_sph = n_sph * (n_sph + 1) / 2;
+        Eigen::Index c0, nc, s0, ns; // Cartesian and spherical offset and size
+    };
 
-        Eigen::MatrixXd out = Eigen::MatrixXd::Zero(npair_sph, naux);
-        Eigen::MatrixXd J_cart = Eigen::MatrixXd::Zero(n_cart, n_cart);
-
-        for (std::size_t P = 0; P < naux; ++P)
+    // to_cartesian false: (μν|P) packed Cartesian → spherical, X_sph = C X Cᵀ.
+    // to_cartesian true: the gradient lift X_cart = Cᵀ X C. A packed column
+    // stores the full symmetric matrix with off-diagonal entries multiplied by
+    // in_off on unpacking and out_off on repacking (1, 1 for integrals; 0.5,
+    // 2 for a pair-weighted contraction density). One thread per column.
+    std::expected<Eigen::MatrixXd, std::string> transform_packed_pairs(
+        const Eigen::MatrixXd &in, const HartreeFock::Basis &basis,
+        bool to_cartesian, double in_off = 1.0, double out_off = 1.0)
+    {
+        const Eigen::MatrixXd &C = basis._cart_to_sph;
+        std::vector<ShellBlock> blocks;
+        Eigen::Index c0 = 0, s0 = 0;
+        for (const auto &shell : basis._shells)
         {
-            std::size_t row = 0;
-            for (std::size_t mu = 0; mu < n_cart; ++mu)
-                for (std::size_t nu = 0; nu <= mu; ++nu, ++row)
-                {
-                    const double val = j3c_cart(static_cast<Eigen::Index>(row),
-                                                static_cast<Eigen::Index>(P));
-                    J_cart(static_cast<Eigen::Index>(mu), static_cast<Eigen::Index>(nu)) = val;
-                    J_cart(static_cast<Eigen::Index>(nu), static_cast<Eigen::Index>(mu)) = val;
-                }
-
-            const Eigen::MatrixXd J_sph = cart_to_sph * J_cart * cart_to_sph.transpose();
-            row = 0;
-            for (std::size_t p = 0; p < n_sph; ++p)
-                for (std::size_t q = 0; q <= p; ++q, ++row)
-                    out(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(P)) =
-                        J_sph(static_cast<Eigen::Index>(p), static_cast<Eigen::Index>(q));
+            const auto L = static_cast<Eigen::Index>(shell._shell);
+            const Eigen::Index nc = (L + 1) * (L + 2) / 2, ns = 2 * L + 1;
+            blocks.push_back({c0, nc, s0, ns});
+            c0 += nc, s0 += ns;
         }
+        if (c0 != C.cols() || s0 != C.rows())
+            return std::unexpected("transform_packed_pairs: cart_to_sph does not match the shell layout.");
 
+        const Eigen::Index n_in = to_cartesian ? C.rows() : C.cols();
+        const Eigen::Index n_out = to_cartesian ? C.cols() : C.rows();
+        if (in.rows() != n_in * (n_in + 1) / 2)
+            return std::unexpected("transform_packed_pairs: packed size does not match the basis.");
+        const Eigen::Index ncol = in.cols();
+        Eigen::MatrixXd out(n_out * (n_out + 1) / 2, ncol);
+#pragma omp parallel
+        {
+            Eigen::MatrixXd X(n_in, n_in), Y(n_out, n_out);
+#pragma omp for schedule(static)
+            for (Eigen::Index P = 0; P < ncol; ++P)
+            {
+                const double *src = in.col(P).data();
+                for (Eigen::Index mu = 0; mu < n_in; ++mu)
+                {
+                    for (Eigen::Index nu = 0; nu < mu; ++nu)
+                        X(mu, nu) = X(nu, mu) = in_off * *src++;
+                    X(mu, mu) = *src++;
+                }
+                for (std::size_t a = 0; a < blocks.size(); ++a)
+                    for (std::size_t b = 0; b <= a; ++b)
+                    {
+                        const ShellBlock &A = blocks[a], &B = blocks[b];
+                        const auto Ca = C.block(A.s0, A.c0, A.ns, A.nc), Cb = C.block(B.s0, B.c0, B.ns, B.nc);
+                        if (to_cartesian)
+                            Y.block(A.c0, B.c0, A.nc, B.nc).noalias() =
+                                Ca.transpose() * X.block(A.s0, B.s0, A.ns, B.ns) * Cb;
+                        else
+                            Y.block(A.s0, B.s0, A.ns, B.ns).noalias() =
+                                Ca * X.block(A.c0, B.c0, A.nc, B.nc) * Cb.transpose();
+                    }
+                double *dst = out.col(P).data();
+                for (Eigen::Index p = 0; p < n_out; ++p)
+                {
+                    for (Eigen::Index q = 0; q < p; ++q)
+                        *dst++ = out_off * Y(p, q);
+                    *dst++ = Y(p, p);
+                }
+            }
+        }
         return out;
+    }
+
+    // The aux leg: M Tᵀ (to_cartesian false, Cartesian aux columns → fitted
+    // spherical) or M T (true, the gradient's lift back), T = aux.cart_to_sph,
+    // identity when the aux functions are fitted Cartesian. One aux shell per
+    // thread, each writing its own columns.
+    Eigen::MatrixXd transform_aux_columns(const Eigen::MatrixXd &M, const HartreeFock::AuxBasis &aux,
+                                          bool to_cartesian = false)
+    {
+        const Eigen::MatrixXd &T = aux.cart_to_sph;
+        if (T.size() == 0)
+            return M;
+        std::vector<Eigen::Index> s0(aux.shells.size() + 1, 0);
+        for (std::size_t K = 0; K < aux.shells.size(); ++K)
+            s0[K + 1] = s0[K] + 2 * static_cast<Eigen::Index>(aux.shells[K]._shell) + 1;
+        if (s0.back() != T.rows() || static_cast<Eigen::Index>(aux.nfunctions) != T.cols())
+            return to_cartesian ? Eigen::MatrixXd(M * T) : Eigen::MatrixXd(M * T.transpose()); // not the shell layout
+        Eigen::MatrixXd out(M.rows(), to_cartesian ? T.cols() : T.rows());
+#pragma omp parallel for schedule(dynamic)
+        for (std::size_t K = 0; K < aux.shells.size(); ++K)
+        {
+            const auto L = static_cast<Eigen::Index>(aux.shells[K]._shell);
+            const Eigen::Index nc = (L + 1) * (L + 2) / 2, ns = 2 * L + 1;
+            const auto c0 = static_cast<Eigen::Index>(aux.offsets[K]);
+            const auto TK = T.block(s0[K], c0, ns, nc);
+            if (to_cartesian)
+                out.middleCols(c0, nc).noalias() = M.middleCols(s0[K], ns) * TK;
+            else
+                out.middleCols(s0[K], ns).noalias() = M.middleCols(c0, nc) * TK.transpose();
+        }
+        return out;
+    }
+
+    // Apply the metric factor to every row of `rows` (packed pair × aux):
+    // second false gives the fitted factors B = J L^{-T} (pruned eigen form
+    // J Tᵀ), second true the gradient's X = B L^{-1} (B T). Never forms
+    // V^{-1}: a Cartesian JKFIT metric has cond ~1e12 and the explicit inverse
+    // put the RI-JK gradient 2e-6 Ha/Bohr off its own energy FD (water,
+    // def2-universal-JKFIT); triangular solves match it. Rows are independent,
+    // so a fixed-size row chunk per thread (docs/RI_KERNEL_PERFORMANCE.md K4):
+    // the serial solves held three of four threads idle.
+    Eigen::MatrixXd apply_metric_to_rows(const Eigen::MatrixXd &rows,
+                                         const HartreeFock::Correlation::RI::MetricFactorization &metric,
+                                         bool second)
+    {
+        using Method = HartreeFock::Correlation::RI::MetricFactorization::Method;
+        const Eigen::MatrixXd &T = metric.transform;
+        const bool eig = metric.method == Method::Eigen;
+        const Eigen::Index ncol = eig ? (second ? T.cols() : T.rows()) : rows.cols();
+        Eigen::MatrixXd out(rows.rows(), ncol);
+        constexpr Eigen::Index kChunk = 256;
+#pragma omp parallel for schedule(dynamic)
+        for (Eigen::Index r0 = 0; r0 < rows.rows(); r0 += kChunk)
+        {
+            const Eigen::Index len = std::min(kChunk, rows.rows() - r0);
+            const auto R = rows.middleRows(r0, len);
+            if (eig)
+            {
+                if (second)
+                    out.middleRows(r0, len).noalias() = R * T;
+                else
+                    out.middleRows(r0, len).noalias() = R * T.transpose();
+                continue;
+            }
+            Eigen::MatrixXd t = R.transpose();
+            if (second)
+                T.triangularView<Eigen::Lower>().transpose().solveInPlace(t); // (R L^{-1})ᵀ = L^{-T} Rᵀ
+            else
+                T.triangularView<Eigen::Lower>().solveInPlace(t); // (R L^{-T})ᵀ = L^{-1} Rᵀ
+            out.middleRows(r0, len) = t.transpose();
+        }
+        return out;
+    }
+
+    // A symmetric density as D = U diag(s) Uᵀ over its eigenvalues above 1e-12
+    // of the largest (exact zeros for C_occ C_occᵀ, so the rank is n_occ for
+    // an SCF density). B2 (docs/ERI_FOCK_BLAS_SCOPE.md): products with D then
+    // cost rank/nb of the dense form. False when D is not symmetric or is
+    // zero; the caller takes the dense form.
+    bool symmetric_low_rank(const Eigen::MatrixXd &D, Eigen::MatrixXd &U, Eigen::VectorXd &s)
+    {
+        const double scale = D.cwiseAbs().maxCoeff();
+        if (scale == 0.0 || (D - D.transpose()).cwiseAbs().maxCoeff() > 1e-12 * scale)
+            return false;
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(0.5 * (D + D.transpose()));
+        const Eigen::VectorXd &lam = eig.eigenvalues();
+        const double cut = 1e-12 * lam.cwiseAbs().maxCoeff();
+        std::vector<Eigen::Index> kept;
+        for (Eigen::Index k = 0; k < lam.size(); ++k)
+            if (std::abs(lam(k)) > cut)
+                kept.push_back(k);
+        const auto rank = static_cast<Eigen::Index>(kept.size());
+        U.resize(D.rows(), rank);
+        s.resize(rank);
+        for (Eigen::Index c = 0; c < rank; ++c)
+        {
+            U.col(c) = eig.eigenvectors().col(kept[c]);
+            s(c) = lam(kept[c]);
+        }
+        return true;
     }
 } // namespace
 
 namespace HartreeFock::Correlation::RI
 {
-    std::expected<Eigen::MatrixXd, std::string> compute_2c_eri(const AuxBasis &aux)
+    // A primitive under `kernel`: erf (long range) is the primitive at ω,
+    // erfc (short range) is Coulomb minus long range.
+    template <class Prim>
+    double kernel_primitive(HartreeFock::ERIKernel kernel, double omega, const Prim &prim)
+    {
+        switch (kernel)
+        {
+        case HartreeFock::ERIKernel::LongRange:
+            return omega > 0.0 ? prim(omega) : 0.0;
+        case HartreeFock::ERIKernel::ShortRange:
+            return omega > 0.0 ? prim(0.0) - prim(omega) : prim(0.0);
+        default:
+            return prim(0.0);
+        }
+    }
+
+    namespace
+    {
+        // One contracted (μν|c) element, primitive by primitive: the path the
+        // shell blocks replaced, kept for a block the kernel declines (an
+        // orbital pair past its L table) and as the reference the block
+        // kernel is gated on (planck-ri-3c-eri).
+        double element_3c(const HartreeFock::ContractedView &a, const HartreeFock::ContractedView &b,
+                          const HartreeFock::Shell &shellC, const Eigen::Vector3i &lc,
+                          HartreeFock::ERIKernel kernel, double omega)
+        {
+            const HartreeFock::ShellPair sp(a, b);
+            const double normC = cartesian_norm(lc[0], lc[1], lc[2]);
+            double value = 0.0;
+            for (const auto &pp : sp.primitive_pairs)
+                for (Eigen::Index ic = 0; ic < shellC._primitives.size(); ++ic)
+                    value += pp.coeff_product * shellC._coefficients(ic) * shellC._normalizations(ic) * normC *
+                             kernel_primitive(kernel, omega, [&](double w)
+                                              { return _3c_eri_primitive(
+                                                    pp, a._cartesian[0], a._cartesian[1], a._cartesian[2],
+                                                    b._cartesian[0], b._cartesian[1], b._cartesian[2], sp.R,
+                                                    shellC._center, shellC._primitives(ic), lc[0], lc[1], lc[2],
+                                                    w); });
+            return value;
+        }
+    }
+
+    std::expected<Eigen::MatrixXd, std::string> compute_2c_eri(
+        const AuxBasis &aux, HartreeFock::ERIKernel kernel, double omega)
     {
         const std::size_t n = aux.nfunctions;
         Eigen::MatrixXd V = Eigen::MatrixXd::Zero(n, n);
@@ -700,80 +900,60 @@ namespace HartreeFock::Correlation::RI
             shell_components[s] = BasisFunctions::_cartesian_shell_order(L);
         }
 
-        // Symmetric build over shell pairs K ≤ L. Iteration K writes blocks
-        // (K, L≥K) and their mirrors (L, K): disjoint across K, so threads
-        // never share an element and the result is thread-count invariant.
-#pragma omp parallel for schedule(dynamic)
-        for (std::size_t K = 0; K < nshells; ++K)
+        // One contracted (P|Q) element, primitive by primitive: the fallback
+        // for a block the kernel declines. Each Shell._coefficients already
+        // has the contracted norm folded in (Norm Factors gotcha);
+        // _normalizations holds the per-primitive angular-dependent norm.
+        const auto element_2c = [&](const Shell &shP, const Eigen::Vector3i &a,
+                                    const Shell &shQ, const Eigen::Vector3i &b)
         {
-            const auto &shP = aux.shells[K];
-            const std::size_t off_K = aux.offsets[K];
-            const auto &compP = shell_components[K];
+            double val = 0.0;
+            for (Eigen::Index ia = 0; ia < shP._primitives.size(); ++ia)
+                for (Eigen::Index ib = 0; ib < shQ._primitives.size(); ++ib)
+                    val += shP._coefficients(ia) * shQ._coefficients(ib) *
+                           shP._normalizations(ia) * shQ._normalizations(ib) *
+                           kernel_primitive(kernel, omega, [&](double w)
+                                            { return _2c_eri_primitive(shP._center, shP._primitives(ia),
+                                                                       shQ._center, shQ._primitives(ib),
+                                                                       a[0], a[1], a[2], b[0], b[1], b[2], w); });
+            return val * cartesian_norm(a[0], a[1], a[2]) * cartesian_norm(b[0], b[1], b[2]);
+        };
 
-            for (std::size_t L = K; L < nshells; ++L)
+        // Symmetric build over shell blocks (P 1|Q 1), K ≤ L (ri_block.h).
+        // Iteration K writes blocks (K, L≥K) and their mirrors (L, K):
+        // disjoint across K, so threads never share an element and the result
+        // is thread-count invariant.
+        const HartreeFock::Basis no_orbitals{};
+        const block::Layout layout(no_orbitals, aux);
+#pragma omp parallel
+        {
+            HartreeFock::Integrals::HgpBlockKernel kern;
+            kern.allow_attenuated = true;
+#pragma omp for schedule(dynamic)
+            for (std::size_t K = 0; K < nshells; ++K)
             {
-                const auto &shQ = aux.shells[L];
-                const std::size_t off_L = aux.offsets[L];
-                const auto &compQ = shell_components[L];
-
-                // Loop over Cartesian components of each shell.
-                for (std::size_t p = 0; p < compP.size(); ++p)
+                const std::size_t off_K = aux.offsets[K];
+                const auto &compP = shell_components[K];
+                for (std::size_t L = K; L < nshells; ++L)
                 {
-                    const int lAx = compP[p][0], lAy = compP[p][1], lAz = compP[p][2];
-                    const double normA = cartesian_norm(lAx, lAy, lAz);
-
-                    for (std::size_t q = 0; q < compQ.size(); ++q)
-                    {
-                        const int lBx = compQ[q][0], lBy = compQ[q][1], lBz = compQ[q][2];
-                        const double normB = cartesian_norm(lBx, lBy, lBz);
-
-                        // Contract over primitives. Each Shell._coefficients
-                        // already has the contracted norm folded in (see Norm
-                        // Factors gotcha); _normalizations holds the per-prim
-                        // angular-dependent norm.
-                        double val = 0.0;
-                        const Eigen::VectorXd &expA = shP._primitives;
-                        const Eigen::VectorXd &coefA = shP._coefficients;
-                        const Eigen::VectorXd &normPA = shP._normalizations;
-                        const Eigen::VectorXd &expB = shQ._primitives;
-                        const Eigen::VectorXd &coefB = shQ._coefficients;
-                        const Eigen::VectorXd &normPB = shQ._normalizations;
-
-                        for (Eigen::Index ia = 0; ia < expA.size(); ++ia)
+                    const std::size_t off_L = aux.offsets[L];
+                    const auto &compQ = shell_components[L];
+                    const auto req = layout.request_2c(K, L, kernel, omega);
+                    const bool blocked = kern.prepare(req);
+                    for (std::size_t p = 0; p < compP.size(); ++p)
+                        for (std::size_t q = (K == L ? p : 0); q < compQ.size(); ++q)
                         {
-                            for (Eigen::Index ib = 0; ib < expB.size(); ++ib)
-                            {
-                                const double prim = _2c_eri_primitive(
-                                    shP._center, expA(ia),
-                                    shQ._center, expB(ib),
-                                    lAx, lAy, lAz,
-                                    lBx, lBy, lBz);
-                                val += coefA(ia) * coefB(ib) *
-                                       normPA(ia) * normPB(ib) *
-                                       prim;
-                            }
-                        }
-                        val *= normA * normB;
-
-                        V(off_K + p, off_L + q) = val;
-                        if (K != L)
+                            const double val = blocked ? kern.value(p, 0, q, 0)
+                                                       : element_2c(aux.shells[K], compP[p], aux.shells[L], compQ[q]);
+                            V(off_K + p, off_L + q) = val;
                             V(off_L + q, off_K + p) = val;
-                    }
-                }
-                // K == L: also need to mirror within the diagonal block
-                // since the inner loop only wrote (p,q) not (q,p).
-                if (K == L)
-                {
-                    const std::size_t sz = compP.size();
-                    for (std::size_t p = 0; p < sz; ++p)
-                        for (std::size_t q = p + 1; q < sz; ++q)
-                            V(off_K + q, off_K + p) = V(off_K + p, off_K + q);
+                        }
                 }
             }
         }
 
-        if (aux.cart_to_sph.size())
-            return Eigen::MatrixXd(aux.cart_to_sph * V * aux.cart_to_sph.transpose());
+        if (aux.cart_to_sph.size()) // T V Tᵀ = ((V Tᵀ)ᵀ Tᵀ)ᵀ, both legs by shell block
+            return Eigen::MatrixXd(transform_aux_columns(Eigen::MatrixXd(transform_aux_columns(V, aux).transpose()), aux).transpose());
         return V;
     }
 
@@ -859,6 +1039,7 @@ namespace HartreeFock::Correlation::RI
         calculator._ri_metric_factor.reset();
         calculator._ri_j3c.resize(0, 0);
         calculator._ri_pair_factors.resize(0, 0);
+        calculator._ri_pair_factors_attenuated.clear();
         calculator._ri_cache_geometry = geom;
     }
 
@@ -930,80 +1111,85 @@ namespace HartreeFock::Correlation::RI
         return {};
     }
 
-    std::expected<Eigen::MatrixXd, std::string> compute_3c_eri(
-        const HartreeFock::Calculator &calculator)
+    namespace
     {
-        if (!calculator._mp2.use_ri && !calculator._scf._ri_jk)
-            return std::unexpected("compute_3c_eri: RI is disabled (set mp2_use_ri or scf_ri_jk).");
-        if (!calculator._ri_aux_basis)
-            return std::unexpected("compute_3c_eri: RI auxiliary basis is not loaded.");
-
+        // (μν|P) on Cartesian legs throughout: packed Cartesian AO pair ×
+        // Cartesian aux function. compute_3c_eri takes it to the working
+        // basis and the fitted aux; the fitted derivative Fock, whose output
+        // is Cartesian, uses it as is. The aux basis must be loaded.
+        Eigen::MatrixXd compute_3c_eri_cartesian(const HartreeFock::Calculator &calculator,
+                                                 HartreeFock::ERIKernel kernel, double omega)
+        {
         const std::size_t n_cart = calculator._shells.nbasis();
-        const auto shell_pairs = build_shellpairs(calculator._shells);
         Eigen::MatrixXd j3c_cart(
             static_cast<Eigen::Index>(n_cart * (n_cart + 1) / 2),
             static_cast<Eigen::Index>(calculator._ri_aux_basis->nfunctions));
         j3c_cart.setZero();
 
-        // Each aux shell fills its own columns: threads never share an element.
-        // Under MPI each rank fills its own shells and the sum below completes
-        // the tensor (the other columns are still zero).
+        // Shell blocks (ri_block.h): one primitive pass per (orbital shell
+        // pair, aux shell) gives every component. Each aux shell fills its
+        // own columns: threads never share an element. Under MPI each rank
+        // fills its own shells and the sum below completes the tensor (the
+        // other columns are still zero).
         const auto &aux = *calculator._ri_aux_basis;
+        const block::Layout layout(calculator._shells, aux);
         const HartreeFock::Mpi::Stripe stripe;
-#pragma omp parallel for schedule(dynamic)
-        for (std::size_t shell_idx = 0; shell_idx < aux.shells.size(); ++shell_idx)
+#pragma omp parallel
         {
-            if (!stripe.owns(shell_idx))
-                continue;
-            const auto &shellC = aux.shells[shell_idx];
-            std::size_t aux_col = aux.offsets[shell_idx];
-            const unsigned L = static_cast<unsigned>(shellC._shell);
-            const auto components = HartreeFock::BasisFunctions::_cartesian_shell_order(L);
-
-            for (const auto &amC : components)
+            HartreeFock::Integrals::HgpBlockKernel kern;
+            kern.allow_attenuated = true;
+#pragma omp for schedule(dynamic)
+            for (std::size_t K = 0; K < aux.shells.size(); ++K)
             {
-                const int lCx = amC[0], lCy = amC[1], lCz = amC[2];
-                const double normC = cartesian_norm(lCx, lCy, lCz);
-
-                for (const auto &spAB : shell_pairs)
+                if (!stripe.owns(K))
+                    continue;
+                for (std::size_t p = 0; p < layout.ao_pairs.size(); ++p)
                 {
-                    const std::size_t mu = spAB.A._index;
-                    const std::size_t nu = spAB.B._index;
-                    const std::size_t row = pair_index(nu, mu);
-                    double value = 0.0;
-                    for (const auto &ppAB : spAB.primitive_pairs)
-                    {
-                        for (Eigen::Index ic = 0; ic < shellC._primitives.size(); ++ic)
+                    const auto &A = layout.ao[layout.ao_pairs[p].a].views;
+                    const auto &B = layout.ao[layout.ao_pairs[p].b].views;
+                    const auto &C = layout.aux[K];
+                    const auto req = layout.request_3c(p, K, kernel, omega);
+                    const bool blocked = kern.prepare(req);
+                    for (std::size_t ca = 0; ca < A.size(); ++ca)
+                        for (std::size_t cb = 0; cb < B.size(); ++cb)
                         {
-                            value += ppAB.coeff_product *
-                                     shellC._coefficients(ic) *
-                                     shellC._normalizations(ic) *
-                                     normC *
-                                     _3c_eri_primitive(
-                                         ppAB,
-                                         spAB.A._cartesian[0], spAB.A._cartesian[1], spAB.A._cartesian[2],
-                                         spAB.B._cartesian[0], spAB.B._cartesian[1], spAB.B._cartesian[2],
-                                         spAB.R,
-                                         shellC._center, shellC._primitives(ic),
-                                         lCx, lCy, lCz);
+                            const std::size_t mu = A[ca]->_index, nu = B[cb]->_index;
+                            if (A.data() == B.data() && nu > mu)
+                                continue; // diagonal shell pair: μ ≥ ν once
+                            const auto row = static_cast<Eigen::Index>(pair_index(nu, mu));
+                            for (std::size_t cc = 0; cc < C.size(); ++cc)
+                                j3c_cart(row, static_cast<Eigen::Index>(aux.offsets[K] + cc)) =
+                                    blocked ? kern.value(ca, cb, cc, 0)
+                                            : element_3c(*A[ca], *B[cb], aux.shells[K], C[cc]->_cartesian,
+                                                         kernel, omega);
                         }
-                    }
-                    j3c_cart(static_cast<Eigen::Index>(row),
-                             static_cast<Eigen::Index>(aux_col)) = value;
                 }
-
-                ++aux_col;
             }
         }
         sum_over_ranks(j3c_cart);
+        return j3c_cart;
+        }
+    }
 
-        const Eigen::MatrixXd &T_aux = calculator._ri_aux_basis->cart_to_sph;
-        if (!calculator._shells._spherical)
-            return T_aux.size() ? Eigen::MatrixXd(j3c_cart * T_aux.transpose()) : j3c_cart;
-        if (calculator._shells._cart_to_sph.size() == 0)
-            return std::unexpected("compute_3c_eri: spherical basis requested but cart_to_sph is empty.");
-        Eigen::MatrixXd j3c = unpack_transform_repack_3c(j3c_cart, calculator._shells._cart_to_sph);
-        return T_aux.size() ? Eigen::MatrixXd(j3c * T_aux.transpose()) : j3c;
+    std::expected<Eigen::MatrixXd, std::string> compute_3c_eri(
+        const HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega)
+    {
+        if (!calculator._mp2.use_ri && !calculator._scf._ri_jk)
+            return std::unexpected("compute_3c_eri: RI is disabled (set mp2_use_ri or scf_ri_jk).");
+        if (!calculator._ri_aux_basis)
+            return std::unexpected("compute_3c_eri: RI auxiliary basis is not loaded.");
+        const auto &aux = *calculator._ri_aux_basis;
+        Eigen::MatrixXd j3c = compute_3c_eri_cartesian(calculator, kernel, omega);
+        if (calculator._shells._spherical)
+        {
+            if (calculator._shells._cart_to_sph.size() == 0)
+                return std::unexpected("compute_3c_eri: spherical basis requested but cart_to_sph is empty.");
+            auto sph = transform_packed_pairs(j3c, calculator._shells, false);
+            if (!sph)
+                return std::unexpected("compute_3c_eri: " + sph.error());
+            j3c = std::move(*sph);
+        }
+        return transform_aux_columns(j3c, aux);
     }
 
     std::array<double, 9> compute_3c_deriv_elem(
@@ -1011,7 +1197,8 @@ namespace HartreeFock::Correlation::RI
         int lAx, int lAy, int lAz,
         int lBx, int lBy, int lBz,
         const HartreeFock::Shell &shellC,
-        int lCx, int lCy, int lCz)
+        int lCx, int lCy, int lCz,
+        HartreeFock::ERIKernel kernel, double omega)
     {
         std::array<double, 9> result{}; // zero-initialized
 
@@ -1059,10 +1246,11 @@ namespace HartreeFock::Correlation::RI
                              shellC._coefficients(ic) *
                              shellC._normalizations(ic) *
                              normC *
-                             _3c_eri_primitive(
-                                 ppAB, ax, ay, az, bx, by, bz, spAB.R,
-                                 shellC._center, shellC._primitives(ic),
-                                 cx, cy, cz);
+                             kernel_primitive(kernel, omega, [&](double w)
+                                              { return _3c_eri_primitive(
+                                                    ppAB, ax, ay, az, bx, by, bz, spAB.R,
+                                                    shellC._center, shellC._primitives(ic),
+                                                    cx, cy, cz, w); });
                 }
             }
             return value;
@@ -1114,6 +1302,58 @@ namespace HartreeFock::Correlation::RI
 
     namespace
     {
+        // Every 3-center derivative element (μν|P)' of one aux shell K: each
+        // AO pair (μ ≥ ν once on a diagonal shell pair) × each component cc of
+        // K. fn(cc, mu, nu, atomA, atomB, d) gets the unpacked AO indices
+        // (μ on leg A, ν on leg B), their atoms and the 9 components
+        // ([leg][axis], legs μ, ν, aux). Shell blocks (ri_block.h): one
+        // primitive pass per (orbital shell pair, aux shell); a block the
+        // kernel declines takes compute_3c_deriv_elem per element.
+        template <typename Fn>
+        void visit_3c_deriv_shell(const block::Layout &layout, const HartreeFock::Shell &shellC, std::size_t K,
+                                  HartreeFock::Integrals::HgpDerivBlockKernel &kern, HartreeFock::ERIKernel kernel,
+                                  double omega, Fn &&fn)
+        {
+            std::array<double, 12> out{};
+            const auto &C = layout.aux[K];
+            for (std::size_t p = 0; p < layout.ao_pairs.size(); ++p)
+            {
+                const auto &A = layout.ao[layout.ao_pairs[p].a].views;
+                const auto &B = layout.ao[layout.ao_pairs[p].b].views;
+                const auto req = layout.request_3c(p, K, kernel, omega); // the kernel keeps &req
+                const bool blocked = kern.prepare(req);
+                for (std::size_t ca = 0; ca < A.size(); ++ca)
+                    for (std::size_t cb = 0; cb < B.size(); ++cb)
+                    {
+                        const std::size_t mu = A[ca]->_index, nu = B[cb]->_index;
+                        if (A.data() == B.data() && nu > mu)
+                            continue; // diagonal shell pair: μ ≥ ν once
+                        const HartreeFock::ShellPair *element = nullptr;
+                        std::optional<HartreeFock::ShellPair> fallback;
+                        if (!blocked)
+                            element = &fallback.emplace(*A[ca], *B[cb]);
+                        for (std::size_t cc = 0; cc < C.size(); ++cc)
+                        {
+                            std::array<double, 9> d;
+                            if (blocked)
+                            {
+                                kern.deriv(ca, cb, cc, 0, out);
+                                std::copy_n(out.begin(), 9, d.begin());
+                            }
+                            else
+                            {
+                                const auto &lc = C[cc]->_cartesian;
+                                d = compute_3c_deriv_elem(
+                                    *element, A[ca]->_cartesian[0], A[ca]->_cartesian[1], A[ca]->_cartesian[2],
+                                    B[cb]->_cartesian[0], B[cb]->_cartesian[1], B[cb]->_cartesian[2], shellC,
+                                    lc[0], lc[1], lc[2], kernel, omega);
+                            }
+                            fn(cc, mu, nu, A[ca]->_shell->_atom_index, B[cb]->_shell->_atom_index, d);
+                        }
+                    }
+            }
+        }
+
         // The one loop over every 3-center derivative element (μν|Q)': each aux
         // Cartesian component × each AO pair (μ≥ν). fn(K, row, aux_col, atomA,
         // atomB, atomC, d) receives the aux shell K, the packed pair row, the
@@ -1130,40 +1370,88 @@ namespace HartreeFock::Correlation::RI
         // Stripe must sum its result over ranks; Stripe{0, 1} visits all.
         template <typename Fn>
         std::expected<void, std::string> for_each_3c_deriv(
-            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb, double omega = 0.0)
         {
             if (!calculator._ri_aux_basis)
                 return std::unexpected("RI 3-center derivative: RI auxiliary basis is not loaded.");
-
-            const auto shell_pairs = build_shellpairs(calculator._shells);
             const auto &aux = *calculator._ri_aux_basis;
-#pragma omp parallel for schedule(dynamic)
-            for (std::size_t K = 0; K < aux.shells.size(); ++K)
+            const block::Layout layout(calculator._shells, aux);
+#pragma omp parallel
             {
-                if (!stripe.owns(K))
-                    continue;
-                const auto &shellC = aux.shells[K];
-                std::size_t aux_col = aux.offsets[K];
-                const auto components = HartreeFock::BasisFunctions::_cartesian_shell_order(
-                    static_cast<unsigned>(shellC._shell));
-                const std::size_t atomC = shellC._atom_index;
-                for (const auto &amC : components)
+                HartreeFock::Integrals::HgpDerivBlockKernel kern;
+                kern.allow_attenuated = true;
+#pragma omp for schedule(dynamic)
+                for (std::size_t K = 0; K < aux.shells.size(); ++K)
                 {
-                    for (const auto &spAB : shell_pairs)
-                    {
-                        const std::size_t mu = spAB.A._index;
-                        const std::size_t nu = spAB.B._index;
-                        const std::size_t hi = std::max(mu, nu), lo = std::min(mu, nu);
-                        const auto d = compute_3c_deriv_elem(
-                            spAB,
-                            spAB.A._cartesian[0], spAB.A._cartesian[1], spAB.A._cartesian[2],
-                            spAB.B._cartesian[0], spAB.B._cartesian[1], spAB.B._cartesian[2],
-                            shellC, amC[0], amC[1], amC[2]);
-                        fn(K, static_cast<Eigen::Index>(hi * (hi + 1) / 2 + lo),
-                           static_cast<Eigen::Index>(aux_col),
-                           spAB.A._shell->_atom_index, spAB.B._shell->_atom_index, atomC, d);
-                    }
-                    ++aux_col;
+                    if (!stripe.owns(K))
+                        continue;
+                    const auto &shellC = aux.shells[K];
+                    visit_3c_deriv_shell(
+                        layout, shellC, K, kern, kernel, omega,
+                        [&](std::size_t cc, std::size_t mu, std::size_t nu, std::size_t atomA, std::size_t atomB,
+                            const std::array<double, 9> &d)
+                        {
+                            const std::size_t hi = std::max(mu, nu), lo = std::min(mu, nu);
+                            fn(K, static_cast<Eigen::Index>(hi * (hi + 1) / 2 + lo),
+                               static_cast<Eigen::Index>(aux.offsets[K] + cc), atomA, atomB,
+                               static_cast<std::size_t>(shellC._atom_index), d);
+                        });
+                }
+            }
+            return {};
+        }
+
+        // The ip1 block pass (docs/RI_JK_HESSIAN.md, the ip1 block): per aux
+        // shell K, ip1[3 cc + q](μ, ν) = ∂/∂μ_q (μν|P), P = offsets[K] + cc,
+        // the derivative on the bra function only, as a full nb × nb Cartesian
+        // matrix (PySCF's int3c2e_ip1). Filled from the kernel's A leg at
+        // (μ, ν) and its B leg at (ν, μ); every element is written, so the
+        // buffer is reused across K without zeroing. For x = (atom a, q):
+        //   ∂_x (μν|P) = [μ on a] ip1(μ,ν) + [ν on a] ip1(ν,μ)   (orbital legs)
+        //              − [P on a] (ip1(μ,ν) + ip1(ν,μ))         (aux leg, by
+        //                translational invariance; the unit partner is fixed).
+        // fn(K, ip1) runs concurrently for different K: same threading and
+        // stripe contract as for_each_3c_deriv. Each thread holds 3·nb²·|K|.
+        // One aux shell's ip1 block (layout below), into a reused buffer.
+        void fill_ip1_block(const block::Layout &layout, const HartreeFock::AuxBasis &aux, std::size_t K,
+                            Eigen::Index nb, HartreeFock::Integrals::HgpDerivBlockKernel &kern,
+                            std::vector<Eigen::MatrixXd> &ip1)
+        {
+            ip1.resize(3 * layout.aux[K].size(), Eigen::MatrixXd(nb, nb));
+            visit_3c_deriv_shell(layout, aux.shells[K], K, kern, HartreeFock::ERIKernel::Coulomb, 0.0,
+                                 [&](std::size_t cc, std::size_t mu, std::size_t nu, std::size_t, std::size_t,
+                                     const std::array<double, 9> &d)
+                                 {
+                                     const auto m = static_cast<Eigen::Index>(mu), n = static_cast<Eigen::Index>(nu);
+                                     for (int q = 0; q < 3; ++q)
+                                     {
+                                         ip1[3 * cc + q](m, n) = d[q];
+                                         ip1[3 * cc + q](n, m) = d[3 + q];
+                                     }
+                                 });
+        }
+
+        template <typename Fn>
+        std::expected<void, std::string> for_each_3c_ip1_block(
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+        {
+            if (!calculator._ri_aux_basis)
+                return std::unexpected("RI 3-center ip1 block: RI auxiliary basis is not loaded.");
+            const auto &aux = *calculator._ri_aux_basis;
+            const block::Layout layout(calculator._shells, aux);
+            const auto nb = static_cast<Eigen::Index>(calculator._shells.nbasis());
+#pragma omp parallel
+            {
+                HartreeFock::Integrals::HgpDerivBlockKernel kern;
+                std::vector<Eigen::MatrixXd> ip1;
+#pragma omp for schedule(dynamic)
+                for (std::size_t K = 0; K < aux.shells.size(); ++K)
+                {
+                    if (!stripe.owns(K))
+                        continue;
+                    fill_ip1_block(layout, aux, K, nb, kern, ip1);
+                    fn(K, std::as_const(ip1));
                 }
             }
             return {};
@@ -1175,7 +1463,8 @@ namespace HartreeFock::Correlation::RI
         // for_each_3c_deriv: fn writes only K-owned storage.
         template <typename Fn>
         std::expected<void, std::string> for_each_2c_deriv(
-            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb, double omega = 0.0)
         {
             if (!calculator._ri_aux_basis)
                 return std::unexpected("RI 2-center derivative: RI auxiliary basis is not loaded.");
@@ -1183,30 +1472,175 @@ namespace HartreeFock::Correlation::RI
             // callers lift to the fitted space (build_ri_two_electron_gradient).
             const HartreeFock::AuxBasis &aux = *calculator._ri_aux_basis;
 
+            // Shell blocks (P 1|Q 1) (ri_block.h): d/dP is the block kernel's
+            // A leg, d/dQ its C leg; a declined block goes per element.
             const std::size_t nshells = aux.shells.size();
-#pragma omp parallel for schedule(dynamic)
-            for (std::size_t K = 0; K < nshells; ++K)
+            const HartreeFock::Basis no_orbitals{};
+            const block::Layout layout(no_orbitals, aux);
+#pragma omp parallel
             {
-                if (!stripe.owns(K))
-                    continue;
-                const auto &shP = aux.shells[K];
-                const auto compP = HartreeFock::BasisFunctions::_cartesian_shell_order(
-                    static_cast<unsigned>(shP._shell));
-                for (std::size_t Lsh = 0; Lsh < nshells; ++Lsh)
+                HartreeFock::Integrals::HgpDerivBlockKernel kern;
+                kern.allow_attenuated = true;
+                std::array<double, 12> out{};
+#pragma omp for schedule(dynamic)
+                for (std::size_t K = 0; K < nshells; ++K)
                 {
-                    const auto &shQ = aux.shells[Lsh];
-                    const auto compQ = HartreeFock::BasisFunctions::_cartesian_shell_order(
-                        static_cast<unsigned>(shQ._shell));
-                    for (std::size_t p = 0; p < compP.size(); ++p)
-                        for (std::size_t q = 0; q < compQ.size(); ++q)
-                            fn(K, static_cast<Eigen::Index>(aux.offsets[K] + p),
-                               static_cast<Eigen::Index>(aux.offsets[Lsh] + q),
-                               shP._atom_index, shQ._atom_index,
-                               compute_2c_deriv_elem(
-                                   shP, compP[p][0], compP[p][1], compP[p][2],
-                                   shQ, compQ[q][0], compQ[q][1], compQ[q][2]));
+                    if (!stripe.owns(K))
+                        continue;
+                    const auto &shP = aux.shells[K];
+                    const auto &compP = layout.aux[K];
+                    for (std::size_t Lsh = 0; Lsh < nshells; ++Lsh)
+                    {
+                        const auto &shQ = aux.shells[Lsh];
+                        const auto &compQ = layout.aux[Lsh];
+                        const auto req = layout.request_2c(K, Lsh, kernel, omega);
+                        const bool blocked = kern.prepare(req);
+                        for (std::size_t p = 0; p < compP.size(); ++p)
+                            for (std::size_t q = 0; q < compQ.size(); ++q)
+                            {
+                                std::array<double, 6> d;
+                                if (blocked)
+                                {
+                                    kern.deriv(p, 0, q, 0, out);
+                                    d = {out[0], out[1], out[2], out[6], out[7], out[8]};
+                                }
+                                else
+                                {
+                                    const auto &a = compP[p]->_cartesian, &b = compQ[q]->_cartesian;
+                                    d = compute_2c_deriv_elem(shP, a[0], a[1], a[2], shQ, b[0], b[1], b[2],
+                                                              kernel, omega);
+                                }
+                                fn(K, static_cast<Eigen::Index>(aux.offsets[K] + p),
+                                   static_cast<Eigen::Index>(aux.offsets[Lsh] + q),
+                                   shP._atom_index, shQ._atom_index, d);
+                            }
+                    }
                 }
             }
+            return {};
+        }
+
+        // Second derivatives (docs/RI_JK_HESSIAN.md, second-derivative loops): the loops
+        // above one order up, on HgpDeriv2BlockKernel. The unit function on
+        // the aux centre has exponent 0, so its derivatives vanish and the
+        // kernel's A, B, C legs are the whole answer. Coulomb only, and there
+        // is no per-element fallback: a block the kernel declines is an error.
+        //
+        // 3c: fn(K, row, col, atomA, atomB, atomC, d), d[9 (3s + p) + 3t + q]
+        // = ∂²(μν|P)/∂(leg s, axis p)∂(leg t, axis q), legs μ, ν, aux.
+        // Same threading contract as for_each_3c_deriv.
+        template <typename Fn>
+        std::expected<void, std::string> for_each_3c_deriv2(
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+        {
+            if (!calculator._ri_aux_basis)
+                return std::unexpected("RI 3-center second derivative: RI auxiliary basis is not loaded.");
+            const auto &aux = *calculator._ri_aux_basis;
+            const block::Layout layout(calculator._shells, aux);
+            bool declined = false;
+#pragma omp parallel
+            {
+                HartreeFock::Integrals::HgpDeriv2BlockKernel kern;
+                std::array<double, 81> out{};
+#pragma omp for schedule(dynamic)
+                for (std::size_t K = 0; K < aux.shells.size(); ++K)
+                {
+                    if (!stripe.owns(K))
+                        continue;
+                    const auto &C = layout.aux[K];
+                    const std::size_t atomC = static_cast<std::size_t>(aux.shells[K]._atom_index);
+                    for (std::size_t p = 0; p < layout.ao_pairs.size(); ++p)
+                    {
+                        const auto &A = layout.ao[layout.ao_pairs[p].a].views;
+                        const auto &B = layout.ao[layout.ao_pairs[p].b].views;
+                        const auto req = layout.request_3c(p, K, HartreeFock::ERIKernel::Coulomb, 0.0);
+                        if (!kern.prepare(req))
+                        {
+#pragma omp atomic write
+                            declined = true;
+                            continue;
+                        }
+                        for (std::size_t ca = 0; ca < A.size(); ++ca)
+                            for (std::size_t cb = 0; cb < B.size(); ++cb)
+                            {
+                                const std::size_t mu = A[ca]->_index, nu = B[cb]->_index;
+                                if (A.data() == B.data() && nu > mu)
+                                    continue; // diagonal shell pair: μ ≥ ν once
+                                const std::size_t hi = std::max(mu, nu), lo = std::min(mu, nu);
+                                for (std::size_t cc = 0; cc < C.size(); ++cc)
+                                {
+                                    kern.deriv2(ca, cb, cc, 0, out);
+                                    fn(K, static_cast<Eigen::Index>(hi * (hi + 1) / 2 + lo),
+                                       static_cast<Eigen::Index>(aux.offsets[K] + cc), A[ca]->_shell->_atom_index,
+                                       B[cb]->_shell->_atom_index, atomC, out);
+                                }
+                            }
+                    }
+                }
+            }
+            if (declined)
+                return std::unexpected("RI 3-center second derivative: a shell block exceeds the "
+                                       "second-derivative kernel's angular momentum limit.");
+            return {};
+        }
+
+        // 2c: fn(K, r, c, atomP, atomQ, d), d[6 (3l + p) + 3m + q] =
+        // ∂²(P|Q)/∂(leg l, axis p)∂(leg m, axis q), legs P, Q (the kernel's
+        // A and C; its B is P's unit partner). Same contract as
+        // for_each_2c_deriv.
+        template <typename Fn>
+        std::expected<void, std::string> for_each_2c_deriv2(
+            const HartreeFock::Calculator &calculator, const HartreeFock::Mpi::Stripe &stripe, Fn &&fn)
+        {
+            if (!calculator._ri_aux_basis)
+                return std::unexpected("RI 2-center second derivative: RI auxiliary basis is not loaded.");
+            const HartreeFock::AuxBasis &aux = *calculator._ri_aux_basis;
+            const std::size_t nshells = aux.shells.size();
+            const HartreeFock::Basis no_orbitals{};
+            const block::Layout layout(no_orbitals, aux);
+            bool declined = false;
+#pragma omp parallel
+            {
+                HartreeFock::Integrals::HgpDeriv2BlockKernel kern;
+                std::array<double, 81> out{};
+                std::array<double, 36> d{};
+#pragma omp for schedule(dynamic)
+                for (std::size_t K = 0; K < nshells; ++K)
+                {
+                    if (!stripe.owns(K))
+                        continue;
+                    const auto &compP = layout.aux[K];
+                    for (std::size_t Lsh = 0; Lsh < nshells; ++Lsh)
+                    {
+                        const auto &compQ = layout.aux[Lsh];
+                        const auto req = layout.request_2c(K, Lsh, HartreeFock::ERIKernel::Coulomb, 0.0);
+                        if (!kern.prepare(req))
+                        {
+#pragma omp atomic write
+                            declined = true;
+                            continue;
+                        }
+                        for (std::size_t p = 0; p < compP.size(); ++p)
+                            for (std::size_t q = 0; q < compQ.size(); ++q)
+                            {
+                                kern.deriv2(p, 0, q, 0, out);
+                                static constexpr int leg[2] = {0, 2}; // P → A, Q → C
+                                for (int l = 0; l < 2; ++l)
+                                    for (int a = 0; a < 3; ++a)
+                                        for (int m = 0; m < 2; ++m)
+                                            for (int b = 0; b < 3; ++b)
+                                                d[6 * (3 * l + a) + 3 * m + b] =
+                                                    out[9 * (3 * leg[l] + a) + 3 * leg[m] + b];
+                                fn(K, static_cast<Eigen::Index>(aux.offsets[K] + p),
+                                   static_cast<Eigen::Index>(aux.offsets[Lsh] + q), aux.shells[K]._atom_index,
+                                   aux.shells[Lsh]._atom_index, d);
+                            }
+                    }
+                }
+            }
+            if (declined)
+                return std::unexpected("RI 2-center second derivative: a shell block exceeds the "
+                                       "second-derivative kernel's angular momentum limit.");
             return {};
         }
     }
@@ -1240,9 +1674,52 @@ namespace HartreeFock::Correlation::RI
         return dJ;
     }
 
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_3c_eri_deriv_from_ip1(const HartreeFock::Calculator &calculator)
+    {
+        if (!calculator._ri_aux_basis)
+            return std::unexpected("compute_3c_eri_deriv_from_ip1: RI auxiliary basis is not loaded.");
+        const auto &aux = *calculator._ri_aux_basis;
+        const std::size_t nb = calculator._shells.nbasis();
+        std::vector<std::size_t> atom_of(nb);
+        for (const auto &v : calculator._shells._basis_functions)
+            atom_of[v._index] = v._shell->_atom_index;
+        std::vector<Eigen::MatrixXd> dJ(
+            calculator._molecule.natoms * 3,
+            Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(nb * (nb + 1) / 2),
+                                  static_cast<Eigen::Index>(aux.nfunctions)));
+        auto ok = for_each_3c_ip1_block(
+            calculator, HartreeFock::Mpi::Stripe{0, 1},
+            [&](std::size_t K, const std::vector<Eigen::MatrixXd> &ip1)
+            {
+                const std::size_t atomP = aux.shells[K]._atom_index;
+                for (std::size_t cc = 0; 3 * cc < ip1.size(); ++cc)
+                {
+                    const auto col = static_cast<Eigen::Index>(aux.offsets[K] + cc);
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::MatrixXd &g = ip1[3 * cc + q];
+                        for (std::size_t mu = 0; mu < nb; ++mu)
+                            for (std::size_t nu = 0; nu <= mu; ++nu)
+                            {
+                                const auto row = static_cast<Eigen::Index>(mu * (mu + 1) / 2 + nu);
+                                const double a = g(mu, nu), b = g(nu, mu);
+                                dJ[3 * atom_of[mu] + q](row, col) += a;
+                                dJ[3 * atom_of[nu] + q](row, col) += b;
+                                dJ[3 * atomP + q](row, col) -= a + b;
+                            }
+                    }
+                }
+            });
+        if (!ok)
+            return std::unexpected("compute_3c_eri_deriv_from_ip1: " + ok.error());
+        return dJ;
+    }
+
     std::array<double, 6> compute_2c_deriv_elem(
         const HartreeFock::Shell &shellP, int lPx, int lPy, int lPz,
-        const HartreeFock::Shell &shellQ, int lQx, int lQy, int lQz)
+        const HartreeFock::Shell &shellQ, int lQx, int lQy, int lQz,
+        HartreeFock::ERIKernel kernel, double omega)
     {
         std::array<double, 6> result{};
 
@@ -1269,10 +1746,11 @@ namespace HartreeFock::Correlation::RI
                              shellP._coefficients(ip) * shellQ._coefficients(iq) *
                              shellP._normalizations(ip) * shellQ._normalizations(iq) *
                              normP * normQ *
-                             _2c_eri_primitive(
-                                 shellP._center, shellP._primitives(ip),
-                                 shellQ._center, shellQ._primitives(iq),
-                                 px, py, pz, qx, qy, qz);
+                             kernel_primitive(kernel, omega, [&](double w)
+                                              { return _2c_eri_primitive(
+                                                    shellP._center, shellP._primitives(ip),
+                                                    shellQ._center, shellQ._primitives(iq),
+                                                    px, py, pz, qx, qy, qz, w); });
                 }
             }
             return value;
@@ -1331,6 +1809,61 @@ namespace HartreeFock::Correlation::RI
         return dV;
     }
 
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_3c_eri_deriv2(const HartreeFock::Calculator &calculator)
+    {
+        if (!calculator._ri_aux_basis)
+            return std::unexpected("compute_3c_eri_deriv2: RI auxiliary basis is not loaded.");
+        const std::size_t n_cart = calculator._shells.nbasis();
+        const std::size_t ncoord = calculator._molecule.natoms * 3;
+        std::vector<Eigen::MatrixXd> d2J(
+            ncoord * ncoord,
+            Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(n_cart * (n_cart + 1) / 2),
+                                  static_cast<Eigen::Index>(calculator._ri_aux_basis->nfunctions)));
+        auto ok = for_each_3c_deriv2(
+            calculator, HartreeFock::Mpi::Stripe{0, 1}, // whole tensor on every rank
+            [&](std::size_t, Eigen::Index row, Eigen::Index col, std::size_t atomA, std::size_t atomB,
+                std::size_t atomC, const std::array<double, 81> &d)
+            {
+                const std::size_t atom[3] = {atomA, atomB, atomC};
+                for (int s = 0; s < 3; ++s)
+                    for (int p = 0; p < 3; ++p)
+                        for (int t = 0; t < 3; ++t)
+                            for (int q = 0; q < 3; ++q)
+                                d2J[(3 * atom[s] + p) * ncoord + 3 * atom[t] + q](row, col) +=
+                                    d[9 * (3 * s + p) + 3 * t + q];
+            });
+        if (!ok)
+            return std::unexpected("compute_3c_eri_deriv2: " + ok.error());
+        return d2J;
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_2c_eri_deriv2(const HartreeFock::Calculator &calculator)
+    {
+        if (!calculator._ri_aux_basis)
+            return std::unexpected("compute_2c_eri_deriv2: RI auxiliary basis is not loaded.");
+        const auto naux = static_cast<Eigen::Index>(calculator._ri_aux_basis->nfunctions);
+        const std::size_t ncoord = calculator._molecule.natoms * 3;
+        std::vector<Eigen::MatrixXd> d2V(ncoord * ncoord, Eigen::MatrixXd::Zero(naux, naux));
+        auto ok = for_each_2c_deriv2(
+            calculator, HartreeFock::Mpi::Stripe{0, 1},
+            [&](std::size_t, Eigen::Index r, Eigen::Index c, std::size_t atomP, std::size_t atomQ,
+                const std::array<double, 36> &d)
+            {
+                const std::size_t atom[2] = {atomP, atomQ};
+                for (int l = 0; l < 2; ++l)
+                    for (int a = 0; a < 3; ++a)
+                        for (int m = 0; m < 2; ++m)
+                            for (int b = 0; b < 3; ++b)
+                                d2V[(3 * atom[l] + a) * ncoord + 3 * atom[m] + b](r, c) +=
+                                    d[6 * (3 * l + a) + 3 * m + b];
+            });
+        if (!ok)
+            return std::unexpected("compute_2c_eri_deriv2: " + ok.error());
+        return d2V;
+    }
+
     Eigen::MatrixXd build_ri_gamma3_ov(
         const Eigen::MatrixXd &D_ovov,
         const Eigen::MatrixXd &b_ov)
@@ -1341,75 +1874,91 @@ namespace HartreeFock::Correlation::RI
         return D_ovov * b_ov;
     }
 
+    namespace
+    {
+        // The contraction densities of the RI 2e derivative, lifted to the
+        // Cartesian legs the derivative loops run on: wg (packed Cartesian
+        // pair × Cartesian aux, bra weight folded in) pairs with d(μν|P), and
+        // γ_PQ (Cartesian aux²) with −½ d(P|Q). Shared by the gradient (first
+        // derivatives) and the Hessian's frozen-fit term (second derivatives),
+        // so both contract the identical density.
+        struct RIContraction
+        {
+            Eigen::MatrixXd wg, gamma_pq;
+        };
+
+        std::expected<RIContraction, std::string> lift_ri_contraction(
+            const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &gamma3, const Eigen::MatrixXd &x_proj,
+            bool bra_prefolded)
+        {
+            // gamma3 and x_proj live in the working (fitted) space: working AO
+            // pairs × fitted aux functions, spherical when the run is. The
+            // derivative loops are Cartesian on both legs, so wg and γ_PQ are
+            // lifted to Cartesian below (docs/RI_JK_ROUTINE.md step 16).
+            const std::size_t nb = calculator.working_nbasis();
+            const auto npair = static_cast<Eigen::Index>(nb * (nb + 1) / 2);
+            if (!calculator._ri_aux_basis)
+                return std::unexpected("RI auxiliary basis is not loaded.");
+            if (gamma3.rows() != npair || x_proj.rows() != npair || gamma3.cols() != x_proj.cols())
+                return std::unexpected("gamma3/x_proj shape does not match the working AO pair count.");
+
+            // Bra pair weight. When gamma3's bra is a SINGLE ordering (μ≥ν only, e.g.
+            // a bra-symmetric density), off-diagonal packed pairs stand in for both
+            // (μν) and (νμ), so w=(μ==ν?1:2) recovers the full bra sum (build_ri_j
+            // convention). When gamma3 is already the sum of both orderings
+            // (bra_prefolded — the general non-bra-symmetric dm2buf case), w=1.
+            Eigen::VectorXd w(npair);
+            {
+                Eigen::Index row = 0;
+                for (std::size_t mu = 0; mu < nb; ++mu)
+                    for (std::size_t nu = 0; nu <= mu; ++nu, ++row)
+                        w(row) = (bra_prefolded || mu == nu) ? 1.0 : 2.0;
+            }
+
+            // Both terms couple through V^{-1}, not V^{-1/2}: the fitted ERI is
+            // (μν|λσ) = J V^{-1} Jᵀ, so d(μν|λσ) pairs dJ with (V^{-1}Jᵀ) and dV with
+            // (J V^{-1})…(V^{-1}Jᵀ). gamma3 = Σ_{λσ} Γ·X (X = J V^{-1}) carries one
+            // V^{-1}; x_proj is the raw X factors (the other leg of the metric fold).
+            Eigen::MatrixXd wg = w.asDiagonal() * gamma3; // w · Σ Γ·X, bra fold
+
+            // Metric-derivative charge γ_{PQ} = Σ_{(μν)} w·x_{(μν),P}·gamma3_{(μν),Q}.
+            Eigen::MatrixXd gamma_pq = (w.asDiagonal() * x_proj).transpose() * gamma3;
+
+            // Spherical orbital basis: Σ_{μν} G_Q(μν) d(μν|Q) with d_sph = C d_cart Cᵀ
+            // equals Σ_{ab} (Cᵀ G_Q C)(ab) d_cart(ab|Q). Unpack each column to the
+            // symmetric full G_Q (the packed sum w·gamma3 over μ≥ν, halved off the
+            // diagonal), lift it, and repack with the Cartesian pair weight.
+            if (calculator._shells._spherical)
+            {
+                auto lifted = transform_packed_pairs(wg, calculator._shells, true, 0.5, 2.0);
+                if (!lifted)
+                    return std::unexpected(lifted.error());
+                wg = std::move(*lifted);
+            }
+            // Spherical aux: d(·|P)_sph = Σ_c T_Pc d(·|c)_cart, dV_sph = T dV_cart Tᵀ,
+            // so wg → wg T and γ → Tᵀ γ T = ((γ T)ᵀ T)ᵀ, by aux shell block.
+            const HartreeFock::AuxBasis &aux_basis = *calculator._ri_aux_basis;
+            wg = transform_aux_columns(wg, aux_basis, true);
+            gamma_pq = transform_aux_columns(Eigen::MatrixXd(transform_aux_columns(gamma_pq, aux_basis, true).transpose()),
+                                             aux_basis, true)
+                           .transpose();
+            return RIContraction{std::move(wg), std::move(gamma_pq)};
+        }
+    } // namespace
+
     std::expected<Eigen::MatrixXd, std::string> build_ri_two_electron_gradient(
         const HartreeFock::Calculator &calculator,
         const Eigen::MatrixXd &gamma3,
         const Eigen::MatrixXd &x_proj,
-        bool bra_prefolded)
+        bool bra_prefolded,
+        HartreeFock::ERIKernel kernel,
+        double omega)
     {
-        // gamma3 and x_proj live in the working (fitted) space: working AO
-        // pairs × fitted aux functions, spherical when the run is. The
-        // derivative loops are Cartesian on both legs, so wg and γ_PQ are
-        // lifted to Cartesian below (docs/RI_JK_ROUTINE.md step 16).
+        auto lifted = lift_ri_contraction(calculator, gamma3, x_proj, bra_prefolded);
+        if (!lifted)
+            return std::unexpected("build_ri_two_electron_gradient: " + lifted.error());
+        const Eigen::MatrixXd &wg = lifted->wg, &gamma_pq = lifted->gamma_pq;
         const std::size_t natoms = calculator._molecule.natoms;
-        const std::size_t nb = calculator.working_nbasis();
-        const auto npair = static_cast<Eigen::Index>(nb * (nb + 1) / 2);
-        if (!calculator._ri_aux_basis)
-            return std::unexpected("build_ri_two_electron_gradient: RI auxiliary basis is not loaded.");
-        if (gamma3.rows() != npair || x_proj.rows() != npair || gamma3.cols() != x_proj.cols())
-            return std::unexpected("build_ri_two_electron_gradient: gamma3/x_proj shape does not "
-                                   "match the working AO pair count.");
-
-        // Bra pair weight. When gamma3's bra is a SINGLE ordering (μ≥ν only, e.g.
-        // a bra-symmetric density), off-diagonal packed pairs stand in for both
-        // (μν) and (νμ), so w=(μ==ν?1:2) recovers the full bra sum (build_ri_j
-        // convention). When gamma3 is already the sum of both orderings
-        // (bra_prefolded — the general non-bra-symmetric dm2buf case), w=1.
-        Eigen::VectorXd w(npair);
-        {
-            Eigen::Index row = 0;
-            for (std::size_t mu = 0; mu < nb; ++mu)
-                for (std::size_t nu = 0; nu <= mu; ++nu, ++row)
-                    w(row) = (bra_prefolded || mu == nu) ? 1.0 : 2.0;
-        }
-
-        // Both terms couple through V^{-1}, not V^{-1/2}: the fitted ERI is
-        // (μν|λσ) = J V^{-1} Jᵀ, so d(μν|λσ) pairs dJ with (V^{-1}Jᵀ) and dV with
-        // (J V^{-1})…(V^{-1}Jᵀ). gamma3 = Σ_{λσ} Γ·X (X = J V^{-1}) carries one
-        // V^{-1}; x_proj is the raw X factors (the other leg of the metric fold).
-        Eigen::MatrixXd wg = w.asDiagonal() * gamma3; // w · Σ Γ·X, bra fold
-
-        // Metric-derivative charge γ_{PQ} = Σ_{(μν)} w·x_{(μν),P}·gamma3_{(μν),Q}.
-        Eigen::MatrixXd gamma_pq = (w.asDiagonal() * x_proj).transpose() * gamma3;
-
-        // Spherical orbital basis: Σ_{μν} G_Q(μν) d(μν|Q) with d_sph = C d_cart Cᵀ
-        // equals Σ_{ab} (Cᵀ G_Q C)(ab) d_cart(ab|Q). Unpack each column to the
-        // symmetric full G_Q (the packed sum w·gamma3 over μ≥ν, halved off the
-        // diagonal), lift it, and repack with the Cartesian pair weight.
-        if (calculator._shells._spherical)
-        {
-            const Eigen::MatrixXd &C = calculator._shells._cart_to_sph; // n_sph × n_cart
-            const Eigen::Index nc = C.cols();
-            Eigen::MatrixXd wg_cart(nc * (nc + 1) / 2, wg.cols());
-            for (Eigen::Index Q = 0; Q < wg.cols(); ++Q)
-            {
-                Eigen::MatrixXd G(static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb));
-                for (Eigen::Index mu = 0, r = 0; mu < static_cast<Eigen::Index>(nb); ++mu)
-                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                        G(mu, nu) = G(nu, mu) = (mu == nu ? 1.0 : 0.5) * wg(r, Q);
-                const Eigen::MatrixXd Gc = C.transpose() * G * C;
-                for (Eigen::Index a = 0, r = 0; a < nc; ++a)
-                    for (Eigen::Index b = 0; b <= a; ++b, ++r)
-                        wg_cart(r, Q) = (a == b ? 1.0 : 2.0) * Gc(a, b);
-            }
-            wg = std::move(wg_cart);
-        }
-        // Spherical aux: d(·|P)_sph = Σ_c T_Pc d(·|c)_cart, dV_sph = T dV_cart Tᵀ.
-        if (const Eigen::MatrixXd &T = calculator._ri_aux_basis->cart_to_sph; T.size())
-        {
-            wg = wg * T;
-            gamma_pq = T.transpose() * gamma_pq * T;
-        }
 
         // Streamed: each derivative element is contracted the moment it is
         // computed, so the 3·natoms × npair × naux derivative tensor is never
@@ -1438,7 +1987,8 @@ namespace HartreeFock::Correlation::RI
                     out(static_cast<Eigen::Index>(atomB), q) += g * d[1 * 3 + q];
                     out(static_cast<Eigen::Index>(atomC), q) += g * d[2 * 3 + q];
                 }
-            });
+            },
+            kernel, omega);
         if (!ok3)
             return std::unexpected(ok3.error());
 
@@ -1457,7 +2007,8 @@ namespace HartreeFock::Correlation::RI
                     out(static_cast<Eigen::Index>(atomP), a) += g * d[0 * 3 + a];
                     out(static_cast<Eigen::Index>(atomQ), a) += g * d[1 * 3 + a];
                 }
-            });
+            },
+            kernel, omega);
         if (!ok2)
             return std::unexpected(ok2.error());
 
@@ -1472,27 +2023,19 @@ namespace HartreeFock::Correlation::RI
 
     namespace
     {
-        // X = J V^{-1} in packed (μ≥ν) pair × aux form. B = J V^{-1/2} is the
-        // fitted pair factors; one more V^{-1/2} gives X. Built from the metric
-        // factorization the same way build_ri_pair_factors applies V^{-1/2}.
+        // X = J V^{-1} in packed (μ≥ν) pair × aux form, from the fitted pair
+        // factors B = J V^{-1/2} and the metric they were fitted in: one more
+        // V^{-1/2}, applied the way fit_pair_factors applies the first.
+        Eigen::MatrixXd x_pair_factors(const Eigen::MatrixXd &B, const MetricFactorization &metric)
+        {
+            // Pruned transform T with V^{-1} = Tᵀ T on the kept modes, B = J Tᵀ;
+            // Cholesky V = L Lᵀ, B = J L^{-T}, X = B L^{-1} (apply_metric_to_rows).
+            return apply_metric_to_rows(B, metric, true); // packed pair × aux
+        }
+
         Eigen::MatrixXd build_ri_x_pair_factors(const HartreeFock::Calculator &calculator)
         {
-            const Eigen::MatrixXd &J = calculator._ri_j3c;
-            const auto &metric = *calculator._ri_metric_factor;
-            if (metric.method == MetricFactorization::Method::Eigen)
-            {
-                // Pruned transform T with V^{-1} = Tᵀ T on the kept modes.
-                const Eigen::MatrixXd &T = metric.transform;
-                return (J * T.transpose()) * T;
-            }
-            // Cholesky V = L Lᵀ: Xᵀ = L^{-T} (L^{-1} Jᵀ), two triangular solves.
-            // Never form V^{-1}: a Cartesian JKFIT metric has cond ~1e12 and the
-            // explicit inverse put the RI-JK gradient 2e-6 Ha/Bohr off its own
-            // energy FD (water, def2-universal-JKFIT); the solves match it.
-            const auto L = metric.transform.triangularView<Eigen::Lower>();
-            Eigen::MatrixXd Xt = L.solve(J.transpose());
-            L.transpose().solveInPlace(Xt);
-            return Xt.transpose(); // packed pair × aux
+            return x_pair_factors(calculator._ri_pair_factors, *calculator._ri_metric_factor);
         }
     }
 
@@ -1581,60 +2124,668 @@ namespace HartreeFock::Correlation::RI
         return {gamma3, x_pair};
     }
 
+    namespace
+    {
+        // The SCF three-index density of one fit (X = J V⁻¹ packed, working
+        // basis). build_ri_two_electron_gradient returns ½ Σ G d(μν|λσ)_fit
+        // for the three-index density of G; the SCF term is ¼ Σ Γ d, so
+        // G = Γ/2:
+        //   G = Pt⊗Pt [Coulomb fit only] − k (Pa·Pa + Pb·Pb)
+        //   gamma3_{μν,Q} = Σ_λσ G_{μν,λσ} X_{λσ,Q}
+        //                 = Pt_μν c_Q − k (Pa X[Q] Pa + Pb X[Q] Pb)_μν,
+        //   c_Q = Σ_λσ Pt_λσ X_{λσ,Q}  (full λσ sum: packed with weight 2).
+        // Shared by the RI-JK gradient and the Hessian's frozen-fit term.
+        Eigen::MatrixXd build_scf_gamma3(const Eigen::MatrixXd &Pa, const Eigen::MatrixXd &Pb,
+                                         const Eigen::MatrixXd &X, double k, bool coulomb)
+        {
+            const Eigen::Index n = Pa.rows();
+            const Eigen::Index npair = n * (n + 1) / 2;
+            const Eigen::MatrixXd Pt = Pa + Pb;
+            const bool same_spin = (&Pa == &Pb) || (Pa.array() == Pb.array()).all();
+
+            // Pσ X[Q] Pσ through Pσ = U s Uᵀ (symmetric_low_rank): U s (Uᵀ X[Q] U) s Uᵀ
+            // costs 2 nb²·rank per aux function instead of 2 nb³
+            // (docs/RI_KERNEL_PERFORMANCE.md K4); a full-rank or non-symmetric
+            // density keeps the dense product.
+            struct Factored
+            {
+                Eigen::MatrixXd U;
+                Eigen::VectorXd s;
+                bool low = false;
+            };
+            const auto factor = [&](const Eigen::MatrixXd &P)
+            {
+                Factored f;
+                f.low = symmetric_low_rank(P, f.U, f.s) && f.U.cols() < n;
+                return f;
+            };
+            const Factored fa = factor(Pa), fb = same_spin ? Factored{} : factor(Pb);
+            const auto sandwich = [](const Eigen::MatrixXd &P, const Factored &f, const Eigen::MatrixXd &XQ)
+            {
+                if (!f.low)
+                    return Eigen::MatrixXd(P * XQ * P);
+                const Eigen::MatrixXd M = f.s.asDiagonal() * (f.U.transpose() * (XQ * f.U)) * f.s.asDiagonal();
+                return Eigen::MatrixXd((f.U * M) * f.U.transpose());
+            };
+
+            const Eigen::Index naux = X.cols();
+            Eigen::RowVectorXd c = Eigen::RowVectorXd::Zero(naux);
+            if (coulomb)
+            {
+                Eigen::VectorXd pt_packed(npair);
+                for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                        pt_packed(r) = (mu == nu ? 1.0 : 2.0) * Pt(mu, nu);
+                c = pt_packed.transpose() * X;
+            }
+
+            const HartreeFock::Mpi::Stripe stripe;
+            Eigen::MatrixXd gamma3 = Eigen::MatrixXd::Zero(npair, naux);
+#pragma omp parallel for schedule(dynamic)
+            for (Eigen::Index Q = 0; Q < naux; ++Q)
+            {
+                if (!stripe.owns(static_cast<std::size_t>(Q)))
+                    continue;
+                Eigen::MatrixXd XQ(n, n);
+                for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                        XQ(mu, nu) = XQ(nu, mu) = X(r, Q);
+                Eigen::MatrixXd K = Eigen::MatrixXd::Zero(n, n);
+                if (k != 0.0)
+                    K = same_spin ? Eigen::MatrixXd(2.0 * sandwich(Pa, fa, XQ))
+                                  : Eigen::MatrixXd(sandwich(Pa, fa, XQ) + sandwich(Pb, fb, XQ));
+                for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                        gamma3(r, Q) = Pt(mu, nu) * c(Q) - k * K(mu, nu);
+            }
+            sum_over_ranks(gamma3);
+            return gamma3;
+        }
+    } // namespace
+
     std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_gradient(
         const HartreeFock::Calculator &calculator,
         const Eigen::MatrixXd &Pa,
         const Eigen::MatrixXd &Pb,
-        double exchange_coefficient)
+        const std::vector<RIExchangeTerm> &exchange)
     {
         // Working-basis densities: the fitted factors X are in the working
         // basis, and build_ri_two_electron_gradient lifts to Cartesian.
         const auto n = static_cast<Eigen::Index>(calculator.working_nbasis());
         const Eigen::Index npair = n * (n + 1) / 2;
-        if (!calculator._ri_metric_factor || calculator._ri_j3c.rows() != npair)
+        if (!calculator._ri_metric_factor || calculator._ri_pair_factors.rows() != npair)
             return std::unexpected("RI-JK gradient: the RI cache is not ready for this basis.");
         if (Pa.rows() != n || Pa.cols() != n || Pb.rows() != n || Pb.cols() != n)
             return std::unexpected("RI-JK gradient: density size does not match the AO basis.");
 
-        // build_ri_two_electron_gradient returns ½ Σ G d(μν|λσ)_fit for the
-        // three-index density of G; the SCF term is ¼ Σ Γ d, so G = Γ/2:
-        //   G = Pt⊗Pt − k (Pa·Pa + Pb·Pb)
-        //   gamma3_{μν,Q} = Σ_λσ G_{μν,λσ} X_{λσ,Q}
-        //                 = Pt_μν c_Q − k (Pa X[Q] Pa + Pb X[Q] Pb)_μν,
-        //   c_Q = Σ_λσ Pt_λσ X_{λσ,Q}  (full λσ sum: packed with weight 2).
-        const Eigen::MatrixXd X = build_ri_x_pair_factors(calculator); // packed × naux
-        const Eigen::Index naux = X.cols();
-        const Eigen::MatrixXd Pt = Pa + Pb;
-        const bool same_spin = (&Pa == &Pb) || (Pa.array() == Pb.array()).all();
-
-        Eigen::VectorXd pt_packed(npair);
-        for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
-            for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                pt_packed(r) = (mu == nu ? 1.0 : 2.0) * Pt(mu, nu);
-        const Eigen::RowVectorXd c = pt_packed.transpose() * X;
-
-        // ponytail: Pσ X[Q] Pσ is nb³ per aux function; from C_occ it would be
-        // nb²·n_occ (B2 in docs/ERI_FOCK_BLAS_SCOPE.md does that for RI-K).
-        const HartreeFock::Mpi::Stripe stripe;
-        Eigen::MatrixXd gamma3 = Eigen::MatrixXd::Zero(npair, naux);
-#pragma omp parallel for schedule(dynamic)
-        for (Eigen::Index Q = 0; Q < naux; ++Q)
+        // Per fit (Coulomb, then each attenuated exchange kernel) with its own X.
+        const auto fit_gradient = [&](const Eigen::MatrixXd &X, double k, bool coulomb,
+                                      HartreeFock::ERIKernel kernel, double omega)
         {
-            if (!stripe.owns(static_cast<std::size_t>(Q)))
+            return build_ri_two_electron_gradient(calculator, build_scf_gamma3(Pa, Pb, X, k, coulomb), X, false,
+                                                  kernel, omega);
+        };
+
+        double k_coulomb = 0.0;
+        for (const auto &t : exchange)
+            if (t.kernel == HartreeFock::ERIKernel::Coulomb)
+                k_coulomb += t.coefficient;
+        auto two_e = fit_gradient(build_ri_x_pair_factors(calculator), k_coulomb, true,
+                                  HartreeFock::ERIKernel::Coulomb, 0.0);
+        if (!two_e)
+            return two_e;
+        for (const auto &t : exchange)
+        {
+            if (t.kernel == HartreeFock::ERIKernel::Coulomb)
                 continue;
-            Eigen::MatrixXd XQ(n, n);
-            for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
-                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                    XQ(mu, nu) = XQ(nu, mu) = X(r, Q);
-            const Eigen::MatrixXd K = same_spin
-                                          ? Eigen::MatrixXd(2.0 * Pa * XQ * Pa)
-                                          : Eigen::MatrixXd(Pa * XQ * Pa + Pb * XQ * Pb);
-            for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
-                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                    gamma3(r, Q) = Pt(mu, nu) * c(Q) - exchange_coefficient * K(mu, nu);
+            const RIFit fit = find_ri_fit(calculator, t.kernel, t.omega);
+            if (!fit.factors || !fit.metric)
+                return std::unexpected("RI-JK gradient: the attenuated RI fit is not ready at this geometry.");
+            auto part = fit_gradient(x_pair_factors(*fit.factors, *fit.metric), t.coefficient, false,
+                                     t.kernel, t.omega);
+            if (!part)
+                return part;
+            *two_e += *part;
         }
-        sum_over_ranks(gamma3);
-        return build_ri_two_electron_gradient(calculator, gamma3, X);
+        return two_e;
+    }
+
+    namespace
+    {
+        // D^q(P, Q) = ∂/∂P_q (P|Q) on Cartesian aux, whole on every rank. The
+        // metric derivative is V^x_PQ = [P on a] D^q(P,Q) + [Q on a] D^q(Q,P)
+        // for x = (a, q): 3 naux² instead of 3N full dV matrices.
+        std::expected<std::array<Eigen::MatrixXd, 3>, std::string> metric_leg_derivative(
+            const HartreeFock::Calculator &calculator)
+        {
+            const auto naux = static_cast<Eigen::Index>(calculator._ri_aux_basis->nfunctions);
+            std::array<Eigen::MatrixXd, 3> D;
+            D.fill(Eigen::MatrixXd::Zero(naux, naux));
+            auto ok = for_each_2c_deriv(calculator, HartreeFock::Mpi::Stripe{},
+                                        [&](std::size_t, Eigen::Index row, Eigen::Index col, std::size_t,
+                                            std::size_t, const std::array<double, 6> &d)
+                                        {
+                                            for (int q = 0; q < 3; ++q)
+                                                D[q](row, col) = d[q];
+                                        });
+            if (!ok)
+                return std::unexpected(ok.error());
+            for (auto &Dq : D)
+                sum_over_ranks(Dq);
+            return D;
+        }
+    }
+
+    std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_hessian(
+        const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &P)
+    {
+        const auto n = static_cast<Eigen::Index>(calculator.working_nbasis());
+        if (!calculator._ri_aux_basis || !calculator._ri_metric_factor ||
+            calculator._ri_pair_factors.rows() != n * (n + 1) / 2)
+            return std::unexpected("RI-JK Hessian: the RI cache is not ready for this basis.");
+        if (P.rows() != n || P.cols() != n)
+            return std::unexpected("RI-JK Hessian: density size does not match the AO basis.");
+        const auto &aux = *calculator._ri_aux_basis;
+        const std::size_t natoms = calculator._molecule.natoms;
+        const auto ncoord = static_cast<Eigen::Index>(3 * natoms);
+        const Eigen::MatrixXd X = build_ri_x_pair_factors(calculator);
+        const HartreeFock::Mpi::Stripe stripe;
+
+        // ── Frozen-fit term: the gradient's contraction (same Γ, same lift)
+        // against second-derivative integrals.
+        const Eigen::MatrixXd half = 0.5 * P;
+        auto lifted = lift_ri_contraction(calculator, build_scf_gamma3(half, half, X, 1.0, true), X, false);
+        if (!lifted)
+            return std::unexpected("RI-JK Hessian: " + lifted.error());
+        const Eigen::MatrixXd &wg = lifted->wg, &gamma_pq = lifted->gamma_pq;
+        std::vector<Eigen::MatrixXd> part(aux.shells.size(), Eigen::MatrixXd::Zero(ncoord, ncoord));
+        auto ok3 = for_each_3c_deriv2(
+            calculator, stripe,
+            [&](std::size_t K, Eigen::Index row, Eigen::Index col, std::size_t atomA, std::size_t atomB,
+                std::size_t atomC, const std::array<double, 81> &d)
+            {
+                const double g = wg(row, col);
+                const std::size_t atom[3] = {atomA, atomB, atomC};
+                for (int s = 0; s < 3; ++s)
+                    for (int p = 0; p < 3; ++p)
+                        for (int t = 0; t < 3; ++t)
+                            for (int q = 0; q < 3; ++q)
+                                part[K](3 * atom[s] + p, 3 * atom[t] + q) += g * d[9 * (3 * s + p) + 3 * t + q];
+            });
+        if (!ok3)
+            return std::unexpected("RI-JK Hessian: " + ok3.error());
+        auto ok2 = for_each_2c_deriv2(
+            calculator, stripe,
+            [&](std::size_t K, Eigen::Index r, Eigen::Index c, std::size_t atomP, std::size_t atomQ,
+                const std::array<double, 36> &d)
+            {
+                const double g = -0.5 * gamma_pq(r, c);
+                const std::size_t atom[2] = {atomP, atomQ};
+                for (int l = 0; l < 2; ++l)
+                    for (int a = 0; a < 3; ++a)
+                        for (int m = 0; m < 2; ++m)
+                            for (int b = 0; b < 3; ++b)
+                                part[K](3 * atom[l] + a, 3 * atom[m] + b) += g * d[6 * (3 * l + a) + 3 * m + b];
+            });
+        if (!ok2)
+            return std::unexpected("RI-JK Hessian: " + ok2.error());
+        Eigen::MatrixXd H = Eigen::MatrixXd::Zero(ncoord, ncoord);
+        for (const auto &p : part)
+            H += p;
+        part.clear();
+        sum_over_ranks(H);
+
+        // ── Fit-response term Σ_t w_t r_tᵀ V⁻¹ r_t (docs/RI_JK_HESSIAN.md, "The math").
+        // P = U s Uᵀ in the working basis; the exchange terms are the pairs
+        // d_kl = u_k u_lᵀ with w_kl = −½ s_k s_l (s = 2 for RHF gives −2), the
+        // Coulomb term is d = P = Σ_k s_k d_kk with w = 1. Integrals are
+        // Cartesian on every leg: u lifts as Cᵀ u, and r is built on the
+        // Cartesian aux and taken to the fitted space as r Tᵀ.
+        Eigen::MatrixXd Uw;
+        Eigen::VectorXd s;
+        if (!symmetric_low_rank(P, Uw, s))
+            return std::unexpected("RI-JK Hessian: the density is not symmetric.");
+        const Eigen::Index r = Uw.cols();
+        const Eigen::MatrixXd U = calculator._shells._spherical
+                                      ? Eigen::MatrixXd(calculator._shells._cart_to_sph.transpose() * Uw)
+                                      : Uw;
+        const auto nb = static_cast<Eigen::Index>(calculator._shells.nbasis());
+        const auto naux = static_cast<Eigen::Index>(aux.nfunctions);
+        const Eigen::Index nfit = X.cols();
+
+        std::vector<std::size_t> ao_atom(static_cast<std::size_t>(nb));
+        for (const auto &v : calculator._shells._basis_functions)
+            ao_atom[v._index] = v._shell->_atom_index;
+        std::vector<std::size_t> aux_atom(static_cast<std::size_t>(naux));
+        std::vector<std::vector<Eigen::Index>> aux_on(natoms);
+        for (std::size_t K = 0; K < aux.shells.size(); ++K)
+        {
+            const std::size_t end = K + 1 < aux.shells.size() ? aux.offsets[K + 1] : aux.nfunctions;
+            for (std::size_t P = aux.offsets[K]; P < end; ++P)
+            {
+                aux_atom[P] = aux.shells[K]._atom_index;
+                aux_on[aux_atom[P]].push_back(static_cast<Eigen::Index>(P));
+            }
+        }
+
+        // Fitted charges c_kl,Q = u_kᵀ X[Q] u_l (working basis, row k r + l),
+        // lifted to the Cartesian aux: c̃ = c T.
+        Eigen::MatrixXd cfit(r * r, nfit);
+#pragma omp parallel for schedule(dynamic)
+        for (Eigen::Index Q = 0; Q < nfit; ++Q)
+        {
+            Eigen::MatrixXd XQ(n, n);
+            for (Eigen::Index mu = 0, row = 0; mu < n; ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                    XQ(mu, nu) = XQ(nu, mu) = X(row, Q);
+            const Eigen::MatrixXd M = Uw.transpose() * XQ * Uw; // M(k, l)
+            const Eigen::MatrixXd Mt = M.transpose();           // row k r + l = M(k, l)
+            cfit.col(Q) = Eigen::Map<const Eigen::VectorXd>(Mt.data(), r * r);
+        }
+        const Eigen::MatrixXd ctil = transform_aux_columns(cfit, aux, true);
+
+        auto Dleg = metric_leg_derivative(calculator);
+        if (!Dleg)
+            return std::unexpected("RI-JK Hessian: " + Dleg.error());
+        const std::array<Eigen::MatrixXd, 3> &D = *Dleg;
+
+        // T^q_P = ip1^q_P U, column 3P + q, held whole (3 naux nb r). The
+        // ip1 pass is striped over aux shells; the k stream below reads every
+        // column, so T is summed onto every rank.
+        Eigen::MatrixXd T = Eigen::MatrixXd::Zero(nb * r, 3 * naux);
+        auto oki = for_each_3c_ip1_block(
+            calculator, stripe,
+            [&](std::size_t K, const std::vector<Eigen::MatrixXd> &ip1)
+            {
+                for (std::size_t c = 0; 3 * c < ip1.size(); ++c)
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::Index col = 3 * static_cast<Eigen::Index>(aux.offsets[K] + c) + q;
+                        Eigen::Map<Eigen::MatrixXd>(T.col(col).data(), nb, r).noalias() = ip1[3 * c + q] * U;
+                    }
+            });
+        if (!oki)
+            return std::unexpected("RI-JK Hessian: " + oki.error());
+        sum_over_ranks(T);
+
+        // Stream over k: rows l·3N + x of R hold r^x_kl on the Cartesian aux.
+        //   ρ^x_kl,P = Σ_{μ on a} [u_k(μ) T^q_P(μ,l) + u_l(μ) T^q_P(μ,k)] − [P on a] Σ_all
+        //   r^x_kl   = ρ^x_kl − V^x c̃_kl
+        // The Coulomb residual is Σ_k s_k r_kk.
+        const auto gram = [&](const Eigen::MatrixXd &Rc)
+        {
+            return apply_metric_to_rows(transform_aux_columns(Rc, aux, false), *calculator._ri_metric_factor, false);
+        };
+        // k is striped over ranks: Rcoul and the exchange Gram are summed
+        // over ranks after the loop (the frozen part of H already was).
+        Eigen::MatrixXd Rcoul = Eigen::MatrixXd::Zero(ncoord, naux);
+        Eigen::MatrixXd Hx = Eigen::MatrixXd::Zero(ncoord, ncoord);
+        std::vector<Eigen::MatrixXd> gram_l(static_cast<std::size_t>(r));
+        for (Eigen::Index k = 0; k < r; ++k)
+        {
+            if (!stripe.owns(static_cast<std::size_t>(k)))
+                continue;
+            Eigen::MatrixXd R(r * ncoord, naux);
+#pragma omp parallel
+            {
+                Eigen::MatrixXd acc(r, static_cast<Eigen::Index>(natoms));
+#pragma omp for schedule(static)
+                for (Eigen::Index Pa = 0; Pa < naux; ++Pa)
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::Map<const Eigen::MatrixXd> Tq(T.col(3 * Pa + q).data(), nb, r);
+                        acc.setZero();
+                        for (Eigen::Index mu = 0; mu < nb; ++mu)
+                            acc.col(static_cast<Eigen::Index>(ao_atom[mu])) +=
+                                U(mu, k) * Tq.row(mu).transpose() + Tq(mu, k) * U.row(mu).transpose();
+                        const Eigen::VectorXd tot = acc.rowwise().sum();
+                        const auto atomP = static_cast<Eigen::Index>(aux_atom[Pa]);
+                        for (Eigen::Index a = 0; a < static_cast<Eigen::Index>(natoms); ++a)
+                        {
+                            Eigen::VectorXd v = acc.col(a);
+                            if (a == atomP)
+                                v -= tot;
+                            for (Eigen::Index l = 0; l < r; ++l)
+                                R(l * ncoord + 3 * a + q, Pa) = v(l);
+                        }
+                    }
+            }
+            // − V^x c̃_kl: [P on a] (D^q c̃)_P + Σ_{Q on a} D^q(Q,P) c̃_Q.
+            const Eigen::MatrixXd Ck = ctil.middleRows(k * r, r); // r × naux
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::MatrixXd G1 = Ck * D[q].transpose();
+                // Each atom writes its own rows of R.
+#pragma omp parallel for schedule(dynamic)
+                for (std::size_t a = 0; a < natoms; ++a)
+                {
+                    const auto &idx = aux_on[a];
+                    if (idx.empty())
+                        continue;
+                    Eigen::MatrixXd G = Ck(Eigen::all, idx) * D[q](idx, Eigen::all);
+                    for (const Eigen::Index Pa : idx)
+                        G.col(Pa) += G1.col(Pa);
+                    for (Eigen::Index l = 0; l < r; ++l)
+                        R.row(l * ncoord + 3 * static_cast<Eigen::Index>(a) + q) -= G.row(l);
+                }
+            }
+            Rcoul += s(k) * R.middleRows(k * ncoord, ncoord);
+            const Eigen::MatrixXd S = gram(R);
+            // One product per l in parallel, summed in l order: the same H
+            // at any thread count.
+#pragma omp parallel for schedule(static)
+            for (Eigen::Index l = 0; l < r; ++l)
+            {
+                const auto Sl = S.middleRows(l * ncoord, ncoord);
+                gram_l[static_cast<std::size_t>(l)].noalias() = (-0.5 * s(k) * s(l)) * (Sl * Sl.transpose());
+            }
+            for (const auto &g : gram_l)
+                Hx += g;
+        }
+        sum_over_ranks(Rcoul);
+        sum_over_ranks(Hx);
+        H += Hx;
+        const Eigen::MatrixXd Sc = gram(Rcoul);
+        H.noalias() += Sc * Sc.transpose();
+        return H;
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
+        const HartreeFock::Calculator &calculator, const std::vector<const Eigen::MatrixXd *> &densities)
+    {
+        std::vector<HartreeFock::Integrals::FockChannel> channels(densities.size());
+        for (std::size_t m = 0; m < densities.size(); ++m)
+            channels[m] = {densities[m], 1.0, densities[m], -0.5};
+        return build_ri_derivative_fock(calculator, channels);
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
+        const HartreeFock::Calculator &calculator, const std::vector<HartreeFock::Integrals::FockChannel> &channels)
+    {
+        if (!calculator._ri_aux_basis || !calculator._ri_metric_factor)
+            return std::unexpected("RI derivative Fock: the RI cache is not ready.");
+        const auto &aux = *calculator._ri_aux_basis;
+        const auto nb = static_cast<Eigen::Index>(calculator._shells.nbasis());
+        const Eigen::Index npair = nb * (nb + 1) / 2;
+        const auto naux = static_cast<Eigen::Index>(aux.nfunctions);
+        const std::size_t natoms = calculator._molecule.natoms, nd = channels.size();
+        const auto ncoord = static_cast<Eigen::Index>(3 * natoms);
+        // Pj must be symmetric; Pk symmetric (s = +1) or antisymmetric
+        // (s = −1). The K^x assembly is M + s Mᵀ − (N + s Nᵀ); any other Pk
+        // would come back silently wrong, so it is refused.
+        const auto parity = [&](const Eigen::MatrixXd &D) -> int
+        {
+            const double tol = 1e-12 * std::max(1.0, D.cwiseAbs().maxCoeff());
+            if ((D - D.transpose()).cwiseAbs().maxCoeff() <= tol)
+                return 1;
+            if ((D + D.transpose()).cwiseAbs().maxCoeff() <= tol)
+                return -1;
+            return 0;
+        };
+        std::vector<int> sk(nd, 1);
+        for (std::size_t m = 0; m < nd; ++m)
+        {
+            const auto &ch = channels[m];
+            for (const Eigen::MatrixXd *D : {ch.Pj, ch.Pk})
+                if (D && (D->rows() != nb || D->cols() != nb))
+                    return std::unexpected("RI derivative Fock: densities must be Cartesian nb × nb.");
+            if (ch.Pj && parity(*ch.Pj) != 1)
+                return std::unexpected("RI derivative Fock: a Coulomb density must be symmetric.");
+            if (ch.Pk && (sk[m] = parity(*ch.Pk)) == 0)
+                return std::unexpected("RI derivative Fock: an exchange density must be symmetric or antisymmetric.");
+        }
+        const HartreeFock::Mpi::Stripe stripe;
+
+        // Every leg Cartesian (docs/RI_JK_HESSIAN.md, "The math"). The
+        // fit is (μλ|νσ) = Σ_cd J_c(μλ) M_cd J_d(νσ), M = Tᵀ V⁻¹ T on the
+        // Cartesian aux (T = aux cart_to_sph, identity for a Cartesian fit), so
+        // with Ỹ = J M and c̃[D] = M ρ[D]:
+        //   J^x = Σ_P ∂J_P c̃_P + Σ_P Ỹ_P r^x_P,   r^x = ρ^x − V^x c̃
+        //   K^x = Σ_P (∂J_P D Ỹ_P + Ỹ_P D ∂J_P) − Σ_PQ V^x_PQ Ỹ_P D Ỹ_Q
+        //   G^x = cj J^x[Pj] + ck K^x[Pk]   (per channel)
+        const Eigen::MatrixXd Yt = transform_aux_columns(
+            apply_metric_to_rows(
+                apply_metric_to_rows(
+                    transform_aux_columns(compute_3c_eri_cartesian(calculator, HartreeFock::ERIKernel::Coulomb, 0.0),
+                                          aux),
+                    *calculator._ri_metric_factor, false),
+                *calculator._ri_metric_factor, true),
+            aux, true); // packed Cartesian pair × Cartesian aux
+        const auto unpack = [&](Eigen::Index P)
+        {
+            Eigen::MatrixXd Y(nb, nb);
+            for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                    Y(mu, nu) = Y(nu, mu) = Yt(row, P);
+            return Y;
+        };
+
+        std::vector<std::size_t> ao_atom(static_cast<std::size_t>(nb)), aux_atom(static_cast<std::size_t>(naux)),
+            aux_shell(static_cast<std::size_t>(naux));
+        std::vector<std::vector<Eigen::Index>> ao_on(natoms), aux_on(natoms);
+        for (const auto &v : calculator._shells._basis_functions)
+            ao_atom[v._index] = v._shell->_atom_index;
+        for (Eigen::Index mu = 0; mu < nb; ++mu)
+            ao_on[ao_atom[mu]].push_back(mu);
+        for (std::size_t K = 0; K < aux.shells.size(); ++K)
+        {
+            const std::size_t end = K + 1 < aux.shells.size() ? aux.offsets[K + 1] : aux.nfunctions;
+            for (std::size_t P = aux.offsets[K]; P < end; ++P)
+            {
+                aux_atom[P] = aux.shells[K]._atom_index, aux_shell[P] = K;
+                aux_on[aux_atom[P]].push_back(static_cast<Eigen::Index>(P));
+            }
+        }
+
+        // c̃ for every Coulomb density (column m): Σ_λσ D_λσ Ỹ_P(λσ), packed
+        // weight 2 (symmetric Pj); zero for a channel without one.
+        Eigen::MatrixXd dpk = Eigen::MatrixXd::Zero(npair, static_cast<Eigen::Index>(nd));
+        for (std::size_t m = 0; m < nd; ++m)
+            if (channels[m].Pj)
+                for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                        dpk(row, static_cast<Eigen::Index>(m)) = (mu == nu ? 1.0 : 2.0) * (*channels[m].Pj)(mu, nu);
+        const Eigen::MatrixXd ctil = Yt.transpose() * dpk; // naux × nd
+
+        // ── Pass over ip1 blocks. With ∂_x J_P = R_a ip1 + ip1ᵀ R_a −
+        // [P on a](ip1 + ip1ᵀ) (x = (a, q), R_a keeps atom a's rows) and
+        // W_P = D Ỹ_P, per (density, q):
+        //   A = Σ_P c̃_P ip1_P            B_a = Σ_{P on a} c̃_P ip1_P
+        //   E = Σ_P ip1_P W_P            G_a = Σ_P ip1_Pᵀ R_a W_P
+        //   H_a = Σ_{P on a} (ip1_P + ip1_Pᵀ) W_P
+        // so Σ_P c̃_P ∂J_P = R_a A + (R_a A)ᵀ − (B_a + B_aᵀ) and
+        // Σ_P ∂J_P W_P = R_a E + G_a − H_a. ρ^x_P = 2 u_a − 2 [P on a] Σ_b u_b
+        // with u_a = Σ_{μ on a, ν} D_μν ip1_P(μ, ν).
+        // Aux shells go to fixed bins summed in bin order, so the result is
+        // the same at any thread count (as _compute_derivative_fock).
+        // ponytail: dense W_P = D Ỹ_P, nb³ per aux function and density; a
+        // low-rank D = U s Uᵀ (P, the field densities) cuts it to nb² r.
+        const std::size_t nslot = 2 + 3 * natoms; // A, E, B_a, G_a, H_a
+        const auto slot = [&](std::size_t m, int q, std::size_t s) { return (m * 3 + q) * nslot + s; };
+        const std::size_t per_bin = sizeof(double) * nd * 3 * nslot * static_cast<std::size_t>(nb * nb);
+        const std::size_t n_bins =
+            std::clamp<std::size_t>((std::size_t{256} << 20) / std::max<std::size_t>(per_bin, 1), 1, 64);
+        std::vector<std::vector<Eigen::MatrixXd>> bins(
+            n_bins, std::vector<Eigen::MatrixXd>(nd * 3 * nslot, Eigen::MatrixXd::Zero(nb, nb)));
+        Eigen::MatrixXd rho = Eigen::MatrixXd::Zero(naux, static_cast<Eigen::Index>(nd) * ncoord);
+        const block::Layout layout(calculator._shells, aux);
+        const std::size_t nshells = aux.shells.size();
+#pragma omp parallel
+        {
+            HartreeFock::Integrals::HgpDerivBlockKernel kern;
+            std::vector<Eigen::MatrixXd> ip1;
+            Eigen::VectorXd ua(static_cast<Eigen::Index>(natoms));
+#pragma omp for schedule(dynamic, 1)
+            for (std::size_t bin = 0; bin < n_bins; ++bin)
+            {
+                auto &S = bins[bin];
+                for (std::size_t K = bin; K < nshells; K += n_bins)
+                {
+                    if (!stripe.owns(K))
+                        continue;
+                    fill_ip1_block(layout, aux, K, nb, kern, ip1);
+                    for (std::size_t cc = 0; 3 * cc < ip1.size(); ++cc)
+                    {
+                        const auto P = static_cast<Eigen::Index>(aux.offsets[K] + cc);
+                        const std::size_t atomP = aux_atom[P];
+                        const Eigen::MatrixXd YP = unpack(P);
+                        for (std::size_t m = 0; m < nd; ++m)
+                        {
+                            const Eigen::MatrixXd *Dj = channels[m].Pj, *Dk = channels[m].Pk;
+                            const double c = ctil(P, static_cast<Eigen::Index>(m));
+                            for (int q = 0; q < 3; ++q)
+                            {
+                                const Eigen::MatrixXd &g = ip1[3 * cc + q];
+                                if (Dj)
+                                {
+                                    S[slot(m, q, 0)] += c * g;
+                                    S[slot(m, q, 2 + atomP)] += c * g;
+                                    const Eigen::VectorXd u = Dj->cwiseProduct(g).rowwise().sum();
+                                    ua.setZero();
+                                    for (Eigen::Index mu = 0; mu < nb; ++mu)
+                                        ua(static_cast<Eigen::Index>(ao_atom[mu])) += u(mu);
+                                    const double tot = ua.sum();
+                                    for (std::size_t a = 0; a < natoms; ++a)
+                                        rho(P, static_cast<Eigen::Index>(m) * ncoord + static_cast<Eigen::Index>(3 * a) +
+                                                   q) = 2.0 * ua(static_cast<Eigen::Index>(a)) -
+                                                        (a == atomP ? 2.0 * tot : 0.0);
+                                }
+                                if (!Dk)
+                                    continue;
+                                const Eigen::MatrixXd W = *Dk * YP;
+                                const Eigen::MatrixXd E = g * W;
+                                S[slot(m, q, 1)] += E;
+                                Eigen::MatrixXd F = Eigen::MatrixXd::Zero(nb, nb); // ip1ᵀ W
+                                for (std::size_t a = 0; a < natoms; ++a)
+                                {
+                                    const auto &rows = ao_on[a];
+                                    const Eigen::MatrixXd Ga = g(rows, Eigen::all).transpose() * W(rows, Eigen::all);
+                                    S[slot(m, q, 2 + natoms + a)] += Ga;
+                                    F += Ga;
+                                }
+                                S[slot(m, q, 2 + 2 * natoms + atomP)] += E + F;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::vector<Eigen::MatrixXd> acc = std::move(bins[0]);
+        for (std::size_t b = 1; b < n_bins; ++b)
+            for (std::size_t i = 0; i < acc.size(); ++i)
+                acc[i] += bins[b][i];
+        bins.clear();
+        sum_over_ranks(rho);
+
+        auto Dleg = metric_leg_derivative(calculator);
+        if (!Dleg)
+            return std::unexpected("RI derivative Fock: " + Dleg.error());
+        const std::array<Eigen::MatrixXd, 3> &Dq = *Dleg;
+
+        // Partial G on this rank (K1, J1 from its aux shells; J2, K2 from its
+        // aux functions), summed over ranks at the end.
+        std::vector<Eigen::MatrixXd> G(static_cast<std::size_t>(ncoord) * nd);
+        const auto rows_of = [&](const Eigen::MatrixXd &X, std::size_t a)
+        {
+            Eigen::MatrixXd R = Eigen::MatrixXd::Zero(nb, nb);
+            R(ao_on[a], Eigen::all) = X(ao_on[a], Eigen::all);
+            return R;
+        };
+        for (std::size_t m = 0; m < nd; ++m)
+        {
+            const auto &ch = channels[m];
+            const double s = sk[m];
+            const Eigen::VectorXd c = ctil.col(static_cast<Eigen::Index>(m));
+            // r^x = ρ^x − V^x c̃, rows of other ranks' aux functions zeroed.
+            Eigen::MatrixXd r = rho.middleCols(static_cast<Eigen::Index>(m) * ncoord, ncoord);
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::VectorXd G1 = Dq[q] * c;
+                for (std::size_t a = 0; a < natoms; ++a)
+                {
+                    const auto &idx = aux_on[a];
+                    const auto x = static_cast<Eigen::Index>(3 * a) + q;
+                    if (idx.empty())
+                        continue;
+                    r.col(x) -= Dq[q](idx, Eigen::all).transpose() * c(idx);
+                    for (const Eigen::Index P : idx)
+                        r(P, x) -= G1(P);
+                }
+            }
+            for (Eigen::Index P = 0; P < naux; ++P)
+                if (!stripe.owns(aux_shell[P]))
+                    r.row(P).setZero();
+            const Eigen::MatrixXd J2 = Yt * r; // packed × 3N
+
+#pragma omp parallel for schedule(dynamic)
+            for (Eigen::Index x = 0; x < ncoord; ++x)
+            {
+                const auto a = static_cast<std::size_t>(x / 3);
+                const int q = static_cast<int>(x % 3);
+                const Eigen::MatrixXd RA = rows_of(acc[slot(m, q, 0)], a);
+                const Eigen::MatrixXd &Ba = acc[slot(m, q, 2 + a)];
+                const Eigen::MatrixXd Mx = rows_of(acc[slot(m, q, 1)], a) + acc[slot(m, q, 2 + natoms + a)] -
+                                           acc[slot(m, q, 2 + 2 * natoms + a)];
+                // K2: N = Σ_{P on a} Ỹ_P D Z^q_P, Z^q_P = Σ_Q D^q(P,Q) Ỹ_Q;
+                // the V^x term is N + s Nᵀ.
+                Eigen::MatrixXd N = Eigen::MatrixXd::Zero(nb, nb);
+                for (const Eigen::Index P : ch.Pk ? aux_on[a] : std::vector<Eigen::Index>{})
+                {
+                    if (!stripe.owns(aux_shell[P]))
+                        continue;
+                    const Eigen::VectorXd z = Yt * Dq[q].row(P).transpose();
+                    Eigen::MatrixXd Z(nb, nb);
+                    for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                        for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                            Z(mu, nu) = Z(nu, mu) = z(row);
+                    N += unpack(P) * *ch.Pk * Z;
+                }
+                Eigen::MatrixXd out = Eigen::MatrixXd::Zero(nb, nb);
+                if (ch.Pj)
+                {
+                    out = ch.cj * (RA + RA.transpose() - Ba - Ba.transpose());
+                    for (Eigen::Index mu = 0, row = 0; mu < nb; ++mu)
+                        for (Eigen::Index nu = 0; nu <= mu; ++nu, ++row)
+                        {
+                            out(mu, nu) += ch.cj * J2(row, x);
+                            if (nu != mu)
+                                out(nu, mu) += ch.cj * J2(row, x);
+                        }
+                }
+                if (ch.Pk)
+                    out += ch.ck * (Mx + s * Mx.transpose() - (N + s * N.transpose()));
+                G[static_cast<std::size_t>(x) * nd + m] = std::move(out);
+            }
+        }
+        for (auto &g : G)
+            sum_over_ranks(g);
+        return G;
+    }
+
+    std::vector<RIExchangeTerm> ri_exchange_terms(double c_fr, double c_sr, double omega)
+    {
+        using K = HartreeFock::ERIKernel;
+        const auto zero = [](double x) { return std::abs(x) <= 1.0e-14; };
+        const double c_total = c_fr + c_sr; // the short-range (erfc) weight in PySCF's split
+        if (zero(c_sr))
+            return zero(c_fr) ? std::vector<RIExchangeTerm>{} : std::vector<RIExchangeTerm>{{K::Coulomb, c_fr, 0.0}};
+        if (zero(c_fr))
+            return {{K::ShortRange, c_total, omega}};
+        if (zero(c_total))
+            return {{K::LongRange, c_fr, omega}};
+        return {{K::Coulomb, c_total, 0.0}, {K::LongRange, c_fr - c_total, omega}};
+    }
+
+    RIFit find_ri_fit(const HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega)
+    {
+        if (kernel == HartreeFock::ERIKernel::Coulomb ||
+            (kernel == HartreeFock::ERIKernel::ShortRange && omega <= 0.0))
+            return {calculator._ri_pair_factors.size() ? &calculator._ri_pair_factors : nullptr,
+                    calculator._ri_metric_factor.get()};
+        for (const auto &entry : calculator._ri_pair_factors_attenuated)
+            if (entry.kernel == kernel && entry.omega == omega)
+                return {&entry.factors, entry.metric.get()};
+        return {};
     }
 
     Eigen::MatrixXd build_ri_imat_from_pair_blocks(
@@ -1669,6 +2820,55 @@ namespace HartreeFock::Correlation::RI
         return imat;
     }
 
+    // B = J V^{-1/2}: the same metric factor the gradient's X uses.
+    // Rows are independent, so under MPI each rank fits its own AO pairs
+    // and the sum over ranks completes B; serial takes the whole matrix.
+    Eigen::MatrixXd fit_pair_factors(const Eigen::MatrixXd &j3c, const MetricFactorization &metric)
+    {
+        const auto fit = [&](const Eigen::MatrixXd &rows) { return apply_metric_to_rows(rows, metric, false); };
+        const HartreeFock::Mpi::Stripe stripe;
+        if (stripe.size == 1)
+            return fit(j3c);
+        std::vector<Eigen::Index> mine;
+        for (Eigen::Index r = 0; r < j3c.rows(); ++r)
+            if (stripe.owns(static_cast<std::size_t>(r)))
+                mine.push_back(r);
+        const Eigen::MatrixXd part = fit(j3c(mine, Eigen::all));
+        Eigen::MatrixXd B = Eigen::MatrixXd::Zero(j3c.rows(), part.cols());
+        B(mine, Eigen::all) = part;
+        sum_over_ranks(B);
+        return B;
+    }
+
+    std::expected<const Eigen::MatrixXd *, std::string> ensure_ri_pair_factors(
+        HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega)
+    {
+        if (auto ready = ensure_ri_3c_ready(calculator); !ready)
+            return std::unexpected(ready.error());
+        if (kernel == HartreeFock::ERIKernel::Coulomb ||
+            (kernel == HartreeFock::ERIKernel::ShortRange && omega <= 0.0))
+            return &calculator._ri_pair_factors;
+        if (omega <= 0.0)
+            return std::unexpected("ensure_ri_pair_factors: a long-range kernel needs omega > 0.");
+        for (const auto &entry : calculator._ri_pair_factors_attenuated)
+            if (entry.kernel == kernel && entry.omega == omega)
+                return &entry.factors;
+
+        auto metric = compute_2c_eri(*calculator._ri_aux_basis, kernel, omega);
+        if (!metric)
+            return std::unexpected("ensure_ri_pair_factors: " + metric.error());
+        auto factor = factorize_2c_metric(*metric, calculator._mp2.ri_lindep);
+        if (!factor)
+            return std::unexpected("ensure_ri_pair_factors: " + factor.error());
+        auto j3c = compute_3c_eri(calculator, kernel, omega);
+        if (!j3c)
+            return std::unexpected("ensure_ri_pair_factors: " + j3c.error());
+        calculator._ri_pair_factors_attenuated.push_back(
+            {.kernel = kernel, .omega = omega, .factors = fit_pair_factors(*j3c, *factor),
+             .metric = std::make_shared<MetricFactorization>(std::move(*factor))});
+        return &calculator._ri_pair_factors_attenuated.back().factors;
+    }
+
     std::expected<void, std::string> ensure_ri_3c_ready(
         HartreeFock::Calculator &calculator)
     {
@@ -1691,34 +2891,7 @@ namespace HartreeFock::Correlation::RI
         if (calculator._ri_pair_factors.rows() == calculator._ri_j3c.rows())
             return {};
 
-        // B = J V^{-1/2}: the same metric factor the gradient's X uses.
-        // Rows are independent, so under MPI each rank fits its own AO pairs
-        // and the sum over ranks completes B; serial takes the whole matrix.
-        const Eigen::MatrixXd &j3c = calculator._ri_j3c;
-        const auto &metric = *calculator._ri_metric_factor;
-        const auto fit = [&](const Eigen::MatrixXd &rows) -> Eigen::MatrixXd
-        {
-            if (metric.method == MetricFactorization::Method::Eigen)
-                return rows * metric.transform.transpose();
-            Eigen::MatrixXd t = rows.transpose();
-            metric.transform.triangularView<Eigen::Lower>().solveInPlace(t);
-            return t.transpose();
-        };
-        const HartreeFock::Mpi::Stripe stripe;
-        if (stripe.size == 1)
-            calculator._ri_pair_factors = fit(j3c);
-        else
-        {
-            std::vector<Eigen::Index> mine;
-            for (Eigen::Index r = 0; r < j3c.rows(); ++r)
-                if (stripe.owns(static_cast<std::size_t>(r)))
-                    mine.push_back(r);
-            const Eigen::MatrixXd part = fit(j3c(mine, Eigen::all));
-            Eigen::MatrixXd B = Eigen::MatrixXd::Zero(j3c.rows(), part.cols());
-            B(mine, Eigen::all) = part;
-            sum_over_ranks(B);
-            calculator._ri_pair_factors = std::move(B);
-        }
+        calculator._ri_pair_factors = fit_pair_factors(calculator._ri_j3c, *calculator._ri_metric_factor);
         return {};
     }
 
@@ -1803,27 +2976,42 @@ namespace HartreeFock::Correlation::RI
 
         // c_Q = Σ_{μν} B_{(μν),Q} D_{μν}. The packed factors store μ≥ν only, so
         // off-diagonal pairs contribute twice (D symmetric): weight = (μ==ν?1:2).
-        Eigen::RowVectorXd c = Eigen::RowVectorXd::Zero(nfit);
-        std::size_t pair_row = 0;
-        for (Eigen::Index mu = 0; mu < nb; ++mu)
-            for (Eigen::Index nu = 0; nu <= mu; ++nu, ++pair_row)
-            {
-                const double w = (mu == nu ? 1.0 : 2.0) * D(mu, nu);
-                if (w != 0.0 && stripe.owns(pair_row))
-                    c.noalias() += w * pair_factors.row(static_cast<Eigen::Index>(pair_row));
-            }
+        // Both products read whole columns of the column-major factors, one
+        // per Q, then one row slab per thread: disjoint outputs, so the
+        // result is the same at any thread count (Eigen's own threading is
+        // off, EIGEN_DONT_PARALLELIZE). This rank's AO pairs only.
+        const Eigen::Index npair = pair_factors.rows();
+        Eigen::VectorXd w(npair);
+        {
+            std::size_t pair_row = 0;
+            for (Eigen::Index mu = 0; mu < nb; ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++pair_row)
+                    w(static_cast<Eigen::Index>(pair_row)) =
+                        stripe.owns(pair_row) ? (mu == nu ? 1.0 : 2.0) * D(mu, nu) : 0.0;
+        }
+        Eigen::RowVectorXd c(nfit);
+#pragma omp parallel for schedule(static)
+        for (Eigen::Index Q = 0; Q < nfit; ++Q)
+            c(Q) = pair_factors.col(Q).dot(w);
         sum_over_ranks(c);
 
         // J_{μν} = Σ_Q B_{(μν),Q} c_Q; scatter to both (μ,ν) and (ν,μ).
+        Eigen::VectorXd j(npair);
+        constexpr Eigen::Index kSlab = 256;
+#pragma omp parallel for schedule(static)
+        for (Eigen::Index r0 = 0; r0 < npair; r0 += kSlab)
+        {
+            const Eigen::Index len = std::min(kSlab, npair - r0);
+            j.segment(r0, len).noalias() = pair_factors.middleRows(r0, len) * c.transpose();
+        }
         Eigen::MatrixXd J = Eigen::MatrixXd::Zero(nb, nb);
-        pair_row = 0;
+        std::size_t pair_row = 0;
         for (Eigen::Index mu = 0; mu < nb; ++mu)
             for (Eigen::Index nu = 0; nu <= mu; ++nu, ++pair_row)
             {
                 if (!stripe.owns(pair_row))
                     continue;
-                const double val =
-                    pair_factors.row(static_cast<Eigen::Index>(pair_row)).dot(c);
+                const double val = j(static_cast<Eigen::Index>(pair_row));
                 J(mu, nu) = val;
                 J(nu, mu) = val;
             }
@@ -1834,7 +3022,12 @@ namespace HartreeFock::Correlation::RI
     std::vector<Eigen::MatrixXd> build_ri_3index_unpacked(
         const HartreeFock::Calculator &calculator)
     {
-        const Eigen::MatrixXd &pair_factors = build_ri_pair_factors(calculator);
+        return build_ri_3index_unpacked(calculator, build_ri_pair_factors(calculator));
+    }
+
+    std::vector<Eigen::MatrixXd> build_ri_3index_unpacked(
+        const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &pair_factors)
+    {
         const Eigen::Index nb =
             static_cast<Eigen::Index>(calculator.working_nbasis());
         const Eigen::Index naux = pair_factors.cols();
@@ -1843,26 +3036,21 @@ namespace HartreeFock::Correlation::RI
         // (0×0), so the list keeps its Q indexing and memory drops by 1/size.
         // Consumers skip empty entries and sum their result over ranks.
         const HartreeFock::Mpi::Stripe stripe;
+        // Each Q unpacks its own contiguous column of the column-major
+        // factors into its own matrix: threaded, no shared writes.
         std::vector<Eigen::MatrixXd> B(static_cast<std::size_t>(naux));
+#pragma omp parallel for schedule(static)
         for (Eigen::Index Q = 0; Q < naux; ++Q)
-            if (stripe.owns(static_cast<std::size_t>(Q)))
-                B[static_cast<std::size_t>(Q)].setZero(nb, nb);
-
-        std::size_t pair_row = 0;
-        for (Eigen::Index mu = 0; mu < nb; ++mu)
-            for (Eigen::Index nu = 0; nu <= mu; ++nu, ++pair_row)
-            {
-                const Eigen::RowVectorXd factors =
-                    pair_factors.row(static_cast<Eigen::Index>(pair_row));
-                for (Eigen::Index Q = 0; Q < naux; ++Q)
-                {
-                    if (B[static_cast<std::size_t>(Q)].size() == 0)
-                        continue;
-                    const double v = factors(Q);
-                    B[static_cast<std::size_t>(Q)](mu, nu) = v;
-                    B[static_cast<std::size_t>(Q)](nu, mu) = v;
-                }
-            }
+        {
+            if (!stripe.owns(static_cast<std::size_t>(Q)))
+                continue;
+            Eigen::MatrixXd &BQ = B[static_cast<std::size_t>(Q)];
+            BQ.resize(nb, nb);
+            const double *col = pair_factors.col(Q).data();
+            for (Eigen::Index mu = 0; mu < nb; ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu)
+                    BQ(mu, nu) = BQ(nu, mu) = *col++;
+        }
         return B;
     }
 
@@ -1881,60 +3069,64 @@ namespace HartreeFock::Correlation::RI
         const Eigen::Index nb = D.rows();
 
         Eigen::MatrixXd K = Eigen::MatrixXd::Zero(nb, nb);
-        const double scale = D.cwiseAbs().maxCoeff();
-        if (scale == 0.0)
+        if (D.cwiseAbs().maxCoeff() == 0.0)
             return K;
 
         // B2 (docs/ERI_FOCK_BLAS_SCOPE.md): factor D = X s Xᵀ over its
         // nonzero eigenvalues, so K = Σ_Q (B_Q X) s (B_Q X)ᵀ costs rank/nb of
         // the dense form. An SCF density has rank n_occ; any other density
-        // (SAD guess, CASSCF, response trials) stays exact. Eigenvalues below
-        // 1e-12 of the largest are roundoff (exact zeros for C_occ C_occᵀ).
-        // A density that is not symmetric takes the dense form.
-        const bool symmetric = (D - D.transpose()).cwiseAbs().maxCoeff() <= 1e-12 * scale;
+        // (SAD guess, CASSCF, response trials) stays exact. A density that is
+        // not symmetric takes the dense form.
         Eigen::Index rank = nb;
         Eigen::MatrixXd X;
         Eigen::VectorXd s;
-        if (symmetric)
-        {
-            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(0.5 * (D + D.transpose()));
-            const Eigen::VectorXd &lam = eig.eigenvalues();
-            const double cut = 1e-12 * lam.cwiseAbs().maxCoeff();
-            std::vector<Eigen::Index> kept;
-            for (Eigen::Index k = 0; k < nb; ++k)
-                if (std::abs(lam(k)) > cut)
-                    kept.push_back(k);
-            rank = static_cast<Eigen::Index>(kept.size());
-            X.resize(nb, rank);
-            s.resize(rank);
-            for (Eigen::Index c = 0; c < rank; ++c)
-            {
-                X.col(c) = eig.eigenvectors().col(kept[c]);
-                s(c) = lam(kept[c]);
-            }
-        }
+        if (symmetric_low_rank(D, X, s))
+            rank = X.cols();
 
-        // Empty B[Q] belong to other ranks (build_ri_3index_unpacked); the
-        // sum over ranks completes K.
-        if (rank < nb)
+        // K = Σ_Q (B_Q L)(B_Q R)ᵀ: low rank L = X s, R = X; dense L = D,
+        // R = I (K_{μν} = Σ_{λσ} B_{μλ} D_{λσ} B_{νσ}). The factors of a chunk
+        // of Q are stacked side by side (one thread per Q, disjoint columns)
+        // and K gains left·rightᵀ one row slab per thread: no shared writes,
+        // chunks in Q order, so K is the same at any thread count (Eigen's own
+        // threading is off). A chunk is ~64 MB of factors. Empty B[Q] belong
+        // to other ranks (build_ri_3index_unpacked); the sum over ranks
+        // completes K.
+        std::vector<std::size_t> mine;
+        for (std::size_t Q = 0; Q < B.size(); ++Q)
+            if (B[Q].size())
+                mine.push_back(Q);
+        const bool low_rank = rank < nb;
+        const Eigen::Index width = low_rank ? rank : nb;
+        const Eigen::MatrixXd Xs = low_rank ? Eigen::MatrixXd(X * s.asDiagonal()) : Eigen::MatrixXd();
+        const auto per_q = static_cast<std::size_t>(nb * width);
+        const std::size_t chunk = std::max<std::size_t>(1, (std::size_t{8} << 20) / std::max<std::size_t>(1, 2 * per_q));
+        Eigen::MatrixXd left, right;
+        for (std::size_t q0 = 0; q0 < mine.size(); q0 += chunk)
         {
-            for (const Eigen::MatrixXd &BQ : B)
+            const auto nq = static_cast<Eigen::Index>(std::min(chunk, mine.size() - q0));
+            left.resize(nb, nq * width);
+            right.resize(nb, nq * width);
+#pragma omp parallel for schedule(static)
+            for (Eigen::Index i = 0; i < nq; ++i)
             {
-                if (BQ.size() == 0)
-                    continue;
-                const Eigen::MatrixXd Y = BQ * X;
-                K.noalias() += Y * s.asDiagonal() * Y.transpose();
+                const Eigen::MatrixXd &BQ = B[mine[q0 + static_cast<std::size_t>(i)]];
+                if (low_rank)
+                {
+                    right.middleCols(i * width, width).noalias() = BQ * X;
+                    left.middleCols(i * width, width).noalias() = BQ * Xs;
+                }
+                else
+                {
+                    right.middleCols(i * width, width) = BQ;
+                    left.middleCols(i * width, width).noalias() = BQ * D;
+                }
             }
-        }
-        else
-        {
-            for (const Eigen::MatrixXd &BQ : B)
+            constexpr Eigen::Index kSlab = 32;
+#pragma omp parallel for schedule(static)
+            for (Eigen::Index r0 = 0; r0 < nb; r0 += kSlab)
             {
-                if (BQ.size() == 0)
-                    continue;
-                // H = B[Q] D ; K += H B[Q]ᵀ  ⇒  K_{μν} += Σ_{λσ} B_{μλ} D_{λσ} B_{νσ}.
-                const Eigen::MatrixXd H = BQ * D;
-                K.noalias() += H * BQ.transpose();
+                const Eigen::Index len = std::min(kSlab, nb - r0);
+                K.middleRows(r0, len).noalias() += left.middleRows(r0, len) * right.transpose();
             }
         }
         sum_over_ranks(K);

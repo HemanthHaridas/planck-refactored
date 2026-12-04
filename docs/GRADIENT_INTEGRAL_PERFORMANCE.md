@@ -470,10 +470,9 @@ since zsh does not word-split an unquoted variable.
 
 Tracked in `vault/Status/Open Work.md`; none is needed at these sizes.
 
-- **RI shell-block kernels.** The 3c/2c integrals and derivatives
-  (`src/post_hf/ri/ri_eri.cpp`) are threaded (G6) but still per Cartesian
-  component and unscreened, rebuilding the VRR for each component. The next
-  lever if RI gradients grow.
+- **RI shell-block kernels: done** (`docs/RI_KERNEL_PERFORMANCE.md`). The
+  3c/2c integrals and derivatives run on the HGP block kernels; the benzene
+  RI-JK gradient run went 7.9 → 0.77 s.
 - **Block-level density screening** (`Q_ab Q_cd · max|Γ_block| < tol`) in the
   2e loop.
 - **Screened kernels in the derivative block kernels.** HSE06's long-range

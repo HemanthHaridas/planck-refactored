@@ -20,16 +20,6 @@ namespace HartreeFock::Correlation
             return d;
         }
 
-        // Symmetric AO density of a packed rotation block: C_v x C_oᵀ + transpose.
-        Eigen::MatrixXd rotation_density(const double *x, const Eigen::MatrixXd &C_occ,
-                                         const Eigen::MatrixXd &C_virt)
-        {
-            const Eigen::MatrixXd xm =
-                Eigen::Map<const RowMajor>(x, C_virt.cols(), C_occ.cols());
-            const Eigen::MatrixXd D = C_virt * xm * C_occ.transpose();
-            return D + D.transpose();
-        }
-
         // C_vᵀ G C_o, packed a-major.
         Eigen::VectorXd pack(const Eigen::MatrixXd &G, const Eigen::MatrixXd &C_occ,
                              const Eigen::MatrixXd &C_virt)
@@ -73,29 +63,95 @@ namespace HartreeFock::Correlation
         return h;
     }
 
+    // (A + B) Xp and (A − B) Xm in one batched Fock build. (A + B), per
+    // column: the RHF channel {D, 1, D, −½}, or the UHF pair {Dt, 1, Dσ, −1},
+    // D the symmetric rotation density. (A − B), per column and spin: raw K
+    // of the antisymmetric rotation density. Column c of each result is the
+    // action on column c of its input; either input may have no columns.
+    std::pair<Eigen::MatrixXd, Eigen::MatrixXd> OrbitalHessian::apply_pair(const Eigen::MatrixXd &Xp,
+                                                                         const Eigen::MatrixXd &Xm) const
+    {
+        using Integrals::FockChannel;
+        const Eigen::Index kp = Xp.cols(), km = Xm.cols();
+        const Eigen::Index nova = Ca_virt_.cols() * Ca_occ_.cols();
+        const std::size_t spins = restricted_ ? 1 : 2;
+        const auto density = [](const double *xs, const Eigen::MatrixXd &Co, const Eigen::MatrixXd &Cv, double sign)
+        {
+            const Eigen::MatrixXd M = Cv * Eigen::Map<const RowMajor>(xs, Cv.cols(), Co.cols()) * Co.transpose();
+            return Eigen::MatrixXd(M + sign * M.transpose());
+        };
+        // Plus densities (RHF: D; UHF: Dα, Dβ, Dt), then minus (per spin).
+        const std::size_t per_plus = restricted_ ? 1 : 3;
+        std::vector<Eigen::MatrixXd> D;
+        D.reserve(per_plus * static_cast<std::size_t>(kp) + spins * static_cast<std::size_t>(km)); // stable addresses
+        for (Eigen::Index c = 0; c < kp; ++c)
+        {
+            D.push_back(density(Xp.col(c).data(), Ca_occ_, Ca_virt_, 1.0));
+            if (restricted_)
+                continue;
+            D.push_back(density(Xp.col(c).data() + nova, Cb_occ_, Cb_virt_, 1.0));
+            D.push_back(D[D.size() - 2] + D.back());
+        }
+        for (Eigen::Index c = 0; c < km; ++c)
+        {
+            D.push_back(density(Xm.col(c).data(), Ca_occ_, Ca_virt_, -1.0));
+            if (!restricted_)
+                D.push_back(density(Xm.col(c).data() + nova, Cb_occ_, Cb_virt_, -1.0));
+        }
+        std::vector<FockChannel> ch;
+        for (Eigen::Index c = 0; c < kp; ++c)
+        {
+            const std::size_t b = per_plus * static_cast<std::size_t>(c);
+            if (restricted_)
+                ch.push_back({&D[b], 1.0, &D[b], -0.5});
+            else
+            {
+                ch.push_back({&D[b + 2], 1.0, &D[b], -1.0});
+                ch.push_back({&D[b + 2], 1.0, &D[b + 1], -1.0});
+            }
+        }
+        for (std::size_t m = per_plus * static_cast<std::size_t>(kp); m < D.size(); ++m)
+            ch.push_back({nullptr, 0.0, &D[m], 1.0});
+
+        Eigen::MatrixXd Yp = diagonal_.asDiagonal() * Xp;
+        Eigen::MatrixXd Ym = diagonal_.asDiagonal() * Xm;
+        if (ch.empty())
+            return {std::move(Yp), std::move(Ym)};
+        auto G = SCF::fock_batch(calculator_, shell_pairs_, ch);
+        if (!G)
+        {
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            return {Eigen::MatrixXd::Constant(Xp.rows(), kp, nan), Eigen::MatrixXd::Constant(Xm.rows(), km, nan)};
+        }
+        for (Eigen::Index c = 0; c < kp; ++c)
+        {
+            if (restricted_)
+            {
+                Yp.col(c) += pack(2.0 * (*G)[c], Ca_occ_, Ca_virt_);
+                continue;
+            }
+            Yp.col(c).head(nova) += pack((*G)[2 * c], Ca_occ_, Ca_virt_);
+            Yp.col(c).tail(Yp.rows() - nova) += pack((*G)[2 * c + 1], Cb_occ_, Cb_virt_);
+        }
+        const std::size_t m0 = spins * static_cast<std::size_t>(kp);
+        for (Eigen::Index c = 0; c < km; ++c)
+        {
+            const std::size_t b = m0 + spins * static_cast<std::size_t>(c);
+            Ym.col(c).head(nova) -= pack((*G)[b], Ca_occ_, Ca_virt_);
+            if (!restricted_)
+                Ym.col(c).tail(Ym.rows() - nova) -= pack((*G)[b + 1], Cb_occ_, Cb_virt_);
+        }
+        return {std::move(Yp), std::move(Ym)};
+    }
+
+    Eigen::MatrixXd OrbitalHessian::apply(const Eigen::MatrixXd &X) const
+    {
+        return apply_pair(X, Eigen::MatrixXd(X.rows(), 0)).first;
+    }
+
     Eigen::VectorXd OrbitalHessian::operator()(const Eigen::VectorXd &x) const
     {
-        const Eigen::VectorXd nan =
-            Eigen::VectorXd::Constant(x.size(), std::numeric_limits<double>::quiet_NaN());
-        Eigen::VectorXd y = diagonal_.cwiseProduct(x);
-        if (restricted_)
-        {
-            auto G = SCF::two_electron_fock(calculator_, shell_pairs_,
-                                            rotation_density(x.data(), Ca_occ_, Ca_virt_));
-            if (!G)
-                return nan;
-            y += pack(2.0 * *G, Ca_occ_, Ca_virt_);
-            return y;
-        }
-        const Eigen::Index nova = Ca_virt_.cols() * Ca_occ_.cols();
-        auto G = SCF::two_electron_fock_uhf(calculator_, shell_pairs_,
-                                            rotation_density(x.data(), Ca_occ_, Ca_virt_),
-                                            rotation_density(x.data() + nova, Cb_occ_, Cb_virt_));
-        if (!G)
-            return nan;
-        y.head(nova) += pack(G->first, Ca_occ_, Ca_virt_);
-        y.tail(y.size() - nova) += pack(G->second, Cb_occ_, Cb_virt_);
-        return y;
+        return apply(x).col(0);
     }
 
     Eigen::MatrixXd OrbitalHessian::materialize() const

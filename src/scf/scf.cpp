@@ -240,6 +240,44 @@ namespace
         return level_shift * (S - S * density * S);
     }
 
+    // The conventional ERI tensor, built once into calculator._eri: the SCF
+    // reads it there and post-HF reuses it, so there is one copy, not a local
+    // plus a cached one. The integral engine works in the Cartesian basis
+    // (nbasis_cart); in spherical mode each shell-quartet block is transformed
+    // with the same S-normalized C applied to S/H as it is computed, so the
+    // Cartesian tensor never exists.
+    std::expected<void, std::string> build_conventional_eri(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        std::size_t nbasis, std::size_t nbasis_cart)
+    {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :",
+                                     std::format("Building ERI tensor ({:.1f} MB)",
+                                                 nbasis * nbasis * nbasis * nbasis * 8.0 / 1e6));
+        calculator._eri.clear();
+        calculator._eri.shrink_to_fit();
+        const auto *sym_ops =
+            calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr;
+        std::vector<double> eri;
+        if (calculator._shells._spherical)
+        {
+            auto eri_sph = _compute_2e_spherical(
+                shell_pairs, nbasis_cart, calculator._shells._cart_to_sph,
+                calculator._integral._engine, calculator._integral._tol_eri, sym_ops);
+            if (!eri_sph)
+                return std::unexpected(eri_sph.error());
+            eri = std::move(*eri_sph);
+        }
+        else
+            eri = _compute_2e(shell_pairs, nbasis_cart, calculator._integral._engine,
+                              HartreeFock::ERIKernel::Coulomb, 0.0,
+                              calculator._integral._tol_eri, sym_ops);
+        calculator._eri = std::move(eri);
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
+        HartreeFock::Logger::blank();
+        return {};
+    }
+
 } // namespace
 
 // ─── Orthogonalization ────────────────────────────────────────────────────────
@@ -402,6 +440,100 @@ std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> HartreeF
     if (!Ga || !Gb)
         return std::unexpected(!Ga ? Ga.error() : Gb.error());
     return std::pair{std::move(*Ga), std::move(*Gb)};
+}
+
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::SCF::exchange_matrix(
+    const HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    const Eigen::MatrixXd &density)
+{
+    // build_ri_k takes its dense form for a non-symmetric D; the fused direct
+    // loop accumulates K(a,c) += D(b,d)·(ab|cd) over every distinct orbit tuple
+    // (fock_accumulate.h), which assumes nothing about D's symmetry, and
+    // replicates rather than symmetrizes for a density that does not carry the
+    // point group.
+    if (calc._scf._ri_jk)
+    {
+        if (calc._ri_pair_factors.size() == 0)
+            return std::unexpected("exchange_matrix: RI-JK cache is not ready.");
+        return HartreeFock::Correlation::RI::build_ri_k(calc, density);
+    }
+    auto D = HartreeFock::BasisFunctions::to_cartesian(calc._shells, density);
+    if (!D)
+        return std::unexpected(D.error());
+    return HartreeFock::BasisFunctions::to_working(
+        calc._shells, _compute_2e_k_direct(shell_pairs, *D, calc._shells.nbasis(), calc._integral._engine,
+                                           HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
+                                           integral_ops(calc)));
+}
+
+std::expected<std::vector<Eigen::MatrixXd>, std::string> HartreeFock::SCF::fock_batch(
+    const HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    std::span<const HartreeFock::Integrals::FockChannel> channels)
+{
+    const std::size_t nw = calc.working_nbasis();
+    if (calc._scf._ri_jk)
+    {
+        // ponytail: one fitted J and K per channel; no shared pass. The fitted
+        // build is already cheap; batch it if a profile says so.
+        if (calc._ri_pair_factors.size() == 0)
+            return std::unexpected("fock_batch: RI-JK cache is not ready.");
+        std::vector<Eigen::MatrixXd> unpacked;
+        for (const auto &c : channels)
+            if (c.Pk && unpacked.empty())
+                unpacked = HartreeFock::Correlation::RI::build_ri_3index_unpacked(calc);
+        std::vector<Eigen::MatrixXd> out;
+        out.reserve(channels.size());
+        for (const auto &c : channels)
+        {
+            Eigen::MatrixXd G = Eigen::MatrixXd::Zero(nw, nw);
+            if (c.Pj)
+                G += c.cj * HartreeFock::Correlation::RI::build_ri_j(calc, *c.Pj);
+            if (c.Pk)
+                G += c.ck * HartreeFock::Correlation::RI::build_ri_k(calc, *c.Pk, &unpacked);
+            out.push_back(std::move(G));
+        }
+        return out;
+    }
+    // Lift each distinct density once (to_cartesian is the identity in
+    // Cartesian mode), keyed by address: channels often share one.
+    std::vector<std::pair<const Eigen::MatrixXd *, Eigen::MatrixXd>> lifted;
+    const auto lift = [&](const Eigen::MatrixXd *D) -> std::expected<const Eigen::MatrixXd *, std::string>
+    {
+        if (!D)
+            return nullptr;
+        for (const auto &[key, M] : lifted)
+            if (key == D)
+                return &M;
+        auto L = HartreeFock::BasisFunctions::to_cartesian(calc._shells, *D);
+        if (!L)
+            return std::unexpected(L.error());
+        lifted.emplace_back(D, std::move(*L));
+        return &lifted.back().second;
+    };
+    lifted.reserve(2 * channels.size()); // stable addresses
+    std::vector<HartreeFock::Integrals::FockChannel> cart(channels.begin(), channels.end());
+    for (auto &c : cart)
+    {
+        auto Pj = lift(c.Pj);
+        auto Pk = lift(c.Pk);
+        if (!Pj || !Pk)
+            return std::unexpected(!Pj ? Pj.error() : Pk.error());
+        c.Pj = *Pj;
+        c.Pk = *Pk;
+    }
+    auto G = _compute_2e_fock_batch(shell_pairs, cart, calc._shells.nbasis(), calc._integral._engine,
+                                    HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
+                                    integral_ops(calc));
+    for (auto &M : G)
+    {
+        auto W = HartreeFock::BasisFunctions::to_working(calc._shells, M);
+        if (!W)
+            return std::unexpected(W.error());
+        M = std::move(*W);
+    }
+    return G;
 }
 
 bool HartreeFock::SCF::is_converged(
@@ -661,33 +793,10 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
                                      "RI-JK: density-fitted Fock build (dense ERI tensor skipped)");
     }
 
-    std::vector<double> eri;
     if (use_conventional && !calculator._scf._ri_jk)
-    {
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :",
-                                     std::format("Building ERI tensor ({:.1f} MB)", nbasis * nbasis * nbasis * nbasis * 8.0 / 1e6));
-        // The integral engine works in the Cartesian basis (nbasis_cart). In spherical
-        // mode the tensor is then transformed with the same (S-normalized) C applied to
-        // S/H, so every quantity SCF sees is consistently spherical. In Cartesian mode
-        // nbasis_cart == nbasis and no transform is applied.
-        eri = _compute_2e(shell_pairs, nbasis_cart, calculator._integral._engine,
-                          HartreeFock::ERIKernel::Coulomb, 0.0,
-                          calculator._integral._tol_eri,
-                          calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-
-        if (calculator._shells._spherical)
-        {
-            auto eri_sph = HartreeFock::BasisFunctions::transform_eri_cart_to_sph(
-                eri, calculator._shells._cart_to_sph, nbasis_cart);
-            if (!eri_sph)
-                return std::unexpected(eri_sph.error());
-            eri = std::move(*eri_sph);
-        }
-
-        calculator._eri = eri; // persist for post-HF use
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
-        HartreeFock::Logger::blank();
-    }
+        if (auto built = build_conventional_eri(calculator, shell_pairs, nbasis, nbasis_cart); !built)
+            return std::unexpected(built.error());
+    const std::vector<double> &eri = calculator._eri; // read only on the conventional path
 
     const double tol_eri = calculator._integral._tol_eri;
 
@@ -1281,33 +1390,10 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
                                      "RI-JK: density-fitted Fock build (dense ERI tensor skipped)");
     }
 
-    std::vector<double> eri;
     if (use_conventional && !calculator._scf._ri_jk)
-    {
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :",
-                                     std::format("Building ERI tensor ({:.1f} MB)", nbasis * nbasis * nbasis * nbasis * 8.0 / 1e6));
-        // The integral engine works in the Cartesian basis (nbasis_cart). In spherical
-        // mode the tensor is then transformed with the same (S-normalized) C applied to
-        // S/H, so every quantity SCF sees is consistently spherical. In Cartesian mode
-        // nbasis_cart == nbasis and no transform is applied.
-        eri = _compute_2e(shell_pairs, nbasis_cart, calculator._integral._engine,
-                          HartreeFock::ERIKernel::Coulomb, 0.0,
-                          calculator._integral._tol_eri,
-                          calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-
-        if (calculator._shells._spherical)
-        {
-            auto eri_sph = HartreeFock::BasisFunctions::transform_eri_cart_to_sph(
-                eri, calculator._shells._cart_to_sph, nbasis_cart);
-            if (!eri_sph)
-                return std::unexpected(eri_sph.error());
-            eri = std::move(*eri_sph);
-        }
-
-        calculator._eri = eri; // persist for post-HF use
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
-        HartreeFock::Logger::blank();
-    }
+        if (auto built = build_conventional_eri(calculator, shell_pairs, nbasis, nbasis_cart); !built)
+            return std::unexpected(built.error());
+    const std::vector<double> &eri = calculator._eri; // read only on the conventional path
 
     // ── Combined-spin DIIS ────────────────────────────────────────────────────
     // Alpha and beta Fock are coupled through the shared Coulomb term, so they are
@@ -2127,29 +2213,10 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
                                      "RI-JK: density-fitted Fock build (dense ERI tensor skipped)");
     }
 
-    std::vector<double> eri;
     if (use_conventional && !calculator._scf._ri_jk)
-    {
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :",
-                                     std::format("Building ERI tensor ({:.1f} MB)", nbasis * nbasis * nbasis * nbasis * 8.0 / 1e6));
-        // Built in the Cartesian basis (nbasis_cart), then transformed to spherical
-        // with the same S-normalized C used for S/H. Cartesian mode: no transform.
-        eri = _compute_2e(shell_pairs, nbasis_cart, calculator._integral._engine,
-                          HartreeFock::ERIKernel::Coulomb, 0.0,
-                          calculator._integral._tol_eri,
-                          calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-        if (calculator._shells._spherical)
-        {
-            auto eri_sph = HartreeFock::BasisFunctions::transform_eri_cart_to_sph(
-                eri, calculator._shells._cart_to_sph, nbasis_cart);
-            if (!eri_sph)
-                return std::unexpected(eri_sph.error());
-            eri = std::move(*eri_sph);
-        }
-        calculator._eri = eri;
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
-        HartreeFock::Logger::blank();
-    }
+        if (auto built = build_conventional_eri(calculator, shell_pairs, nbasis, nbasis_cart); !built)
+            return std::unexpected(built.error());
+    const std::vector<double> &eri = calculator._eri; // read only on the conventional path
 
     HartreeFock::DIISState diis;
     diis.max_vecs = calculator._scf._DIIS_dim;

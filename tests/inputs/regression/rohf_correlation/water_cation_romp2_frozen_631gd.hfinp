@@ -1,0 +1,32 @@
+# Semicanonical ROHF-MP2 with a frozen O 1s (docs/ROHF_CORRELATION_SCOPE.md step 2).
+# Reference: tests/pyscf/romp2_references.py (PySCF mp.RMP2 on ROHF = romp2.ROMP2; frozen from mp2_frozen).
+%begin_control
+    basis       6-31g*
+    calculation energy
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type    rohf
+    correlation rmp2
+    mp2_frozen  1
+    guess       hcore
+    max_cycles  200
+    tol_energy  1.0e-12
+    tol_density 1.0e-11
+    save_checkpoint .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+3
+1   2
+O     0.000000     0.000000     0.117176
+H     0.000000     0.757200    -0.468704
+H     0.000000    -0.757200    -0.468704
+%end_coords

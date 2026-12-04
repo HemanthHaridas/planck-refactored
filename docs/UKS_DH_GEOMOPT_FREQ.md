@@ -70,7 +70,7 @@ the same tolerance.
 
 A UKS DH frequency run is 6N gradients. HO2: 267 s for the frequency run alone
 at 4 threads; 351 s for geomopt + frequencies. The warm-start lever in
-`docs/ANALYTIC_HESSIAN_SCOPE.md` applies here too.
+`docs/FREQUENCY_COST.md` applies here too.
 
 ## Not done
 

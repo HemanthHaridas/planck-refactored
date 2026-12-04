@@ -1,5 +1,7 @@
 #include "post_hf/cc/generated_arbitrary_runtime.h"
 
+#include <Eigen/Eigenvalues>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -187,7 +189,7 @@ namespace HartreeFock::Correlation::CC
             kernels.is_all_sectors()
                 ? 0u
                 : static_cast<std::size_t>(state.max_excitation_rank));
-        // H0b (docs/CCGEN_ARBITRARY_HARNESS_COST_SCOPE.md): per-rank attribution.
+        // H0b (docs/CCGEN_GENERATED_CC_COST.md_SCOPE.md): per-rank attribution.
         // H0a showed the residual evaluation is ~100% of the iteration; this says
         // WHICH rank, which is what separates H1 (the rank-3 kernel dominates) from
         // H2 (the harness pays for lower ranks it need not recompute).
@@ -199,15 +201,34 @@ namespace HartreeFock::Correlation::CC
             const char *v = std::getenv("PLANCK_CC_RANK_TIME");
             return v != nullptr && v[0] != '\0' && v[0] != '0';
         }();
+
+        // U3a: one call that shares the intermediates across every kernel, in
+        // the order the two loops below consume (by rank, then sectors).
+        std::vector<TensorND> all;
+        std::size_t next = 0;
+        if (kernels.all_residuals)
+        {
+            all = kernels.all_residuals(
+                state.reference, state.mo_blocks, state.denominators, state.amplitudes);
+            const std::size_t expected =
+                (kernels.is_all_sectors() ? 0u : static_cast<std::size_t>(state.max_excitation_rank))
+                + kernels.sector_residuals.size();
+            if (all.size() != expected)
+                return std::unexpected(std::format(
+                    "evaluate_generated_arbitrary_order_residuals: all_residuals returned {} "
+                    "tensors, the bundle declares {}.", all.size(), expected));
+        }
+        const auto residual = [&](const GeneratedArbitraryOrderKernels::ResidualKernel &kernel) {
+            if (kernels.all_residuals)
+                return std::move(all[next++]);
+            return kernel(state.reference, state.mo_blocks, state.denominators, state.amplitudes);
+        };
+
         for (int rank = 1; !kernels.is_all_sectors() && rank <= state.max_excitation_rank; ++rank)
         {
             const auto rank_start = std::chrono::steady_clock::now();
             const auto &kernel = kernels.residuals_by_rank[static_cast<std::size_t>(rank - 1)];
-            TensorND tensor = kernel(
-                state.reference,
-                state.mo_blocks,
-                state.denominators,
-                state.amplitudes);
+            TensorND tensor = residual(kernel);
             if (time_ranks)
             {
                 HartreeFock::Logger::logging(
@@ -242,11 +263,7 @@ namespace HartreeFock::Correlation::CC
         residuals.sectors.reserve(kernels.sector_residuals.size());
         for (const auto &sr : kernels.sector_residuals)
         {
-            TensorND tensor = sr.kernel(
-                state.reference,
-                state.mo_blocks,
-                state.denominators,
-                state.amplitudes);
+            TensorND tensor = residual(sr.kernel);
             // U2.2: validate against the BLOCK's denominator, not the rank's
             // reference one -- under an unrestricted reference they have different
             // shapes (see ensure_amplitude_sectors). Falls back to the rank's on
@@ -264,6 +281,283 @@ namespace HartreeFock::Correlation::CC
                 {{sr.excitation_rank, sr.tag}, std::move(tensor)});
         }
         return residuals;
+    }
+
+    // Here rather than in generated_arbitrary_prepare.cpp: the Λ solver seeds
+    // from it, and planck-cc-arbitrary-solver links this file alone.
+    std::expected<void, std::string>
+    seed_amplitudes(
+        ArbitraryOrderRCCAmplitudes &target,
+        const ArbitraryOrderRCCAmplitudes &seed)
+    {
+        if (seed.by_rank.size() > target.by_rank.size())
+            return std::unexpected(std::format(
+                "seed_arbitrary_order_amplitudes: seed has {} ranks but state holds {}.",
+                seed.by_rank.size(), target.by_rank.size()));
+
+        for (std::size_t r = 0; r < seed.by_rank.size(); ++r)
+        {
+            if (seed.by_rank[r].dims != target.by_rank[r].dims)
+                return std::unexpected(std::format(
+                    "seed_arbitrary_order_amplitudes: rank-{} dim mismatch.", r + 1));
+            target.by_rank[r] = seed.by_rank[r];
+        }
+
+        // C0: apply the seed's higher Sz sectors too. Before this, only
+        // by_rank was seeded -- a cc4 restart from a sidecar carrying the
+        // independent (4, "aaabaaab") block silently left that sector at
+        // zero, a partially-seeded state that still converges (Jacobi/DIIS
+        // pulls the zero sector up) but is weaker than the "warm-started"
+        // log line reports.
+        //
+        // A seed sector with no live counterpart (or vice versa) is skipped,
+        // not an error -- same degradation policy as by_rank's per-rank
+        // dim check being fatal only for a SHAPE mismatch, never for a
+        // seed that simply carries less than the live state supports.
+        // Matching is by the (rank, tag) key, not position, since sector
+        // order is not part of the format's contract.
+        for (const auto &[seed_key, seed_tensor] : seed.sectors)
+        {
+            const auto it = std::find_if(
+                target.sectors.begin(), target.sectors.end(),
+                [&](const auto &entry) { return entry.first == seed_key; });
+            if (it == target.sectors.end())
+                continue; // live state has no matching sector; skip, do not fail
+            if (it->second.dims != seed_tensor.dims)
+                continue; // shape mismatch on a sector alone should not abort
+                          // the whole restart when by_rank already matched
+            it->second = seed_tensor;
+        }
+
+        return {};
+    }
+
+    std::expected<GeneratedLambdaSolveResult, std::string>
+    run_generated_lambda_iterations(
+        const ArbitraryOrderTensorCCState &state,
+        const GeneratedLambdaKernels &kernels,
+        unsigned int max_iterations,
+        double tol_residual,
+        double damping,
+        bool use_diis,
+        int diis_dim,
+        const std::string &log_tag,
+        const ArbitraryOrderRCCAmplitudes *initial_lambdas)
+    {
+        if (max_iterations == 0)
+            return std::unexpected("run_generated_lambda_iterations: max_iterations must be positive.");
+        const std::size_t n_ranked = state.amplitudes.by_rank.size();
+        const std::size_t n_out = n_ranked + kernels.sector_tags.size();
+        if (kernels.max_excitation_rank != state.max_excitation_rank ||
+            kernels.diagonal_scale.size() != n_out ||
+            state.amplitudes.sectors.size() != kernels.sector_tags.size())
+            return std::unexpected(std::format(
+                "run_generated_lambda_iterations: the Λ bundle (rank {}, {} outputs, {} sectors) "
+                "does not match the T state (rank {}, {} ranked, {} sectors).",
+                kernels.max_excitation_rank, kernels.diagonal_scale.size(), kernels.sector_tags.size(),
+                state.max_excitation_rank, n_ranked, state.amplitudes.sectors.size()));
+        for (std::size_t s = 0; s < kernels.sector_tags.size(); ++s)
+            if (state.amplitudes.sectors[s].first != kernels.sector_tags[s])
+                return std::unexpected(
+                    "run_generated_lambda_iterations: Λ and T sector orders differ.");
+
+        // λ has t's shape; start at zero.
+        GeneratedLambdaSolveResult result{.lambdas = state.amplitudes};
+        for (auto &t : result.lambdas.by_rank)
+            std::fill(t.data.begin(), t.data.end(), 0.0);
+        for (auto &[key, t] : result.lambdas.sectors)
+            std::fill(t.data.begin(), t.data.end(), 0.0);
+        if (initial_lambdas)
+        {
+            ArbitraryOrderRCCAmplitudes seed = *initial_lambdas;
+            if (seed.by_rank.size() > result.lambdas.by_rank.size())
+                seed.by_rank.resize(result.lambdas.by_rank.size());
+            if (auto applied = seed_amplitudes(result.lambdas, seed); !applied)
+            {
+                HartreeFock::Logger::logging(
+                    HartreeFock::LogLevel::Warning, log_tag,
+                    std::format("Stored λ does not fit ({}); starting Λ at zero.", applied.error()));
+                for (auto &t : result.lambdas.by_rank)
+                    std::fill(t.data.begin(), t.data.end(), 0.0);
+                for (auto &[key, t] : result.lambdas.sectors)
+                    std::fill(t.data.begin(), t.data.end(), 0.0);
+            }
+        }
+
+        // Denominators scaled by c, per output. A sector gets its own entry,
+        // since its c can differ from its rank's (RHF sectors otherwise fall
+        // back to the rank's denominator).
+        ArbitraryOrderDenominatorCache scaled;
+        scaled.by_rank = state.denominators.by_rank;
+        for (std::size_t r = 0; r < n_ranked; ++r)
+            for (double &d : scaled.by_rank[r].data)
+                d *= kernels.diagonal_scale[r];
+        for (std::size_t s = 0; s < kernels.sector_tags.size(); ++s)
+        {
+            const auto &[rank, tag] = kernels.sector_tags[s];
+            auto denom = state.denominators.sector_tensor(rank, tag);
+            if (!denom)
+                return std::unexpected("run_generated_lambda_iterations: " + denom.error());
+            TensorND block;
+            block.dims = denom->dims;
+            block.data.assign(denom->data, denom->data + denom->size());
+            for (double &d : block.data)
+                d *= kernels.diagonal_scale[n_ranked + s];
+            scaled.sectors.push_back({{rank, tag}, std::move(block)});
+        }
+
+        AmplitudeDIIS diis(diis_dim);
+        for (unsigned int iter = 1; iter <= max_iterations; ++iter)
+        {
+            const auto iter_start = std::chrono::steady_clock::now();
+            std::vector<TensorND> out = kernels.residuals(
+                state.reference, state.mo_blocks, state.denominators, state.amplitudes,
+                result.lambdas);
+            if (out.size() != n_out)
+                return std::unexpected(std::format(
+                    "run_generated_lambda_iterations: the Λ kernels returned {} tensors, expected {}.",
+                    out.size(), n_out));
+            ArbitraryOrderResiduals residuals;
+            for (std::size_t k = 0; k < n_ranked; ++k)
+                residuals.by_rank.push_back(std::move(out[k]));
+            for (std::size_t s = 0; s < kernels.sector_tags.size(); ++s)
+                residuals.sectors.push_back({kernels.sector_tags[s], std::move(out[n_ranked + s])});
+
+            auto metrics = update_amplitudes_with_jacobi_diis(
+                result.lambdas, residuals, scaled, diis, damping, use_diis);
+            if (!metrics)
+                return std::unexpected("run_generated_lambda_iterations: " + metrics.error());
+            result.metrics = std::move(*metrics);
+            result.iterations = iter;
+
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, log_tag + " Iter :",
+                std::format("{:3d}  rms(res)={:.3e}  rms(step)={:.3e}  diis={}  t={:.3f}s",
+                            iter, result.metrics.residual_rms, result.metrics.update_rms, diis.size(),
+                            std::chrono::duration<double>(
+                                std::chrono::steady_clock::now() - iter_start).count()));
+
+            // The residual is evaluated before the step, so it measures the
+            // previous λ; that λ has already moved by one more step here.
+            if (result.metrics.residual_rms < tol_residual)
+            {
+                result.converged = true;
+                return result;
+            }
+        }
+        return result;
+    }
+
+    std::expected<GeneratedLambdaSolveResult, std::string>
+    solve_lambda_after_t(
+        HartreeFock::Calculator &calculator,
+        const ArbitraryOrderTensorCCState &state,
+        const std::expected<GeneratedLambdaKernels, std::string> &kernels,
+        const std::string &tag,
+        const ArbitraryOrderRCCAmplitudes *initial_lambdas)
+    {
+        if (!kernels)
+            return std::unexpected(kernels.error());
+        const unsigned int max_iter =
+            std::max(calculator._scf.get_max_cycles(calculator._shells.nbasis()), 100u);
+        auto res = run_generated_lambda_iterations(
+            state, *kernels, max_iter, calculator._scf._tol_density, calculator._scf._cc_damping,
+            calculator._scf._use_DIIS, static_cast<int>(std::max(2u, calculator._scf._DIIS_dim)),
+            tag + "[LAMBDA]", initial_lambdas);
+        if (!res)
+            return std::unexpected(res.error());
+        if (!res->converged)
+            return std::unexpected(std::format(
+                "Λ did not converge within {} iterations (rms(res)={:.3e}).",
+                res->iterations, res->metrics.residual_rms));
+        HartreeFock::Logger::logging(
+            HartreeFock::LogLevel::Info, tag,
+            std::format("Λ converged in {} iterations, rms(res)={:.3e}.",
+                        res->iterations, res->metrics.residual_rms));
+        for (std::size_t r = 0; r < res->lambdas.by_rank.size(); ++r)
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, tag,
+                std::format("Lambda rms l{} = {:.10e}", r + 1,
+                            tensor_rms(ConstDenseTensorView{res->lambdas.by_rank[r].dims, res->lambdas.by_rank[r].data.data()})));
+        for (const auto &[key, block] : res->lambdas.sectors)
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, tag,
+                std::format("Lambda rms l{}_{} = {:.10e}", key.first, key.second,
+                            tensor_rms(ConstDenseTensorView{block.dims, block.data.data()})));
+        return res;
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    cc_one_particle_density(const ArbitraryOrderTensorCCState &state,
+                            const ArbitraryOrderRCCAmplitudes &lambdas,
+                            const std::expected<GeneratedDensityKernels, std::string> &kernels)
+    {
+        if (!kernels)
+            return std::unexpected(kernels.error());
+        if (kernels->max_excitation_rank != state.max_excitation_rank)
+            return std::unexpected(std::format(
+                "cc_one_particle_density: rank-{} density kernels for a rank-{} state.",
+                kernels->max_excitation_rank, state.max_excitation_rank));
+        const auto blocks = kernels->compute(state.reference, state.mo_blocks, state.denominators,
+                                             state.amplitudes, lambdas);
+        if (blocks.size() != kernels->blocks.size() || kernels->blocks.empty())
+            return std::unexpected("cc_one_particle_density: kernel output count differs from its block list.");
+
+        // "f_oo" (RCC, spin-summed) or "f_aa_oo" / "f_bb_oo" (UCC, per spin).
+        const bool ucc = kernels->blocks.front().size() == 7;
+        const auto &ref = state.reference;
+        const int no[2] = {ucc ? ref.n_occ_alpha : ref.orbital_partition.n_occ, ref.n_occ_beta};
+        const int nv[2] = {ucc ? ref.n_virt_alpha : ref.orbital_partition.n_virt, ref.n_virt_beta};
+        std::vector<Eigen::MatrixXd> D;
+        for (int s = 0; s < (ucc ? 2 : 1); ++s)
+            D.push_back(Eigen::MatrixXd::Zero(no[s] + nv[s], no[s] + nv[s]));
+
+        // ∂L/∂f_pq is γ_qp; the symmetrization below makes the order moot.
+        for (std::size_t k = 0; k < blocks.size(); ++k)
+        {
+            const std::string &name = kernels->blocks[k];
+            const bool ok = ucc ? (name.size() == 7 && name.substr(0, 2) == "f_" && name[2] == name[3] &&
+                                   (name[2] == 'a' || name[2] == 'b') && name[4] == '_')
+                                : (name.size() == 4 && name.substr(0, 2) == "f_");
+            if (!ok)
+                return std::unexpected("cc_one_particle_density: unknown block '" + name + "'.");
+            const int s = ucc && name[2] == 'b' ? 1 : 0;
+            const char rs = name[name.size() - 2], cs = name[name.size() - 1];
+            const int r0 = rs == 'o' ? 0 : no[s], nr = rs == 'o' ? no[s] : nv[s];
+            const int c0 = cs == 'o' ? 0 : no[s], nc = cs == 'o' ? no[s] : nv[s];
+            if (blocks[k].dims != std::vector<int>{nr, nc})
+                return std::unexpected("cc_one_particle_density: block '" + name + "' has the wrong shape.");
+            for (int p = 0; p < nr; ++p)
+                for (int q = 0; q < nc; ++q)
+                    D[s](r0 + p, c0 + q) += blocks[k].data[static_cast<std::size_t>(p) * nc + q];
+        }
+        for (std::size_t s = 0; s < D.size(); ++s)
+        {
+            D[s].topLeftCorner(no[s], no[s]).diagonal().array() += ucc ? 1.0 : 2.0;
+            D[s] = Eigen::MatrixXd(0.5 * (D[s] + D[s].transpose()));
+        }
+        return D;
+    }
+
+    void log_cc_one_particle_density(const Eigen::MatrixXd &D, int n_occ, const std::string &suffix,
+                                     const std::string &tag)
+    {
+        const int nv = static_cast<int>(D.rows()) - n_occ;
+        auto rms = [](const auto &m)
+        { return m.size() == 0 ? 0.0 : std::sqrt(m.squaredNorm() / static_cast<double>(m.size())); };
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
+            std::format("CC density rms D_oo{} = {:.10e}", suffix, rms(D.topLeftCorner(n_occ, n_occ))));
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
+            std::format("CC density rms D_ov{} = {:.10e}", suffix, rms(D.topRightCorner(n_occ, nv))));
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
+            std::format("CC density rms D_vv{} = {:.10e}", suffix, rms(D.bottomRightCorner(nv, nv))));
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
+            std::format("CC density trace{} = {:.10f}", suffix, D.trace()));
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(D, Eigen::EigenvaluesOnly);
+        const Eigen::VectorXd occ = es.eigenvalues().reverse();
+        for (Eigen::Index k = 0; k < occ.size(); ++k)
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
+                std::format("CC natural occupation {}{} = {:.10f}", k + 1, suffix, occ(k)));
     }
 
     std::expected<GeneratedArbitraryOrderSolveResult, std::string>
@@ -294,8 +588,11 @@ namespace HartreeFock::Correlation::CC
             return std::unexpected(initial_energy_res.error());
         double previous_energy = *initial_energy_res;
 
+        // Moved, not copied: the state holds every integral block (vvvv is
+        // 0.96 GB on the water dimer in cc-pVTZ), and `state` is not used
+        // again below.
         GeneratedArbitraryOrderSolveResult result{
-            .state = state,
+            .state = std::move(state),
             .correlation_energy = previous_energy,
         };
 
@@ -303,7 +600,7 @@ namespace HartreeFock::Correlation::CC
         {
             const auto iter_start = std::chrono::steady_clock::now();
 
-            // H0a (docs/CCGEN_ARBITRARY_HARNESS_COST_SCOPE.md): attribute the
+            // H0a (docs/CCGEN_GENERATED_CC_COST.md_SCOPE.md): attribute the
             // iteration to its three phases. The loop already had exactly these
             // three delimited calls and already reported the total as `t=`; these
             // brackets only split what was being measured as one number.

@@ -2,7 +2,7 @@
  "cases": [
   {
    "id": "h2_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_h2.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_h2.hfinp",
    "tags": [
     "smoke",
     "core"
@@ -116,16 +116,16 @@
    "expected_exit_code": 0,
    "contains": [
     "ESP Charges (Connolly) :",
-    "1       O       8             -0.70025559",
-    "2       H       1              0.35011235",
-    "3       H       1              0.35014324",
+    "1       O       8             -0.70025675",
+    "2       H       1              0.35011293",
+    "3       H       1              0.35014382",
     "ESP Grid Points :             1012"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.2893278688,
+     "expected": -75.2893391573,
      "atol": 1e-07
     }
    ]
@@ -191,15 +191,15 @@
    "expected_exit_code": 0,
    "contains": [
     "the fit is to the TOTAL in-solvent potential",
-    "1       O       8              0.00458807",
-    "2       H       1             -0.00230017",
-    "3       H       1             -0.00228790"
+    "1       O       8              0.00458809",
+    "2       H       1             -0.00230018",
+    "3       H       1             -0.00228791"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.295580056,
+     "expected": -75.2955913317,
      "atol": 1e-07
     }
    ]
@@ -286,7 +286,7 @@
   },
   {
    "id": "lih_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_lih.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_lih.hfinp",
    "tags": [
     "core"
    ],
@@ -317,7 +317,7 @@
   },
   {
    "id": "hf_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_hf.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_hf.hfinp",
    "tags": [
     "core"
    ],
@@ -348,7 +348,7 @@
   },
   {
    "id": "water_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_water.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_water.hfinp",
    "tags": [
     "smoke",
     "core"
@@ -1074,6 +1074,7 @@
   },
   {
    "id": "water_rhf_rijk_freq_631gd",
+   "_note": "Pinned to hessian numerical: the semi-numerical control for the analytic RI-JK Hessian (water_rhf_rijk_analytic_freq_631gd is the analytic twin).",
    "input": "tests/inputs/regression/ri/water_rhf_rijk_freq_631gd.hfinp",
    "tags": [
     "extended",
@@ -1106,6 +1107,11 @@
     }
    ]
   },
+  {"id": "water_rhf_rijk_analytic_hessian_631gd", "input": "tests/inputs/regression/ri/water_rhf_rijk_analytic_hessian_631gd.hfinp", "tags": ["core", "extended", "ri", "hessian"], "_pyscf_reference": "PySCF 2.15.0 df.hessian.rhf (mf.density_fit, defaults: auxbasis_response = 2; Planck's GBS for the basis and def2-universal-JKFIT, CODATA 2018 Bohr, conv_tol 1e-13, CPHF conv_tol 1e-12; tests/pyscf/analytic_hessian_references.py), every element, Ha/Bohr^2. Spherical 6-31G*. Planck within 2.4e-10 (docs/RI_JK_HESSIAN.md).", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "json_checks": [{"matrix": "hessian", "expected": [[1.0734393419, 0.0, 0.0, -0.5367196709, 0.0, -0.3800063741, -0.5367196709, -0.0, 0.3800063741], [0.0, -0.069859257, -0.0, -0.0, 0.0349296285, -0.0, 0.0, 0.0349296285, -0.0], [0.0, -0.0, 0.5476651122, -0.3042548916, 0.0, -0.2738325561, 0.3042548916, 0.0, -0.2738325561], [-0.5367196709, -0.0, -0.3042548916, 0.5609206745, 0.0, 0.3421306328, -0.0242010034, 0.0, -0.0378757412], [0.0, 0.0349296285, 0.0, 0.0, -0.028057845, 0.0, -0.0, -0.0068717836, -0.0], [-0.3800063741, -0.0, -0.2738325561, 0.3421306328, 0.0, 0.2526286974, 0.0378757412, 0.0, 0.0212038587], [-0.5367196709, 0.0, 0.3042548916, -0.0242010034, -0.0, 0.0378757412, 0.5609206745, 0.0, -0.3421306328], [-0.0, 0.0349296285, 0.0, 0.0, -0.0068717836, 0.0, 0.0, -0.028057845, -0.0], [0.3800063741, -0.0, -0.2738325561, -0.0378757412, -0.0, 0.0212038587, -0.3421306328, -0.0, 0.2526286974]], "atol": 5e-09}]},
+  {"id": "h2o2_rhf_rijk_analytic_hessian_631gd", "input": "tests/inputs/regression/ri/h2o2_rhf_rijk_analytic_hessian_631gd.hfinp", "tags": ["core", "extended", "ri", "hessian"], "_pyscf_reference": "PySCF 2.15.0 df.hessian.rhf (mf.density_fit, defaults: auxbasis_response = 2; Planck's GBS for the basis and def2-universal-JKFIT, CODATA 2018 Bohr, conv_tol 1e-13, CPHF conv_tol 1e-12; tests/pyscf/analytic_hessian_references.py), every element, Ha/Bohr^2. C1 H2O2, spherical 6-31G*. Planck within 3.2e-9, all of it PySCF's: its DF Hessian breaks translational invariance by 3.4e-9 (Planck's by 5e-11), concentrated in the atom-1 self block, and is asymmetric by 5e-10 (Planck's exactly symmetric). Planck's own SCF at 1e-13 moves no element by more than 3e-12.", "_note": "raman on: the fitted derivative Fock through property_derivatives. Expected IR and Raman values are the semi-numerical run of the same input (hessian numerical), an independent route; analytic within 9.9e-04 km/mol and 6.1e-04 A^4/amu, the semi-numerical step error. Dipole derivatives from the nuclear and field responses agree to 4.6e-10, d alpha_ab/dx = d alpha_ba/dx to 5.4e-11.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_le", "metric": "dipole_derivative_interchange", "value": 1e-08}, {"type": "metric_le", "metric": "alpha_derivative_asymmetry", "value": 1e-08}, {"type": "metric_close", "metric": "ir_intensity_1", "expected": 173.00521, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 8.24939, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 0.824232, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 32.673193, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 76.466039, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 3.635279, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 18.55486, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 5.429329, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 50.757834, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 77.91879, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 55.678283, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 72.978331, "atol": 0.005}], "json_checks": [{"matrix": "hessian", "expected": [[0.3641139277, -0.1125641829, -0.005427177, -0.2504573759, -0.023593383, -0.0247161225, -0.0910796595, 0.1425251414, 0.019929627, -0.0225768889, -0.0063675757, 0.0102136719], [-0.1125641827, 0.5813968804, 0.0801579026, 0.0125655655, -0.0601298755, 0.0084433601, 0.085832685, -0.5166922046, -0.0816776321, 0.0141659325, -0.0045748, -0.0069236307], [-0.0054271766, 0.0801579026, 0.0510072437, 0.0294454022, 0.0073262961, -0.051307242, 0.0127006129, -0.0794524651, -0.0128442096, -0.0367188381, -0.0080317337, 0.0131442081], [-0.2504573759, 0.0125655655, 0.0294454022, 0.3588750933, -0.0330712233, 0.0820915134, -0.0210643032, -0.0129624807, 0.0016235863, -0.0873534152, 0.0334681382, -0.1131605028], [-0.023593383, -0.0601298755, 0.0073262961, -0.0330712235, 0.0868134833, -0.1289146278, 0.0395514318, 0.0163926739, 0.0013743734, 0.0171131743, -0.0430762819, 0.1202139585], [-0.0247161225, 0.0084433601, -0.051307242, 0.0820915139, -0.1289146277, 0.5042042044, 0.0022500347, 0.0023582012, -0.0080938428, -0.0596254259, 0.118113067, -0.4448031197], [-0.0910796595, 0.085832685, 0.0127006129, -0.0210643032, 0.0395514318, 0.0022500347, 0.116001141, -0.1288670877, -0.0171880558, -0.0038571779, 0.0034829708, 0.0022374083], [0.1425251414, -0.5166922046, -0.0794524651, -0.0129624807, 0.0163926739, 0.0023582012, -0.1288670874, 0.5007205659, 0.0767049767, -0.0006955737, -0.0004210352, 0.0003892873], [0.019929627, -0.0816776321, -0.0128442096, 0.0016235863, 0.0013743734, -0.0080938428, -0.0171880553, 0.0767049767, 0.0196516656, -0.0043651582, 0.0035982819, 0.0012863868], [-0.0225768889, 0.0141659325, -0.0367188381, -0.0873534152, 0.0171131743, -0.0596254259, -0.0038571779, -0.0006955737, -0.0043651582, 0.1137874819, -0.0305835331, 0.1007094223], [-0.0063675757, -0.0045748, -0.0080317337, 0.0334681382, -0.0430762819, 0.118113067, 0.0034829708, -0.0004210352, 0.0035982819, -0.0305835332, 0.048072117, -0.1136796153], [0.0102136719, -0.0069236307, 0.0131442081, -0.1131605028, 0.1202139585, -0.4448031197, 0.0022374083, 0.0003892873, 0.0012863868, 0.1007094222, -0.1136796151, 0.4303725248]], "atol": 5e-09}]},
+  {"id": "water_rhf_rijk_analytic_hessian_631gd_symm", "input": "tests/inputs/regression/ri/water_rhf_rijk_analytic_hessian_631gd_symm.hfinp", "tags": ["core", "extended", "ri", "hessian"], "_note": "Symmetry on (C2v, reoriented frame, response for 2 of 3 atoms) under RI-JK: the frequencies of water_rhf_rijk_analytic_hessian_631gd (symmetry off, PySCF-pinned) to 3e-11 cm^-1.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_close", "metric": "vib_freq_1", "expected": 1581.95, "atol": 0.02}, {"type": "metric_close", "metric": "vib_freq_2", "expected": 4573.77, "atol": 0.02}, {"type": "metric_close", "metric": "vib_freq_3", "expected": 4753.86, "atol": 0.02}]},
+  {"id": "water_rhf_rijk_analytic_freq_631gd", "input": "tests/inputs/regression/ri/water_rhf_rijk_analytic_freq_631gd.hfinp", "tags": ["extended", "ri", "hessian"], "_note": "Analytic twin of water_rhf_rijk_freq_631gd (Cartesian 6-31G*, def2-universal-JKFIT; semi-numerical, pinned to central differences of PySCF DF gradients): analytic 1578.77/4585.49/4765.99, within 0.09 cm^-1, the semi-numerical step error (the exact path's is <= 0.07). Not PySCF-pinned: a Cartesian JKFIT metric has cond 8e11 (docs/RI_JK_ROUTINE.md step 9).", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_close", "metric": "vib_freq_1", "expected": 1578.68, "atol": 0.15}, {"type": "metric_close", "metric": "vib_freq_2", "expected": 4585.52, "atol": 0.15}, {"type": "metric_close", "metric": "vib_freq_3", "expected": 4766.02, "atol": 0.15}]},
+  {"id": "h2o2_rhf_rijk_analytic_hessian_mpi_smoke", "input": "tests/inputs/regression/ri/h2o2_rhf_rijk_analytic_hessian_631gd.hfinp", "executable": "tests/mpi_smoke_compare.py", "tags": ["extended", "ri"], "args": ["--ranks", "2", "3", "--atol", "0", "--timeout", "600"], "expected_exit_code": 0, "_note": "Analytic RI-JK Hessian under MPI: the second-derivative passes, the explicit Hessian's k stream and the derivative Fock's aux shells stripe over ranks. Frequencies and ZPE equal serial to every printed digit; Hessian elements agree to 1.9e-12 (more rank reductions than the exact path's 3.5e-14)."},
   {
    "id": "water_cation_uhf_rijk_gradient_631gd",
    "input": "tests/inputs/regression/ri/water_cation_uhf_rijk_gradient_631gd.hfinp",
@@ -1482,8 +1488,30 @@
    ]
   },
   {
-   "id": "water_rks_hse06_rijk_rejected",
-   "input": "tests/inputs/regression/ri/water_rks_hse06_rijk_rejected.hfinp",
+   "id": "water_rks_wb97_631gd",
+   "input": "tests/inputs/regression/dft/water_rks_wb97_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "dft"
+   ],
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS, wB97, 6-31G* from Planck's GBS, unpruned 150 x 590 grid, exact integrals (tests/pyscf/ri_jk_dft_references.py E_exact): -76.3858233593. A long-range-corrected functional, c_fr = 1, c_sr = -1: the KS build skipped exact exchange whenever c_fr + c_sr = 0 and gave -74.3401040601 until 2026-11-29.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.3858233593,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_rks_hse06_rijk_631gd",
+   "input": "tests/inputs/regression/ri/water_rks_hse06_rijk_631gd.hfinp",
    "executable": "planck-dft",
    "tags": [
     "core",
@@ -1491,12 +1519,98 @@
     "ri",
     "dft"
    ],
-   "_note": "Boundary marker (docs/RI_JK_ROUTINE.md step 13): the RI 2c/3c integrals are Coulomb-kernel only, so range-separated functionals are refused under scf_ri_jk.",
-   "expected_exit_code": 1,
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit(), def2-universal-JKFIT and 6-31G* from Planck's GBS, unpruned 150 x 590 grid (tests/pyscf/ri_jk_dft_references.py): -76.3251853573 (exact -76.3251741074). The erfc exchange term alone, fitted in the erfc metric. Planck is 1.3e-10 off, the same as its exact-integral gap to PySCF (libxc 7.0.0 against 7.1.2 HSE06).",
+   "expected_exit_code": 0,
    "contains": [
-    "not a range-separated functional"
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.3251853573,
+     "atol": 1e-09
+    }
    ]
   },
+  {
+   "id": "water_rks_camb3lyp_rijk_631gd",
+   "input": "tests/inputs/regression/ri/water_rks_camb3lyp_rijk_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "ri",
+    "dft"
+   ],
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit(), def2-universal-JKFIT and 6-31G* from Planck's GBS, unpruned 150 x 590 grid (tests/pyscf/ri_jk_dft_references.py): -76.3726981874 (exact -76.3726843167). 0.19 K[1/r] + 0.46 K[erf], each in its own metric.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.3726981874,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_rks_wb97_rijk_631gd",
+   "input": "tests/inputs/regression/ri/water_rks_wb97_rijk_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "ri",
+    "dft"
+   ],
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit(), def2-universal-JKFIT and 6-31G* from Planck's GBS, unpruned 150 x 590 grid (tests/pyscf/ri_jk_dft_references.py): -76.3858472664 (exact -76.3858233593). K[erf] alone, omega 0.4. Planck is 2.3e-9 off although its erf integrals equal PySCF's to 3e-13 (planck-ri-3c-eri): the erf metric is near-singular (kept modes from 1.1e-7, lindep 1e-7), which amplifies integral roundoff; at lindep 1e-6 in both codes the gap is 4.2e-9. Hence atol 5e-9.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.3858472664,
+     "atol": 5e-09
+    }
+   ]
+  },
+  {
+   "id": "water_cation_uks_camb3lyp_rijk_631gd",
+   "input": "tests/inputs/regression/ri/water_cation_uks_camb3lyp_rijk_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "ri",
+    "dft"
+   ],
+   "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit(), def2-universal-JKFIT and 6-31G* from Planck's GBS, unpruned 150 x 590 grid (tests/pyscf/ri_jk_dft_references.py): -75.9119215357 (exact -75.9119055214). UKS: per-spin K from the same two fits.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -75.9119215357,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {"id": "water_rks_hse06_rijk_gradient_631gd", "input": "tests/inputs/regression/ri/water_rks_hse06_rijk_gradient_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "ri", "dft"], "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit().nuc_grad_method() with grid response, 6-31G* and def2-universal-JKFIT from Planck's GBS, unpruned 150 x 590, conv_tol_grad 1e-9 (tests/pyscf/ri_jk_dft_references.py). Planck matches every component to <= 3e-11 Ha/Bohr. K[erfc] differentiated in its own attenuated fit (docs/RI_JK_ROUTINE.md step 18). Was water_rks_hse06_rijk_gradient_rejected (step 17).", "expected_exit_code": 0, "contains": ["DFT Energy"], "checks": [{"type": "metric_close", "metric": "dft_total_energy", "expected": -76.3251853573, "atol": 1e-09}, {"type": "gradient_close", "expected": [[0.0, 0.0, 0.0851924352], [-0.0435528796, 0.0, -0.0425962176], [0.0435528796, 0.0, -0.0425962176]], "atol": 2e-08}]},
+  {"id": "h2o2_rks_camb3lyp_rijk_gradient_631gd", "input": "tests/inputs/regression/ri/h2o2_rks_camb3lyp_rijk_gradient_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "ri", "dft"], "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit().nuc_grad_method() with grid response, 6-31G* and def2-universal-JKFIT from Planck's GBS, unpruned 150 x 590, conv_tol_grad 1e-9 (tests/pyscf/ri_jk_dft_references.py). C1 H2O2 CAM-B3LYP: 0.19 K[1/r] + 0.46 K[erf], each in its own fit (step 18). Energy: Planck -151.4768371585, 1.6e-9 off, the erf-metric conditioning of the wB97 energy gate (exact-integral energies agree to every printed digit, -151.4768174104); energy atol 5e-9. The 1/r fit matches every component; the erf fit's metric is ill-conditioned, and PySCF's DF gradient misses its own energy there: on C1 H2O2 Planck's analytic gradient equals a Richardson FD of Planck's RI energy to <= 4e-10 (atom 1 x, atom 2 z) while PySCF's sits 2.7-3.0e-9 off. Exact-integral CAM-B3LYP gradients of the two codes agree to 1e-10. Hence atol 5e-9, as the wB97 energy gate.", "expected_exit_code": 0, "contains": ["DFT Energy"], "checks": [{"type": "metric_close", "metric": "dft_total_energy", "expected": -151.4768371569, "atol": 5e-09}, {"type": "gradient_close", "expected": [[-0.0317493843, -0.0136481672, -0.02384975], [0.0245422656, 0.0293934578, -0.0241474419], [0.0324429584, 0.0017653372, 0.0184263384], [-0.0252358355, -0.0175106262, 0.02957086]], "atol": 5e-09}]},
+  {"id": "water_cation_uks_camb3lyp_rijk_gradient_631gd", "input": "tests/inputs/regression/ri/water_cation_uks_camb3lyp_rijk_gradient_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "ri", "dft", "open_shell"], "_pyscf_reference": "PySCF 2.15.0 dft.RKS/UKS(...).density_fit().nuc_grad_method() with grid response, 6-31G* and def2-universal-JKFIT from Planck's GBS, unpruned 150 x 590, conv_tol_grad 1e-9 (tests/pyscf/ri_jk_dft_references.py). UKS CAM-B3LYP: per-spin exchange from the K[1/r] and K[erf] fits (step 18); Planck within 1.2e-9. The 1/r fit matches every component; the erf fit's metric is ill-conditioned, and PySCF's DF gradient misses its own energy there: on C1 H2O2 Planck's analytic gradient equals a Richardson FD of Planck's RI energy to <= 4e-10 (atom 1 x, atom 2 z) while PySCF's sits 2.7-3.0e-9 off. Exact-integral CAM-B3LYP gradients of the two codes agree to 1e-10. Hence atol 5e-9, as the wB97 energy gate.", "expected_exit_code": 0, "contains": ["DFT Energy"], "checks": [{"type": "metric_close", "metric": "dft_total_energy", "expected": -75.9119215357, "atol": 1e-09}, {"type": "gradient_close", "expected": [[0.0, 0.0, 0.1214730425], [-0.0908686739, 0.0, -0.060736522], [0.0908686738, 0.0, -0.060736522]], "atol": 5e-09}]},
+  {"id": "water_rks_hse06_rijk_geomopt_631gd", "input": "tests/inputs/regression/ri/water_rks_hse06_rijk_geomopt_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "ri", "dft"], "_pyscf_reference": "PySCF 2.15.0 geometric GAU_TIGHT on dft.RKS(...).density_fit(), optimizing with grid response on, HSE06, 6-31G* and def2-universal-JKFIT from Planck's GBS, unpruned 150 x 590 (tests/pyscf/ri_jk_dft_references.py): E_opt -76.3324408137. Planck -76.3324408136. The attenuated fit is rebuilt at every geometry (step 18).", "expected_exit_code": 0, "contains": ["Geometry Optimization :"], "checks": [{"type": "metric_close", "metric": "geomopt_final_energy", "expected": -76.3324408137, "atol": 1e-09}, {"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}]},
+  {"id": "water_rks_camb3lyp_rijk_soscf_stability_631gd", "input": "tests/inputs/regression/ri/water_rks_camb3lyp_rijk_soscf_stability_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "ri", "dft"], "_pyscf_reference": "KS orbital Hessian with K[1/r] and K[erf] from their own fits (docs/RI_JK_ROUTINE.md step 18): singlet gen_g_hop_rhf/2 +0.3285879, triplet rhf_external +0.2735562. PySCF 2.15.0 on dft.RKS(...).density_fit(), CAM-B3LYP, 6-31G* and def2-universal-JKFIT from Planck's GBS, unpruned 150 x 590 (tests/pyscf/ri_jk_dft_references.py). Planck matches every printed digit. SOSCF reaches the RI DIIS energy.", "expected_exit_code": 0, "contains": ["DFT SOSCF :", "RKS -> RKS (real, internal)", "RKS -> UKS (triplet, external)"], "not_contains": ["UNSTABLE"], "checks": [{"type": "metric_close", "metric": "dft_total_energy", "expected": -76.3726981874, "atol": 1e-09}, {"type": "metric_close", "metric": "stability_rks_internal", "expected": 0.3285879, "atol": 2e-07}, {"type": "metric_close", "metric": "stability_rks_triplet", "expected": 0.2735562, "atol": 2e-07}]},
+  {"id": "water_cation_uks_hse06_rijk_soscf_stability_631gd", "input": "tests/inputs/regression/ri/water_cation_uks_hse06_rijk_soscf_stability_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "ri", "dft", "open_shell"], "_pyscf_reference": "UKS orbital Hessian with K[erfc] from its own fit (step 18): gen_g_hop_uhf +0.0692540. PySCF 2.15.0 on dft.UKS(...).density_fit(), HSE06, 6-31G* and def2-universal-JKFIT from Planck's GBS, unpruned 150 x 590 (tests/pyscf/ri_jk_dft_references.py): E -75.8691592189. Planck matches every printed digit. SOSCF reaches the RI DIIS energy.", "expected_exit_code": 0, "contains": ["DFT UKS SOSCF :", "UKS -> UKS (spin-conserving, internal)"], "not_contains": ["UNSTABLE"], "checks": [{"type": "metric_close", "metric": "dft_total_energy", "expected": -75.8691592189, "atol": 1e-09}, {"type": "metric_close", "metric": "stability_uks_internal", "expected": 0.069254, "atol": 2e-07}]},
   {
    "id": "water_rks_b3lyp_rijk_soscf_stability_631gd",
    "input": "tests/inputs/regression/ri/water_rks_b3lyp_rijk_soscf_stability_631gd.hfinp",
@@ -1791,7 +1905,7 @@
   },
   {
    "id": "nh3_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_nh3.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_nh3.hfinp",
    "tags": [
     "core"
    ],
@@ -1822,7 +1936,7 @@
   },
   {
    "id": "ch4_rmp2_sto3g",
-   "input": "inputs/examples/hf/mp2_validation/val_ch4.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_ch4.hfinp",
    "tags": [
     "core"
    ],
@@ -2013,7 +2127,7 @@
   },
   {
    "id": "dihydrogen_rmp2_ccpvdz",
-   "input": "inputs/examples/hf/mp2_validation/dihydrogen.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/dihydrogen.hfinp",
    "tags": [
     "smoke",
     "core"
@@ -2050,7 +2164,7 @@
   },
   {
    "id": "he_rmp2_no_virtual_expected_failure",
-   "input": "inputs/examples/hf/mp2_validation/val_he.hfinp",
+   "input": "tests/inputs/regression/mp2_validation/val_he.hfinp",
    "tags": [
     "smoke",
     "core"
@@ -2713,6 +2827,246 @@
    ]
   },
   {
+   "id": "h2o2_rhf_spherical_631gd_finite_field_dipole",
+   "input": "tests/inputs/regression/finite_field/h2o2_rhf_spherical_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "spherical"],
+   "_note": "Finite-field term (docs/IR_RAMAN_SPECTRA.md step 1): -dE/dF by central differences (h = 1e-4) equals the printed analytic dipole, which pins the sign and origin of +F.r in H_core and -F.sum(Z R) in the nuclear energy. Measured |diff| <= 2.5e-8 a.u. Independent check: the field shifts the UHF water-cation energy identically in PySCF 2.15.0 (F = (0.002, -0.001, 0.003), to 1.2e-11 Eh beyond the 8.4e-9 zero-field basis offset).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uhf_631g_finite_field_dipole",
+   "input": "tests/inputs/regression/finite_field/water_cation_uhf_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core"],
+   "_note": "Finite-field term (docs/IR_RAMAN_SPECTRA.md step 1): -dE/dF by central differences (h = 1e-4) equals the printed analytic dipole, which pins the sign and origin of +F.r in H_core and -F.sum(Z R) in the nuclear energy. Measured |diff| <= 2.5e-8 a.u. Independent check: the field shifts the UHF water-cation energy identically in PySCF 2.15.0 (F = (0.002, -0.001, 0.003), to 1.2e-11 Eh beyond the 8.4e-9 zero-field basis offset).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rks_b3lyp_631gd_finite_field_dipole",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "_note": "Finite-field term (docs/IR_RAMAN_SPECTRA.md step 1): -dE/dF by central differences (h = 1e-4) equals the printed analytic dipole, which pins the sign and origin of +F.r in H_core and -F.sum(Z R) in the nuclear energy. Measured |diff| <= 2.5e-8 a.u. Independent check: the field shifts the UHF water-cation energy identically in PySCF 2.15.0 (F = (0.002, -0.001, 0.003), to 1.2e-11 Eh beyond the 8.4e-9 zero-field basis offset).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uks_pbe_631g_finite_field_dipole",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "_note": "Finite-field term (docs/IR_RAMAN_SPECTRA.md step 1): -dE/dF by central differences (h = 1e-4) equals the printed analytic dipole, which pins the sign and origin of +F.r in H_core and -F.sum(Z R) in the nuclear energy. Measured |diff| <= 2.5e-8 a.u. Independent check: the field shifts the UHF water-cation energy identically in PySCF 2.15.0 (F = (0.002, -0.001, 0.003), to 1.2e-11 Eh beyond the 8.4e-9 zero-field basis offset).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uhf_field_gradient_rejected",
+   "input": "tests/inputs/regression/finite_field/water_cation_uhf_field_gradient_rejected.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core"],
+   "_note": "Boundary marker: electric_field runs single-point energies only (the field term has no nuclear gradient yet), so a gradient is refused by name.",
+   "expected_exit_code": 1,
+   "contains": ["electric_field is currently available only for single-point energies"]
+  },
+  {
+   "id": "h2o2_rhf_spherical_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/h2o2_rhf_spherical_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "spherical"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "Static SCF polarizability (docs/IR_RAMAN_SPECTRA.md step 2): the analytic CPHF tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component. Measured |diff| <= 4.4e-5 a.u. (gamma h^2 truncation).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uhf_631g_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/water_cation_uhf_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "Static SCF polarizability (docs/IR_RAMAN_SPECTRA.md step 2): the analytic CPHF tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component. Measured |diff| <= 4.4e-5 a.u. (gamma h^2 truncation).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rhf_spherical_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/h2o2_rhf_spherical_631gd_polarizability.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "spherical"],
+   "_note": "Static SCF polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py): isotropic 10.18597907, anisotropy 8.73117613 a.u.; every tensor element agrees to the 8 printed decimals.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 10.18597907, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 8.73117613, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_uhf_631g_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/water_cation_uhf_631g_polarizability.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core"],
+   "_note": "Static SCF polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py): isotropic 2.90608562, anisotropy 1.46698673 a.u.; every tensor element agrees to the 8 printed decimals.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 2.90608562, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.46698673, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "h2o2_rks_b2plyp_polarizability_rejected",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b2plyp_polarizability_rejected.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "Boundary marker: a double-hybrid polarizability needs the PT2 response, not CPKS (docs/IR_RAMAN_SPECTRA.md step 3); planck-dft refuses it by name.",
+   "expected_exit_code": 1,
+   "contains": ["polarizability and raman are not available for double-hybrid functionals"]
+  },
+  {
+   "id": "h2o2_rks_svwn_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_svwn_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability by CPKS (docs/IR_RAMAN_SPECTRA.md step 3): the analytic tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component, on the fine grid. Measured |diff| <= 5.5e-5 a.u.; halving h cuts the B3LYP residual 4.42e-5 -> 1.10e-5 (exactly 4x: pure gamma h^2 truncation, no kernel error).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rks_b3lyp_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability by CPKS (docs/IR_RAMAN_SPECTRA.md step 3): the analytic tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component, on the fine grid. Measured |diff| <= 5.5e-5 a.u.; halving h cuts the B3LYP residual 4.42e-5 -> 1.10e-5 (exactly 4x: pure gamma h^2 truncation, no kernel error).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uks_pbe_631g_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability by CPKS (docs/IR_RAMAN_SPECTRA.md step 3): the analytic tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component, on the fine grid. Measured |diff| <= 5.5e-5 a.u.; halving h cuts the B3LYP residual 4.42e-5 -> 1.10e-5 (exactly 4x: pure gamma h^2 truncation, no kernel error).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uks_camb3lyp_631g_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_camb3lyp_631g.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability by CPKS (docs/IR_RAMAN_SPECTRA.md step 3): the analytic tensor equals alpha_kl = (mu_k(+h e_l) - mu_k(-h e_l))/2h from the analytic dipoles at h = 1e-3, every component, on the fine grid. Measured |diff| <= 5.5e-5 a.u.; halving h cuts the B3LYP residual 4.42e-5 -> 1.10e-5 (exactly 4x: pure gamma h^2 truncation, no kernel error).",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rks_svwn_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_svwn_631gd_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "KS static polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py) on the same unpruned 150 x 590 grid: isotropic 10.15189584, anisotropy 7.11597396 a.u.; every element agrees to the 8 printed decimals (on the default fine grid the gap is 4e-6 to 6e-5, all grid).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 10.15189584, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 7.11597396, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "h2o2_rks_b3lyp_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_631gd_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "KS static polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py) on the same unpruned 150 x 590 grid: isotropic 10.20898334, anisotropy 7.47986278 a.u.; every element agrees to the 8 printed decimals (on the default fine grid the gap is 4e-6 to 6e-5, all grid).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 10.20898334, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 7.47986278, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_uks_pbe_631g_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_631g_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "KS static polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py) on the same unpruned 150 x 590 grid: isotropic 3.03815871, anisotropy 1.57467966 a.u.; every element agrees to the 8 printed decimals (on the default fine grid the gap is 4e-6 to 6e-5, all grid).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.03815871, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.57467966, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_uks_camb3lyp_631g_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_camb3lyp_631g_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft"],
+   "_note": "KS static polarizability pinned to pyscf-properties 0.1.0 (PySCF 2.15.0, tests/pyscf/polarizability_references.py) on the same unpruned 150 x 590 grid: isotropic 2.98115699, anisotropy 1.56118555 a.u.; every element agrees to the 8 printed decimals (on the default fine grid the gap is 4e-6 to 6e-5, all grid).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 2.98115699, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.56118555, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "h2o2_rks_b3lyp_spherical_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_spherical_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft", "spherical"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability in a spherical basis (6-31G*, d shells; docs/IR_RAMAN_SPECTRA.md step 3): every component equals the analytic-dipole central difference at h = 1e-3 on the fine grid. Measured |diff| <= 4.2e-5 a.u.",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "h2o2_rks_b3lyp_spherical_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/h2o2_rks_b3lyp_spherical_631gd_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft", "spherical"],
+   "_note": "KS static polarizability in a spherical basis, pinned to pyscf-properties 0.1.0 (mol.cart = False) on the same unpruned 150 x 590 grid: isotropic 10.03505997, anisotropy 7.5434177 a.u.; every element agrees to the 8 printed decimals, and the energy to 1e-10 Eh.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 10.03505997, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 7.5434177, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_uks_pbe_spherical_631gd_polarizability_finite_field",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_spherical_631gd.hfinp",
+   "executable": "tests/finite_field_dipole_compare.py",
+   "tags": ["core", "dft", "spherical"],
+   "args": ["--polarizability", "--step", "1e-3", "--atol", "1e-4"],
+   "_note": "KS static polarizability in a spherical basis (6-31G*, d shells; docs/IR_RAMAN_SPECTRA.md step 3): every component equals the analytic-dipole central difference at h = 1e-3 on the fine grid. Measured |diff| <= 4.2e-5 a.u.",
+   "expected_exit_code": 0
+  },
+  {
+   "id": "water_cation_uks_pbe_spherical_631gd_polarizability_pyscf",
+   "input": "tests/inputs/regression/finite_field/water_cation_uks_pbe_spherical_631gd_polarizability.hfinp",
+   "executable": "planck-dft",
+   "tags": ["core", "dft", "spherical"],
+   "_note": "KS static polarizability in a spherical basis, pinned to pyscf-properties 0.1.0 (mol.cart = False) on the same unpruned 150 x 590 grid: isotropic 3.31626326, anisotropy 1.47868338 a.u.; every element agrees to the 8 printed decimals, and the energy to 1e-10 Eh.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.31626326, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.47868338, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_rhf_freq_mpi_smoke",
+   "input": "tests/inputs/regression/geometry/water_freq_symmetry.hfinp",
+   "executable": "tests/mpi_smoke_compare.py",
+   "tags": [
+    "extended"
+   ],
+   "args": ["--ranks", "2", "3", "--atol", "0"],
+   "expected_exit_code": 0,
+   "_note": "Hessian displacements split across ranks (src/freq/hessian.cpp): each rank runs whole displaced gradients under Mpi::ScopedLocal and one allreduce assembles the columns, then the symmetry images are filled. Frequencies and ZPE must equal serial to every printed digit at 2 and 3 ranks (3 ranks: uneven split of the 6 symmetry-unique displacements)."
+  },
+  {
+   "id": "h2_dft_freq_mpi_smoke",
+   "input": "tests/inputs/regression/dft/h2_dft_freq.hfinp",
+   "executable": "tests/mpi_smoke_compare.py",
+   "tags": [
+    "extended"
+   ],
+   "args": ["--ranks", "2", "4", "--atol", "0"],
+   "expected_exit_code": 0,
+   "_note": "planck-dft Hessian displacements split across ranks; linear H2 has no symmetry reduction, so all 6 displacements are striped. Inside ScopedLocal the DFT grid slice and Fock stripe see one rank; the reference gradient after the loop runs distributed again."
+  },
+  {
    "id": "water_rhf_mpi_smoke",
    "input": "tests/inputs/regression/hf/water_rhf_energy_engine_compare.hfinp",
    "executable": "tests/mpi_smoke_compare.py",
@@ -2918,6 +3272,32 @@
    "args": ["--ranks", "2", "--atol", "2e-10", "--timeout", "30"],
    "expected_exit_code": 0,
    "_note": "RI under MPI: RI CASSCF (fitted core/active Fock through build_ri_fock_rhf, active integrals through transform_eri_ri). The final Total Energy line is compared."
+  },
+  {
+   "id": "water_rccsd_t_631g_mpi_smoke",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_t_631g.hfinp",
+   "executable": "tests/mpi_smoke_compare.py",
+   "tags": [
+    "extended",
+    "post_hf"
+   ],
+   "args": ["--ranks", "2", "3", "--atol", "0", "--timeout", "60"],
+   "expected_exit_code": 0,
+   "_note": "CC under MPI (docs/CC_MPI_SCOPE.md): ccsd(t) is replicated on every rank today, so Total RCCSD(T) Energy must equal serial to every printed digit. The baseline for M0/M1."
+  },
+  {
+   "id": "oh_uccsd_t_631g_mpi_smoke",
+   "input": "tests/inputs/regression/post_hf/oh_uccsd_t_631g.hfinp",
+   "executable": "tests/mpi_smoke_compare.py",
+   "tags": [
+    "extended",
+    "ucc",
+    "post_hf"
+   ],
+   "requires_build_option": "PLANCK_CC_UCC",
+   "args": ["--ranks", "2", "3", "--atol", "0", "--timeout", "60"],
+   "expected_exit_code": 0,
+   "_note": "CC under MPI: uccsd(t) through planck-mpi, which has the UCC kernels since it takes hartree-fock's CC definitions. Total UCCSD(T) Energy must equal serial to every printed digit."
   },
   {
    "id": "h2_rmp2_gradient_smoke",
@@ -4121,9 +4501,31 @@
    "contains": [
     "Calculation Type :            Geometry Optimization + Frequency",
     "Geometry Optimization :       Converged",
-    "Frequency :                   Computing semi-numerical Hessian",
+    "Frequency :                   Computing analytic Hessian",
     "Vibrational Frequencies :",
     "Zero-point energy :"
+   ]
+  },
+  {
+   "id": "ch4_td_freq_symmetry_sto3g",
+   "input": "tests/inputs/regression/geometry/ch4_td_freq_symmetry_sto3g.hfinp",
+   "tags": [
+    "core"
+   ],
+   "_note": "Symmetry-unique displacements (src/freq/hessian.cpp): only C and one H are displaced (12 gradients, not 30) and the other three H columns come from the Td operations, including C3 and S4. Expected values are the same input run with use_symm .false. (every atom displaced): 1684.31 x3, 1906.30 x2, 3491.95, 3750.09 x3.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Point Group :                 Td",
+    "12 evaluations, 2 of 5 atoms symmetry-unique"
+   ],
+   "checks": [
+    {"type": "metric_close", "metric": "vib_freq_1", "expected": 1684.31, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_3", "expected": 1684.31, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_4", "expected": 1906.30, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_5", "expected": 1906.30, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_6", "expected": 3491.95, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_7", "expected": 3750.09, "atol": 0.02},
+    {"type": "metric_close", "metric": "vib_freq_9", "expected": 3750.09, "atol": 0.02}
    ]
   },
   {
@@ -4233,7 +4635,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -1.1654184107,
+     "expected": -1.1654184101,
      "atol": 1e-06
     }
    ],
@@ -4257,7 +4659,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.80973558374832,
+     "expected": -75.80987827410000,
      "atol": 1e-09
     },
     {
@@ -4286,7 +4688,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.2894365556365,
+     "expected": -76.2895884316000,
      "atol": 1e-09
     }
    ],
@@ -4313,7 +4715,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.37790080626966,
+     "expected": -76.37804744330001,
      "atol": 1e-09
     },
     {
@@ -4345,7 +4747,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.30154128641203,
+     "expected": -76.30166609870000,
      "atol": 1e-09
     },
     {
@@ -4377,7 +4779,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.83722431703502,
+     "expected": -75.83724416190000,
      "atol": 1e-09
     },
     {
@@ -4403,14 +4805,14 @@
    "contains": [
     "UKS -> UKS (spin-conserving, internal)",
     "[UNSTABLE]",
-    "Re-converged after follow: E = -75.9126471254 Eh",
+    "Re-converged after follow: E = -75.9126406581 Eh",
     "[stable]"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.9126471254,
+     "expected": -75.9126406582,
      "atol": 1e-08
     }
    ]
@@ -4429,7 +4831,7 @@
    "expected_exit_code": 0,
    "contains": [
     "UKS -> UKS (spin-conserving, internal)",
-    "λ_min = +6.927",
+    "λ_min = +6.924",
     "[stable]"
    ],
    "not_contains": [
@@ -4440,7 +4842,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.8691301978,
+     "expected": -75.8691440231,
      "atol": 1e-08
     }
    ]
@@ -4467,19 +4869,19 @@
     {
      "type": "metric_close",
      "metric": "stability_rks_internal",
-     "expected": 0.3367296,
+     "expected": 0.3367221729,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "stability_rks_triplet",
-     "expected": 0.2817728,
+     "expected": 0.2817649523,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.3251576281,
+     "expected": -76.3251769533,
      "atol": 1e-08
     }
    ]
@@ -4499,26 +4901,26 @@
     "RKS -> UKS (triplet, external)",
     "[UNSTABLE]",
     "Following RHF→UHF triplet instability",
-    "Re-converged after follow: E = -0.9302662713 Eh",
+    "Re-converged after follow: E = -0.9303000743 Eh",
     "UKS -> UKS (spin-conserving, internal)"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "stability_rks_internal",
-     "expected": 0.9301766,
+     "expected": 0.9301607137,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "stability_rks_triplet",
-     "expected": -0.1448062,
+     "expected": -0.1448208115,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -0.9302662713,
+     "expected": -0.9303000743,
      "atol": 1e-08
     }
    ]
@@ -4537,26 +4939,26 @@
     "RKS -> UKS (triplet, external)",
     "[UNSTABLE]",
     "Following RHF→UHF triplet instability",
-    "Re-converged after follow: E = -0.9377524499 Eh",
+    "Re-converged after follow: E = -0.9377675638 Eh",
     "UKS -> UKS (spin-conserving, internal)"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "stability_rks_internal",
-     "expected": 0.8647756,
+     "expected": 0.8647607807,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "stability_rks_triplet",
-     "expected": -0.2230623,
+     "expected": -0.2230804643,
      "atol": 1e-06
     },
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -0.9377524499,
+     "expected": -0.9377675638,
      "atol": 1e-08
     }
    ]
@@ -4592,7 +4994,7 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 25.5194502,
+     "expected": 25.5194499817,
      "atol": 0.001
     }
    ],
@@ -4628,7 +5030,7 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 16.6114488,
+     "expected": 16.6114486484,
      "atol": 0.001
     }
    ],
@@ -4659,25 +5061,25 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -74.8423097227,
+     "expected": -74.8423097562,
      "atol": 1e-05
     },
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 3.18897226,
+     "expected": 3.1889685123,
      "atol": 0.01
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 3.7383647,
+     "expected": 3.7383656290,
      "atol": 0.01
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 7.23995077,
+     "expected": 7.2398426196,
      "atol": 0.01
     }
    ]
@@ -4707,13 +5109,13 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -74.8423097227,
+     "expected": -74.8423097562,
      "atol": 1e-05
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 3.7383647,
+     "expected": 3.7383656259,
      "atol": 0.01
     }
    ]
@@ -4738,25 +5140,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.6737501,
+     "expected": 11.6737518476,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 13.9865099,
+     "expected": 13.9865151338,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.5135334,
+     "expected": 14.5135340804,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 17.8803925,
+     "expected": 17.8803934076,
      "atol": 0.0001
     }
    ]
@@ -4780,25 +5182,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.7278211,
+     "expected": 11.7278228606,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 13.9950126,
+     "expected": 13.9950179088,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.6539379,
+     "expected": 14.6539385714,
      "atol": 0.0001
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 17.9782649,
+     "expected": 17.9782657185,
      "atol": 0.0001
     }
    ]
@@ -4839,25 +5241,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.851367,
+     "expected": 11.8513569715,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 14.1345242,
+     "expected": 14.1345051736,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.8228534,
+     "expected": 14.8228561125,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 18.0786336,
+     "expected": 18.0786352342,
      "atol": 0.0005
     }
    ]
@@ -4879,25 +5281,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 9.8613957,
+     "expected": 9.8613860808,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 12.2240713,
+     "expected": 12.2240754624,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 12.7939598,
+     "expected": 12.7939481582,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 14.6310737,
+     "expected": 14.6310759683,
      "atol": 0.0005
     }
    ]
@@ -4919,25 +5321,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.7792602,
+     "expected": 11.7792616277,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 14.0890894,
+     "expected": 14.0890936907,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.6108765,
+     "expected": 14.6108771468,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 17.9912125,
+     "expected": 17.9912132345,
      "atol": 0.0005
     }
    ]
@@ -4959,25 +5361,25 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 11.9295228,
+     "expected": 11.9295220969,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 14.1645962,
+     "expected": 14.1647059816,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 14.9190625,
+     "expected": 14.9190485089,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root4_energy_ev",
-     "expected": 18.2402648,
+     "expected": 18.2402585247,
      "atol": 0.0005
     }
    ]
@@ -5000,19 +5402,19 @@
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
-     "expected": 2.9514402,
+     "expected": 2.9513959043,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
-     "expected": 3.4832863,
+     "expected": 3.4832858271,
      "atol": 0.0005
     },
     {
      "type": "metric_close",
      "metric": "lr_root3_energy_ev",
-     "expected": 7.0447881,
+     "expected": 7.0448342159,
      "atol": 0.0005
     }
    ]
@@ -5054,7 +5456,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -0.4675325874,
+     "expected": -0.4675325880,
      "atol": 1e-06
     }
    ],
@@ -5085,7 +5487,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -1.1546214623,
+     "expected": -1.1546215926,
      "atol": 1e-06
     }
    ],
@@ -5118,7 +5520,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -1.1490390569,
+     "expected": -1.1490390565,
      "atol": 1e-06
     }
    ],
@@ -5146,7 +5548,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -74.8423100229,
+     "expected": -74.8423097562,
      "atol": 1e-05
     }
    ],
@@ -5176,7 +5578,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.2068700295,
+     "expected": -75.2068691911,
      "atol": 1e-06
     }
    ],
@@ -6082,6 +6484,691 @@
      "metric": "rhf_total_energy",
      "expected": -74.9629329919,
      "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "oh_uccsd_t_631g",
+   "input": "tests/inputs/regression/post_hf/oh_uccsd_t_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 UHF (conv_tol_grad 1e-10) + UCCSD + uccsd_t, cart=True, Planck's GBS: E_UCCSD(T) -75.4625534241, E(T) -0.0005574953. Equal to the last printed digit (2026-11-20).",
+   "tags": [
+    "extended",
+    "ucc",
+    "post_hf"
+   ],
+   "requires_build_option": "PLANCK_CC_UCC",
+   "expected_exit_code": 0,
+   "contains": [
+    "UCCSD(T) :",
+    "Total UCCSD(T) Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "uccsd_t_total_energy",
+     "expected": -75.4625534241,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_le",
+     "metric": "ccsd_t_oracle_diff",
+     "value": 1e-14
+    },
+    {
+     "type": "metric_lt_metric",
+     "left": "uccsd_t_total_energy",
+     "right": "rhf_total_energy"
+    }
+   ]
+  },
+  {
+   "id": "water_rccsd_lambda_631g",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_lambda_631g.hfinp",
+   "_pyscf_reference": "Spatial Λ equations (ccgen) solved by GMRES at PySCF 2.15.0 RCCSD t, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py, 2026-11-26; SCF converged on the orbital gradient too). E_corr -0.1353220151.",
+   "tags": [
+    "core",
+    "post_hf"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l1",
+     "expected": 0.004679933426,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l2",
+     "expected": 0.024618462126,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_rccsd_lambda_restart_631g",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_lambda_restart_631g.hfinp",
+   "_note": "λ in the .ccamp (docs/CC_LAMBDA_SCOPE.md, 3c): the setup seed writes t and λ; this guess-density restart seeds both, so Λ converges in about one iteration to the cold-start λ of water_rccsd_lambda_631g.",
+   "tags": [
+    "core",
+    "post_hf"
+   ],
+   "setup": {
+    "seed_input": "tests/inputs/regression/seeds/water_rccsd_lambda_restart_seed.hfinp"
+   },
+   "expected_exit_code": 0,
+   "contains": [
+    "Warm-started rank 2 from CC amplitude checkpoint",
+    "Read λ from CC amplitude checkpoint",
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l1",
+     "expected": 0.004679933426,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l2",
+     "expected": 0.024618462126,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_le",
+     "metric": "lambda_iterations",
+     "value": 2
+    }
+   ]
+  },
+  {
+   "id": "water_rccsd_density_631g",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_density_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 RCCSD make_rdm1 from its own λ, symmetrized, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py rcc_density, 2026-11-28). Block rms, trace and natural occupations do not depend on orbital phases or on how λ is parametrized. D_ov is gated explicitly: densities generated from canonical-Fock equations drop it with no error. Dipole (a.u., origin 0) from the AO density and total natural occupations from S P S c = n S c (3e, 2026-11-29).",
+   "tags": [
+    "core",
+    "post_hf"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_oo",
+     "expected": 0.88657819105,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_ov",
+     "expected": 0.0052074642765,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_vv",
+     "expected": 0.0053433446369,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_trace",
+     "expected": 10.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_1",
+     "expected": 1.9999596401,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_2",
+     "expected": 1.988614676,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_3",
+     "expected": 1.9813469164,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_4",
+     "expected": 1.9729694231,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_5",
+     "expected": 1.9697529476,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_6",
+     "expected": 0.0267669431,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_7",
+     "expected": 0.0253498502,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_8",
+     "expected": 0.0175677713,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_x",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_y",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_z",
+     "expected": -0.9917983673,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_sum",
+     "expected": 10.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_1",
+     "expected": 1.9999596401,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_6",
+     "expected": 0.0267669431,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "oh_uccsd_density_631g",
+   "input": "tests/inputs/regression/post_hf/oh_uccsd_density_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 UCCSD make_rdm1 from its own λ, one matrix per spin in its own MO basis, symmetrized, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py ucc_density, 2026-11-28). D_ov is gated explicitly per spin. Dipole (a.u., origin 0) from the AO density and total natural occupations from S P S c = n S c (3e, 2026-11-29).",
+   "tags": [
+    "extended",
+    "ucc",
+    "post_hf"
+   ],
+   "requires_build_option": "PLANCK_CC_UCC",
+   "expected_exit_code": 0,
+   "contains": [
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_oo_a",
+     "expected": 0.44403115856,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_ov_a",
+     "expected": 0.003272411051,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_vv_a",
+     "expected": 0.0031018434972,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_trace_a",
+     "expected": 5.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_1_a",
+     "expected": 0.9999804307,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_2_a",
+     "expected": 0.9954673635,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_3_a",
+     "expected": 0.9920279812,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_4_a",
+     "expected": 0.9917654777,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_5_a",
+     "expected": 0.9854461954,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_6_a",
+     "expected": 0.0144459288,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_oo_b",
+     "expected": 0.49611174375,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_ov_b",
+     "expected": 0.0020819553156,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_rms_D_vv_b",
+     "expected": 0.002451034474,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_density_trace_b",
+     "expected": 4.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_1_b",
+     "expected": 0.999981605,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_2_b",
+     "expected": 0.9939189619,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_3_b",
+     "expected": 0.9908505546,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_4_b",
+     "expected": 0.9842006174,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_5_b",
+     "expected": 0.0137803396,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_6_b",
+     "expected": 0.0084222421,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_x",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_y",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_dipole_z",
+     "expected": 0.8058608882,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_natural_occupation_sum",
+     "expected": 9.0,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_1",
+     "expected": 1.9999616122,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_2",
+     "expected": 1.9890103232,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_3",
+     "expected": 1.9824727899,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_4",
+     "expected": 1.9691034322,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_5",
+     "expected": 0.994096384,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "cc_total_natural_occupation_6",
+     "expected": 0.0288660991,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "h6_rccsdtq_lambda_sto3g",
+   "input": "tests/inputs/regression/post_hf/h6_rccsdtq_lambda_sto3g.hfinp",
+   "_reference": "Spatial Λ-CCSDTQ (ccgen) solved by GMRES at a numpy CCSDTQ from ccgen's equations, PySCF 2.15.0 RHF integrals, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py rcc4, 2026-11-28). E_corr -0.1010244514 (FCI -0.1010248106); the reference's dL/dε matches a central difference of E_corr to 2.2e-10. Planck matched it to <= 2.2e-10 per block. C1 so that every block is nonzero: on BH the aaabaaab sector vanishes by symmetry.",
+   "tags": [
+    "extended",
+    "generated-kernel",
+    "post_hf"
+   ],
+   "timeout_s": 300,
+   "expected_exit_code": 0,
+   "skip_if_contains": "Generated rank-4 CC kernels are not available in this build",
+   "requires_build_option": [
+    "PLANCK_CC_SPIN_ADAPT"
+   ],
+   "contains": [
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "rccsdtq_total_energy",
+     "expected": -3.1814482735,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l1",
+     "expected": 0.0082650232231,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l2",
+     "expected": 0.14598146330,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l3",
+     "expected": 0.017070412461,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l4",
+     "expected": 0.076042358618,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l4_aaabaaab",
+     "expected": 0.0040447519517,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "oh_uccsd_lambda_631g",
+   "input": "tests/inputs/regression/post_hf/oh_uccsd_lambda_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 UCCSD solve_lambda, cart=True, Planck's GBS (tests/pyscf/cc_lambda_references.py, 2026-11-26; UHF converged on the orbital gradient too, which moves λ1 by 7e-9). E_corr -0.0988276827.",
+   "tags": [
+    "extended",
+    "ucc",
+    "post_hf"
+   ],
+   "requires_build_option": "PLANCK_CC_UCC",
+   "expected_exit_code": 0,
+   "contains": [
+    "Λ converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l1_aa",
+     "expected": 0.0029167382498,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l1_bb",
+     "expected": 0.0020198176194,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l2_aaaa",
+     "expected": 0.0038830901861,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l2_abab",
+     "expected": 0.0058001225848,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_close",
+     "metric": "lambda_rms_l2_bbbb",
+     "expected": 0.002531289884,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_cation_uccsd_t_631g",
+   "input": "tests/inputs/regression/post_hf/water_cation_uccsd_t_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 UHF (conv_tol_grad 1e-10) + UCCSD + uccsd_t, cart=True, Planck's GBS: E_UCCSD(T) -75.6836253364, E(T) -0.0006729001. Equal to the last printed digit (2026-11-20).",
+   "tags": [
+    "extended",
+    "ucc",
+    "post_hf"
+   ],
+   "requires_build_option": "PLANCK_CC_UCC",
+   "expected_exit_code": 0,
+   "contains": [
+    "UCCSD(T) :",
+    "Total UCCSD(T) Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "uccsd_t_total_energy",
+     "expected": -75.6836253364,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_lt_metric",
+     "left": "uccsd_t_total_energy",
+     "right": "rhf_total_energy"
+    }
+   ]
+  },
+  {
+   "id": "water_rccsd_t_spherical_ccpvdz",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 RCCSD + ccsd_t, cart=False, Planck's GBS: total -76.2431380861, E(T) -0.0030556274. Equal to every printed digit (2026-11-20).",
+   "tags": [
+    "extended",
+    "post_hf",
+    "spherical"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "Total RCCSD(T) Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "rccsd_t_total_energy",
+     "expected": -76.2431380861,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_cation_uccsd_t_spherical_ccpvdz",
+   "input": "tests/inputs/regression/post_hf/water_cation_uccsd_t_spherical_ccpvdz.hfinp",
+   "timeout_s": 600,
+   "_pyscf_reference": "PySCF 2.15.0 UHF + UCCSD + uccsd_t, cart=False, Planck's GBS: total -75.8035962274, E(T) -0.0021313223. Equal to every printed digit (2026-11-20).",
+   "tags": [
+    "extended",
+    "post_hf",
+    "spherical",
+    "ucc"
+   ],
+   "requires_build_option": "PLANCK_CC_UCC",
+   "expected_exit_code": 0,
+   "contains": [
+    "Total UCCSD(T) Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "uccsd_t_total_energy",
+     "expected": -75.8035962274,
+     "atol": 1e-09
+    }
+   ]
+  },
+  {
+   "id": "water_rccsd_t_sto3g",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_t_sto3g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 RCCSD + ccsd_t, cart=True, Planck's GBS (parse_gaussian.load): E_CCSD(T) -75.0123539648, E(T) -0.0000673675. Equal to every printed digit (2026-11-20).",
+   "tags": [
+    "smoke",
+    "core",
+    "post_hf"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "RCCSD(T) :",
+    "Total RCCSD(T) Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "rccsd_t_total_energy",
+     "expected": -75.0123539648,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_lt_metric",
+     "left": "rccsd_t_total_energy",
+     "right": "rhf_total_energy"
+    }
+   ]
+  },
+  {
+   "id": "water_rccsd_t_631g",
+   "input": "tests/inputs/regression/post_hf/water_rccsd_t_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 RCCSD + ccsd_t, cart=True, Planck's GBS (parse_gaussian.load): E_CCSD(T) -76.1203135797, E(T) -0.0009939583. Equal to every printed digit (2026-11-20).",
+   "tags": [
+    "core",
+    "post_hf"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "RCCSD(T) :",
+    "Total RCCSD(T) Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "rccsd_t_total_energy",
+     "expected": -76.1203135797,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_le",
+     "metric": "ccsd_t_oracle_diff",
+     "value": 1e-14
+    },
+    {
+     "type": "metric_lt_metric",
+     "left": "rccsd_t_total_energy",
+     "right": "rhf_total_energy"
+    }
+   ]
+  },
+  {
+   "id": "h2o2_c1_rccsd_t_631g",
+   "input": "tests/inputs/regression/post_hf/h2o2_c1_rccsd_t_631g.hfinp",
+   "_pyscf_reference": "PySCF 2.15.0 RCCSD + ccsd_t, cart=True, Planck's GBS (parse_gaussian.load): E_CCSD(T) -150.9728052008, E(T) -0.0045341491. Equal to every printed digit (2026-11-20).",
+   "tags": [
+    "extended",
+    "post_hf"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "RCCSD(T) :",
+    "Total RCCSD(T) Energy"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "rccsd_t_total_energy",
+     "expected": -150.9728052008,
+     "atol": 1e-09
+    },
+    {
+     "type": "metric_lt_metric",
+     "left": "rccsd_t_total_energy",
+     "right": "rhf_total_energy"
     }
    ]
   },
@@ -7646,6 +8733,38 @@
    ]
   },
   {
+   "id": "water_rks_b2plyp_frozen_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_frozen_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "The RKS DH gradient has no frozen-core terms; before 2026-11-20 it ran and missed its own energy FD by 6.2e-5 Ha/Bohr.",
+   "expected_exit_code": 1,
+   "contains": [
+    "RKS double-hybrid analytic gradients do not support mp2_frozen"
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_ri_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_ri_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "The RKS DH gradient is conventional PT2; before 2026-11-20 RI PT2 ran and missed its own energy FD by 4.8e-7 Ha/Bohr.",
+   "expected_exit_code": 1,
+   "contains": [
+    "RKS double-hybrid analytic gradients do not support mp2_use_ri"
+   ]
+  },
+  {
    "id": "water_rks_b3lyp_projected_restart_spherical_631gd",
    "input": "tests/inputs/regression/spherical/water_rks_b3lyp_projected_restart_spherical_631gd.hfinp",
    "executable": "planck-dft",
@@ -7670,7 +8789,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.4067826755,
+     "expected": -76.4067924477,
      "atol": 1e-08
     }
    ]
@@ -7700,7 +8819,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -75.865833968,
+     "expected": -75.8658400625,
      "atol": 1e-08
     }
    ]
@@ -7732,7 +8851,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.4067826755,
+     "expected": -76.4067924477,
      "atol": 1e-08
     }
    ]
@@ -7752,7 +8871,7 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
-     "expected": -76.3780274825,
+     "expected": -76.3780473762,
      "atol": 1e-09
     }
    ],
@@ -8999,7 +10118,7 @@
     "ecp",
     "casscf"
    ],
-   "_pyscf_reference": "PySCF 2.13.0 CASSCF(2,2) (H-I sigma/sigma*), cart=False, basis and ECP from Planck's GBS (tests/pyscf/def2_ecp_post_hf_references.py 2 2): E -297.2376744586. Planck -297.2376744585 (1e-10).",
+   "_pyscf_reference": "PySCF 2.13.0 CASSCF(2,2) (H-I sigma/sigma*), cart=False, basis and ECP from Planck's GBS (tests/pyscf/def2_ecp_post_hf_references.py 2 2): E -297.2376744586. Planck -297.2376744586 at tol_mcscf_grad 1e-8 (the default 1e-5 stopped one macro early, 1.2e-9 off on CI Linux).",
    "expected_exit_code": 0,
    "contains": [
     "CASSCF Total Energy"
@@ -10756,6 +11875,107 @@
      "atol": 1e-10
     }
    ]
-  }
+  },
+  {
+   "id": "oh_romp2_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_631gd.hfinp",
+   "tags": ["core"],
+   "_note": "Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2): equal to PySCF mp.RMP2 on ROHF (romp2.ROMP2) to every printed digit, singles included (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0027102870 Eh", "Total MP2 Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.3782179998, "atol": 1e-09},
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.5232005216, "atol": 1e-09}
+   ]
+  },
+  {
+   "id": "oh_romp2_spherical_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_spherical_631gd.hfinp",
+   "tags": ["core", "spherical"],
+   "_note": "Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2): equal to PySCF mp.RMP2 on ROHF (romp2.ROMP2) to every printed digit, singles included (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0027001896 Eh", "Total MP2 Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.3770185451, "atol": 1e-09},
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.5198815965, "atol": 1e-09}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_631gd.hfinp",
+   "tags": ["core"],
+   "_note": "Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2): equal to PySCF mp.RMP2 on ROHF (romp2.ROMP2) to every printed digit, singles included (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0029595387 Eh", "Total MP2 Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.6076902169, "atol": 1e-09},
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7512049791, "atol": 1e-09}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_spherical_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_spherical_631gd.hfinp",
+   "tags": ["core", "spherical"],
+   "_note": "Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2): equal to PySCF mp.RMP2 on ROHF (romp2.ROMP2) to every printed digit, singles included (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0029531037 Eh", "Total MP2 Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.6060149421, "atol": 1e-09},
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7472140950, "atol": 1e-09}
+   ]
+  },
+  {
+   "id": "oh_romp2_gradient_rejected_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_gradient_rejected_631gd.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core"],
+   "_note": "Boundary marker: ROMP2 runs single points only; its gradient (scope step 2b) needs the ROHF Z-vector, so a gradient is refused by name.",
+   "expected_exit_code": 1,
+   "contains": ["ROHF-MP2 is currently available only for single-point energies"]
+  },
+  {
+   "id": "water_cation_romp2_frozen_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_frozen_631gd.hfinp",
+   "tags": ["core"],
+   "_note": "ROMP2 with mp2_frozen 1: the frozen mask applies to both the doubles and the singles, as in PySCF ROMP2(frozen=1); equal to every printed digit (tests/pyscf/romp2_references.py).",
+   "expected_exit_code": 0,
+   "contains": ["ROMP2 :                       Singles correction : -0.0029301448 Eh"],
+   "checks": [
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7489040438, "atol": 1e-09}
+   ]
+  },
+  {"id": "water_rhf_ir_raman_631gd", "input": "tests/inputs/regression/spectroscopy/water_rhf_ir_raman_631gd.hfinp", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). RHF. Planck within 1.4e-5 km/mol (IR) and 9e-6 A^4/amu (Raman).", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 131.529185, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 3.749095, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.503711, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 24.620857, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 62.381629, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.198978, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 107.89446, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 27.123647, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
+  {"id": "water_cation_uhf_ir_raman_631gd", "input": "tests/inputs/regression/spectroscopy/water_cation_uhf_ir_raman_631gd.hfinp", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). UHF (UHF CPHF alpha). Planck within 1.8e-5 km/mol and 1e-6 A^4/amu.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 211.820964, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 1.506099, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.597644, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 177.91229, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 21.352369, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.200191, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 547.296242, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 8.073101, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
+  {"id": "ch4_rhf_ir_raman_631gd_symm", "input": "tests/inputs/regression/spectroscopy/ch4_rhf_ir_raman_631gd_symm.hfinp", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). Td, symmetry on: 2 of 5 atoms displaced, the rest from the symmetry fill (T_R = R for mu, R x R for alpha). A1 depolarization 0, T2/E 0.75, degenerate triplets equal. Planck within 3.6e-5 km/mol and 1.4e-5 A^4/amu. The fill once wrote the alpha block into the dipole columns; symmetry-off runs could not see it.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 9.666413, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 2.747664, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 9.666413, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 2.747664, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 9.666413, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 2.747664, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 0.0, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 33.382825, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_4", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 0.0, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 33.382825, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_5", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 0.0, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 137.007289, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_6", "expected": 0.0, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_7", "expected": 41.128921, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_7", "expected": 66.6243, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_7", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_8", "expected": 41.128921, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_8", "expected": 66.624299, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_8", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_9", "expected": 41.128921, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_9", "expected": 66.6243, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_9", "expected": 0.75, "atol": 1e-05}]},
+  {"id": "water_rks_b3lyp_ir_raman_631gd", "input": "tests/inputs/regression/spectroscopy/water_rks_b3lyp_ir_raman_631gd.hfinp", "executable": "planck-dft", "tags": ["extended", "spectroscopy", "dft"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). RKS B3LYP, unpruned 150 x 590 grid on both sides, CPKS alpha per displacement. Planck within 3e-5 km/mol and 1.2e-5 A^4/amu.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 109.827284, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 4.775504, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.484658, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 8.254954, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 64.682664, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.200058, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 63.361087, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 25.941329, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
+  {"id": "water_cation_uks_pbe_ir_raman_631gd_sph", "input": "tests/inputs/regression/spectroscopy/water_cation_uks_pbe_ir_raman_631gd_sph.hfinp", "executable": "planck-dft", "tags": ["extended", "spectroscopy", "dft"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). UKS PBE, spherical 6-31G*, unpruned 150 x 590. Planck within 5.2e-5 km/mol and 5e-6 A^4/amu.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 183.482709, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 1.882088, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.579271, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 119.492615, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 23.779121, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.209068, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 413.354246, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 8.801909, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
+  {"id": "water_rhf_raman_energy_rejected", "input": "tests/inputs/regression/spectroscopy/water_rhf_raman_energy_rejected.hfinp", "tags": ["core", "extended", "spectroscopy"], "_note": "Boundary marker: raman needs a frequency run (docs/IR_RAMAN_SPECTRA.md).", "expected_exit_code": 1, "contains": ["raman needs calculation frequency"]},
+  {"id": "water_rmp2_raman_freq_rejected", "input": "tests/inputs/regression/spectroscopy/water_rmp2_raman_freq_rejected.hfinp", "tags": ["core", "extended", "spectroscopy"], "_note": "Boundary marker: no correlated polarizability (docs/IR_RAMAN_SPECTRA.md).", "expected_exit_code": 1, "contains": ["raman is available for HF and KS references only"]},
+  {"id": "water_rhf_ir_raman_631gd_mpi_smoke", "input": "tests/inputs/regression/spectroscopy/water_rhf_ir_raman_631gd.hfinp", "executable": "tests/mpi_smoke_compare.py", "tags": ["extended", "spectroscopy"], "args": ["--ranks", "2", "3", "--atol", "2e-10", "--timeout", "600"], "expected_exit_code": 0, "_note": "Hessian displacements split over ranks; the property columns ride the same allreduce. Bitwise equal at 2 and 3 ranks."},
+  {"id": "water_rhf_alpha_532nm_631gd", "input": "tests/inputs/regression/spectroscopy/water_rhf_alpha_532nm_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "pyscf-properties 0.1.0 polarizability_with_freq (PySCF 2.15.0, gen_response(hermi=0)), Planck's GBS and Bohr, symmetry off, KS on the unpruned 150 x 590 grid (tests/pyscf/vibrational_spectrum_references.py). RHF at 532 nm: (A - B) from K of the antisymmetric density. Planck equals every printed element.", "expected_exit_code": 0, "contains": ["Polarizability :              dynamic"], "checks": [{"type": "metric_close", "metric": "polarizability_isotropic", "expected": 4.42677268, "atol": 1e-07}, {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 2.89049377, "atol": 1e-07}]},
+  {"id": "water_cation_uhf_alpha_1064nm_631gd", "input": "tests/inputs/regression/spectroscopy/water_cation_uhf_alpha_1064nm_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "pyscf-properties 0.1.0 polarizability_with_freq (PySCF 2.15.0, gen_response(hermi=0)), Planck's GBS and Bohr, symmetry off, KS on the unpruned 150 x 590 grid (tests/pyscf/vibrational_spectrum_references.py). UHF at 1064 nm (532 nm lies past the cation's ~2 eV excitation; alpha_yy turns negative there). Within 1e-8.", "expected_exit_code": 0, "contains": ["Polarizability :              dynamic"], "checks": [{"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.34358681, "atol": 1e-07}, {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.20400701, "atol": 1e-07}]},
+  {"id": "water_rks_pbe_alpha_532nm_631gd", "input": "tests/inputs/regression/spectroscopy/water_rks_pbe_alpha_532nm_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "spectroscopy", "dft"], "_pyscf_reference": "pyscf-properties 0.1.0 polarizability_with_freq (PySCF 2.15.0, gen_response(hermi=0)), Planck's GBS and Bohr, symmetry off, KS on the unpruned 150 x 590 grid (tests/pyscf/vibrational_spectrum_references.py). Pure functional: (A - B) is the orbital-gap diagonal. Equal to every printed digit.", "expected_exit_code": 0, "contains": ["Polarizability :              dynamic"], "checks": [{"type": "metric_close", "metric": "polarizability_isotropic", "expected": 4.76308456, "atol": 1e-07}, {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 3.11562074, "atol": 1e-07}]},
+  {"id": "water_rks_b3lyp_alpha_532nm_631gd", "input": "tests/inputs/regression/spectroscopy/water_rks_b3lyp_alpha_532nm_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "spectroscopy", "dft"], "_pyscf_reference": "pyscf-properties 0.1.0 polarizability_with_freq (PySCF 2.15.0, gen_response(hermi=0)), Planck's GBS and Bohr, symmetry off, KS on the unpruned 150 x 590 grid (tests/pyscf/vibrational_spectrum_references.py). Global hybrid: 0.2 K in (A - B); the XC kernel only in (A + B). Within 1e-8.", "expected_exit_code": 0, "contains": ["Polarizability :              dynamic"], "checks": [{"type": "metric_close", "metric": "polarizability_isotropic", "expected": 4.68096916, "atol": 1e-07}, {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 3.12874504, "atol": 1e-07}]},
+  {"id": "water_rks_b3lyp_rijk_alpha_532nm_631gd", "input": "tests/inputs/regression/spectroscopy/water_rks_b3lyp_rijk_alpha_532nm_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "spectroscopy", "dft", "ri"], "_pyscf_reference": "pyscf-properties 0.1.0 polarizability_with_freq (PySCF 2.15.0, gen_response(hermi=0)), Planck's GBS and Bohr, symmetry off, KS on the unpruned 150 x 590 grid (tests/pyscf/vibrational_spectrum_references.py). RI-JK: the fitted K of an antisymmetric density (build_ri_k dense form). Equal to every printed digit.", "expected_exit_code": 0, "contains": ["Polarizability :              dynamic"], "checks": [{"type": "metric_close", "metric": "polarizability_isotropic", "expected": 4.68090958, "atol": 1e-07}, {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 3.12865915, "atol": 1e-07}]},
+  {"id": "water_cation_uks_camb3lyp_alpha_1064nm_631gd_sph", "input": "tests/inputs/regression/spectroscopy/water_cation_uks_camb3lyp_alpha_1064nm_631gd_sph.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "spectroscopy", "dft"], "_pyscf_reference": "pyscf-properties 0.1.0 polarizability_with_freq (PySCF 2.15.0, gen_response(hermi=0)), Planck's GBS and Bohr, symmetry off, KS on the unpruned 150 x 590 grid (tests/pyscf/vibrational_spectrum_references.py). Range-separated, spherical: full-range and short-range K in (A - B) through the Cartesian lift. Equal to every printed digit.", "expected_exit_code": 0, "contains": ["Polarizability :              dynamic"], "checks": [{"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.41818357, "atol": 1e-07}, {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.30499612, "atol": 1e-07}]},
+  {"id": "water_cation_uks_hse06_alpha_1064nm_631gd_sph", "input": "tests/inputs/regression/spectroscopy/water_cation_uks_hse06_alpha_1064nm_631gd_sph.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "spectroscopy", "dft"], "_pyscf_reference": "pyscf-properties 0.1.0 polarizability_with_freq (PySCF 2.15.0, gen_response(hermi=0)), Planck's GBS and Bohr, symmetry off, KS on the unpruned 150 x 590 grid (tests/pyscf/vibrational_spectrum_references.py). Short-range exchange only (c_fr = 0), spherical: the one-pass dynamic response's Coulomb pass carries no (A - B) channels, its short-range pass carries both halves (docs/FREQUENCY_CLOSURE_SCOPE.md piece E). Equal to every printed digit.", "expected_exit_code": 0, "contains": ["Polarizability :              dynamic"], "checks": [{"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.39706936, "atol": 1e-07}, {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.29735129, "atol": 1e-07}]},
+  {"id": "water_rhf_raman_532nm_631gd", "input": "tests/inputs/regression/spectroscopy/water_rhf_raman_532nm_631gd.hfinp", "_note": "Pinned to hessian numerical: the semi-numerical control for the analytic dynamic Raman (water_rhf_analytic_raman_532nm_631gd).", "executable": "hartree-fock", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "As water_rhf_ir_raman_631gd with alpha(omega) at 532 nm (polarizability_with_freq) at every displacement, and the Stokes cross-section (2pi)^4/45 (nu0 - nu)^4 h/(8 pi^2 c nu) S / (1 - exp(-hc nu/kT)), cgs, 298.15 K, 1e-30 cm^2/sr, computed the same way (tests/pyscf/vibrational_spectrum_references.py). Activities within 1e-5, cross-sections to every printed digit.", "expected_exit_code": 0, "contains": ["α at the laser frequency"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 131.529185, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 3.843898, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.498688, "atol": 1e-05}, {"type": "metric_close", "metric": "raman_cross_section_1", "expected": 0.1250316, "atol": 1e-06}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 24.620857, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 66.563421, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.198161, "atol": 1e-05}, {"type": "metric_close", "metric": "raman_cross_section_2", "expected": 0.3456782, "atol": 1e-06}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 107.89446, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 29.063492, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "raman_cross_section_3", "expected": 0.1379784, "atol": 1e-06}]},
+  {"id": "water_rhf_laser_without_property_rejected", "input": "tests/inputs/regression/spectroscopy/water_rhf_laser_without_property_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "spectroscopy"], "_note": "Boundary marker: laser_wavelength needs polarizability or raman.", "expected_exit_code": 1, "contains": ["laser_wavelength applies to polarizability or raman"]},
+  {"id": "water_rhf_analytic_hessian_631gd", "input": "tests/inputs/regression/hessian/water_rhf_analytic_hessian_631gd.hfinp", "tags": ["core", "extended", "hessian"], "_pyscf_reference": "PySCF 2.15.0 hessian.RHF (mol.cart = True, Planck's GBS and CODATA 2018 Bohr, conv_tol 1e-13, CPHF conv_tol 1e-12; tests/pyscf/analytic_hessian_references.py), every element, Ha/Bohr^2. Planck within 3.3e-10; the semi-numerical Hessian is 8.4e-6 off (its step error). Frequencies equal the semi-numerical run's to 0.07 cm^-1.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "json_checks": [{"matrix": "hessian", "expected": [[0.0134567125, -0.0, 0.0, -0.0067283562, 0.0, -0.0, -0.0067283562, 0.0, 0.0], [-0.0, 0.7286069354, -0.0, 0.0, -0.3643034677, 0.2768018698, 0.0, -0.3643034677, -0.2768018698], [0.0, -0.0, 0.5170807704, -0.0, 0.2058571556, -0.2585403852, 0.0, -0.2058571556, -0.2585403852], [-0.0067283562, 0.0, -0.0, 0.0060207126, -0.0, 0.0, 0.0007076436, 0.0, -0.0], [0.0, -0.3643034677, 0.2058571556, -0.0, 0.3979218834, -0.2413295125, 0.0, -0.0336184158, 0.0354723569], [-0.0, 0.2768018698, -0.2585403852, 0.0, -0.2413295126, 0.2390640423, 0.0, -0.0354723569, 0.0194763429], [-0.0067283562, 0.0, 0.0, 0.0007076436, 0.0, 0.0, 0.0060207126, -0.0, -0.0], [0.0, -0.3643034677, -0.2058571556, 0.0, -0.0336184158, -0.0354723569, -0.0, 0.3979218834, 0.2413295125], [0.0, -0.2768018698, -0.2585403852, -0.0, 0.0354723569, 0.0194763429, -0.0, 0.2413295126, 0.2390640423]], "atol": 5e-09}]},
+  {"id": "h2o2_rhf_analytic_hessian_631gd", "input": "tests/inputs/regression/hessian/h2o2_rhf_analytic_hessian_631gd.hfinp", "tags": ["core", "extended", "hessian"], "_pyscf_reference": "PySCF 2.15.0 hessian.RHF (mol.cart = True, Planck's GBS and CODATA 2018 Bohr, conv_tol 1e-13, CPHF conv_tol 1e-12; tests/pyscf/analytic_hessian_references.py), every element, Ha/Bohr^2. C1, so no element vanishes by symmetry. Planck within 7.8e-10; the semi-numerical Hessian is 1.9e-5 off.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "json_checks": [{"matrix": "hessian", "expected": [[0.3662240633, -0.1133842508, -0.0054521304, -0.2522554711, -0.023406193, -0.0246909651, -0.0909942685, 0.1430253927, 0.0200942821, -0.0229743238, -0.0062349491, 0.010048813], [-0.1133842507, 0.5848760606, 0.0804729521, 0.0126569079, -0.0607465669, 0.0086123078, 0.0864486744, -0.5196456099, -0.0820615928, 0.0142786685, -0.0044838839, -0.0070236671], [-0.0054521301, 0.0804729521, 0.0515800177, 0.0292803264, 0.0073325226, -0.0518347134, 0.0128364773, -0.07977446, -0.0130995789, -0.0366646733, -0.0080310147, 0.0133542745], [-0.2522554711, 0.0126569079, 0.0292803264, 0.3610122013, -0.033344325, 0.0826585442, -0.0214764011, -0.0127920176, 0.0015655446, -0.0872803292, 0.0334794346, -0.1135044159], [-0.023406193, -0.0607465669, 0.0073325226, -0.0333443253, 0.0876625845, -0.129676484, 0.0395461755, 0.0166263319, 0.0014344751, 0.0172043425, -0.0435423494, 0.1209094864], [-0.0246909651, 0.0086123078, -0.0518347134, 0.0826585445, -0.129676484, 0.5070510654, 0.0021217573, 0.002320253, -0.0080177859, -0.0600893369, 0.1187439236, -0.4471985659], [-0.0909942685, 0.0864486744, 0.0128364773, -0.0214764011, 0.0395461755, 0.0021217573, 0.1162428584, -0.129405935, -0.0173111536, -0.0037721888, 0.0034110849, 0.002352919], [0.1430253927, -0.5196456099, -0.07977446, -0.0127920176, 0.0166263319, 0.002320253, -0.1294059345, 0.5034046943, 0.0770817017, -0.0008274407, -0.0003854163, 0.0003725054], [0.0200942821, -0.0820615928, -0.0130995789, 0.0015655446, 0.0014344751, -0.0080177859, -0.0173111532, 0.0770817018, 0.0198320136, -0.0043486738, 0.0035454159, 0.0012853512], [-0.0229743238, 0.0142786685, -0.0366646733, -0.0872803292, 0.0172043425, -0.0600893369, -0.0037721888, -0.0008274407, -0.0043486738, 0.1140268417, -0.0306555703, 0.101102684], [-0.0062349491, -0.0044838839, -0.0080310147, 0.0334794346, -0.0435423494, 0.1187439236, 0.0034110849, -0.0003854163, 0.0035454159, -0.0306555704, 0.0484116496, -0.1142583248], [0.010048813, -0.0070236671, 0.0133542745, -0.1135044159, 0.1209094864, -0.4471985659, 0.002352919, 0.0003725054, 0.0012853512, 0.1011026838, -0.1142583247, 0.4325589402]], "atol": 5e-09}]},
+  {"id": "water_rhf_analytic_hessian_631gd_symm", "input": "tests/inputs/regression/hessian/water_rhf_analytic_hessian_631gd_symm.hfinp", "tags": ["core", "extended", "hessian"], "_note": "Symmetry on (C2v, reoriented frame, integral-symmetry ops in the batched response passes): the same frequencies as the symmetry-off analytic run, and the semi-numerical run's to 0.07 cm^-1.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_close", "metric": "vib_freq_1", "expected": 1859.37, "atol": 0.02}, {"type": "metric_close", "metric": "vib_freq_2", "expected": 3935.37, "atol": 0.02}, {"type": "metric_close", "metric": "vib_freq_3", "expected": 4043.53, "atol": 0.02}]},
+  {"id": "h2o2_rhf_analytic_hessian_spherical_631gd", "input": "tests/inputs/regression/hessian/h2o2_rhf_analytic_hessian_spherical_631gd.hfinp", "tags": ["core", "extended", "hessian"], "_pyscf_reference": "PySCF 2.15.0 hessian.RHF (mol.cart = False, Planck's GBS and CODATA 2018 Bohr, conv_tol 1e-13, CPHF conv_tol 1e-12; tests/pyscf/analytic_hessian_references.py), every element, Ha/Bohr^2. Spherical by the Cartesian-integral lift (docs/ANALYTIC_HESSIAN.md step 11); C1, so no element vanishes by symmetry. Planck within 5.3e-10.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "json_checks": [{"matrix": "hessian", "expected": [[0.3639518801, -0.1125931305, -0.0054227296, -0.250307037, -0.023578582, -0.024719823, -0.0910645492, 0.142544532, 0.0199276641, -0.0225802939, -0.0063728197, 0.0102148882], [-0.1125931303, 0.5814362261, 0.0801652042, 0.0125769141, -0.0601349282, 0.0084359705, 0.0858551191, -0.5167245256, -0.0816821941, 0.0141610974, -0.0045767723, -0.0069189806], [-0.0054227292, 0.0801652042, 0.0510060133, 0.0294338952, 0.0073271344, -0.051314691, 0.0127012948, -0.0794582723, -0.0128338208, -0.0367124605, -0.0080340662, 0.0131424986], [-0.250307037, 0.0125769141, 0.0294338952, 0.3587121712, -0.0330862038, 0.082111408, -0.0210674939, -0.0129672819, 0.0016277213, -0.0873376402, 0.0334765715, -0.1131730254], [-0.023578582, -0.0601349282, 0.0073271344, -0.033086204, 0.0868138239, -0.1289224114, 0.0395438483, 0.0163903405, 0.0013717757, 0.0171209375, -0.043069236, 0.1202235015], [-0.024719823, 0.0084359705, -0.051314691, 0.0821114085, -0.1289224114, 0.5042339075, 0.0022516886, 0.0023626835, -0.008094856, -0.059643274, 0.1181237578, -0.4448243602], [-0.0910645492, 0.0858551191, 0.0127012948, -0.0210674939, 0.0395438483, 0.0022516886, 0.1159854794, -0.1288815241, -0.0171905898, -0.0038534363, 0.0034825567, 0.0022376065], [0.142544532, -0.5167245256, -0.0794582723, -0.0129672819, 0.0163903405, 0.0023626835, -0.1288815237, 0.5007572048, 0.0767103376, -0.0006957265, -0.0004230197, 0.0003852511], [0.0199276641, -0.0816821941, -0.0128338208, 0.0016277213, 0.0013717757, -0.008094856, -0.0171905893, 0.0767103377, 0.0196452358, -0.0043647962, 0.0036000807, 0.001283441], [-0.0225802939, 0.0141610974, -0.0367124605, -0.0873376402, 0.0171209375, -0.059643274, -0.0038534363, -0.0006957265, -0.0043647962, 0.1137713705, -0.0305863083, 0.1007205308], [-0.0063728197, -0.0045767723, -0.0080340662, 0.0334765715, -0.043069236, 0.1181237578, 0.0034825567, -0.0004230197, 0.0036000807, -0.0305863084, 0.048069028, -0.1136897723], [0.0102148882, -0.0069189806, 0.0131424986, -0.1131730254, 0.1202235015, -0.4448243602, 0.0022376065, 0.0003852511, 0.001283441, 0.1007205307, -0.1136897721, 0.4303984207]], "atol": 5e-09}]},
+  {"id": "ch3i_rhf_analytic_hessian_def2svp_ecp", "input": "tests/inputs/regression/hessian/ch3i_rhf_analytic_hessian_def2svp_ecp.hfinp", "tags": ["core", "extended", "hessian"], "_pyscf_reference": "PySCF 2.15.0 hessian.RHF (mol.cart = False, Planck's GBS with its I ECP via def2_ecp_references.load_ecp, CODATA 2018 Bohr, conv_tol 1e-13, CPHF conv_tol 1e-12; tests/pyscf/analytic_hessian_references.py), every element, Ha/Bohr^2. ECP first and second derivatives from libecpint (docs/ANALYTIC_HESSIAN.md step 11); C1, spherical def2-SVP. Planck within 1.6e-10.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "json_checks": [{"matrix": "hessian", "expected": [[0.6080188099, 0.0010234307, -0.0086840455, -0.0225448719, -5.42746e-05, -0.0007137226, -0.3363675174, -0.0110952562, 0.1000877151, -0.1307086031, 0.1136036704, -0.0447216449, -0.1183978176, -0.1034775703, -0.0459683021], [0.0010234307, 0.5874134213, 0.0070465303, -4.6019e-05, -0.0226383244, 0.0011488664, -0.0106026221, -0.0600964296, 0.0034302534, 0.1125601842, -0.2508683893, 0.0736265812, -0.1029349738, -0.253810278, -0.0852522312], [-0.0086840456, 0.0070465302, 0.3328668136, -0.0012516143, 0.0009885861, -0.1130747975, 0.0902499479, 0.0029920658, -0.0728837824, -0.039480409, 0.0650662526, -0.0692532937, -0.040833879, -0.0760934347, -0.0776549399], [-0.0225448719, -4.6019e-05, -0.0012516143, 0.0130942621, -7.43633e-05, 0.0015232436, 0.0060222254, -0.0001610481, 0.0162645389, 0.0019178035, -0.0022449947, -0.0088342506, 0.0015105807, 0.0025264251, -0.0077019175], [-5.42746e-05, -0.0226383244, 0.0009885861, -7.43633e-05, 0.0130916713, -0.002236786, 0.0002443759, 0.0005077959, 0.0007041975, -0.002335761, 0.0041863513, 0.0141827068, 0.002220023, 0.004852506, -0.0136387044], [-0.0007137226, 0.0011488664, -0.1130747975, 0.0015232436, -0.0022367859, 0.1686157564, -0.0054314915, 0.0002082418, -0.0192708396, 0.0024072829, -0.0037424198, -0.0186295607, 0.0022146876, 0.0046220976, -0.0176405585], [-0.3363675174, -0.0106026221, 0.0902499479, 0.0060222254, 0.0002443759, -0.0054314915, 0.3519440387, 0.0114210075, -0.0938807854, -0.0116046075, -0.0027801345, 0.0047976659, -0.0099941394, 0.0017173731, 0.004264663], [-0.0110952562, -0.0600964296, 0.0029920658, -0.0001610481, 0.0005077959, 0.0002082418, 0.0114210075, 0.0531403217, -0.0032836253, 0.0274274054, 0.0042492983, -0.0101734888, -0.0275921086, 0.0021990139, 0.0102568064], [0.1000877151, 0.0034302534, -0.0728837824, 0.0162645389, 0.0007041975, -0.0192708396, -0.0938807854, -0.0032836253, 0.0807901225, -0.0106315654, -0.0013896887, 0.0054209182, -0.0118399032, 0.0005388631, 0.0059435813], [-0.1307086031, 0.1125601842, -0.039480409, 0.0019178035, -0.002335761, 0.0024072829, -0.0116046075, 0.0274274054, -0.0106315654, 0.1298495165, -0.1236540354, 0.0416638399, 0.0105458905, -0.0139977931, 0.0060408516], [0.1136036704, -0.2508683893, 0.0650662526, -0.0022449947, 0.0041863513, -0.0037424198, -0.0027801345, 0.0042492983, -0.0013896887, -0.1236540354, 0.2597388039, -0.0684364715, 0.0150754943, -0.0173060642, 0.0085023275], [-0.0447216449, 0.0736265812, -0.0692532937, -0.0088342506, 0.0141827068, -0.0186295607, 0.0047976659, -0.0101734888, 0.0054209182, 0.0416638399, -0.0684364715, 0.0770140549, 0.0070943897, -0.0091993277, 0.0054478813], [-0.1183978176, -0.1029349738, -0.040833879, 0.0015105807, 0.002220023, 0.0022146876, -0.0099941394, -0.0275921086, -0.0118399032, 0.0105458905, 0.0150754943, 0.0070943897, 0.1163354857, 0.1132315652, 0.043364705], [-0.1034775703, -0.253810278, -0.0760934347, 0.0025264251, 0.004852506, 0.0046220976, 0.0017173731, 0.0021990139, 0.0005388631, -0.0139977931, -0.0173060642, -0.0091993277, 0.1132315652, 0.2640648224, 0.0801318017], [-0.0459683021, -0.0852522312, -0.0776549399, -0.0077019175, -0.0136387044, -0.0176405585, 0.004264663, 0.0102568064, 0.0059435813, 0.0060408516, 0.0085023275, 0.0054478813, 0.043364705, 0.0801318017, 0.0839040358]], "atol": 5e-09}]},
+  {"id": "linear_water_imagfollow_analytic_sto3g", "input": "tests/inputs/regression/hessian/linear_water_imagfollow_analytic_sto3g.hfinp", "tags": ["core", "extended", "hessian"], "_note": "Linear H2O/STO-3G saddle: follow the largest imaginary mode, then optimize. The analytic and semi-numerical Hessians pick the same mode (2254.93i vs 2254.90i cm^-1) and reach the same minimum to every printed digit (docs/FREQUENCY_CLOSURE_SCOPE.md piece A). hessian auto takes the analytic path.", "expected_exit_code": 0, "contains": ["Imaginary Follow :            Computing analytic Hessian"], "checks": [{"type": "metric_close", "metric": "geomopt_final_energy", "expected": -74.9659012142, "atol": 1e-8}]},
+  {"id": "linear_water_imagfollow_numerical_sto3g", "input": "tests/inputs/regression/hessian/linear_water_imagfollow_numerical_sto3g.hfinp", "tags": ["extended", "hessian"], "_note": "Linear H2O/STO-3G saddle: follow the largest imaginary mode, then optimize. The analytic and semi-numerical Hessians pick the same mode (2254.93i vs 2254.90i cm^-1) and reach the same minimum to every printed digit (docs/FREQUENCY_CLOSURE_SCOPE.md piece A). The semi-numerical control.", "expected_exit_code": 0, "contains": ["Imaginary Follow :            Computing semi-numerical Hessian"], "checks": [{"type": "metric_close", "metric": "geomopt_final_energy", "expected": -74.9659012142, "atol": 1e-8}]},
+  {"id": "h2o2_rhf_analytic_ir_raman_631gd", "input": "tests/inputs/regression/hessian/h2o2_rhf_analytic_ir_raman_631gd.hfinp", "tags": ["core", "extended", "hessian"], "_note": "Analytic IR and static Raman (hessian analytic, raman). Expected IR and Raman values are the semi-numerical run of the same input (hessian numerical), an independent route; analytic within 1.0e-03 km/mol and 5.8e-04 A^4/amu, the semi-numerical step error. The dipole derivatives from the nuclear and field responses agree to <= 1e-9, and d alpha_ab/dx = d alpha_ba/dx to <= 4e-10 (the 2n+1 formula is not manifestly symmetric).", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_le", "metric": "dipole_derivative_interchange", "value": 1e-08}, {"type": "metric_le", "metric": "alpha_derivative_asymmetry", "value": 1e-08}, {"type": "metric_close", "metric": "ir_intensity_1", "expected": 174.789815, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 7.810836, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 0.79532, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 32.805545, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 74.215074, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 3.63241, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 17.947368, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 5.574075, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 49.054851, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 79.008704, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 54.022879, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 74.121603, "atol": 0.005}]},
+  {"id": "ch4_rhf_analytic_ir_raman_631gd_symm", "input": "tests/inputs/regression/hessian/ch4_rhf_analytic_ir_raman_631gd_symm.hfinp", "tags": ["core", "extended", "hessian"], "_note": "Analytic IR and static Raman (hessian analytic, raman). Expected IR and Raman values are the semi-numerical run of the same input (hessian numerical), an independent route; analytic within 1.9e-04 km/mol and 4.0e-04 A^4/amu, the semi-numerical step error. The dipole derivatives from the nuclear and field responses agree to <= 1e-9, and d alpha_ab/dx = d alpha_ba/dx to <= 4e-10 (the 2n+1 formula is not manifestly symmetric).", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_le", "metric": "dipole_derivative_interchange", "value": 1e-08}, {"type": "metric_le", "metric": "alpha_derivative_asymmetry", "value": 1e-08}, {"type": "metric_close", "metric": "ir_intensity_1", "expected": 9.9301, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 2.699865, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 9.9301, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 2.699865, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 9.9301, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 2.699865, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 0.0, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 33.065664, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 0.0, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 33.065664, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 0.0, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 135.729209, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_7", "expected": 40.551682, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_7", "expected": 65.929514, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_8", "expected": 40.551682, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_8", "expected": 65.929514, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_9", "expected": 40.551682, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_9", "expected": 65.929514, "atol": 0.005}]},
+  {"id": "ch3i_rhf_analytic_ir_raman_def2svp_ecp", "input": "tests/inputs/regression/hessian/ch3i_rhf_analytic_ir_raman_def2svp_ecp.hfinp", "tags": ["core", "extended", "hessian"], "_note": "Analytic IR and static Raman (hessian analytic, raman). Expected IR and Raman values are the semi-numerical run of the same input (hessian numerical), an independent route; analytic within 8.7e-04 km/mol and 1.4e-03 A^4/amu, the semi-numerical step error. The dipole derivatives from the nuclear and field responses agree to <= 1e-9, and d alpha_ab/dx = d alpha_ba/dx to <= 4e-10 (the 2n+1 formula is not manifestly symmetric).", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_le", "metric": "dipole_derivative_interchange", "value": 1e-08}, {"type": "metric_le", "metric": "alpha_derivative_asymmetry", "value": 1e-08}, {"type": "metric_close", "metric": "ir_intensity_1", "expected": 7.830778, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 49.686826, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 8.739279, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 4.028298, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 8.593088, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 4.156586, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 62.178137, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 3.979413, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 6.148138, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 13.660541, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 7.255278, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 13.351412, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_7", "expected": 22.152792, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_7", "expected": 137.730015, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_8", "expected": 0.899234, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_8", "expected": 86.161183, "atol": 0.005}, {"type": "metric_close", "metric": "ir_intensity_9", "expected": 2.475058, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_9", "expected": 85.170626, "atol": 0.005}]},
+  {"id": "ch4_rhf_analytic_hessian_631gd_symm", "input": "tests/inputs/regression/hessian/ch4_rhf_analytic_hessian_631gd_symm.hfinp", "tags": ["core", "extended", "hessian"], "_note": "Symmetry-unique response columns (docs/ANALYTIC_HESSIAN.md step 10): CPHF for C and one H only (6 of 15 columns), the other three H columns from the Td operations including C3 and S4. Expected values are the same input with use_symm .false. (all 15 columns), equal to every printed digit.", "expected_exit_code": 0, "contains": ["Point Group :                 Td", "response for 2 of 5 atoms symmetry-unique (6 CPHF columns)"], "checks": [{"type": "metric_close", "metric": "vib_freq_1", "expected": 1494.23, "atol": 0.01}, {"type": "metric_close", "metric": "vib_freq_3", "expected": 1494.23, "atol": 0.01}, {"type": "metric_close", "metric": "vib_freq_4", "expected": 1704.45, "atol": 0.01}, {"type": "metric_close", "metric": "vib_freq_5", "expected": 1704.45, "atol": 0.01}, {"type": "metric_close", "metric": "vib_freq_6", "expected": 3168.38, "atol": 0.01}, {"type": "metric_close", "metric": "vib_freq_7", "expected": 3269.50, "atol": 0.01}, {"type": "metric_close", "metric": "vib_freq_9", "expected": 3269.50, "atol": 0.01}]},
+  {"id": "h2o2_rhf_analytic_hessian_mpi_smoke", "input": "tests/inputs/regression/hessian/h2o2_rhf_analytic_hessian_631gd.hfinp", "executable": "tests/mpi_smoke_compare.py", "tags": ["extended"], "args": ["--ranks", "2", "3", "--atol", "0"], "expected_exit_code": 0, "_note": "Analytic Hessian under MPI (docs/ANALYTIC_HESSIAN.md step 10): the explicit ERI Hessian and derivative Fock matrices stripe their bra group pairs over ranks, the CPHF Fock builds split as in direct SCF. Frequencies and ZPE equal serial to every printed digit; the Hessian elements agree to 3.5e-14 (rank-ordered reductions)."},
+  {"id": "water_rhf_analytic_raman_532nm_631gd", "input": "tests/inputs/regression/hessian/water_rhf_analytic_raman_532nm_631gd.hfinp", "tags": ["core", "extended", "hessian", "spectroscopy"], "_note": "Analytic Raman at 532 nm (docs/ANALYTIC_DYNAMIC_RAMAN.md), the analytic twin of water_rhf_raman_532nm_631gd. Expected: that case's semi-numerical values, which are pinned to pyscf-properties polarizability_with_freq at every displacement. Analytic within 5.5e-4 A^4/amu (activities), 8.0e-4 km/mol (IR), 6.9e-6 (depolarization) and 1.5e-5 (cross-sections, from the 0.09 cm^-1 frequency step error): the semi-numerical step error.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian", "α at the laser frequency"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 131.529185, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 3.843898, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.498688, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_1", "expected": 0.1250316, "atol": 0.0001}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 24.620857, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 66.563421, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.198161, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_2", "expected": 0.3456782, "atol": 0.0001}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 107.89446, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 29.063492, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_3", "expected": 0.1379784, "atol": 0.0001}]},
+  {"id": "h2o2_rhf_analytic_raman_532nm_631gd", "input": "tests/inputs/regression/hessian/h2o2_rhf_analytic_raman_532nm_631gd.hfinp", "tags": ["core", "extended", "hessian", "spectroscopy"], "_note": "Analytic Raman at 532 nm (docs/ANALYTIC_DYNAMIC_RAMAN.md), C1 H2O2 / spherical 6-31G*. Expected: the semi-numerical run of the same input (hessian numerical), an independent route; analytic within 8.2e-4 A^4/amu (activities), 9.9e-4 km/mol (IR), 6.3e-6 (depolarization) and 8.5e-5 (cross-sections), the semi-numerical step error.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 172.955833, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 8.636326, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.749651, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_1", "expected": 0.8919126, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 0.831001, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 37.75841, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.296443, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_2", "expected": 2.3703704, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 76.436032, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 3.707486, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.748369, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_3", "expected": 0.1313374, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 18.57516, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 5.591642, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_4", "expected": 0.73546, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_4", "expected": 0.183834, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 50.736108, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 85.204327, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_5", "expected": 0.326097, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_5", "expected": 0.6975382, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 55.662158, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 79.465579, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_6", "expected": 0.316037, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_6", "expected": 0.5786785, "atol": 0.0005}]},
+  {"id": "h2o2_rhf_rijk_analytic_raman_532nm_631gd", "input": "tests/inputs/regression/ri/h2o2_rhf_rijk_analytic_raman_532nm_631gd.hfinp", "tags": ["core", "extended", "ri", "hessian", "spectroscopy"], "_note": "Analytic Raman at 532 nm (docs/ANALYTIC_DYNAMIC_RAMAN.md), C1 H2O2 / spherical 6-31G* / def2-universal-JKFIT (fitted K^x of the antisymmetric response densities). Expected: the semi-numerical run of the same input (hessian numerical), an independent route; analytic within 8.2e-4 A^4/amu (activities), 9.9e-4 km/mol (IR), 6.3e-6 (depolarization) and 8.5e-5 (cross-sections), the semi-numerical step error.", "expected_exit_code": 0, "contains": ["Computing analytic Hessian"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 173.00521, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 8.638286, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.749643, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_1", "expected": 0.8918907, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 0.824232, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 37.759153, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.29644, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_2", "expected": 2.3696228, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 76.466039, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 3.707526, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.748385, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_3", "expected": 0.1313198, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 18.55486, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 5.591764, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_4", "expected": 0.735514, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_4", "expected": 0.1838062, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 50.757834, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 85.200283, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_5", "expected": 0.326155, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_5", "expected": 0.6975495, "atol": 0.0005}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 55.678283, "atol": 0.005}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 79.466607, "atol": 0.005}, {"type": "metric_close", "metric": "depolarization_6", "expected": 0.316035, "atol": 0.0001}, {"type": "metric_close", "metric": "raman_cross_section_6", "expected": 0.5787299, "atol": 0.0005}]},
+  {"id": "water_uhf_analytic_hessian_rejected", "input": "tests/inputs/regression/hessian/water_uhf_analytic_hessian_rejected.hfinp", "tags": ["core", "extended", "hessian"], "_note": "Boundary marker: the analytic Hessian is RHF only.", "expected_exit_code": 1, "contains": ["hessian analytic: it is RHF only"]}
  ]
 }

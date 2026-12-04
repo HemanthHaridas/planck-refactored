@@ -27,7 +27,9 @@ from pyscf.gto.basis import parse_gaussian
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BOHR_ANGSTROM = 0.529177210903  # Planck's CODATA 2018 (src/base/tables.h)
-XC = {("pbe", "pbe"): "pbe,pbe", ("b3lyp", "lyp"): "b3lyp", ("pbe0", "pbe"): "pbe0"}
+XC = {("pbe", "pbe"): "pbe,pbe", ("b3lyp", "lyp"): "b3lyp", ("pbe0", "pbe"): "pbe0",
+      ("hse06", "pbe"): "hse06", ("hyb_gga_xc_cam_b3lyp", "pbe"): "camb3lyp",
+      ("hyb_gga_xc_wb97", "pbe"): "wb97"}
 
 
 def field(text, key):

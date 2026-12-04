@@ -3,9 +3,12 @@
 
 #include <Eigen/Core>
 #include <expected>
+#include <span>
 #include <string>
+#include <vector>
 
 #include "base/types.h"
+#include "integrals/fock_accumulate.h"
 #include "integrals/shellpair.h"
 #include "solvation/pcm.h"
 
@@ -96,6 +99,24 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const Eigen::MatrixXd &density_alpha,
             const Eigen::MatrixXd &density_beta);
+        // Raw exchange K_μν = Σ_λσ (μλ|νσ) D_λσ of the same operator for ANY
+        // density, symmetric or not (the antisymmetric (A − B) trial densities
+        // of dynamic response). No ½, no sign.
+        std::expected<Eigen::MatrixXd, std::string> exchange_matrix(
+            const HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const Eigen::MatrixXd &density);
+        // Several of these in one pass: one output per channel,
+        // cj J[Pj] + ck K[Pk] in raw units (fock_accumulate.h, FockChannel),
+        // densities and outputs in the working basis, each integral computed
+        // once for every channel. two_electron_fock is the channel
+        // {P, 1, P, −½}; two_electron_fock_uhf the pair {Pt, 1, Pσ, −1};
+        // exchange_matrix {−, −, D, 1}. RI-JK builds each channel from the
+        // fitted J and K.
+        std::expected<std::vector<Eigen::MatrixXd>, std::string> fock_batch(
+            const HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            std::span<const HartreeFock::Integrals::FockChannel> channels);
 
         // diis_stall_floor: the DIIS residual below which a step is never
         // treated as stalled (see scf.cpp). 1e-10 for HF; the KS loops pass a

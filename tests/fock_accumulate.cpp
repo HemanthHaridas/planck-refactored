@@ -776,6 +776,83 @@ void check_single_term_builders(const std::string &basis_name)
     }
 }
 
+// ── Batched builds: k densities, one traversal ───────────────────────────────
+//
+// _compute_2e_fock_batch reads each integral once for every channel
+// (fock_accumulate.h, FockChannel). Each channel must equal the single-density
+// build it stands for: RHF combined, raw J, raw K, a UHF spin channel. A batch
+// of symmetric densities takes the dense traversal where the engine's block
+// kernel covers the basis; one antisymmetric density sends the whole batch
+// down the per-component traversal, so both are checked. With `with_ops`, a
+// sign-flip op set drives the replication mode as check_symmetry_ops does.
+void check_batch_builders(const std::string &basis_name, bool with_ops)
+{
+    HartreeFock::Calculator calc = make_water(basis_name);
+    if (!g_ok)
+        return;
+
+    const std::vector<HartreeFock::ShellPair> sp = build_shellpairs(calc._shells);
+    const std::size_t nb = calc._shells._basis_functions.size();
+
+    std::vector<HartreeFock::SignedAOSymOp> ops;
+    if (with_ops)
+    {
+        HartreeFock::SignedAOSymOp identity;
+        identity.ao_map.resize(nb);
+        identity.ao_sign.assign(nb, 1);
+        for (std::size_t a = 0; a < nb; ++a)
+            identity.ao_map[a] = static_cast<int>(a);
+        HartreeFock::SignedAOSymOp flip = identity;
+        flip.ao_sign[nb / 3] = -1;
+        ops = {identity, flip};
+    }
+    const std::vector<HartreeFock::SignedAOSymOp> *op_ptr = with_ops ? &ops : nullptr;
+
+    std::mt19937 rng(4049);
+    const Eigen::MatrixXd P = random_symmetric_density(nb, rng);
+    const Eigen::MatrixXd Q = random_symmetric_density(nb, rng);
+    const Eigen::MatrixXd Pa = random_symmetric_density(nb, rng);
+    const Eigen::MatrixXd Pb = random_symmetric_density(nb, rng);
+    const Eigen::MatrixXd Pt = Pa + Pb;
+    const Eigen::MatrixXd R = random_symmetric_density(nb, rng);
+    const Eigen::MatrixXd A = (R - R.transpose()) + (Q * R - R * Q); // antisymmetric
+
+    const auto K = HartreeFock::ERIKernel::Coulomb;
+    constexpr double W = 0.0;
+    constexpr double T = 1e-10;
+    using HartreeFock::Integrals::FockChannel;
+
+    const std::vector<std::pair<std::string, HartreeFock::IntegralMethod>> engines = {
+        {"OS  ", HartreeFock::IntegralMethod::ObaraSaika},
+        {"HGP ", HartreeFock::IntegralMethod::HeadGordonPople},
+        {"Rys ", HartreeFock::IntegralMethod::RysQuadrature},
+        {"Auto", HartreeFock::IntegralMethod::Auto},
+    };
+    const std::string tag = with_ops ? " sym" : "";
+    for (const auto &[name, engine] : engines)
+    {
+        const Eigen::MatrixXd G = _compute_2e_fock(sp, P, nb, engine, K, W, T, op_ptr);
+        const Eigen::MatrixXd J = _compute_2e_j_direct(sp, Q, nb, engine, K, W, T, op_ptr);
+        const auto [Ga, Gb] = _compute_2e_fock_uhf(sp, Pa, Pb, nb, engine, K, W, T, op_ptr);
+        const Eigen::MatrixXd Kanti = _compute_2e_k_direct(sp, A, nb, engine, K, W, T, op_ptr);
+
+        // Symmetric densities only.
+        const std::vector<FockChannel> sym = {
+            {&P, 1.0, &P, -0.5}, {&Q, 1.0, nullptr, 0.0}, {&Pt, 1.0, &Pa, -1.0}, {&Pt, 1.0, &Pb, -1.0}};
+        const auto out = _compute_2e_fock_batch(sp, sym, nb, engine, K, W, T, op_ptr);
+        check_engine(name + std::string(" batch RHF") + tag, basis_name, G, out[0]);
+        check_engine(name + std::string(" batch J") + tag, basis_name, J, out[1]);
+        check_engine(name + std::string(" batch UHF a") + tag, basis_name, Ga, out[2]);
+        check_engine(name + std::string(" batch UHF b") + tag, basis_name, Gb, out[3]);
+
+        // With an antisymmetric exchange density.
+        const std::vector<FockChannel> mixed = {{&P, 1.0, &P, -0.5}, {nullptr, 0.0, &A, 1.0}};
+        const auto out2 = _compute_2e_fock_batch(sp, mixed, nb, engine, K, W, T, op_ptr);
+        check_engine(name + std::string(" batch RHF (mixed)") + tag, basis_name, G, out2[0]);
+        check_engine(name + std::string(" batch K antisym") + tag, basis_name, Kanti, out2[1]);
+    }
+}
+
 // ── Integral symmetry (sym_ops): the fused path handles it natively ─────────
 //
 // Under sym_ops the scatter is a NESTED orbit — the symmetry orbit of the
@@ -1326,6 +1403,9 @@ int main()
     check_all_engines("6-31g*");
     check_single_term_builders("sto-3g");
     check_single_term_builders("6-31g*");
+    check_batch_builders("sto-3g", false);
+    check_batch_builders("6-31g*", false);
+    check_batch_builders("6-31g*", true);
     check_symmetry_ops("sto-3g");
     check_symmetry_ops("6-31g*");
     check_real_symmetry_ops("sto-3g");

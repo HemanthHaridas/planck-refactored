@@ -148,7 +148,14 @@ def main() -> int:
     mol.build()
 
     auxmol = df.addons.make_auxmol(mol, auxbasis)
+    # Signed omega, PySCF's convention: > 0 erf (long range), < 0 erfc (short
+    # range), 0 Coulomb. Both the 3-center integrals and the metric use it, as
+    # DF.range_coulomb does.
+    omega = float(cfg.get("omega", 0.0))
+    mol.omega = omega
+    auxmol.omega = omega
     j3c = df.incore.aux_e2(mol, auxmol, intor="int3c2e_cart", aosym="s1")
+    j2c = auxmol.intor("int2c2e_cart", hermi=1)
     ao_diag = mol.intor("int1e_ovlp_cart").diagonal()
     aux_diag = auxmol.intor("int1e_ovlp_cart").diagonal()
 
@@ -174,6 +181,7 @@ def main() -> int:
         j3c = np.ascontiguousarray(rows, dtype="float64")
         ao_diag = ao_diag[ao_perm]
         aux_diag = aux_diag[aux_perm]
+        j2c = j2c[np.ix_(aux_perm, aux_perm)]
 
     j3c = j3c.astype("float64", copy=False, order="C")
     ao_diag = ao_diag.astype("float64", copy=False)
@@ -186,6 +194,7 @@ def main() -> int:
         fh.write(j3c.tobytes(order="F"))
         fh.write(ao_diag.tobytes(order="C"))
         fh.write(aux_diag.tobytes(order="C"))
+        fh.write(np.ascontiguousarray(j2c, dtype="float64").tobytes(order="F"))
     return 0
 
 

@@ -21,7 +21,11 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     "mp2_corr_energy": re.compile(r"^\s*Correlation Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
     "mp2_total_energy": re.compile(r"^\s*Total MP2 Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
     "rccsd_total_energy": re.compile(r"^\s*Total RCCSD Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
+    "rccsd_t_total_energy": re.compile(r"^\s*Total RCCSD\(T\) Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
+    # |batched - full-tensor| E(T), printed at verbosity verbose (ccsd_t.cpp).
+    "ccsd_t_oracle_diff": re.compile(r"\|batched - full-tensor\| E\(T\) = ([-+0-9Ee\.]+)"),
     "uccsd_total_energy": re.compile(r"^\s*Total UCCSD Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
+    "uccsd_t_total_energy": re.compile(r"^\s*Total UCCSD\(T\) Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
     "rccsdt_total_energy": re.compile(
         r"^\s*(?:Total RCCSDT Energy|\[INF\]\s+CCSDT Energy)\s+([-+0-9Ee\.]+)",
         re.MULTILINE,
@@ -96,18 +100,41 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     # "  N         freq" (no symmetry) and 3-col "  N  Irrep  freq" (with
     # symmetry, e.g. inside a geomopt+freq run); the optional irrep group
     # tolerates both.
-    "vib_freq_1": re.compile(
-        r"^\[INF\]\s+1\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
-        re.MULTILINE,
-    ),
-    "vib_freq_2": re.compile(
-        r"^\[INF\]\s+2\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
-        re.MULTILINE,
-    ),
-    "vib_freq_3": re.compile(
-        r"^\[INF\]\s+3\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
-        re.MULTILINE,
-    ),
+    **{
+        f"vib_freq_{n}": re.compile(
+            rf"^\[INF\]\s+{n}\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
+            re.MULTILINE,
+        )
+        for n in range(1, 13)
+    },
+    # IR/Raman table (Freq::log_vibrational_spectrum): "Spectrum Mode N :"
+    # rows of frequency, IR (km/mol) and, with raman, the activity (Å⁴/amu)
+    # and the depolarization ratio.
+    **{
+        f"ir_intensity_{n}": re.compile(
+            rf"Spectrum Mode\s+{n}\s*:\s+\S+\s+([-+0-9Ee\.]+)", re.MULTILINE)
+        for n in range(1, 13)
+    },
+    **{
+        f"raman_activity_{n}": re.compile(
+            rf"Spectrum Mode\s+{n}\s*:\s+\S+\s+[-+0-9Ee\.]+\s+([-+0-9Ee\.]+)", re.MULTILINE)
+        for n in range(1, 13)
+    },
+    **{
+        f"depolarization_{n}": re.compile(
+            rf"Spectrum Mode\s+{n}\s*:\s+\S+\s+[-+0-9Ee\.]+\s+[-+0-9Ee\.]+\s+([-+0-9Ee\.]+)", re.MULTILINE)
+        for n in range(1, 13)
+    },
+    **{
+        f"raman_cross_section_{n}": re.compile(
+            rf"Spectrum Mode\s+{n}\s*:\s+\S+(?:\s+[-+0-9Ee\.]+){{3}}\s+([-+0-9Ee\.]+)", re.MULTILINE)
+        for n in range(1, 13)
+    },
+    # Analytic Hessian property checks (src/freq/analytic_hessian.cpp):
+    # dipole derivatives from the nuclear vs the field responses, and the
+    # a/b asymmetry of the 2n+1 polarizability derivatives.
+    "dipole_derivative_interchange": re.compile(r"nuclear vs field response: max diff ([-+0-9Ee\.]+)"),
+    "alpha_derivative_asymmetry": re.compile(r"max \|d alpha_ab - d alpha_ba\| ([-+0-9Ee\.]+)"),
     # Orbital-gradient norm at a DFT SOSCF step ("DFT SOSCF : step at iter N:
     # |g|=..." for RKS, "DFT UKS SOSCF : ..." for UKS). MULTILINE + last-match
     # => the FINAL SOSCF-window step, so a metric_le on this asserts the window
@@ -120,6 +147,9 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     "soscf_last_gradient": re.compile(
         r"^\[INF\] SOSCF :\s*step at iter \d+:\s*\|g\|=([-+0-9Ee\.]+)", re.MULTILINE),
     "zero_point_energy_eh": re.compile(r"Zero-point energy\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    # Static polarizability report (src/populations/polarizability.cpp).
+    "polarizability_isotropic": re.compile(r"Isotropic :\s+([-+0-9Ee\.]+) a\.u\."),
+    "polarizability_anisotropy": re.compile(r"Anisotropy :\s+([-+0-9Ee\.]+) a\.u\."),
     "point_group": re.compile(r"(?:Point Group\s*:\s*|Detected point group\s+)([A-Za-z0-9_+\-]+)"),
     "stability_real_internal": re.compile(
         r"RHF -> RHF \(real, internal\)\s+λ_min\s*=\s*([-+0-9Ee\.]+)"
@@ -150,6 +180,7 @@ COUNT_PATTERNS: dict[str, re.Pattern[str]] = {
 
 ITER_PATTERNS: dict[str, re.Pattern[str]] = {
     "scf_converged_iterations": re.compile(r"SCF Converged after\s+(\d+)\s+iterations"),
+    "lambda_iterations": re.compile(r"Λ converged in (\d+) iterations"),
 }
 
 HOMO_PATTERN = re.compile(
@@ -196,6 +227,27 @@ def extract_metrics(output: str) -> dict[str, Any]:
             metrics[key] = value.strip()
         else:
             metrics[key] = float(value)
+
+    # `cc_lambda`: one line per λ block (docs/CC_LAMBDA_SCOPE.md, 3c), e.g.
+    # "Lambda rms l2_abab = 5.80e-03" -> metric lambda_rms_l2_abab.
+    for name, value in re.findall(r"Lambda rms (l\w+) = ([-+0-9Ee\.]+)", output):
+        metrics[f"lambda_rms_{name}"] = float(value)
+    # `cc_density` (3d): "CC density rms D_ov = 1.2e-02" -> cc_density_rms_D_ov,
+    # "CC natural occupation 3 = 1.98" -> cc_natural_occupation_3. UCC adds a
+    # spin suffix: D_ov_a, trace_b, 3_a.
+    for name, value in re.findall(r"CC density (rms D_\w+|trace\w*) = ([-+0-9Ee\.]+)", output):
+        metrics["cc_density_" + name.replace(" ", "_")] = float(value)
+    for k, value in re.findall(r"CC natural occupation (\d+(?:_[ab])?|sum) = ([-+0-9Ee\.]+)", output):
+        metrics[f"cc_natural_occupation_{k}"] = float(value)
+    for k, value in re.findall(r"CC total natural occupation (\d+) = ([-+0-9Ee\.]+)", output):
+        metrics[f"cc_total_natural_occupation_{k}"] = float(value)
+    # 3e: "CC dipole (a.u.) x = .. y = .. z = .." and "CC dipole norm = ..".
+    m = re.findall(r"CC dipole \(a\.u\.\) x = (\S+)\s+y = (\S+)\s+z = (\S+)", output)
+    if m:
+        for axis, value in zip("xyz", m[-1]):
+            metrics[f"cc_dipole_{axis}"] = float(value)
+    for value in re.findall(r"CC dipole norm = ([-+0-9Ee\.]+)", output):
+        metrics["cc_dipole_norm"] = float(value)
 
     for key, pattern in COUNT_PATTERNS.items():
         metrics[key] = len(pattern.findall(output))
@@ -360,6 +412,10 @@ def run_setup(
     target_chk = checkpoint_path_for(repo_root / case["input"], executable)
     if seed_chk != target_chk:
         shutil.copyfile(seed_chk, target_chk)
+        # A CC restart also reads the .ccamp sidecar beside the checkpoint.
+        seed_ccamp = seed_chk.with_suffix(".ccamp")
+        if seed_ccamp.exists():
+            shutil.copyfile(seed_ccamp, target_chk.with_suffix(".ccamp"))
     return None
 
 
@@ -593,8 +649,26 @@ def run_case(
             details.append(f"results JSON unreadable: {exc}")
         for check in case.get("json_checks", []) if payload is not None else []:
             # {"field": f, "expected": x, "atol": t}: one field, or
-            # {"sum": [f, ...], "equals": g, "atol": t}: fields add up to field g.
+            # {"sum": [f, ...], "equals": g, "atol": t}: fields add up to field g, or
+            # {"matrix": f, "expected": [[...]], "atol": t}: every element of a
+            # matrix field (e.g. the Hessian against a PySCF reference).
             atol = float(check.get("atol", 1e-12))
+            if "matrix" in check:
+                label = check["matrix"]
+                if label not in payload:
+                    passed = False
+                    details.append(f"results JSON missing field {label!r}")
+                    continue
+                actual_m, expected_m = payload[label], check["expected"]
+                if len(actual_m) != len(expected_m) or any(len(a) != len(e) for a, e in zip(actual_m, expected_m)):
+                    passed = False
+                    details.append(f"results JSON {label}: shape differs from the reference")
+                    continue
+                worst = max(abs(float(a) - float(e)) for ra, re in zip(actual_m, expected_m) for a, e in zip(ra, re))
+                if worst > atol:
+                    passed = False
+                    details.append(f"results JSON {label}: max element difference {worst:.3e} > {atol:.2e}")
+                continue
             if "sum" in check:
                 fields = [*check["sum"], check["equals"]]
                 if any(f not in payload for f in fields):

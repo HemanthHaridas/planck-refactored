@@ -16,12 +16,23 @@
 
 namespace HartreeFock::Mpi
 {
-    // Rank of this process in MPI_COMM_WORLD; 0 in a serial build.
+#ifdef USE_MPI
+    // The communicator the compute layer splits its work over. MPI_COMM_WORLD,
+    // except inside a ScopedLocal, where each rank runs whole computations on
+    // its own (the Hessian hands each rank whole displacements).
+    inline MPI_Comm &comm() noexcept
+    {
+        static MPI_Comm c = MPI_COMM_WORLD;
+        return c;
+    }
+#endif
+
+    // Rank of this process in comm(); 0 in a serial build.
     inline int rank() noexcept
     {
 #ifdef USE_MPI
         int r = 0;
-        MPI_Comm_rank(MPI_COMM_WORLD, &r);
+        MPI_Comm_rank(comm(), &r);
         return r;
 #else
         return 0;
@@ -33,7 +44,7 @@ namespace HartreeFock::Mpi
     {
 #ifdef USE_MPI
         int s = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &s);
+        MPI_Comm_size(comm(), &s);
         return s;
 #else
         return 1;
@@ -80,8 +91,29 @@ namespace HartreeFock::Mpi
         {
             const std::size_t len = (n - off < kChunk) ? (n - off) : kChunk;
             MPI_Allreduce(MPI_IN_PLACE, buf + off, static_cast<int>(len),
-                          MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+                          MPI_DOUBLE, MPI_SUM, comm());
         }
 #endif
     }
+
+    // While alive, comm() is MPI_COMM_SELF: rank()/size() read 0/1 and every
+    // reduction is local, so each rank computes alone with the serial code
+    // path. Take any Stripe over the outer work before entering. Not
+    // reentrant across ranks: every rank must leave it before the next
+    // collective on the outer communicator.
+    class ScopedLocal
+    {
+    public:
+#ifdef USE_MPI
+        ScopedLocal() noexcept : previous_(comm()) { comm() = MPI_COMM_SELF; }
+        ~ScopedLocal() { comm() = previous_; }
+
+    private:
+        MPI_Comm previous_;
+#else
+        ScopedLocal() noexcept {}
+#endif
+        ScopedLocal(const ScopedLocal &) = delete;
+        ScopedLocal &operator=(const ScopedLocal &) = delete;
+    };
 }

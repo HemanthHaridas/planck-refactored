@@ -7,21 +7,23 @@ RI-K from C_occ) is `docs/ERI_FOCK_BLAS_SCOPE.md`.
 
 ## Answer
 
-**Nothing more, for HF and for pure and global-hybrid DFT.** With
-`scf_ri_jk`, every one of these equals PySCF density fitting to every printed
-digit on its gate molecules, Cartesian and spherical:
+**Nothing more, for HF and for pure, global-hybrid and range-separated
+DFT.** With `scf_ri_jk`, every one of these equals PySCF density fitting to
+every printed digit on its gate molecules, Cartesian and spherical:
 
 - **HF** (RHF, UHF, ROHF): energies, SOSCF, stability, analytic gradients,
   geometry optimization and frequencies; heavy elements with ECPs included.
-- **Kohn-Sham** (RKS, UKS), pure and global-hybrid functionals: energies,
-  SOSCF, stability, analytic gradients and geometry optimization.
+- **Kohn-Sham** (RKS, UKS), pure, global-hybrid and range-separated (erf)
+  functionals: energies, SOSCF, stability, analytic gradients and geometry
+  optimization. Range-separated gradients through an erf fit are within
+  5e-9 of PySCF, whose DF gradient misses its own energy there; Planck's
+  matches its own energy FD (step 18).
 
 With a JKFIT set the fitting error is ≤ 2.2e-5 Eh per atom
 (def2-universal-JKFIT) and ≤ 1.5e-5 (cc-pVTZ-JKFIT), 40–60× below the MP2
 RIFIT set.
 
-**Refused by name**, each for a stated reason: range-separated functionals
-(the RI integrals are Coulomb-kernel only), double hybrids, TDDFT, PCM and
+**Refused by name**, each for a stated reason: double hybrids, TDDFT, PCM and
 counterpoise with RI-JK in `planck-dft`; PCM derivatives with RI-JK in
 `hartree-fock`; full point-group symmetry; and a correlated gradient on RI-JK
 orbitals (its HF-reference terms would also have to be fitted).
@@ -48,7 +50,8 @@ AO pair density (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`).
 | RI 3c/2c integral and derivative loops threaded (G6) | **Done**: benzene 6-31G* RI-JK gradient 27.4 → 7.9 s, RI-MP2 51.1 → 28.4 s (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`) |
 | RI-MP2 gradient without the nao⁴ AO pair density | **Done**: factored pair density; benzene 6-31G* direct-SCF peak 2137 → 332 MiB (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`) |
 | RI-MP2 gradients at the FD floor; spherical RI-MP2 gradients | **Done** (`docs/RI_MP2_GRADIENT_RESPONSE.md`): 1.1–1.5e-7 against its own energy FD, Cartesian and spherical |
-| `planck-dft` range-separated with RI-JK | **Refused** by name (attenuated RI not implemented) |
+| `planck-dft` range-separated energies (attenuated fits) | **Done**, = PySCF (step 17) |
+| `planck-dft` range-separated gradients, geomopt, SOSCF, stability | **Done** (step 18): erfc = PySCF to 3e-11; erf fit = own energy FD to 4e-10, PySCF within 3e-9 |
 | Full point-group symmetry | Refused |
 
 ## How `scf_ri_jk` is wired
@@ -413,8 +416,9 @@ the exchange under `scf_ri_jk`: one `build_ri_3index_unpacked` shared by the
 spins, `build_ri_k` unscaled, and the direct path's prefactors and energy
 unchanged (RKS −½c K with E = −¼c tr(P K); UKS −c K_σ per spin with
 E = −½c Σ_σ tr(P_σ K_σ)). The direct exchange is skipped under RI.
-`validate_ri_jk_support` admits global hybrids and refuses range-separated
-functionals by name: the RI 2c/3c integrals are Coulomb-kernel only.
+`validate_ri_jk_support` admits global hybrids and, until step 17, refused
+range-separated functionals by name: the RI 2c/3c integrals were
+Coulomb-kernel only.
 
 | Case (B3LYP, 6-31G*, def2-universal-JKFIT, 150 × 590) | PySCF RI | exact | Planck |
 |---|---|---|---|
@@ -424,7 +428,7 @@ functionals by name: the RI 2c/3c integrals are Coulomb-kernel only.
 
 Gated by `water_rks_b3lyp_rijk_631gd` (was `water_rks_b3lyp_rijk_rejected`),
 `water_cation_uks_b3lyp_rijk_631gd`, `h2o2_rks_b3lyp_rijk_631gd` and the
-marker `water_rks_hse06_rijk_rejected`.
+marker `water_rks_hse06_rijk_rejected` (now `_gradient_rejected`, step 17).
 
 ### 14. KS SOSCF and stability use the fitted operator
 
@@ -512,6 +516,109 @@ the RI-MP2 gradient itself was off. Once that was fixed
 (`docs/RI_MP2_GRADIENT_RESPONSE.md`) the refusal was removed; the
 spherical FD gates read 1.1e-7 / 1.5e-7.
 
+### 17. Range-separated RI-K, single points
+
+The RI 3c and 2c primitives take ω (`_3c_eri_primitive`,
+`_2c_eri_primitive`). Under erf(ω r)/r every ρ in the recurrence becomes λρ
+with λ = ω²/(ω² + ρ), the 1/(2δ) cross term included, and the seed gains √λ:
+the same scaling `screened_kernel_data` applies in the 4-center engines. erfc
+is Coulomb minus erf, per primitive (`kernel_primitive`). `compute_3c_eri` and
+`compute_2c_eri` take `(kernel, ω)`, and `ensure_ri_pair_factors` fits each
+attenuated kernel in its own attenuated metric (J_ω V_ω^{-1/2}), cached per
+geometry next to the Coulomb factors.
+
+The KS build splits exchange as PySCF does under density fitting (`dft/rks.py`
+`get_veff`, `DF.range_coulomb`). With Planck's K = c_fr K[1/r] + c_sr K[erfc]:
+
+| Functional class | Fitted terms |
+|---|---|
+| global hybrid (c_sr = 0) | c_fr K[1/r] |
+| erfc only (c_fr = 0, HSE) | c_sr K[erfc] |
+| erf only (c_fr + c_sr = 0, LC) | c_fr K[erf] |
+| both (CAM, ωB97X) | (c_fr + c_sr) K[1/r] − c_sr K[erf] |
+
+Every row is the same operator as the exact path, but each fit differs, so
+the split decides the RI energy.
+
+Integrals: `planck-ri-3c-eri` now also compares the erf and erfc 3c tensors
+and metrics with PySCF's (`mol.omega = ±0.4`, cc-pVDZ / cc-pVDZ-RIFIT):
+≤ 2.6e-13 and ≤ 5.7e-13. Dropping λ from the 1/(2δ) term fails it by 0.53.
+
+| Case (6-31G*, def2-universal-JKFIT, 150 × 590) | PySCF RI | Planck − PySCF |
+|---|---|---|
+| water RKS HSE06 (erfc) | −76.3251853573 | 1.3e-10 |
+| water RKS CAM-B3LYP (1/r + erf) | −76.3726981874 | 2e-11 |
+| water RKS ωB97 (erf) | −76.3858472664 | 2.3e-9 |
+| water⁺ UKS CAM-B3LYP | −75.9119215357 | 2.5e-11 |
+
+The HSE06 gap is the functional: Planck's exact-integral energy is the same
+1.2e-10 from PySCF's (libxc 7.0.0 against 7.1.2). The ωB97 gap is the fit:
+its erf metric is near-singular (both codes drop modes below 1e-7 and keep
+one at 1.1e-7), which amplifies the 1e-13 integral differences; at lindep
+1e-6 in both codes it is 4.2e-9. Gated by `water_rks_{hse06,camb3lyp,wb97}_rijk_631gd`
+and `water_cation_uks_camb3lyp_rijk_631gd`, ωB97 at 5e-9.
+
+**Found on the way: exact-path LC functionals had no exact exchange.** The KS
+build guarded exact exchange on c_fr + c_sr, which is 0 for a pure
+long-range-corrected functional (ωB97, LC-ωPBE: c_fr = 1, c_sr = −1) whose
+exchange K[1/r] − K[erfc] = K[erf] is not. Water/6-31G* ωB97 came out at
+−74.3401040601 instead of PySCF's −76.3858233593. Now each coefficient is
+tested; `water_rks_wb97_631gd` gates it (Planck −76.3858233593). No earlier
+case used a functional with c_sr = −c_fr.
+
+Gradients, SOSCF and stability followed in step 18.
+
+### 18. Range-separated RI-K: gradients, geomopt, SOSCF, stability
+
+One term split serves every consumer: `RI::ri_exchange_terms(c_fr, c_sr, ω)`
+returns the table above as `{kernel, coefficient, ω}` terms, and the Fock
+build, the gradient and the KS orbital Hessian all read it, so they cannot
+disagree on which fits exist.
+
+- **Derivative integrals.** `compute_3c_deriv_elem` and
+  `compute_2c_deriv_elem` take `(kernel, ω)` and route each primitive through
+  `kernel_primitive`, the same erf / Coulomb − erf choice the energy
+  integrals use. The 2ζ·raise − l·lower identity is kernel-independent (the
+  kernel depends on r12 only), so nothing else changes.
+- **Gradient.** Each fit contributes the step-9 contraction with its own
+  X_t = J_t V_t⁻¹ and its own dJ_t, dV_t:
+  `build_ri_scf_two_electron_gradient(Pa, Pb, terms)` runs the Coulomb fit
+  (J plus any Coulomb exchange term), then one pass per attenuated term with
+  exchange only. X comes from the cached factors, X = B L⁻¹ (Cholesky) or
+  B T (pruned eigen), so the attenuated cache now keeps its metric
+  (`AttenuatedRIFactors::metric`). Under RI the KS gradient skips the exact
+  long-range correction, which the fits already carry.
+- **Orbital Hessian.** `RiResponse` holds one unpacked factor set per term
+  and returns Σ_t c_t K_t(D); SOSCF, stability and CPKS take it unchanged.
+- **Geometry.** `ri_invalidate_if_geometry_moved` already cleared the
+  attenuated fits, so geomopt and frequencies rebuild them per geometry.
+
+Gates (6-31G*, def2-universal-JKFIT, 150 × 590, against
+`tests/pyscf/ri_jk_dft_references.py`):
+
+| Case | Planck − PySCF |
+|---|---|
+| water RKS HSE06 gradient (erfc) | ≤ 3e-11 Ha/Bohr |
+| C1 H2O2 RKS CAM-B3LYP gradient (1/r + erf) | ≤ 3.0e-9 |
+| water⁺ UKS CAM-B3LYP gradient | ≤ 1.2e-9 |
+| water RKS HSE06 geomopt, E_opt | 1e-10 Eh |
+| water RKS CAM-B3LYP stability (singlet, triplet) | every printed digit |
+| water⁺ UKS HSE06 stability | every printed digit |
+
+**The erf gap is PySCF's.** The CAM gradients through the exact integrals
+agree to 1e-10 between the codes, so the 3e-9 is in the erf fit. A
+Richardson FD of Planck's RI energy (C1 H2O2, h = 5e-4 and 1e-3 Å) gives
+−0.0317493877 / −0.0241474445 for atom 1 x / atom 2 z; Planck's analytic
+values are −0.0317493873 / −0.0241474446 (≤ 4e-10), PySCF's −0.0317493843 /
+−0.0241474419. The erf metric is ill-conditioned (the ωB97 energy note
+above), which amplifies the two codes' differing treatment of it in the
+gradient. The CAM gates use atol 5e-9. The same conditioning moves the C1
+H2O2 CAM energy 1.6e-9 from PySCF (the exact-integral energies agree to
+every printed digit), so that case's energy atol is 5e-9 too.
+
+Not added: an ωB97 (erf-only) gradient gate. Its metric is the near-singular
+one; CAM exercises the same erf derivative path.
+
 ## Not done
 
 Nothing in this scope. A separate `scf_ri_basis` keyword was decided against
@@ -522,12 +629,10 @@ Nothing in this scope. A separate `scf_ri_basis` keyword was decided against
 Each is a new capability, not a gap in routine RI-JK, and is tracked in
 `vault/Status/Open Work.md`:
 
-- **Attenuated (range-separated) RI-K**, so range-separated functionals can
-  use RI-JK; refused by name until then.
 - **RI double hybrids (RI-DH, O9)**: the RI-JK half and the streamed
   derivative contraction it needs are in place.
 - **Full-symmetry RI-JK** (symmetry-orbit folding) and COSX/seminumerical
   exchange.
 - **The rest of the speed work** in `docs/ERI_FOCK_BLAS_SCOPE.md` (B1 BLAS,
-  B2 RI-K from C_occ) and RI shell-block 3c/2c kernels
-  (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`).
+  B2 RI-K from C_occ). The RI 3c/2c kernels are done
+  (`docs/RI_KERNEL_PERFORMANCE.md`).

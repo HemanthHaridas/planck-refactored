@@ -4,6 +4,7 @@
 #include <expected>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <Eigen/Dense>
 #include "base/types.h"
@@ -41,8 +42,8 @@ namespace DFT::Driver
         double kernel_scale = 2.0;
         // RI-JK (docs/RI_JK_ROUTINE.md step 14): non-null means the J and
         // K responses come from the fitted operator, built in the working basis
-        // from the working MOs, as the RI-JK SCF does. Needs a primed RI cache;
-        // full-range exchange only (range separation is refused under RI).
+        // from the working MOs, as the RI-JK SCF does, range-separated exchange
+        // included (step 17). Needs the RI caches the SCF primed.
         const HartreeFock::Calculator *ri = nullptr;
     };
 
@@ -74,6 +75,23 @@ namespace DFT::Driver
         double range_separation_omega = 0.0;
         const HartreeFock::Calculator *ri = nullptr; // as KsOrbitalHessianInputs::ri
     };
+
+    // The same operators on every column of a matrix at once: the XC kernel
+    // for all columns in one grid pass (UKSXCKernel::apply_batch), J and K in
+    // one integral pass per kernel (_compute_2e_fock_batch). The
+    // single-vector builders below are their one-column case.
+    using UksBatchOp = std::function<Eigen::MatrixXd(const Eigen::MatrixXd &)>;
+    [[nodiscard]] std::expected<UksBatchOp, std::string>
+    build_uks_orbital_hessian_batch_op(const UksOrbitalHessianInputs &in);
+    // (A + B) on the first argument and (A − B) on the second, in one integral
+    // pass per kernel: the dynamic response's two halves (docs/IR_RAMAN_SPECTRA.md
+    // step 6). (A − B) is the orbital gaps minus (c_fr K + c_sr K_SR) of the
+    // antisymmetric density per spin (no Coulomb, no XC kernel). The batch op
+    // above is its (A + B)-only case. A failed pass returns NaN.
+    using UksPairOp = std::function<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>(const Eigen::MatrixXd &X_plus,
+                                                                                const Eigen::MatrixXd &X_minus)>;
+    [[nodiscard]] std::expected<UksPairOp, std::string>
+    build_uks_orbital_hessian_pair_op(const UksOrbitalHessianInputs &in);
 
     // The XC kernel is prepared once here (the ground densities are fixed), so
     // each product costs one trial-density grid pass, not a Libxc evaluation.

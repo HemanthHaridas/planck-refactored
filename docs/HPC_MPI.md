@@ -25,6 +25,14 @@ use. Three things are distributed:
 
 Each is followed by one dense `MPI_Allreduce` (`nb²`, or `nb⁴` for the tensor),
 summed in fixed rank order.
+
+One level up, the **frequency Hessian** stripes whole displacements across
+ranks instead (`src/freq/hessian.cpp`). Inside `Mpi::ScopedLocal` the
+compute layer's communicator `Mpi::comm()` is `MPI_COMM_SELF`, so the three
+stripes above see one rank and each displaced gradient runs serially on its
+rank; one `9N²` allreduce on the world communicator assembles the Hessian.
+Every kernel reaches MPI only through `mpi_env.h`, which is what makes the
+switch one line.
 Diagonalization, setup and everything else are replicated. Every distributed
 result is **bitwise equal** to the serial binary.
 

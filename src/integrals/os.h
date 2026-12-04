@@ -92,6 +92,9 @@ namespace HartreeFock
                                         double tol_eri = 1e-10,
                                         const std::vector<HartreeFock::SignedAOSymOp> *sym_ops = nullptr);
 
+        // Free the calling thread's grow-only ERI scratch (see release in base.h).
+        void release_thread_scratch() noexcept;
+
         // Contracted shell-quartet ERI for explicit angular-momentum components.
         double _contracted_eri_elem(
             const HartreeFock::ShellPair &spAB,
@@ -178,6 +181,18 @@ namespace HartreeFock
                 HartreeFock::Integrals::FusedTerm::Combined,
             bool density_screen = true);
 
+        // Several densities in one quartet traversal: one output per channel,
+        // out_c = cj J[Pj] + ck K[Pk] (fock_accumulate.h, FockChannel).
+        std::vector<Eigen::MatrixXd> _compute_2e_fock_batch_direct(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            std::span<const HartreeFock::Integrals::FockChannel> channels,
+            std::size_t nbasis,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+            double omega = 0.0,
+            double tol_eri = 1e-10,
+            const std::vector<HartreeFock::SignedAOSymOp> *sym_ops = nullptr,
+            bool density_screen = true);
+
         // One memory-direct quartet traversal returning raw {J, K} for a
         // restricted density. Coefficients and signs remain the caller's job.
         std::pair<Eigen::MatrixXd, Eigen::MatrixXd> _compute_2e_jk_direct(
@@ -225,6 +240,83 @@ namespace HartreeFock
         std::array<double, 3> _compute_nuclear_deriv_C_xyz(
             const HartreeFock::ShellPair &sp,
             const Eigen::Vector3d &C, double Z);
+
+        // ── Analytic Hessian, 1e terms (docs/ANALYTIC_HESSIAN.md step 5) ──
+
+        // d²S/dA_p dA_q [0..8] and d²T/dA_p dA_q [9..17] of one contracted pair,
+        // both derivatives on the bra centre, row-major (p, q). S and T depend
+        // on A − B only, so the AB block is the negative and BB the same.
+        std::array<double, 18> _compute_1e_deriv2_AA(const HartreeFock::ShellPair &sp);
+
+        // The nuclear attraction of one nucleus (charge Z at C, the −Z included)
+        // differentiated twice on the basis centres: AA [0..8], AB [9..17]
+        // (∂A_p ∂B_q), BB [18..26]. The operator centre follows from
+        // ∂_C = −(∂_A + ∂_B).
+        std::array<double, 27> _compute_nuclear_deriv2(
+            const HartreeFock::ShellPair &sp, const Eigen::Vector3d &C, double Z);
+
+        // S^x and h^x = T^x + V^x for every nuclear coordinate x = 3·atom + dir,
+        // Cartesian AO basis, full symmetric matrices. ao_atom[μ] is the atom of
+        // AO μ. No ECP term.
+        struct OneElectronFirstDerivatives
+        {
+            std::vector<Eigen::MatrixXd> S, h;
+        };
+        OneElectronFirstDerivatives _compute_1e_first_derivatives(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t nbasis,
+            const HartreeFock::Molecule &mol, const std::vector<int> &ao_atom);
+
+        // The explicit 1e Hessian Σ_μν P_μν h^{xy}_μν − Σ_μν W_μν S^{xy}_μν
+        // (3N × 3N) for the AO density P and energy-weighted density W, the
+        // gradient's 1e terms differentiated once more at fixed P and W.
+        Eigen::MatrixXd _compute_1e_hessian(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, const HartreeFock::Molecule &mol,
+            const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, const Eigen::MatrixXd &W);
+
+        // ── Analytic Hessian, ERI terms (docs/ANALYTIC_HESSIAN.md step 6) ──
+
+        // Second derivatives of one contracted Coulomb quartet (AB|CD) with
+        // respect to the centres A, B, C: 9 × 9, row-major, index 3·centre + dir.
+        // The ERI depends on relative positions only, so ∂_D = −(∂_A + ∂_B + ∂_C).
+        std::array<double, 81> _compute_eri_deriv2_elem(
+            const HartreeFock::ShellPair &spAB, const HartreeFock::ShellPair &spCD);
+
+        // ¼ Σ_pqrs Γ(p,q,r,s) ∂²(pq|rs)/∂x∂y (3N × 3N) over ordered AO quartets,
+        // Γ = 2 P_pq P_rs − exchange_scale · P_pr P_qs: the gradient's 2e term
+        // (two_electron_gradient.h) differentiated once more at fixed P. RHF is
+        // exchange_scale = 1. Cartesian AOs, Coulomb kernel.
+        Eigen::MatrixXd _compute_eri_hessian(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri);
+
+        // ── Analytic Hessian, derivative Fock matrices (scope step 7) ──────────
+
+        // G^x[P]_μν = Σ_λσ P_λσ [(μν|λσ)^x − ½ c (μλ|νσ)^x] for every nuclear
+        // coordinate x = 3·atom + dir (3N matrices, Cartesian AOs, fixed P):
+        // the derivative of the RHF two-electron Fock build J − ½ K at fixed
+        // density with the basis moved (c = exchange_scale, 1 for RHF). One
+        // pass over derivative quartets on the gradient's derivative block
+        // chain (AutoDerivKernel); each quartet's 12 derivatives go through the
+        // 8-fold orbit accumulator into their coordinates' outputs.
+        std::vector<Eigen::MatrixXd> _compute_derivative_fock(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri);
+
+        // The same for several symmetric densities in one integral pass
+        // (analytic Raman): output x·nd + m holds G^x[P_m], nd = densities.size().
+        std::vector<Eigen::MatrixXd> _compute_derivative_fock(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const std::vector<const Eigen::MatrixXd *> &densities,
+            double exchange_scale, double tol_eri);
+
+        // The general form the two above wrap: one output per FockChannel,
+        // cj J^x[Pj] + ck K^x[Pk] at fixed densities, output x·nd + m. Pj must
+        // be symmetric; Pk may be symmetric or antisymmetric (raw K^x of an
+        // antisymmetric density: dynamic Raman, docs/ANALYTIC_DYNAMIC_RAMAN.md).
+        std::vector<Eigen::MatrixXd> _compute_derivative_fock(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const std::vector<HartreeFock::Integrals::FockChannel> &channels,
+            double tol_eri);
 
         // Returns flat array of ERI derivatives for one (μν|λσ) contracted quartet.
         // Layout: [cen*3 + dir], cen∈{0=A,1=B,2=C,3=D}, dir∈{0,1,2}

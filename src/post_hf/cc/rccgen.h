@@ -3,6 +3,9 @@
 
 #include <expected>
 #include <string>
+#include <vector>
+
+#include <Eigen/Core>
 
 #include "integrals/shellpair.h"
 
@@ -29,6 +32,19 @@ namespace HartreeFock::Correlation::CC
     // and all three exercise rank 4 only, so keeping its label leaves them
     // untouched and changes only the ranks that were previously mislabelled.
     [[nodiscard]] std::string rcc_method_label(int rank);
+
+    // Unrelaxed CC properties from the MO 1-RDM (docs/CC_LAMBDA_SCOPE.md, 3e).
+    // D_mo[s] is in the MO basis C[s] (one spin-summed block for RCC, α and β
+    // for UCC). Builds the AO density Σ_s C_s D_s C_sᵀ, logs its dipole and the
+    // natural-occupation sum, and stores the natural orbitals (S P S c = n S c,
+    // descending) on the calculator for the checkpoint.
+    std::expected<void, std::string> report_cc_density_properties(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const std::vector<Eigen::MatrixXd> &D_mo,
+        const std::vector<Eigen::MatrixXd> &C,
+        const std::string &method,
+        const std::string &tag);
 } // namespace HartreeFock::Correlation::CC
 
 #endif // HF_POSTHF_CC_RCCGEN_H

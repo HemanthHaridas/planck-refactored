@@ -1,14 +1,14 @@
 # What do MP2 and coupled cluster need to accept an ROHF reference?
 
-Scope, opened 2026-11-10. Nothing here is built. It expires when the work
-lands; rewrite it then as the answer. Status lives in
-`vault/Status/Open Work.md` (priority 7).
+Scope, opened 2026-11-10. Steps 1–2 (ROMP2 energies) landed 2026-11-29;
+2b, 3 and 4 are open. It expires when the work lands; rewrite it then as the
+answer. Status lives in `vault/Status/Open Work.md` (priority 6).
 
 ## The state
 
-`src/hf_driver.cpp` rejects every ROHF post-HF method except FCI, CASSCF and
-RASSCF ("ROHF post-HF references are not implemented"). UHF-based MP2 and CC
-exist. ROHF-based correlation is what most codes default to for open-shell
+`src/hf_driver.cpp` rejects every ROHF post-HF method except MP2 (ROMP2,
+step 2), FCI, CASSCF and RASSCF ("ROHF post-HF references are not
+implemented"). UHF-based MP2 and CC exist. ROHF-based correlation is what most codes default to for open-shell
 CCSD(T), because it has far less spin contamination.
 
 ## The one constraint that shapes everything
@@ -29,7 +29,14 @@ vanish). So:
 
 ## Steps
 
-### 1. Semicanonical transform
+### 1. Semicanonical transform: done
+
+`SCF::semicanonicalize_rohf` (`src/scf/semicanonical.{h,cpp}`), a pure
+function of the ROHF C, the stored spin Focks and n_α, n_β, following PySCF
+`romp2.semi_canonicalize`. Unit test `planck-semicanonical-rohf`: f_oo and
+f_vv diagonal per spin, occupied projectors (so densities and the ROHF
+energy) unchanged, columns orthonormal, f_ov the ov block, empty beta
+accepted, bad dimensions refused. As planned:
 
 One function next to the ROHF SCF: given ROHF C and the stored spin Focks
 (already persisted for the ROHF gradient), return per-spin semicanonical
@@ -37,11 +44,72 @@ One function next to the ROHF SCF: given ROHF C and the stored spin Focks
 `UHFReference`-shaped object plus f_ov. Unit gate: f_oo, f_vv diagonal per
 spin; ROHF energy unchanged from the transformed densities.
 
-### 2. ROHF-MP2 energy
+### 2. ROHF-MP2 energy: done
+
+`Correlation::romp2_kernel` (`src/post_hf/mp2_ump2.cpp`): the UMP2 doubles
+on the semicanonical orbitals, through the same `make_eris_ump2` and kernel
+as UHF (the builder now takes its orbitals as arguments), plus the singles
+over the active orbitals. Either MP2 keyword on ROHF runs it; non-single-
+point runs are refused by name until 2b. `ump2_kernel` refuses ROHF.
+Equal to PySCF `mp.RMP2` on ROHF to every printed digit (ROHF energy,
+singles, correlation, total) on OH and water⁺ 6-31G\*, Cartesian and
+spherical, and with `mp2_frozen 1` (singles ~3 mEh in each). Cases:
+`{oh,water_cation}_romp2{,_spherical}_631gd`, `water_cation_romp2_frozen_631gd`,
+`oh_romp2_gradient_rejected_631gd`; references `tests/pyscf/romp2_references.py`.
+As planned:
 
 UMP2 kernel on the semicanonical reference plus the singles term. Gate
-against PySCF `mp.UMP2(mf)` on an ROHF `mf` (PySCF semicanonicalizes and
-adds the singles) for OH and water⁺, 6-31G*, Cartesian and spherical.
+against PySCF `mp.RMP2(mf)` on an ROHF `mf`, which dispatches to
+`romp2.ROMP2` (semicanonical, singles included), for OH and water⁺, 6-31G*,
+Cartesian and spherical. Not `mp.UMP2(mf)`: that converts the ROHF object
+to UHF with the orbitals unchanged, so it neither semicanonicalizes nor adds
+the singles, and its number is not ROMP2.
+
+### 2b. ROMP2 analytic gradient
+
+PySCF has no ROMP2 gradient (`romp2.ROMP2.nuc_grad_method` raises
+`NotImplementedError`), so the reference is energy finite differences. Use
+PySCF's ROMP2 energies at the displaced geometries, so the gate stays
+independent of Planck's energy. It needs four pieces; only the last is
+fully new:
+
+- **The ROMP2 Lagrangian in the semicanonical basis.** It needs the
+  UMP2-style unrelaxed density and pair density from the doubles, plus the
+  singles' contribution (t1_ia = f_ia / (ε_i − ε_a), and the f_ov they
+  carry). The UMP2 gradient builds the doubles part
+  (`src/post_hf/mp2_gradient.cpp`).
+- **The response of the semicanonical rotations.** Within each spin's
+  occupied and virtual blocks, the semicanonical condition fixes the
+  rotation, so its response is the same division by orbital-energy
+  differences the canonical UMP2 gradient uses. Degenerate pairs need the
+  usual care.
+- **AO assembly.** The derivative-integral contraction and the
+  energy-weighted density (ROHF's W = Pa·Fa·Pa + Pb·Fb·Pb, plus the
+  Lagrangian's relaxed terms) reuse `compute_eri_deriv_dispatch` and the
+  UMP2 gradient's AO pair-density path, including the spherical lift.
+- **New: the ROHF Z-vector.** It needs the orbital Hessian of the
+  effective Roothaan Fock over the three nonredundant ROHF blocks
+  (doubly→singly, doubly→virtual, singly→virtual) and a CPHF solve against
+  it. Planck has none: `OrbitalHessian` covers RHF and UHF only, and the
+  polarizability refuses ROHF for that reason. This operator is also what
+  ROHF stability, ROHF SOSCF and the ROHF polarizability need (Open Work,
+  nice-to-have), so build it once, with its own gate before the gradient
+  uses it:
+  - a matrix-free action, checked against central differences of the ROHF
+    orbital gradient;
+  - the ROHF energy's second derivative along a random rotation.
+
+Gates:
+- Planck's analytic gradient against central differences of PySCF ROMP2
+  energies, ≤ 1e-7 Ha/Bohr. Use a C1 open-shell fixture (a distorted
+  water⁺ or CH3, not OH or C2v water⁺, whose symmetry leaves too few
+  independent components to separate terms), Cartesian then spherical
+  6-31G*.
+- Frozen core refused by name until its frozen–active relaxation block
+  exists, as for UMP2.
+- Geometry optimization and frequencies then follow through
+  `Opt::run_scf_gradient`, gated as the ROHF SCF ones were. That lifts the
+  single-point-only refusal in `validate_requested_methods`.
 
 ### 3. ROHF-CCSD
 
@@ -56,10 +124,13 @@ determinant-space result.
 
 ### 4. ROHF-CCSD(T)
 
-After `docs/CCSD_T_SCOPE.md` step 5 (open-shell (T)). Semicanonical (T)
-needs the f_ov-dependent terms too: generate with `canonical_fock=False`.
+Open-shell (T) exists: the UHF (T) (`docs/CCSD_T_SCOPE.md`) is generated
+per spin block. Semicanonical (T) needs the f_ov-dependent terms too:
+generate with `canonical_fock=False`. That is the same generator change as
+the tensor ROHF-CCSD in step 3.
 
 ## Not in this scope
 
-ROHF-MP2 gradients (need a three-block ROHF CPHF solver), ROHF stability,
-SOSCF and PCM (nice-to-have in Open Work).
+ROHF stability, SOSCF and PCM (nice-to-have in Open Work). Step 2b builds
+the ROHF orbital Hessian they need, but wiring them up is not part of this
+scope. ROHF-CC gradients are out of scope too.

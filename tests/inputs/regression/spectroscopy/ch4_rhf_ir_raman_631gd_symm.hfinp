@@ -1,0 +1,38 @@
+# This case gates the semi-numerical (finite-difference) Hessian: hessian numerical.
+# Methane RHF 6-31G*, symmetry on (Td): 2 of 5 atoms displaced, the rest from the symmetry fill with T_R = R (mu) and R x R (alpha); degenerate activities.
+# IR intensities and Raman activities (docs/IR_RAMAN_SPECTRA.md steps 4-5), against
+# finite differences of PySCF gradients, dipoles and polarizabilities at the
+# same displaced geometries (tests/pyscf/vibrational_spectrum_references.py).
+%begin_control
+    basis          6-31g*
+    calculation    frequency
+    verbosity      normal
+    basis_type     cartesian
+    raman          .true.
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             hcore
+    max_cycles        100
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_geom
+    hessian     numerical
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .true.
+%end_geom
+
+%begin_coords
+5
+0 1
+C 0.000000 0.000000 0.000000
+H 0.629118 0.629118 0.629118
+H -0.629118 -0.629118 0.629118
+H -0.629118 0.629118 -0.629118
+H 0.629118 -0.629118 -0.629118
+%end_coords

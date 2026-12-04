@@ -21,6 +21,7 @@
 
 #include "base/types.h"
 #include "basis/rifit.h"
+#include "integrals/fock_accumulate.h"
 
 namespace HartreeFock::Correlation::RI
 {
@@ -44,7 +45,12 @@ namespace HartreeFock::Correlation::RI
     // Returns an (nfunctions × nfunctions) symmetric positive-semidefinite
     // matrix indexed by aux function (not shell). The Cartesian function
     // ordering within a shell matches the orbital basis convention.
-    std::expected<Eigen::MatrixXd, std::string> compute_2c_eri(const AuxBasis &aux);
+    // `kernel`/`omega` select an attenuated metric (erf or erfc of ω r12),
+    // as PySCF's range_coulomb does for range-separated exchange.
+    std::expected<Eigen::MatrixXd, std::string> compute_2c_eri(
+        const AuxBasis &aux,
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+        double omega = 0.0);
 
     // Factor the 2-center metric in the same spirit as PySCF's df.incore:
     // attempt a Cholesky factorization first, then fall back to an eigenvalue
@@ -64,14 +70,16 @@ namespace HartreeFock::Correlation::RI
     // spherical AO ordering after a Cartesian→spherical transform on both AO
     // legs; the auxiliary basis remains Cartesian.
     std::expected<Eigen::MatrixXd, std::string> compute_3c_eri(
-        const HartreeFock::Calculator &calculator);
+        const HartreeFock::Calculator &calculator,
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+        double omega = 0.0);
 
     // Analytic nuclear derivative of one contracted 3-center Cartesian element
     // (μ ν | Q) w.r.t. the three centers it sits on. Layout: [center][axis],
     // center 0 = μ (orbital A), 1 = ν (orbital B), 2 = aux (Q); axis 0/1/2 = x/y/z,
     // so index = center*3 + axis. Contracted over the μν primitive pairs and the
-    // aux shell primitives at the given Cartesian momenta. Coulomb kernel only
-    // (RI fitting is Coulomb-metric).
+    // aux shell primitives at the given Cartesian momenta. `kernel`/`omega`
+    // select an attenuated integral, as in compute_3c_eri.
     //
     // Uses the Gaussian translational identity, same as the 4-center
     // ObaraSaika::_compute_eri_deriv_elem:
@@ -84,7 +92,9 @@ namespace HartreeFock::Correlation::RI
         int lAx, int lAy, int lAz,
         int lBx, int lBy, int lBz,
         const HartreeFock::Shell &shellC,
-        int lCx, int lCy, int lCz);
+        int lCx, int lCy, int lCz,
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+        double omega = 0.0);
 
     // Packed nuclear derivative of the full 3-center tensor: assembles
     // compute_3c_deriv_elem over the same loop as compute_3c_eri and scatters
@@ -105,7 +115,9 @@ namespace HartreeFock::Correlation::RI
     // fixed at their original momenta (the RG1a.3 normC lesson, doubled).
     std::array<double, 6> compute_2c_deriv_elem(
         const HartreeFock::Shell &shellP, int lPx, int lPy, int lPz,
-        const HartreeFock::Shell &shellQ, int lQx, int lQy, int lQz);
+        const HartreeFock::Shell &shellQ, int lQx, int lQy, int lQz,
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+        double omega = 0.0);
 
     // Packed nuclear derivative of the full 2-center metric V_{PQ}. Assembles
     // compute_2c_deriv_elem over the compute_2c_eri shell-pair loop and scatters
@@ -113,6 +125,23 @@ namespace HartreeFock::Correlation::RI
     // natoms*3 matrices, index = atom*3 + axis, each [naux × naux] — d/dR of V.
     std::expected<std::vector<Eigen::MatrixXd>, std::string>
     compute_2c_eri_deriv(const HartreeFock::Calculator &calculator);
+
+    // Second nuclear derivatives of the packed 3-center tensor and of the
+    // metric (docs/RI_JK_HESSIAN.md, second-derivative loops), whole-tensor oracles for
+    // the FD gate: (3N)² matrices, index (3·atom_x + axis_x)·3N + 3·atom_y +
+    // axis_y, each shaped as compute_3c_eri_deriv's / compute_2c_eri_deriv's.
+    // Cartesian AO and aux legs, Coulomb kernel only; a shell block beyond the
+    // second-derivative kernel's L limit is an error.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_3c_eri_deriv2(const HartreeFock::Calculator &calculator);
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_2c_eri_deriv2(const HartreeFock::Calculator &calculator);
+
+    // compute_3c_eri_deriv rebuilt from the ip1 block pass (docs/RI_JK_HESSIAN.md, the ip1 block):
+    // orbital legs from ip1(μ,ν) and ip1(ν,μ), the aux leg by translational
+    // invariance. The oracle that gates the pass; Cartesian, Coulomb.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    compute_3c_eri_deriv_from_ip1(const HartreeFock::Calculator &calculator);
 
     // Fitted 3-index 2-particle density for the RI-MP2 gradient:
     //   Γ3_{(ia),Q} = Σ_{jb} D_{(ia),(jb)} · B_{(jb),Q}
@@ -146,25 +175,77 @@ namespace HartreeFock::Correlation::RI
     // off-diagonal pairs are doubled internally (bra-symmetric density, RG2.2
     // synthetic gate). true — gamma3 already sums both (μν)+(νμ) orderings
     // (general non-bra-symmetric dm2buf, RG3.4), so no internal doubling.
+    // `kernel`/`omega`: an attenuated fit (x_proj from that kernel's J_ω and
+    // V_ω) takes the attenuated dJ and dV.
     std::expected<Eigen::MatrixXd, std::string> build_ri_two_electron_gradient(
         const HartreeFock::Calculator &calculator,
         const Eigen::MatrixXd &gamma3,
         const Eigen::MatrixXd &x_proj,
-        bool bra_prefolded = false);
+        bool bra_prefolded = false,
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+        double omega = 0.0);
+
+    // One fitted exact-exchange term: coefficient · K[kernel, ω].
+    struct RIExchangeTerm
+    {
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb;
+        double coefficient = 0.0;
+        double omega = 0.0;
+    };
+
+    // Planck's exact exchange c_fr K[1/r] + c_sr K[erfc, ω] as the fitted
+    // terms PySCF uses under density fitting (dft/rks.py get_veff,
+    // DF.range_coulomb), docs/RI_JK_ROUTINE.md step 17:
+    //   global hybrid (c_sr = 0)        c_fr K[1/r]
+    //   erfc only (c_fr = 0, HSE)       c_sr K[erfc]
+    //   erf only (c_fr + c_sr = 0, LC)  c_fr K[erf]
+    //   both (CAM, ωB97X)               (c_fr + c_sr) K[1/r] − c_sr K[erf]
+    // Each fit differs, so this split decides the RI energy; the Fock build,
+    // the gradient and the orbital Hessian all take it from here.
+    std::vector<RIExchangeTerm> ri_exchange_terms(double c_fr, double c_sr, double omega);
 
     // Two-electron term of an RI-JK SCF gradient (docs/RI_JK_ROUTINE.md
-    // step 9): ¼ Σ Γ_μνλσ d(μν|λσ)_fit/dR with the SCF Γ every reference
-    // shares, Γ = 2 Pt⊗Pt − 2k (Pa·Pa + Pb·Pb) (Pt = Pa + Pb; RHF passes
-    // Pa = Pb = P/2; k = 1 for HF, the exact-exchange fraction for a global
-    // hybrid). The same quantity two_electron_gradient computes with
-    // exact integrals, so it replaces it one for one. Working-basis densities
-    // (spherical when the run is; the derivative contraction lifts to
-    // Cartesian); needs the RI cache primed at the current geometry.
+    // steps 9, 17): ¼ Σ Γ_μνλσ d(μν|λσ)_fit/dR with the SCF Γ every reference
+    // shares, Γ = 2 Pt⊗Pt − 2 Σ_t c_t (Pa·Pa + Pb·Pb)[kernel_t] (Pt = Pa + Pb;
+    // RHF passes Pa = Pb = P/2; HF is one Coulomb term with c = 1). Each
+    // exchange term is differentiated in its own fit. The same quantity
+    // two_electron_gradient computes with exact integrals. Working-basis
+    // densities (spherical when the run is; the derivative contraction lifts
+    // to Cartesian); needs the RI caches primed at the current geometry,
+    // attenuated ones included (the SCF's Fock build primes them).
     std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_gradient(
         const HartreeFock::Calculator &calculator,
         const Eigen::MatrixXd &Pa,
         const Eigen::MatrixXd &Pb,
-        double exchange_coefficient = 1.0);
+        const std::vector<RIExchangeTerm> &exchange = {{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}});
+
+    // Explicit two-electron term of the RHF RI-JK Hessian
+    // (docs/RI_JK_HESSIAN.md, explicit RI Hessian): ∂²/∂x∂y of
+    // ½ Σ P P (μν|λσ)_fit − ¼ Σ P P (μλ|νσ)_fit at fixed P, 3N × 3N, the
+    // fitted twin of ObaraSaika::_compute_eri_hessian(P, 1.0). Frozen-fit term
+    // (the gradient's own contraction against second-derivative integrals)
+    // plus the fit response Σ_t w_t r_tᵀ V⁻¹ r_t. P is the total density in
+    // the working basis; Coulomb fit only; needs the RI caches primed at the
+    // current geometry.
+    std::expected<Eigen::MatrixXd, std::string> build_ri_scf_two_electron_hessian(
+        const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &P);
+
+    // Fitted derivative Fock (docs/RI_JK_HESSIAN.md), the twin of
+    // the multi-density ObaraSaika::_compute_derivative_fock(.., 1.0, ..):
+    // G^x[D_m] = J^x − ½ K^x of the RI-JK Fock build at fixed D_m with the
+    // basis and the fit moved. Densities and output are Cartesian AO (the
+    // caller lifts in and takes the output to the working basis, as on the
+    // exact path); output x·nd + m. Densities must be symmetric; Coulomb fit
+    // only; needs the RI metric primed at the current geometry.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
+        const HartreeFock::Calculator &calculator, const std::vector<const Eigen::MatrixXd *> &densities);
+
+    // The general form the one above wraps: one output per FockChannel,
+    // cj J^x[Pj] + ck K^x[Pk], as the exact channel _compute_derivative_fock.
+    // Pj symmetric; Pk symmetric or antisymmetric (raw K^x of an
+    // antisymmetric density for dynamic Raman); anything else is refused.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string> build_ri_derivative_fock(
+        const HartreeFock::Calculator &calculator, const std::vector<HartreeFock::Integrals::FockChannel> &channels);
 
     // One block of an MP2 AO pair density, kept in factored form:
     //   B[p,q,r,s] = Σ L_o(p,i) L_v(q,a) t[(ia),(jb)] R_v(r,b) R_o(s,j)
@@ -212,6 +293,27 @@ namespace HartreeFock::Correlation::RI
     // returns that cache, so it needs ensure_ri_3c_ready first.
     const Eigen::MatrixXd &build_ri_pair_factors(const HartreeFock::Calculator &calculator);
 
+    // Fitted pair factors for `kernel` at `omega`: the Coulomb cache above, or
+    // J_ω V_ω^{-1/2} with both the 3-center integrals and the metric
+    // attenuated (erf: LongRange, erfc: ShortRange), as PySCF's
+    // range_coulomb fits range-separated exchange. Built once per geometry
+    // and cached on the Calculator; the pointer stays valid until the RI
+    // caches are invalidated.
+    std::expected<const Eigen::MatrixXd *, std::string> ensure_ri_pair_factors(
+        HartreeFock::Calculator &calculator,
+        HartreeFock::ERIKernel kernel,
+        double omega);
+
+    // The cached fit for `kernel` at `omega` (factors and the metric they
+    // were fitted in), without building: null members when
+    // ensure_ri_pair_factors has not run at this geometry.
+    struct RIFit
+    {
+        const Eigen::MatrixXd *factors = nullptr;
+        const MetricFactorization *metric = nullptr;
+    };
+    RIFit find_ri_fit(const HartreeFock::Calculator &calculator, HartreeFock::ERIKernel kernel, double omega);
+
     // Contract the packed-pair fitted factors into an MO block B_{(pq),Q},
     // rows indexed p*ncol_q + q over the columns of C_row / C_col. The AO-pair
     // packing (μ≥ν with the off-diagonal doubling) is unfolded here. Reused by
@@ -243,6 +345,10 @@ namespace HartreeFock::Correlation::RI
     // the raw 3-center tensor.
     std::vector<Eigen::MatrixXd> build_ri_3index_unpacked(
         const HartreeFock::Calculator &calculator);
+
+    // The same for given pair factors (e.g. ensure_ri_pair_factors').
+    std::vector<Eigen::MatrixXd> build_ri_3index_unpacked(
+        const HartreeFock::Calculator &calculator, const Eigen::MatrixXd &pair_factors);
 
     // RI exchange K_{μν} = Σ_Q Σ_{λσ} B_{μλ,Q} B_{νσ,Q} D_{λσ}, via the two-step
     // H[Q] = B[Q] D ; K = Σ_Q H[Q] B[Q]ᵀ, using the unpacked per-aux matrices.

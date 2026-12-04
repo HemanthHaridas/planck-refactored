@@ -1,0 +1,44 @@
+# Benzene RHF RI-JK gradient, 6-31G*, def2-universal-JKFIT.
+# RI kernel benchmark (docs/RI_KERNEL_PERFORMANCE.md). Time with 4 threads;
+# subtract the matching energy run to get the gradient's share.
+%begin_control
+    basis       6-31g*
+    calculation gradient
+    verbosity   normal
+    basis_type  spherical
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             hcore
+    max_cycles        100
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+    scf_ri_jk         .true.
+    mp2_ri_basis      def2-universal-JKFIT
+    mp2_ri_basis_path basis-sets
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+12
+0 1
+C   0.000000   1.396792   0.000000
+C   1.209657   0.698396   0.000000
+C   1.209657  -0.698396   0.000000
+C   0.000000  -1.396792   0.000000
+C  -1.209657  -0.698396   0.000000
+C  -1.209657   0.698396   0.000000
+H   0.000000   2.484212   0.000000
+H   2.151390   1.242106   0.000000
+H   2.151390  -1.242106   0.000000
+H   0.000000  -2.484212   0.000000
+H  -2.151390  -1.242106   0.000000
+H  -2.151390   1.242106   0.000000
+%end_coords

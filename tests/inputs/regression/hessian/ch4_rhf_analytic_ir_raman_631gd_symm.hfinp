@@ -1,0 +1,35 @@
+# Analytic IR and Raman (docs/ANALYTIC_PROPERTY_DERIVATIVES.md): CH4 / Td, symmetry-unique columns, images by property_transform.
+# Dipole derivatives from the nuclear responses, checked against the field route; static
+# polarizability derivatives by Wigner's 2n+1 rule. Pinned against the semi-numerical run.
+%begin_control
+    raman          .true.
+    basis       6-31g*
+    calculation frequency
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type    rhf
+    guess       sad
+    scf_mode    direct
+    save_checkpoint .false.
+    tol_energy  1e-10
+    tol_density 1e-10
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .true.
+    hessian     analytic
+%end_geom
+
+%begin_coords
+5
+0   1
+C     0.0000    0.0000    0.0000
+H     0.6276    0.6276    0.6276
+H    -0.6276   -0.6276    0.6276
+H    -0.6276    0.6276   -0.6276
+H     0.6276   -0.6276   -0.6276
+%end_coords

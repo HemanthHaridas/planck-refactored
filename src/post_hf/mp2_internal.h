@@ -356,10 +356,16 @@ namespace HartreeFock::Correlation::detail
         const ChemistsERIs &eris, int pair_tile_width,
         const RMP2OVOVPairTileConsumer &consumer);
 
+    // Orbitals are passed in (full MO sets, before the frozen mask) so the
+    // canonical UHF and the semicanonical ROHF references share one builder.
     std::expected<UChemistsERIs, std::string> make_eris_ump2(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        const UMP2Dims &dims);
+        const UMP2Dims &dims,
+        const Eigen::MatrixXd &Ca_full,
+        const Eigen::MatrixXd &Cb_full,
+        const Eigen::VectorXd &epsa_full,
+        const Eigen::VectorXd &epsb_full);
 
     // Flat-index helpers. Layout: [i, j, a, b] row-major when stored as t2;
     // [i, a, j, b] row-major when stored as ovov (chemist notation).

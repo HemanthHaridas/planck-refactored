@@ -4,6 +4,8 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <Eigen/Dense>
 
@@ -51,6 +53,12 @@ namespace DFT::Driver
         [[nodiscard]] std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
         apply(const Eigen::Ref<const Eigen::MatrixXd> &trial_alpha,
               const Eigen::Ref<const Eigen::MatrixXd> &trial_beta) const;
+        // The same for k trial pairs in one grid pass (apply is k = 1),
+        // threaded over point blocks in fixed bins, so independent of the
+        // thread count.
+        [[nodiscard]] std::expected<std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>>, std::string>
+        apply_batch(const std::vector<Eigen::MatrixXd> &trial_alpha,
+                    const std::vector<Eigen::MatrixXd> &trial_beta) const;
     };
 
     [[nodiscard]] std::expected<UKSXCKernel,std::string> prepare_uks_xc_kernel(

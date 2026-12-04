@@ -11,7 +11,7 @@ from typing import Any
 
 from pyscf import cc, dft, gto, mp, scf
 
-from input_utils import build_molecule, grid_level, parse_input_file
+from input_utils import build_molecule, grid_level, parse_input_file, pyscf_xc
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = REPO_ROOT / "tests" / "pyscf" / "regression_reference_cases.json"
@@ -27,18 +27,6 @@ LABEL_PATTERNS = {
 
 def load_manifest(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def functional_string(dft_section: dict[str, str]) -> str:
-    exchange = dft_section.get("exchange", "").strip().lower()
-    correlation = dft_section.get("correlation", "").strip().lower()
-    if exchange in {"b3lyp", "pbe0", "pbeh"}:
-        return {"b3lyp": "b3lyp", "pbe0": "pbe0", "pbeh": "pbe0"}[exchange]
-    if exchange == "lda":
-        exchange = "slater"
-    if correlation == "vwn":
-        correlation = "vwn5"
-    return f"{exchange},{correlation}"
 
 
 def run_input_case(case: dict[str, Any]) -> dict[str, float]:
@@ -58,8 +46,8 @@ def run_input_case(case: dict[str, Any]) -> dict[str, float]:
             mf = dft.UKS(mol)
         else:
             raise ValueError(f"Unsupported DFT scf_type {scf_type!r} for {case['id']}")
-        mf.xc = functional_string(dft_section)
-        mf.grids.level = grid_level(dft_section.get("grid", dft_section.get("grid_level", "normal")))
+        mf.xc, pt2_scale = pyscf_xc(dft_section)
+        mf.grids.level = grid_level(dft_section.get("grid", dft_section.get("grid_level")))
     else:
         if scf_type == "rhf":
             mf = scf.RHF(mol)
@@ -73,7 +61,8 @@ def run_input_case(case: dict[str, Any]) -> dict[str, float]:
 
     metrics: dict[str, float] = {}
     if uses_dft:
-        metrics["dft_total_energy"] = float(mf.e_tot)
+        pt2 = float(mp.MP2(mf).kernel()[0]) if pt2_scale else 0.0
+        metrics["dft_total_energy"] = float(mf.e_tot) + pt2_scale * pt2
         return metrics
 
     metrics["rhf_total_energy"] = float(mf.e_tot)

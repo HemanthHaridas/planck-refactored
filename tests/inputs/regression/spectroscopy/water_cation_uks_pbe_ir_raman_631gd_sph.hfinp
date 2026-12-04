@@ -1,0 +1,43 @@
+# Water cation UKS PBE, spherical 6-31G*, unpruned 150 x 590 grid.
+# IR intensities and Raman activities (docs/IR_RAMAN_SPECTRA.md steps 4-5), against
+# finite differences of PySCF gradients, dipoles and polarizabilities at the
+# same displaced geometries (tests/pyscf/vibrational_spectrum_references.py).
+%begin_control
+    basis          6-31g*
+    calculation    frequency
+    verbosity      normal
+    basis_type     spherical
+    raman          .true.
+%end_control
+
+%begin_scf
+    scf_type          uhf
+    guess             hcore
+    max_cycles        100
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_dft
+    grid                fine
+    grid_radial_points  150
+    grid_angular_points 590
+    exchange            pbe
+    correlation         pbe
+    print_grid_summary  .false.
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+3
+1 2
+O 0.000000 0.000000 0.000000
+H 0.758602 0.000000 0.504284
+H -0.758602 0.000000 0.504284
+%end_coords
