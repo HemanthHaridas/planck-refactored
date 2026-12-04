@@ -1,9 +1,16 @@
 # What does `planck-dft` need to support meta-GGA functionals?
 
-Research scope, opened 2026-10-26 and merged with the former
-`META_GGA_SUPPORT_SCOPE.md` on 2026-11-07. Nothing here is built. It expires
-when the work lands; rewrite it then as the answer. Status lives in
-`vault/Status/Open Work.md`.
+Scope, opened 2026-10-26 and merged with the former `META_GGA_SUPPORT_SCOPE.md`
+on 2026-11-07. Step 1 landed 2026-12-04; steps 2–4 are open. Rewrite this as
+the answer when they land. Status lives in `vault/Status/Open Work.md`.
+
+## Answer so far
+
+**τ-dependent meta-GGAs run as RKS and UKS single points.** Every other
+workflow refuses them by name. That covers pure, global-hybrid,
+range-separated and combined `hyb_mgga_xc` functionals, in a Cartesian or
+spherical basis, with symmetry on or off, under MPI. Gradients (step 2), the
+response kernel (step 3) and VV10 (step 4) are open.
 
 ## Why it matters
 
@@ -73,7 +80,83 @@ Fock term is a separate contraction that does not touch the τ code.
 
 ## Steps
 
-### 1. τ and V^τ in the SCF (RKS and UKS)
+### 1. τ and V^τ in the SCF (RKS and UKS): done 2026-12-04
+
+**What landed.**
+
+- **τ on the grid.** `evaluate_density_channel` (`xc_grid.cpp`) contracts
+  τ = ½ Σ_k (∇_kφ) P (∇_kφ)ᵀ in the same AO-block loop as ρ and ∇ρ. It does
+  this only when either functional is a meta-GGA (`needs_tau`), so LDA and
+  GGA runs do the same work as before.
+- **libxc call.** `Functional::evaluate_mgga_exc_vxc` (`wrapper.h`) has the
+  GGA path's chunked shape. It passes a zero `lapl` buffer.
+- **V^τ.** In `assemble_xc_matrix` (`ks_matrix.cpp`), V^τ is
+  Σ_k ∇_kΦᵀ diag(w v_τ / 4) ∇_kΦ per block, halved once more by the closing
+  M + Mᵀ. It runs inside the same fixed-order bins. A run without τ takes
+  the old code path byte for byte.
+- **Refused in the grid layer:** Laplacian-dependent functionals (BR89) and
+  VV10 functionals (ωB97M-V), each by name.
+- **Refused everywhere else.** `validate_meta_gga_support` (`driver.cpp`)
+  refuses every workflow except RKS/UKS single points: gradients, geomopt,
+  frequencies, geomopt+freq, TDDFT, SOSCF, stability, polarizability/Raman
+  and double hybrids. Each refusal names meta-GGA.
+
+**Gate.** PySCF 2.15.0 (libxc 7.1.2) energies on the same unpruned 150 × 590
+grid (`tests/pyscf/meta_gga_references.py`). The functionals: r2SCAN, TPSS,
+M06-L, M06-2X, M11 (range-separated), and r2SCAN0 and TPSSh (combined
+`hyb_mgga_xc`). Each ran on water RKS, C1 H2O2 RKS and the water cation UKS,
+6-31G*:
+
+| | max \|Planck − PySCF\| |
+|---|---|
+| PBE control, 3 systems | 2.7e-11 Eh |
+| 7 meta-GGAs × 3 systems | 4.8e-11 Eh |
+
+The same 24 runs on the **default grid policy** (`pyscf-nwchem-2.13@fine`,
+pruned) were compared against PySCF `grids.level = 5` with its default NWChem
+pruning, which is the same grid point for point:
+
+| | max \|Planck − PySCF\|, default grid |
+|---|---|
+| PBE control, 3 systems | 4.5e-11 Eh |
+| 7 meta-GGAs × 3 systems | 4.4e-11 Eh |
+
+On both grids the meta-GGAs sit at the GGA control's floor. Planck's libxc
+pin (`4bd0e1e3`) and PySCF's libxc 7.1.2 agree on every one of them.
+
+The pruned default grid costs the Minnesota functionals the most against
+the unpruned 150 × 590 grid: about 9e-6 Eh on the water cation for M06-L and
+M06-2X, against 2e-7 for PBE.
+
+Other checks:
+- spherical UKS TPSS equals PySCF `cart=False` (−75.9459008460);
+- symmetry on is 1.4e-13 from symmetry off (water r2SCAN);
+- 1 and 4 threads give identical energies to all 14 printed decimals;
+- `planck-mpi` at 2 and 3 ranks is ≤ 1.4e-13 from serial (UKS r2SCAN).
+
+Regression cases (core): `water_rks_r2scan_631gd{,_symm}`,
+`h2o2_rks_m062x_631gd`, `water_rks_m11_631gd`,
+`water_cation_uks_{r2scan0,m06l}_631gd` and
+`water_cation_uks_tpss_631gd_sph`, and on the default grid
+`water_rks_r2scan_631gd_default_grid` and
+`water_cation_uks_m06l_631gd_default_grid`. There are ten `*_rejected`
+markers, and
+`water_cation_uks_m06l_mpi_grid_smoke` (extended).
+
+**Grid convergence.** Planck energy minus its own 250 × 1202 value, water
+6-31G*:
+
+| | 75 × 302 | 100 × 434 | 150 × 590 | 200 × 974 |
+|---|---|---|---|---|
+| PBE | +1.4e-7 | −1.2e-8 | +1.5e-9 | −2.1e-8 |
+| r2SCAN | +1.6e-7 | −7.9e-7 | −5.1e-8 | +7.1e-8 |
+| M06-L | +7.6e-6 | +1.3e-6 | +2.2e-7 | −3.1e-7 |
+
+The meta-GGAs are 10–100× more grid-sensitive than PBE, and M06-L converges
+slowest, as expected. The gates compare both codes on the same grid, so grid
+error does not enter them.
+
+**The original plan for step 1:**
 
 Every change adds to an existing per-point loop. No new files.
 

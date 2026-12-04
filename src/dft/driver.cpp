@@ -3006,6 +3006,7 @@ namespace DFT::Driver
             double perturbative_correlation_coefficient = 0.0;
             bool has_range_separation = false;
             bool has_double_hybrid_pt2 = false;
+            bool has_meta_gga = false;
         };
 
         std::string workflow_label(HartreeFock::CalculationType calculation)
@@ -3050,6 +3051,35 @@ namespace DFT::Driver
             if (functionals.has_double_hybrid_pt2 &&
                 calculator._calculation != HartreeFock::CalculationType::SinglePoint)
                 return refuse("A double-hybrid functional with " + workflow_label(calculator._calculation));
+            return {};
+        }
+
+        // Meta-GGA (docs/META_GGA_SCOPE.md step 1): τ and V^τ exist in the KS
+        // SCF only. Everything that differentiates or linearizes the XC energy
+        // would silently drop the τ terms (the KS gradient picks its terms by
+        // vsigma.cols(), the response kernels by is_lda/gga_like), so every
+        // other workflow is refused by name.
+        std::expected<void, std::string> validate_meta_gga_support(
+            const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals)
+        {
+            if (!functionals.has_meta_gga)
+                return {};
+            const auto refuse = [](const std::string &what) -> std::expected<void, std::string>
+            {
+                return std::unexpected("meta-GGA functionals support RKS/UKS single-point energies only "
+                                       "(docs/META_GGA_SCOPE.md step 1), not " + what + ".");
+            };
+            if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
+                return refuse(workflow_label(calculator._calculation));
+            if (functionals.has_double_hybrid_pt2)
+                return refuse("double-hybrid PT2");
+            const auto &scf = calculator._scf;
+            if (scf._scf_soscf_diis_tol > 0.0 || scf._scf_soscf_start > 0 || scf._scf_soscf_auto_stall > 0)
+                return refuse("SOSCF (it needs the meta-GGA response kernel)");
+            if (scf._stability_check || scf._stability_follow)
+                return refuse("stability analysis (it needs the meta-GGA response kernel)");
+            if (calculator._output._polarizability || calculator._output._raman)
+                return refuse("polarizability or Raman (they need the meta-GGA response kernel)");
             return {};
         }
 
@@ -3325,6 +3355,8 @@ namespace DFT::Driver
                     exchange->name()));
 
             const bool has_range_separation = exchange->is_range_separated();
+            const bool has_meta_gga = exchange->is_meta_gga_like() ||
+                                      (!exchange->is_combined_exchange_correlation() && correlation->is_meta_gga_like());
             const double implemented_exact_exchange_coefficient =
                 exchange->fock_exchange_coefficient();
             const double perturbative_correlation_coefficient =
@@ -3387,7 +3419,8 @@ namespace DFT::Driver
                 .implemented_exact_exchange_coefficient = implemented_exact_exchange_coefficient,
                 .perturbative_correlation_coefficient = perturbative_correlation_coefficient,
                 .has_range_separation = has_range_separation,
-                .has_double_hybrid_pt2 = std::abs(perturbative_correlation_coefficient) > 1.0e-14};
+                .has_double_hybrid_pt2 = std::abs(perturbative_correlation_coefficient) > 1.0e-14,
+                .has_meta_gga = has_meta_gga};
         }
 
         std::expected<Eigen::MatrixXd, std::string> compute_analytic_ks_gradient(
@@ -5445,6 +5478,8 @@ namespace DFT::Driver
             return std::unexpected(functionals.error());
         if (auto spherical = validate_spherical_support(calculator, *functionals); !spherical)
             return std::unexpected(spherical.error());
+        if (auto meta = validate_meta_gga_support(calculator, *functionals); !meta)
+            return std::unexpected(meta.error());
 
         if(options.udh_gradient_validation && options.udh_pt2_scale_validation)
         {

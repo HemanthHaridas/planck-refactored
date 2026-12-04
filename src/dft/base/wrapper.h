@@ -373,9 +373,24 @@ namespace DFT
                 return family() == XC_FAMILY_MGGA;
             }
 
+            // τ-only meta-GGAs are evaluated (docs/META_GGA_SCOPE.md step 1);
+            // Laplacian-dependent ones are refused by name.
             bool is_supported_semilocal() const noexcept
             {
-                return is_lda_like() || is_gga_like();
+                return is_lda_like() || is_gga_like() || (is_meta_gga_like() && !needs_laplacian());
+            }
+
+            bool needs_laplacian() const noexcept
+            {
+                return func_.info && (func_.info->flags & XC_FLAGS_NEEDS_LAPLACIAN);
+            }
+
+            // VV10 nonlocal correlation (ωB97M-V, B97M-V, ωB97X-V): a separate
+            // two-grid integral Planck does not evaluate (docs/META_GGA_SCOPE.md
+            // step 4), so such a functional is refused rather than run without it.
+            bool has_vv10() const noexcept
+            {
+                return func_.info && (func_.info->flags & XC_FLAGS_VV10);
             }
 
             // libxc exit(1)s inside xc_{lda,gga}_kxc if the functional was
@@ -466,6 +481,59 @@ namespace DFT
                         exc.data() + static_cast<std::size_t>(start),
                         vrho.data() + static_cast<std::size_t>(start) * nspin,
                         vsigma.data() + static_cast<std::size_t>(start) * nsigma);
+                }
+                return {};
+            }
+
+            // τ-dependent meta-GGA (docs/META_GGA_SCOPE.md step 1). Same
+            // chunked pointwise-map shape as the GGA path. lapl is passed as
+            // zeros (Laplacian functionals are refused before this); vlapl is
+            // a scratch output libxc may write and is discarded.
+            std::expected<void, std::string> evaluate_mgga_exc_vxc(
+                const std::vector<double> &rho,
+                const std::vector<double> &sigma,
+                const std::vector<double> &tau,
+                int npoints,
+                std::vector<double> &exc,
+                std::vector<double> &vrho,
+                std::vector<double> &vsigma,
+                std::vector<double> &vtau) const
+            {
+                if (!is_meta_gga_like())
+                    return std::unexpected("evaluate_mgga_exc_vxc requires a meta-GGA functional");
+                if (needs_laplacian())
+                    return std::unexpected("evaluate_mgga_exc_vxc: " + name() +
+                                           " needs the density Laplacian, which is not evaluated");
+                if (npoints <= 0)
+                    return std::unexpected("evaluate_mgga_exc_vxc requires at least one grid point");
+                const int nspin = spin_components();
+                const int nsigma = sigma_components();
+                if (rho.size() != static_cast<std::size_t>(npoints * nspin))
+                    return std::unexpected("evaluate_mgga_exc_vxc received an invalid rho array size");
+                if (sigma.size() != static_cast<std::size_t>(npoints * nsigma))
+                    return std::unexpected("evaluate_mgga_exc_vxc received an invalid sigma array size");
+                if (tau.size() != static_cast<std::size_t>(npoints * nspin))
+                    return std::unexpected("evaluate_mgga_exc_vxc received an invalid tau array size");
+
+                exc.resize(static_cast<std::size_t>(npoints));
+                vrho.resize(static_cast<std::size_t>(npoints * nspin));
+                vsigma.resize(static_cast<std::size_t>(npoints * nsigma));
+                vtau.resize(static_cast<std::size_t>(npoints * nspin));
+                const std::vector<double> lapl(static_cast<std::size_t>(npoints * nspin), 0.0);
+                std::vector<double> vlapl(static_cast<std::size_t>(npoints * nspin), 0.0);
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static) if (!omp_in_parallel())
+#endif
+                for (int start = 0; start < npoints; start += xc_chunk_points)
+                {
+                    const int count = std::min(xc_chunk_points, npoints - start);
+                    const std::size_t s1 = static_cast<std::size_t>(start) * nspin;
+                    const std::size_t s3 = static_cast<std::size_t>(start) * nsigma;
+                    xc_mgga_exc_vxc(
+                        &func_, count,
+                        rho.data() + s1, sigma.data() + s3, lapl.data() + s1, tau.data() + s1,
+                        exc.data() + static_cast<std::size_t>(start),
+                        vrho.data() + s1, vsigma.data() + s3, vlapl.data() + s1, vtau.data() + s1);
                 }
                 return {};
             }

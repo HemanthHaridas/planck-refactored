@@ -9,7 +9,7 @@ tags: [status, open-work, canonical, roadmap]
 
 # Open Work
 
-Last rewritten: 2026-12-04. This is the canonical list of what remains. What
+Last rewritten: 2026-12-04; meta-GGA step 1 the same day. This is the canonical list of what remains. What
 is done lives in `vault/Status/Completion.md`. Each item names its scope or
 answer doc, which holds the measurements and the ruled-out routes. Superseded
 plans are in
@@ -39,13 +39,17 @@ Without these the product is broken or misleading.
 2. **SCF robustness on medium systems.** 32-water RKS hits `max_cycles`; it
    runs and iterates, at 4.8 GB. Step 1 is to reproduce it on the current
    build. Scope: `docs/SCF_CONVERGENCE_MEDIUM_SYSTEMS_SCOPE.md`.
-3. **Meta-GGA.** r2SCAN, ωB97M-V, M06-2X and TPSSh are rejected
-   (`xc_grid.cpp`, `is_meta_gga_like`).
-   - Step 1: τ and V^τ in the SCF, with every non-SCF workflow refusing
-     meta-GGA by name. Otherwise the KS gradient, which picks its terms by
-     `vsigma.cols()`, would drop the τ term without warning.
-   - Then gradients, the response kernel and VV10.
-   - Scope: `docs/META_GGA_SCOPE.md`.
+3. **Meta-GGA.** Step 1 is done (2026-12-04): τ-dependent meta-GGAs (r2SCAN,
+   TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh) run as RKS/UKS single points,
+   equal to PySCF to ≤ 4.8e-11 Eh. Every other workflow refuses them by name.
+   Scope: `docs/META_GGA_SCOPE.md`. Open, in order:
+   - **Step 2, gradients.** ∂τ/∂R from `evaluate_ao_hessian_on_grid` beside
+     the `vsigma` term, plus its grid response. No CPHF is needed. Geomopt
+     and frequencies follow from it.
+   - **Step 3, the response kernel** (`v2tau2`, `v2rhotau`, `v2sigmatau`) for
+     TDDFT, SOSCF, stability and the polarizability.
+   - **Step 4, VV10,** for ωB97M-V, B97M-V and ωB97X-V.
+   - Laplacian-dependent functionals stay refused until one is wanted.
 
 ### Expected, with a workaround
 
@@ -115,7 +119,7 @@ close in, following their dependency chains.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 3. Meta-GGA | nothing | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
+| 1 | 3. Meta-GGA | nothing | τ in the SCF (done 2026-12-04) → gradients → response kernel → VV10 |
 | 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
 | 3 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
 | 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient; in parallel: can determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen drops the canonical-only assumption) → ROHF-(T) |

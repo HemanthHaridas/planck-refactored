@@ -19,6 +19,9 @@ namespace DFT
         Eigen::VectorXd grad_x;
         Eigen::VectorXd grad_y;
         Eigen::VectorXd grad_z;
+        // Kinetic-energy density τ = ½ Σ_μν P_μν ∇φ_μ·∇φ_ν (libxc's
+        // convention), filled only when a meta-GGA needs it; empty otherwise.
+        Eigen::VectorXd tau;
 
         [[nodiscard]] Eigen::Index npoints() const noexcept
         {
@@ -55,6 +58,7 @@ namespace DFT
         Eigen::VectorXd exc;            // per-particle XC energy density epsilon_xc(r)
         Eigen::MatrixXd vrho;           // npoints x (1 or 2)
         Eigen::MatrixXd vsigma;         // npoints x (0, 1, or 3)
+        Eigen::MatrixXd vtau;           // npoints x (0, or 1 / 2 for a meta-GGA)
         Eigen::VectorXd energy_density; // rho_total(r) * epsilon_xc(r)
 
         double energy = 0.0;
@@ -70,6 +74,7 @@ namespace DFT
         Eigen::VectorXd exc;
         Eigen::MatrixXd vrho;
         Eigen::MatrixXd vsigma;
+        Eigen::MatrixXd vtau; // npoints x 0 unless a meta-GGA is present
         Eigen::VectorXd energy_density;
 
         double exchange_energy = 0.0;
@@ -120,6 +125,8 @@ namespace DFT
         Eigen::Index slice_begin = 0,
         Eigen::Index slice_end = -1);
 
+    // A meta-GGA needs density.*.tau (the AO-grid overloads below fill it
+    // when either functional is a meta-GGA).
     std::expected<XCGridEvaluation, std::string>
     evaluate_xc_on_grid(
         const MolecularGrid &molecular_grid,

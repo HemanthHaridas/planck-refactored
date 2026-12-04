@@ -1,0 +1,39 @@
+# Meta-GGA: water RKS M11 6-31G* (range-separated meta-GGA hybrid, erf), against PySCF.
+%begin_control
+    basis            6-31g*
+    basis_type       cartesian
+    verbosity        normal
+    calculation      energy
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             hcore
+    max_cycles        200
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_dft
+    grid                fine
+    grid_radial_points  150
+    grid_angular_points 590
+    exchange            hyb_mgga_x_m11
+    correlation         mgga_c_m11
+    print_grid_summary  .false.
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+3
+0 1
+O 0.000000 0.000000 0.000000
+H 0.758602 0.000000 0.504284
+H -0.758602 0.000000 0.504284
+%end_coords
