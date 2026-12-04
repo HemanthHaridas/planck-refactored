@@ -1,13 +1,14 @@
-# Boundary marker (docs/META_GGA_SCOPE.md step 1): meta-GGA runs single points only; TDDFT needs the meta-GGA response kernel.
+# Meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): water cation UKS TPSS, static polarizability (CPKS). 6-31G*, unpruned 150 x 590, against PySCF (tests/pyscf/meta_gga_references.py).
 %begin_control
-    basis            sto-3g
+    basis            6-31g*
     basis_type       cartesian
     verbosity        normal
-    calculation      tddft
+    calculation      energy
+    polarizability   .true.
 %end_control
 
 %begin_scf
-    scf_type          rhf
+    scf_type          uhf
     guess             hcore
     max_cycles        200
     tol_energy        1.0e-10
@@ -17,8 +18,10 @@
 
 %begin_dft
     grid                fine
-    exchange            mgga_x_r2scan
-    correlation         mgga_c_r2scan
+    grid_radial_points  150
+    grid_angular_points 590
+    exchange            mgga_x_tpss
+    correlation         mgga_c_tpss
     print_grid_summary  .false.
 %end_dft
 
@@ -30,7 +33,7 @@
 
 %begin_coords
 3
-0 1
+1 2
 O 0.000000 0.000000 0.000000
 H 0.758602 0.000000 0.504284
 H -0.758602 0.000000 0.504284

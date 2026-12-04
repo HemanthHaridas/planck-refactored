@@ -1,8 +1,8 @@
 # What does `planck-dft` need to support meta-GGA functionals?
 
-Scope, opened 2026-10-26. Steps 1 (energies) and 2 (gradients, geomopt,
-frequencies) landed 2026-12-04 (PR #189); steps 3–4 and the τ-aware pruning
-rule are open. When they land, rewrite this doc as the full answer. Status lives
+Scope, opened 2026-10-26. Steps 1 (energies), 2 (gradients, geomopt,
+frequencies) and 3 (the response kernel) landed 2026-12-04 (PR #189); step 4
+(VV10) and step 5 (the τ-aware pruning rule) are open. When they land, rewrite this doc as the full answer. Status lives
 in `vault/Status/Open Work.md` (item 3).
 
 ## Answer so far
@@ -17,11 +17,13 @@ in `vault/Status/Open Work.md` (item 3).
     gradients: benzene M06-L is 4.9e-5 Ha/Bohr, over the 3e-5 default tier.
     `@ultrafine` passed on every fixture (worst 9.8e-6), so it is required.
   - Long term, a τ-aware pruning rule ("V5") should replace that
-    requirement (step 2, item 4).
-- **Everything else is refused by name:** the response properties (TDDFT,
-  SOSCF, stability, polarizability), double hybrids, Laplacian-dependent
-  functionals and VV10.
-- **Next:** step 3 (the response kernel), step 4 (VV10), and V5.
+    requirement (step 5).
+- **The response properties work:** TDDFT (Casida and TDA, singlet,
+  triplet and spin-conserving UKS), SOSCF, stability analysis and the static
+  and dynamic polarizability. All are equal to PySCF to every printed digit.
+- **Refused by name:** double hybrids with meta-GGA parts,
+  Laplacian-dependent functionals and VV10.
+- **Next:** step 4 (VV10), step 5 (the τ-aware pruning rule).
 
 ## What runs today
 
@@ -30,9 +32,10 @@ in `vault/Status/Open Work.md` (item 3).
 | Functionals | Any τ-dependent libxc meta-GGA by name or id: pure (r2SCAN, TPSS, M06-L), global hybrid (M06-2X), range-separated erf hybrid (M11), combined `hyb_mgga_xc` (r2SCAN0, TPSSh) |
 | Single points | RKS and UKS; Cartesian and spherical; symmetry on or off; OpenMP and `planck-mpi`; any grid |
 | Gradients, geomopt, frequencies | RKS and UKS, Cartesian and spherical, on `grid ultrafine` with the default `grid_policy` and no radial or angular override (`validate_qualified_meta_gga_grid`); every other grid is refused by name |
-| Refused by name | TDDFT, SOSCF, stability, polarizability and Raman (step 3), double hybrids |
+| Response | TDDFT, SOSCF, stability and polarizability: RKS and UKS on any grid |
+| Refused by name | double hybrids with meta-GGA parts |
 | Refused by name, in the grid layer | Laplacian-dependent functionals (BR89, TB09); VV10 functionals (ωB97M-V, B97M-V, ωB97X-V) |
-| Not tested | PCM and D3 with a meta-GGA. Neither depends on τ, but no case covers them |
+| Not tested | PCM and D3 with a meta-GGA; Raman (a frequency run with `raman`, so `grid ultrafine`). None of these adds a meta-GGA term of its own, but no case covers them |
 
 Input needs nothing new. A libxc name or id resolves through the `Custom`
 path (`resolve_libxc_name_or_id`, `src/io/io.cpp`):
@@ -80,14 +83,30 @@ Both need only the AO gradients the GGA path already evaluates. In the code:
   density. No CPHF is needed: τ is a functional of P and the KS energy is
   variational. An earlier scope claimed τ "depends on occupied MO gradients,
   not just P"; its own formula shows otherwise.
+- **The response kernel** (`prepare_uks_xc_kernel` / `apply_batch`,
+  `src/dft/analytic_hessian.cpp`). It serves TDDFT, KS stability, the KS
+  polarizability and UKS SOSCF; RKS runs reach it through polarized handles
+  at the closed-shell point.
+  - The trial density's τ, plus libxc's `v2rhotau`, `v2sigmatau` and
+    `v2tau2` (`Functional::evaluate_mgga_fxc`), add to δv_ρ and δv_σ, and
+    give a new δv_τ.
+  - Its projection Σ_k ∇_kΦᵀ diag(w δv_τ / 2) ∇_kΦ joins each block's GEMMs
+    in the same fixed-order bins.
+  - Each functional adds the derivatives its own family has, so a combined
+    `hyb_mgga_xc` entry with an ignored GGA correlation slot, or a meta-GGA
+    exchange with a GGA correlation, needs no special case.
+  - LDA and GGA arrays sum into zeroed buffers, so their results are
+    bitwise unchanged.
+  - RKS SOSCF's unpolarized `compute_analytic_xc_hessian_vector_product`
+    sends meta-GGAs to the same kernel: polarized handles, P/2 per spin,
+    trial dP/2 per spin, α response.
 - **Hybrids** need nothing new. The exact-exchange queries read libxc's
   mixing data, not the family, so meta-GGA hybrids take the existing global
   and range-separated paths.
 - **Refusals.**
   - `validate_meta_gga_support` (`src/dft/driver.cpp`) refuses every
-    workflow except single points, gradients, geomopt and frequencies,
-    before the SCF starts. The last three also have to pass
-    `validate_qualified_meta_gga_grid`.
+    double hybrid with meta-GGA parts, and routes gradients, geomopt and
+    frequencies through `validate_qualified_meta_gga_grid`.
   - `validate_functional_compatibility` (`xc_grid.cpp`) refuses Laplacian
     (`needs_laplacian()`) and VV10 (`has_vv10()`) functionals at the first
     XC evaluation.
@@ -175,6 +194,36 @@ cm⁻¹:
   - PySCF's geomeTRIC hit its 100-step limit on this case (M06-L grid
     noise), so the energy reference is taken at Planck's optimum.
 
+## Evidence: response
+
+Water and the water cation, 6-31G\*, unpruned 150 × 590, against PySCF 2.15.0
+on the same grid (`tests/pyscf/meta_gga_references.py`). Every value is equal
+to every printed digit.
+
+| Case (core) | Quantity | Planck | PySCF |
+|---|---|---|---|
+| `water_rks_r2scan_tddft_631gd` | Casida singlets, eV | 9.5822818 / 11.4077938 / 11.9817944 / 14.0319446 | 9.582282 / 11.407794 / 11.981794 / 14.031945 |
+| `water_rks_r2scan_tda_triplet_631gd` | TDA triplets | 8.7374594 / 10.3314447 / 11.3988514 / 12.7438488 | 8.737459 / 10.331445 / 11.398851 / 12.743849 |
+| `water_rks_m062x_tddft_631gd` | Casida singlets, hybrid | 8.8391482 / 10.8653067 / 10.9895898 / 13.1524464 | 8.839148 / 10.865307 / 10.989590 / 13.152446 |
+| `water_cation_uks_m06l_tddft_631gd` | UKS Casida | 2.7615046 / 8.3953963 / 14.4832311 / 15.6389629 | 2.761505 / 8.395396 / 14.483231 / 15.638963 |
+| `water_rks_r2scan_stability_631gd` | λ_min, RKS→RKS / RKS→UKS | 0.3542298 / 0.2895916 | 0.3542298 / 0.2895916 |
+| `water_cation_uks_m06l_stability_631gd` | λ_min, UKS→UKS | 0.06656022 | 0.0665602 |
+| `water_rks_r2scan_alpha_631gd` | static α, iso / aniso (a.u.) | 4.51591686 / 2.97971003 | the same |
+| `water_rks_m06l_alpha_532nm_631gd` | α at 532 nm | 4.51086705 / 2.86305767 | the same |
+| `water_cation_uks_tpss_alpha_631gd` | UKS static α | 3.38025023 / 1.51172503 | the same |
+| `water_rks_r2scan_soscf_631gd` | SOSCF energy, Eh | −76.35858320934 | −76.3585832093 |
+| `water_cation_uks_m06l_soscf_631gd` | UKS SOSCF energy | −75.93300985410 | −75.9330098541 |
+
+- The stability values use Planck's A + B convention: PySCF's
+  `gen_g_hop_rhf` / 2 and `_gen_hop_rhf_external` for RKS, `gen_g_hop_uhf`
+  for UKS.
+- Polarizabilities come from `pyscf-properties` (`polarizability_with_freq`
+  at 532 nm).
+- SOSCF converges superlinearly to |g| ~1e-6 by iteration 9, then follows
+  the same slow tail as a PBE control on the same input. So the meta-GGA
+  kernel does not degrade the second-order step; both cases also check the
+  last SOSCF gradient (≤ 1e-8).
+
 ## The grid
 
 Meta-GGAs are more sensitive to the grid than GGAs, and the default grid was
@@ -256,25 +305,11 @@ What the gradient audit shows:
 - The gradient, the grid decision (`grid ultrafine`), the spherical gate,
   and geometry optimization and frequencies are done. See "How it works",
   "Evidence: gradients" and "The grid".
-- **Long term: a τ-aware pruning rule ("V5"),** so that meta-GGA
-  derivatives no longer need the tight preset.
-  - Qualify it under the `docs/DFT_GRID_CONVERGENCE.md` protocol, which
-    needs step 3's f_XC for its D:f_XC:D observable.
-  - Its fixtures must include Minnesota functionals, open shells and
-    aromatics: the cases that failed here.
-  - Benzene M06-L at 9.8e-6 Ha/Bohr on `@ultrafine` leaves only 3× margin,
-    so larger aromatics may need V5 first.
 
-### 3. Response kernel: TDDFT, SOSCF, stability, polarizability
+### 3. Response kernel: TDDFT, SOSCF, stability, polarizability: done 2026-12-04
 
-These need the τ second derivatives (`v2tau2`, `v2rhotau`, `v2sigmatau`) in
-`src/dft/analytic_hessian.cpp`, which handles LDA and GGA only. Build it only
-when meta-GGA excitations, SOSCF or properties are wanted; until then the
-refusals stand. Gates, if built:
-- PySCF TDA and Casida roots;
-- SOSCF reaching the DIIS energy;
-- stability λ_min against PySCF;
-- the polarizability against `pyscf-properties`.
+See "How it works" and "Evidence: response". Raman runs on the same kernel
+and the frequency path, but is not gated yet.
 
 ### 4. VV10 nonlocal correlation
 
@@ -282,6 +317,27 @@ refusals stand. Gates, if built:
 with its own potential and gradient, and it is not specific to meta-GGAs.
 Scope it only when those functionals are wanted. `docs/DISPERSION_D3.md`
 points here for it.
+
+### 5. A τ-aware pruning rule ("V5")
+
+The long-term replacement for step 2's `grid ultrafine` requirement: a
+pruning rule under which meta-GGA derivatives pass the default tier at about
+the default grid's cost.
+
+- **Why:** the default `pyscf-nwchem-2.13@fine` fails meta-GGA gradients
+  (benzene M06-L 4.9e-5 Ha/Bohr against the 3e-5 tier), and `@ultrafine`
+  costs about 2×. Benzene M06-L at 9.8e-6 Ha/Bohr on `@ultrafine` leaves
+  only 3× margin, so larger aromatics may need V5 before anything else.
+- **How:** qualify it under the `docs/DFT_GRID_CONVERGENCE.md` protocol. It
+  is accepted only if it reproduces a large reference grid on the XC energy,
+  D:V_XC and D:f_XC:D, with a blind holdout suite. D:f_XC:D needs step 3's
+  meta-GGA kernel.
+- **Fixtures:** Minnesota functionals, open shells and aromatics, the cases
+  that failed here, alongside the GGA fixtures the default was qualified on.
+- **Then:** rerun the gradient orientation audit
+  (`tests/dft_grid_orientation_audit.py`, the `meta_gga` fixtures) against
+  the `docs/DFT_DEFAULT_GRID_SCOPE.md` tiers. Relax
+  `validate_qualified_meta_gga_grid` only for the grid that passes.
 
 ## Out of scope
 

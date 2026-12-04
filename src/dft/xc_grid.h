@@ -89,6 +89,7 @@ namespace DFT
         double integrated_electrons = 0.0;
     };
 
+    // with_tau also fills tau (meta-GGA; docs/META_GGA_SCOPE.md).
     // slice_begin/slice_end restrict the density/XC evaluation to a contiguous
     // grid-point slice for MPI rank partitioning. The output per-point arrays
     // stay full length (npoints) with points outside the slice left ZERO, so
@@ -100,14 +101,16 @@ namespace DFT
         const AOGridEvaluation &ao_grid,
         const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
         Eigen::Index slice_begin = 0,
-        Eigen::Index slice_end = -1);
+        Eigen::Index slice_end = -1,
+        bool with_tau = false);
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(
         const ScreenedAOGrid &ao_grid,
         const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
         Eigen::Index slice_begin = 0,
-        Eigen::Index slice_end = -1);
+        Eigen::Index slice_end = -1,
+        bool with_tau = false);
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(
@@ -115,7 +118,8 @@ namespace DFT
         const Eigen::Ref<const Eigen::MatrixXd> &alpha_density,
         const Eigen::Ref<const Eigen::MatrixXd> &beta_density,
         Eigen::Index slice_begin = 0,
-        Eigen::Index slice_end = -1);
+        Eigen::Index slice_end = -1,
+        bool with_tau = false);
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(
@@ -123,7 +127,8 @@ namespace DFT
         const Eigen::Ref<const Eigen::MatrixXd> &alpha_density,
         const Eigen::Ref<const Eigen::MatrixXd> &beta_density,
         Eigen::Index slice_begin = 0,
-        Eigen::Index slice_end = -1);
+        Eigen::Index slice_end = -1,
+        bool with_tau = false);
 
     // A meta-GGA needs density.*.tau (the AO-grid overloads below fill it
     // when either functional is a meta-GGA).

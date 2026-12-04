@@ -1,10 +1,9 @@
-# Boundary marker (docs/META_GGA_SCOPE.md step 1): meta-GGA runs single points only; the polarizability (CPKS) needs the meta-GGA response kernel.
+# Meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): water RKS r2SCAN, SOSCF from iteration 3: must reach the DIIS energy. 6-31G*, unpruned 150 x 590, against PySCF (tests/pyscf/meta_gga_references.py).
 %begin_control
-    basis            sto-3g
+    basis            6-31g*
     basis_type       cartesian
     verbosity        normal
     calculation      energy
-    polarizability   .true.
 %end_control
 
 %begin_scf
@@ -14,10 +13,14 @@
     tol_energy        1.0e-10
     tol_density       1.0e-10
     save_checkpoint   .false.
+    scf_soscf_start   3
+    scf_soscf_cycles  200
 %end_scf
 
 %begin_dft
     grid                fine
+    grid_radial_points  150
+    grid_angular_points 590
     exchange            mgga_x_r2scan
     correlation         mgga_c_r2scan
     print_grid_summary  .false.

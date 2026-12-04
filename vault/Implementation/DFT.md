@@ -133,7 +133,7 @@ Support is split by workflow:
 - RKS global double hybrids: single points, analytic gradients, geomopt, frequencies (FD of analytic gradients), geomopt+freq
 - UKS global double hybrids: single points, analytic gradients, geomopt, frequencies (FD of analytic gradients), geomopt+freq (conventional all-active UMP2, no solvent, qualified V4 grid)
 - Range-separated double hybrids: single-point energies only
-- τ-dependent meta-GGAs (pure, hybrid, range-separated, combined `hyb_mgga_xc`): RKS/UKS single-point energies, and analytic gradients, geomopt and frequencies on `grid ultrafine` only (`validate_qualified_meta_gga_grid`; the default grid failed the gradient orientation audit). See docs/META_GGA_SCOPE.md. τ is evaluated in `evaluate_density_channel` only when a functional needs it, V^τ is added in `assemble_xc_matrix`, and ∂τ/∂R enters `xc_nuclear_gradient`. Every other workflow, Laplacian-dependent functionals and VV10 are refused by name.
+- τ-dependent meta-GGAs (pure, hybrid, range-separated, combined `hyb_mgga_xc`): RKS/UKS single points, TDDFT, SOSCF, stability and polarizability (the τ couplings in `prepare_uks_xc_kernel`), and analytic gradients, geomopt and frequencies on `grid ultrafine` only (`validate_qualified_meta_gga_grid`; the default grid failed the gradient orientation audit). See docs/META_GGA_SCOPE.md. τ is evaluated in `evaluate_density_channel` only when a functional needs it, V^τ is added in `assemble_xc_matrix`, and ∂τ/∂R enters `xc_nuclear_gradient`. Meta-GGA double hybrids, Laplacian-dependent functionals and VV10 are refused by name.
 - Yukawa/Gaussian screened-exchange functionals: rejected by name in every workflow (only the erf kernel is implemented)
 
 ## Hybrid / Range-Separated / Double-Hybrid XC

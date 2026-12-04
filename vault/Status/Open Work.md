@@ -49,11 +49,12 @@ Without these the product is broken or misleading.
      the default grid for meta-GGA gradients (benzene M06-L 4.9e-5 Ha/Bohr
      against the 3e-5 tier); `@ultrafine` passed everywhere (worst 9.8e-6).
 
+   - **Response (step 3):** TDDFT, SOSCF, stability and the polarizability
+     through the τ response kernel, equal to PySCF to every printed digit.
+
    Open, in order:
-   - **Step 3:** the response kernel (`v2tau2`, `v2rhotau`, `v2sigmatau`) for
-     TDDFT, SOSCF, stability and the polarizability.
    - **Step 4:** VV10, for ωB97M-V, B97M-V and ωB97X-V.
-   - **Long term:** a τ-aware pruning rule ("V5"), qualified under
+   - **Step 5, long term:** a τ-aware pruning rule ("V5"), qualified under
      `docs/DFT_GRID_CONVERGENCE.md` with Minnesota, open-shell and aromatic
      fixtures. It needs step 3's f_XC, and it would lift the `grid
      ultrafine` requirement.
@@ -127,7 +128,7 @@ close in, following their dependency chains.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 3. Meta-GGA | nothing | τ in the SCF, gradients, geomopt and frequencies on `grid ultrafine` (done 2026-12-04) → response kernel → VV10 → V5 pruning |
+| 1 | 3. Meta-GGA | nothing | τ in the SCF, gradients, geomopt and frequencies on `grid ultrafine`, response kernel (done 2026-12-04) → VV10 → V5 pruning |
 | 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
 | 3 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
 | 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient; in parallel: can determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen drops the canonical-only assumption) → ROHF-(T) |

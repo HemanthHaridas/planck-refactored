@@ -29,7 +29,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF from RHF or ROHF; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
-| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGA energies, gradients, geomopt and frequencies; D3; TDDFT |
+| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); D3; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
 | Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI |
@@ -44,7 +44,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 247 cases, plus `smoke` and `extended`. The four
+  `core` 254 cases, plus `smoke` and `extended`. The four
   `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
@@ -279,8 +279,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     are gated against PySCF.
   - Admitted on `grid ultrafine` only. The default grid failed the gradient
     orientation audit (benzene M06-L 4.9e-5 Ha/Bohr).
-  - The response kernel and VV10 are refused by name, and so are
-    Laplacian-dependent functionals.
+- **Meta-GGA response** (`docs/META_GGA_SCOPE.md` step 3, 2026-12-04): the
+  τ couplings in the polarized XC kernel. TDDFT (Casida and TDA, RKS
+  singlet/triplet, UKS), SOSCF, KS stability and the static and dynamic
+  polarizability, all equal to PySCF to every printed digit. VV10,
+  Laplacian-dependent functionals and meta-GGA double hybrids are refused by
+  name.
 - **Grids** (`docs/DFT_GRID_CONVERGENCE.md`, `DFT_DEFAULT_GRID_SCOPE.md`):
   Treutler–Ahlrichs radial (PySCF level table), Lebedev angular, Becke
   partition (threaded), versioned pruning policies (`legacy`,

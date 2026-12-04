@@ -490,32 +490,32 @@ namespace DFT
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(const AOGridEvaluation &ao_grid, const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
-                             Eigen::Index slice_begin, Eigen::Index slice_end)
+                             Eigen::Index slice_begin, Eigen::Index slice_end, bool with_tau)
     {
-        return density_restricted(ao_grid, restricted_density, slice_begin, slice_end);
+        return density_restricted(ao_grid, restricted_density, slice_begin, slice_end, with_tau);
     }
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(const ScreenedAOGrid &ao_grid, const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
-                             Eigen::Index slice_begin, Eigen::Index slice_end)
+                             Eigen::Index slice_begin, Eigen::Index slice_end, bool with_tau)
     {
-        return density_restricted(ao_grid, restricted_density, slice_begin, slice_end);
+        return density_restricted(ao_grid, restricted_density, slice_begin, slice_end, with_tau);
     }
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(const AOGridEvaluation &ao_grid, const Eigen::Ref<const Eigen::MatrixXd> &alpha_density,
                              const Eigen::Ref<const Eigen::MatrixXd> &beta_density,
-                             Eigen::Index slice_begin, Eigen::Index slice_end)
+                             Eigen::Index slice_begin, Eigen::Index slice_end, bool with_tau)
     {
-        return density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end);
+        return density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end, with_tau);
     }
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(const ScreenedAOGrid &ao_grid, const Eigen::Ref<const Eigen::MatrixXd> &alpha_density,
                              const Eigen::Ref<const Eigen::MatrixXd> &beta_density,
-                             Eigen::Index slice_begin, Eigen::Index slice_end)
+                             Eigen::Index slice_begin, Eigen::Index slice_end, bool with_tau)
     {
-        return density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end);
+        return density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end, with_tau);
     }
 
     std::expected<XCGridEvaluation, std::string>

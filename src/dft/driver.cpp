@@ -3079,24 +3079,17 @@ namespace DFT::Driver
             return {};
         }
 
-        // Meta-GGA (docs/META_GGA_SCOPE.md): τ and V^τ in the KS SCF (step 1)
-        // and the τ term of the XC nuclear gradient (step 2). The gradient and
-        // the workflows built on it (geomopt, frequencies from FD of the
-        // gradient) run only on the qualified grid
-        // (validate_qualified_meta_gga_grid). The response kernels (TDDFT,
-        // SOSCF, stability, polarizability) wait for step 3 and are refused
-        // by name.
+        // Meta-GGA (docs/META_GGA_SCOPE.md): τ and V^τ in the KS SCF (step 1),
+        // the τ term of the XC nuclear gradient (step 2) and the τ response
+        // kernel (step 3, prepare_uks_xc_kernel). The gradient and the
+        // workflows built on it (geomopt, frequencies from FD of the gradient)
+        // run only on the qualified grid (validate_qualified_meta_gga_grid).
+        // Double hybrids with meta-GGA parts are refused by name.
         std::expected<void, std::string> validate_meta_gga_support(
             const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals)
         {
             if (!functionals.has_meta_gga)
                 return {};
-            const auto refuse = [](const std::string &what) -> std::expected<void, std::string>
-            {
-                return std::unexpected("meta-GGA functionals support RKS/UKS single points, analytic gradients, "
-                                       "geometry optimization and frequencies only (docs/META_GGA_SCOPE.md), not " +
-                                       what + ".");
-            };
             const auto calc = calculator._calculation;
             if (calc == HartreeFock::CalculationType::Gradient || calc == HartreeFock::CalculationType::GeomOpt ||
                 calc == HartreeFock::CalculationType::Frequency ||
@@ -3105,17 +3098,9 @@ namespace DFT::Driver
                 if (auto qualified = validate_qualified_meta_gga_grid(calculator); !qualified)
                     return qualified;
             }
-            else if (calc != HartreeFock::CalculationType::SinglePoint)
-                return refuse(workflow_label(calc));
             if (functionals.has_double_hybrid_pt2)
-                return refuse("double-hybrid PT2");
-            const auto &scf = calculator._scf;
-            if (scf._scf_soscf_diis_tol > 0.0 || scf._scf_soscf_start > 0 || scf._scf_soscf_auto_stall > 0)
-                return refuse("SOSCF (it needs the meta-GGA response kernel)");
-            if (scf._stability_check || scf._stability_follow)
-                return refuse("stability analysis (it needs the meta-GGA response kernel)");
-            if (calculator._output._polarizability || calculator._output._raman)
-                return refuse("polarizability or Raman (they need the meta-GGA response kernel)");
+                return std::unexpected("meta-GGA parts in a double-hybrid functional are not supported "
+                                       "(docs/META_GGA_SCOPE.md, out of scope).");
             return {};
         }
 

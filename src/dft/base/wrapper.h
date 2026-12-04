@@ -380,6 +380,12 @@ namespace DFT
                 return is_lda_like() || is_gga_like() || (is_meta_gga_like() && !needs_laplacian());
             }
 
+            // The libxc id, for building the same functional in the other spin mode.
+            int id() const noexcept
+            {
+                return func_.info ? func_.info->number : 0;
+            }
+
             bool needs_laplacian() const noexcept
             {
                 return func_.info && (func_.info->flags & XC_FLAGS_NEEDS_LAPLACIAN);
@@ -534,6 +540,67 @@ namespace DFT
                         rho.data() + s1, sigma.data() + s3, lapl.data() + s1, tau.data() + s1,
                         exc.data() + static_cast<std::size_t>(start),
                         vrho.data() + s1, vsigma.data() + s3, vlapl.data() + s1, vtau.data() + s1);
+                }
+                return {};
+            }
+
+            // Meta-GGA second derivatives for the response kernel
+            // (docs/META_GGA_SCOPE.md step 3). Same chunked shape as
+            // evaluate_gga_fxc. Laplacian blocks are computed by libxc into
+            // scratch and discarded (Laplacian functionals are refused).
+            // Polarized layouts: v2rho2 3, v2rhosigma 6, v2rhotau 4
+            // (a_a, a_b, b_a, b_b), v2sigma2 6, v2sigmatau 6 (aa_a, aa_b,
+            // ab_a, ab_b, bb_a, bb_b), v2tau2 3 (aa, ab, bb).
+            std::expected<void, std::string> evaluate_mgga_fxc(
+                const std::vector<double> &rho,
+                const std::vector<double> &sigma,
+                const std::vector<double> &tau,
+                int npoints,
+                std::vector<double> &v2rho2,
+                std::vector<double> &v2rhosigma,
+                std::vector<double> &v2rhotau,
+                std::vector<double> &v2sigma2,
+                std::vector<double> &v2sigmatau,
+                std::vector<double> &v2tau2) const
+            {
+                if (!is_meta_gga_like())
+                    return std::unexpected("evaluate_mgga_fxc requires a meta-GGA functional");
+                if (needs_laplacian())
+                    return std::unexpected("evaluate_mgga_fxc: " + name() + " needs the density Laplacian");
+                if (!func_.info || !(func_.info->flags & XC_FLAGS_HAVE_FXC))
+                    return std::unexpected("evaluate_mgga_fxc: " + name() + " has no second derivatives in this libxc build");
+                if (npoints <= 0)
+                    return std::unexpected("evaluate_mgga_fxc requires at least one grid point");
+                const bool pol = spin_ == Spin::Polarized;
+                const int ns = spin_components(), nsg = sigma_components();
+                const int n_rr = pol ? 3 : 1, n_rs = pol ? 6 : 1, n_rt = pol ? 4 : 1, n_ss = pol ? 6 : 1,
+                          n_st = pol ? 6 : 1, n_tt = pol ? 3 : 1, n_rl = pol ? 4 : 1, n_sl = pol ? 6 : 1,
+                          n_ll = pol ? 3 : 1, n_lt = pol ? 4 : 1;
+                if (rho.size() != static_cast<std::size_t>(npoints * ns) ||
+                    sigma.size() != static_cast<std::size_t>(npoints * nsg) ||
+                    tau.size() != static_cast<std::size_t>(npoints * ns))
+                    return std::unexpected("evaluate_mgga_fxc received an invalid input array size");
+                const auto sz = [npoints](int c) { return static_cast<std::size_t>(npoints) * static_cast<std::size_t>(c); };
+                v2rho2.assign(sz(n_rr), 0.0);
+                v2rhosigma.assign(sz(n_rs), 0.0);
+                v2rhotau.assign(sz(n_rt), 0.0);
+                v2sigma2.assign(sz(n_ss), 0.0);
+                v2sigmatau.assign(sz(n_st), 0.0);
+                v2tau2.assign(sz(n_tt), 0.0);
+                const std::vector<double> lapl(sz(ns), 0.0);
+                std::vector<double> v2rholapl(sz(n_rl)), v2sigmalapl(sz(n_sl)), v2lapl2(sz(n_ll)), v2lapltau(sz(n_lt));
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static) if (!omp_in_parallel())
+#endif
+                for (int start = 0; start < npoints; start += xc_chunk_points)
+                {
+                    const int count = std::min(xc_chunk_points, npoints - start);
+                    const std::size_t st = static_cast<std::size_t>(start);
+                    xc_mgga_fxc(&func_, count, rho.data() + st * ns, sigma.data() + st * nsg, lapl.data() + st * ns,
+                                tau.data() + st * ns, v2rho2.data() + st * n_rr, v2rhosigma.data() + st * n_rs,
+                                v2rholapl.data() + st * n_rl, v2rhotau.data() + st * n_rt, v2sigma2.data() + st * n_ss,
+                                v2sigmalapl.data() + st * n_sl, v2sigmatau.data() + st * n_st, v2lapl2.data() + st * n_ll,
+                                v2lapltau.data() + st * n_lt, v2tau2.data() + st * n_tt);
                 }
                 return {};
             }
