@@ -1,150 +1,163 @@
 # What does `planck-dft` need to support meta-GGA functionals?
 
-Scope, opened 2026-10-26 and merged with the former `META_GGA_SUPPORT_SCOPE.md`
-on 2026-11-07. Step 1 landed 2026-12-04; steps 2–4 are open. Rewrite this as
-the answer when they land. Status lives in `vault/Status/Open Work.md`.
+Scope, opened 2026-10-26. Step 1 (energies) landed 2026-12-04 (PR #189);
+step 2 has its gradient, while geomopt and frequencies are open; steps 3–4
+are open. When they land, rewrite this doc as the full answer. Status lives
+in `vault/Status/Open Work.md` (item 3).
 
 ## Answer so far
 
-**τ-dependent meta-GGAs run as RKS and UKS single points.** Every other
-workflow refuses them by name. That covers pure, global-hybrid,
-range-separated and combined `hyb_mgga_xc` functionals, in a Cartesian or
-spherical basis, with symmetry on or off, under MPI. Gradients (step 2), the
-response kernel (step 3) and VV10 (step 4) are open.
+- **Energies work.** τ-dependent meta-GGAs run as RKS and UKS single points,
+  equal to PySCF to ≤ 4.8e-11 Eh. That is the same floor as a PBE control.
+- **Analytic gradients work, on `grid ultrafine` only.**
+  - The τ term matches PySCF to ≤ 3.8e-10 Ha/Bohr and Planck's own
+    fourth-order energy FD to ≤ 1.4e-9.
+  - An orientation audit found the default grid too noisy for meta-GGA
+    gradients: benzene M06-L is 4.9e-5 Ha/Bohr, over the 3e-5 default tier.
+    `@ultrafine` passed on every fixture (worst 9.8e-6), so it is required.
+  - Long term, a τ-aware pruning rule ("V5") should replace that
+    requirement (step 2, item 4).
+- **Everything else is refused by name:** geomopt, frequencies, the
+  response properties, double hybrids, Laplacian-dependent functionals and
+  VV10.
+- **Next:** finish step 2 (spherical gradient gate, geomopt, frequencies),
+  then step 3 (the response kernel), step 4 (VV10), and V5.
 
-## Why it matters
+## What runs today
 
-Several of the most used modern functionals are meta-GGAs: r2SCAN and its
-hybrids, TPSS, M06-L, M06-2X, MN15, and the B97M and ωB97M families. libxc
-evaluates them already. What is missing is Planck's grid layer.
+| | Status |
+|---|---|
+| Functionals | Any τ-dependent libxc meta-GGA by name or id: pure (r2SCAN, TPSS, M06-L), global hybrid (M06-2X), range-separated erf hybrid (M11), combined `hyb_mgga_xc` (r2SCAN0, TPSSh) |
+| Single points | RKS and UKS; Cartesian and spherical; symmetry on or off; OpenMP and `planck-mpi`; any grid |
+| Analytic gradients | RKS and UKS on `grid ultrafine` with the default `grid_policy` and no radial or angular override (`validate_qualified_meta_gga_grid`); every other grid is refused by name |
+| Refused by name | geomopt, frequency, geomopt+freq, TDDFT, SOSCF, stability, polarizability and Raman, double hybrids |
+| Refused by name, in the grid layer | Laplacian-dependent functionals (BR89, TB09); VV10 functionals (ωB97M-V, B97M-V, ωB97X-V) |
+| Not tested | PCM and D3 with a meta-GGA, and a spherical-basis meta-GGA gradient. PCM and D3 do not depend on τ, and spherical gradients go through the existing `to_cartesian` lift, but no case covers them |
 
-## What already works
-
-Input and functional construction need no change. The `Custom` path
-(`resolve_libxc_name_or_id` in `src/io/io.cpp`, then
-`DFT::XC::Functional::create`) resolves any libxc name or ID, so
+Input needs nothing new. A libxc name or id resolves through the `Custom`
+path (`resolve_libxc_name_or_id`, `src/io/io.cpp`):
 
 ```
-exchange mgga_x_r2scan
+exchange    mgga_x_r2scan
 correlation mgga_c_r2scan
 ```
 
-already parses and builds an `XC::Functional`. `is_meta_gga_like()`
-(`src/dft/base/wrapper.h`, `family() == XC_FAMILY_MGGA`) already exists. Two
-checks in `validate_functional_compatibility` (`src/dft/xc_grid.cpp`) are what
-stop a run:
+## How it works
 
-- an explicit `is_meta_gga_like()` rejection ("tau/laplacian terms are not
-  wired");
-- `is_supported_semilocal()`, which admits only LDA and GGA.
-
-`evaluate_ao_hessian_on_grid` (`src/dft/ao_grid.h`) already computes the
-second derivatives of every AO at every grid point. The GGA nuclear gradient,
-the SOSCF analytic fxc Hessian and the UKS double-hybrid driver use it. It is
-the only extra AO machinery that meta-GGA gradients need.
-
-## What a τ-dependent meta-GGA adds
-
-The kinetic-energy density, per spin channel in libxc's convention, is
+The kinetic-energy density, per spin, in libxc's convention:
 
 $$
 \tau_\sigma(\mathbf r) = \tfrac12 \sum_{i\in\sigma} |\nabla\psi_i|^2
 = \tfrac12 \sum_{\mu\nu} P^\sigma_{\mu\nu}\, \nabla\phi_\mu \cdot \nabla\phi_\nu .
 $$
 
-It is a contraction of the density matrix, the same shape as
-`evaluate_density_channel`'s ρ and ∇ρ, with the AO gradient dotted into
-itself instead of into φ. The KS matrix gains one term:
+It is a contraction of the density matrix, like ρ and ∇ρ. The KS matrix gains
+one term:
 
 $$
 V^{\tau}_{\mu\nu} = \sum_g w_g\, v_\tau(g)\, \tfrac12\, \nabla\phi_\mu(g) \cdot \nabla\phi_\nu(g) .
 $$
 
-Neither needs anything beyond the AO gradients the GGA path already evaluates
-(`AOGridEvaluation::gradient`).
+Both need only the AO gradients the GGA path already evaluates. In the code:
 
-libxc's interface (`xc.h`) is
+- **τ on the grid** (`evaluate_density_channel`, `src/dft/xc_grid.cpp`).
+  τ = ½ Σ_k (∇_kφ) P (∇_kφ)ᵀ, computed in the same AO-block loop as ρ and ∇ρ.
+  It is computed only when a functional is a meta-GGA (`needs_tau`), so LDA
+  and GGA runs do the same work as before.
+- **libxc** (`Functional::evaluate_mgga_exc_vxc`, `src/dft/base/wrapper.h`).
+  It calls `xc_mgga_exc_vxc` with the GGA path's chunked, threaded shape and a
+  zero `lapl` buffer. v_τ lands in `XCGridEvaluation::vtau`.
+- **V^τ** (`assemble_xc_matrix`, `src/dft/ks_matrix.cpp`). Per AO block it is
+  Σ_k ∇_kΦᵀ diag(w v_τ / 4) ∇_kΦ, halved once more by the closing M + Mᵀ. It
+  runs inside the same fixed-order bins, so thread-count invariance holds
+  unchanged. A run without τ takes the old code path byte for byte.
+- **The gradient** (`xc_nuclear_gradient`, `src/dft/dft_gradient.cpp`). With
+  τ = ½ Σ P ∇φ·∇φ, ∂τ/∂R_Aq = −Σ_{μ∈A} Σ_k h_{qk,μ} (∇_kΦ P)_μ, where h are
+  the AO second derivatives the GGA term already evaluates. Per block it adds
+  Σ_k diag(½ w v_τ) h_qk ∘ (∇_kΦ P) to the matrix whose column sums are the
+  basis-function-motion term and whose row sums are the grid-point-motion
+  term. The grid-weight term needs nothing new, since it uses the energy
+  density. No CPHF is needed: τ is a functional of P and the KS energy is
+  variational. An earlier scope claimed τ "depends on occupied MO gradients,
+  not just P"; its own formula shows otherwise.
+- **Hybrids** need nothing new. The exact-exchange queries read libxc's
+  mixing data, not the family, so meta-GGA hybrids take the existing global
+  and range-separated paths.
+- **Refusals.**
+  - `validate_meta_gga_support` (`src/dft/driver.cpp`) refuses every
+    workflow except single points and gradients, before the SCF starts. A
+    gradient also has to pass `validate_qualified_meta_gga_grid`.
+  - `validate_functional_compatibility` (`xc_grid.cpp`) refuses Laplacian
+    (`needs_laplacian()`) and VV10 (`has_vv10()`) functionals at the first
+    XC evaluation.
 
-```cpp
-void xc_mgga_exc_vxc(const xc_func_type *p, size_t np,
-    const double *rho, const double *sigma, const double *lapl, const double *tau,
-    double *zk, double *vrho, double *vsigma, double *vlapl, double *vtau);
-```
+## Evidence: energies
 
-**Laplacian-dependent functionals** (`XC_FLAGS_NEEDS_LAPLACIAN`) are rare in
-routine use. r2SCAN does not need the Laplacian: both `mgga_x_r2scan` and
-`mgga_c_r2scan` set only `XC_FLAGS_NEEDS_TAU`. Reject Laplacian functionals by
-name and pass a zero `lapl` buffer otherwise. If one is ever wanted, ∇²ρ is
-the density contraction of the trace of `evaluate_ao_hessian_on_grid`, and its
-Fock term is a separate contraction that does not touch the τ code.
+**Agreement with PySCF.**
+- Reference: PySCF 2.15.0 (libxc 7.1.2), Planck's GBS files and CODATA 2018
+  Bohr, symmetry off. The script is `tests/pyscf/meta_gga_references.py`.
+- Functionals: r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh.
+- Systems: water (RKS), C1 H2O2 (RKS), water cation (UKS), all 6-31G\*.
+- Grids: both codes on the same grid each time, so grid error cancels.
 
-## Steps
+| Grid | PBE control, 3 systems | 7 meta-GGAs × 3 systems |
+|---|---|---|
+| Unpruned 150 × 590 | ≤ 2.7e-11 Eh | ≤ 4.8e-11 Eh |
+| Default `pyscf-nwchem-2.13@fine` (= PySCF level 5, point for point) | ≤ 4.5e-11 Eh | ≤ 4.4e-11 Eh |
 
-### 1. τ and V^τ in the SCF (RKS and UKS): done 2026-12-04
+The meta-GGAs sit at the GGA control's floor. Planck's libxc pin (`4bd0e1e3`)
+and PySCF's libxc 7.1.2 agree on every functional tested.
 
-**What landed.**
-
-- **τ on the grid.** `evaluate_density_channel` (`xc_grid.cpp`) contracts
-  τ = ½ Σ_k (∇_kφ) P (∇_kφ)ᵀ in the same AO-block loop as ρ and ∇ρ. It does
-  this only when either functional is a meta-GGA (`needs_tau`), so LDA and
-  GGA runs do the same work as before.
-- **libxc call.** `Functional::evaluate_mgga_exc_vxc` (`wrapper.h`) has the
-  GGA path's chunked shape. It passes a zero `lapl` buffer.
-- **V^τ.** In `assemble_xc_matrix` (`ks_matrix.cpp`), V^τ is
-  Σ_k ∇_kΦᵀ diag(w v_τ / 4) ∇_kΦ per block, halved once more by the closing
-  M + Mᵀ. It runs inside the same fixed-order bins. A run without τ takes
-  the old code path byte for byte.
-- **Refused in the grid layer:** Laplacian-dependent functionals (BR89) and
-  VV10 functionals (ωB97M-V), each by name.
-- **Refused everywhere else.** `validate_meta_gga_support` (`driver.cpp`)
-  refuses every workflow except RKS/UKS single points: gradients, geomopt,
-  frequencies, geomopt+freq, TDDFT, SOSCF, stability, polarizability/Raman
-  and double hybrids. Each refusal names meta-GGA.
-
-**Gate.** PySCF 2.15.0 (libxc 7.1.2) energies on the same unpruned 150 × 590
-grid (`tests/pyscf/meta_gga_references.py`). The functionals: r2SCAN, TPSS,
-M06-L, M06-2X, M11 (range-separated), and r2SCAN0 and TPSSh (combined
-`hyb_mgga_xc`). Each ran on water RKS, C1 H2O2 RKS and the water cation UKS,
-6-31G*:
-
-| | max \|Planck − PySCF\| |
-|---|---|
-| PBE control, 3 systems | 2.7e-11 Eh |
-| 7 meta-GGAs × 3 systems | 4.8e-11 Eh |
-
-The same 24 runs on the **default grid policy** (`pyscf-nwchem-2.13@fine`,
-pruned) were compared against PySCF `grids.level = 5` with its default NWChem
-pruning, which is the same grid point for point:
-
-| | max \|Planck − PySCF\|, default grid |
-|---|---|
-| PBE control, 3 systems | 4.5e-11 Eh |
-| 7 meta-GGAs × 3 systems | 4.4e-11 Eh |
-
-On both grids the meta-GGAs sit at the GGA control's floor. Planck's libxc
-pin (`4bd0e1e3`) and PySCF's libxc 7.1.2 agree on every one of them.
-
-The pruned default grid costs the Minnesota functionals the most against
-the unpruned 150 × 590 grid: about 9e-6 Eh on the water cation for M06-L and
-M06-2X, against 2e-7 for PBE.
-
-Other checks:
-- spherical UKS TPSS equals PySCF `cart=False` (−75.9459008460);
+**Other checks:**
+- spherical UKS TPSS equals PySCF `cart=False` (−75.9459008460 Eh);
 - symmetry on is 1.4e-13 from symmetry off (water r2SCAN);
-- 1 and 4 threads give identical energies to all 14 printed decimals;
-- `planck-mpi` at 2 and 3 ranks is ≤ 1.4e-13 from serial (UKS r2SCAN).
+- 1 and 4 threads give the same energy to all 14 printed decimals;
+- `planck-mpi` at 2 and 3 ranks is ≤ 1.4e-13 from serial (UKS r2SCAN);
+- all 84 non-meta core DFT cases pass unchanged.
 
-Regression cases (core): `water_rks_r2scan_631gd{,_symm}`,
-`h2o2_rks_m062x_631gd`, `water_rks_m11_631gd`,
-`water_cation_uks_{r2scan0,m06l}_631gd` and
-`water_cation_uks_tpss_631gd_sph`, and on the default grid
-`water_rks_r2scan_631gd_default_grid` and
-`water_cation_uks_m06l_631gd_default_grid`. There are ten `*_rejected`
-markers, and
-`water_cation_uks_m06l_mpi_grid_smoke` (extended).
+**Regression cases** (`tests/regression_cases.json`, tag `meta_gga`):
+- Energies, core: `water_rks_r2scan_631gd`, `water_rks_r2scan_631gd_symm`,
+  `h2o2_rks_m062x_631gd`, `water_rks_m11_631gd`,
+  `water_cation_uks_r2scan0_631gd`, `water_cation_uks_m06l_631gd` and
+  `water_cation_uks_tpss_631gd_sph`.
+- Energies on the default grid, core: `water_rks_r2scan_631gd_default_grid`
+  and `water_cation_uks_m06l_631gd_default_grid`.
+- Refusals, core: ten `*_rejected` cases. They cover each refused workflow,
+  BR89 (Laplacian) and ωB97M-V (VV10).
+- MPI, extended: `water_cation_uks_m06l_mpi_grid_smoke`.
 
-**Grid convergence.** Planck energy minus its own 250 × 1202 value, water
-6-31G*:
+## Evidence: gradients
+
+The τ term was first checked on a fixed unpruned 150 × 590 grid, where no
+pruning or grid choice can hide an error. Then the regression cases were
+pinned on the admitted grid. All cases are C1 H2O2, 6-31G\*:
+
+| Case | vs fourth-order energy FD (150 × 590) | vs PySCF analytic (150 × 590) |
+|---|---|---|
+| RKS r2SCAN | 6.8e-10 Ha/Bohr | 6.3e-11 Ha/Bohr |
+| RKS M06-L | 5.8e-10 | 1.3e-10 |
+| RKS M06-2X | 8.8e-10 | 7.6e-11 |
+| UKS M06-L, H2O2⁺ | 1.4e-9 | 3.8e-10 |
+
+- The FD check is `tests/dft_gradient_fd.py`, at 1e-3 / 2e-3 Bohr.
+- The PySCF reference is PySCF 2.15.0, analytic, with `grid_response` and
+  `conv_tol_grad` 1e-9 (`tests/pyscf/meta_gga_references.py`).
+- Regression cases (core), on `grid ultrafine`, pinned to PySCF at
+  `grids.level 7` (the same grid point for point; 273,780 points against
+  PySCF's 273,784, which pads to a multiple of 8): every component to 1e-8.
+  They are `h2o2_rks_{r2scan,m06l,m062x}_gradient_631gd` and
+  `h2o2_cation_uks_m06l_gradient_631gd`.
+- Refusals: `water_r2scan_gradient_rejected` (default grid) and
+  `water_r2scan_gradient_unpruned_rejected` (unpruned 590 on the default
+  radial count).
+
+## The grid
+
+Meta-GGAs are more sensitive to the grid than GGAs, and the default grid was
+qualified on GGAs only (`docs/DFT_DEFAULT_GRID_SCOPE.md`).
+
+**Radial and angular size.** The table gives Planck's water 6-31G\* energy
+minus its own unpruned 250 × 1202 value, in Eh, on unpruned grids:
 
 | | 75 × 302 | 100 × 434 | 150 × 590 | 200 × 974 |
 |---|---|---|---|---|
@@ -152,104 +165,118 @@ markers, and
 | r2SCAN | +1.6e-7 | −7.9e-7 | −5.1e-8 | +7.1e-8 |
 | M06-L | +7.6e-6 | +1.3e-6 | +2.2e-7 | −3.1e-7 |
 
-The meta-GGAs are 10–100× more grid-sensitive than PBE, and M06-L converges
-slowest, as expected. The gates compare both codes on the same grid, so grid
-error does not enter them.
+**Pruning and orientation.** The next table gives the energy spread over
+four rigid rotations of the molecule, in Eh, 6-31G\*.
 
-**The original plan for step 1:**
+| Grid | Water, H2O2: M06-L, M06-2X | Water, H2O2: r2SCAN | Water, H2O2: PBE, TPSS | Water⁺ UKS: M06-L, M06-2X | Water⁺ UKS: r2SCAN | Water⁺ UKS: PBE |
+|---|---|---|---|---|---|---|
+| `@fine`, pruned (default) | ≤ 1.6e-6 | ≤ 2.5e-7 | ≤ 6e-8 | 1.0–1.1e-5 | 2.2e-6 | 2.6e-7 |
+| `@ultrafine`, pruned (tight preset) | | | | 1.0–1.1e-5 | 1.7e-6 | 2.6e-7 |
+| level-5 radial, unpruned 590 | | | | 5.5e-7 (M06-L) | 1.9e-7 | 1.7e-8 |
 
-Every change adds to an existing per-point loop. No new files.
+The default grid's shift from the 250 × 1202 reference follows the spread:
+- Minnesota on the cation: ~9e-6 Eh;
+- r2SCAN: up to 3.8e-6 Eh;
+- PBE and TPSS: ≤ 2e-7 Eh.
 
-- **`ao_grid.h` / `xc_grid.h`.** Add a τ evaluator next to
-  `evaluate_density_channel`. Add a `tau` vector to `DensityChannelOnGrid`.
-- **`wrapper.h`.** Add `evaluate_mgga_exc_vxc`, a copy of the shape of
-  `evaluate_gga_exc_vxc`: same chunked `omp parallel for schedule(static)`,
-  same pointer arithmetic, same argument validation. Add
-  `needs_laplacian()`, read from the libxc flags.
-- **`xc_grid.cpp`.** Add `pack_tau` next to `pack_rho` and `pack_sigma`.
-  Replace the meta-GGA rejection with a `NEEDS_LAPLACIAN` rejection. Extend
-  `is_supported_semilocal()` to τ-only meta-GGAs. Add a third branch to the
-  `is_lda_like()` / `is_gga_like()` dispatch in
-  `evaluate_functional_on_grid`. Add `vtau` to `XCFunctionalGridResult`.
-- **`ks_matrix.cpp`.** Inside the existing point loop in
-  `accumulate_local_potential`, add V^τ as a rank update over
-  `grad_{x,y,z}`, not over `values`. Gate it on `vtau.cols() > 0`. It uses the
-  existing per-thread partials and fixed-order reduction, so thread-count
-  invariance (DFT XC Reduction Determinism) needs nothing new.
-- **Hybrids.** `is_hybrid()`, `exact_exchange_coefficient()` and the
-  range-separation queries read libxc's mixing data, not `family()`.
-  Meta-GGA hybrids (r2SCAN0, M06-2X, ωB97M without VV10) should therefore
-  use the existing global and range-separated exact-exchange paths unchanged.
-  The gate below checks this.
-- **Every other workflow must refuse meta-GGA by name in this step.** The KS
-  nuclear gradient chooses its terms by `xc_grid->vsigma.cols() > 0`
-  (`src/dft/driver.cpp`). A meta-GGA admitted to the SCF would get a gradient
-  that silently drops the τ term. The SOSCF and TDDFT kernels
-  (`analytic_hessian.cpp`) and the double-hybrid code already refuse anything
-  but LDA and GGA, but check that each one says "meta-GGA" in its message.
-  Gradient, geomopt, frequency, geomopt+freq, SOSCF, stability, TDDFT and
-  double hybrids each need a rejection case.
+What the energy measurements show:
+- **Energy orientation noise comes from the NWChem angular pruning,** which
+  `@fine` and `@ultrafine` share. With pruning off at the default radial
+  count, the spread drops about 20× for every functional.
+- **Minnesota functionals on open shells are the bad case.** On the water
+  cation their noise is ~40× the ≤ 2.7e-7 Eh energy noise the default showed
+  for GGAs.
+- **r2SCAN keeps a constant ~2e-6 Eh offset on level-5 radial shells,**
+  pruned or not. It does not depend on orientation, so it comes from the
+  radial count.
+- **Energies are not at risk.** 1e-5 Eh is 0.006 kcal/mol, and the
+  energy gates compare both codes on the same grid.
 
-**Gate.** PySCF energies, with the same functional, for r2SCAN, TPSS, M06-L,
-M06-2X, r2SCAN0 and an ωB97M member without VV10. Run them on water and on a
-C1 molecule, RKS and one UKS radical (mirroring `h_dft_uks_b3lyp_sto3g`).
+**Gradient orientation audit.** Gradients behave differently, so they were
+measured directly with `tests/dft_grid_orientation_audit.py`: the input
+orientation plus three rigid rotations, max |Rᵀg(Rx) − g(x)| in Ha/Bohr,
+6-31G\*, 8 threads. Raw rows are in
+`tests/benchmarks/dft/grid_orientation/meta_gga_{pruned,unpruned590}.{json,log}`.
+The binary used for it had the gradient grid check disabled; that change was
+never committed. ✗ fails the default tier (≤ 3e-5); **bold** meets the tight
+tier (≤ 1.5e-6), from `docs/DFT_DEFAULT_GRID_SCOPE.md`.
 
-- Run a GGA control (PBE) through the same comparison first. It measures the
-  grid floor between the two codes, and that floor sets the tolerance.
-- Meta-GGAs are grid-sensitive. SCAN is the bad case, and r2SCAN was made to
-  fix it, but it is still sharp near the τ → 0 and iso-orbital limits. Report
-  the grid convergence of each gated functional, not a single grid. Use
-  `grid ultrafine` or an explicit radial count for the committed cases, so a
-  real defect is not confused with grid error
-  (`docs/DFT_GRID_CONVERGENCE.md`).
-- Check that 1 and 4 threads give bitwise-identical energies.
+| Fixture | `@fine` (default), 33k pts/atom | `@fine` radial, unpruned 590, 52k pts/atom | `@ultrafine`, 68k pts/atom |
+|---|---|---|---|
+| H2O2, r2SCAN | 2.2e-6 | 2.4e-6 | **1.2e-6** |
+| H2O2⁺ UKS, r2SCAN | 2.9e-6 | 3.6e-6 | 2.0e-6 |
+| benzene, r2SCAN | 6.9e-6 | 1.3e-5 | 2.3e-6 |
+| H2O2, M06-L | 1.3e-5 | 2.0e-5 | 2.5e-6 |
+| H2O2⁺ UKS, M06-L | 1.2e-5 | 3.8e-5 ✗ | 3.9e-6 |
+| water dimer, M06-L | 1.2e-5 | 7.1e-6 | 3.6e-6 |
+| benzene, M06-L | 4.9e-5 ✗ | 2.8e-5 | 9.8e-6 |
+| *GGA, same audit (`@fine`)* | *H2O2 3–5e-7, benzene 1.5e-6* | | |
 
-### 2. Analytic nuclear gradients, geomopt, frequencies
+What the gradient audit shows:
+- **The default grid fails** on benzene M06-L, at 32× the GGA benzene
+  noise. For GGAs naphthalene doubled benzene's noise, so larger aromatics
+  would be worse.
+- **Unpruning does not rescue gradients.** At the default radial count, an
+  unpruned 590 grid is no better than `@fine`, and it fails the H2O2⁺ M06-L
+  case. So gradient noise needs more radial shells as well; the
+  energy-noise conclusion above does not carry over to gradients.
+- **`@ultrafine` passes the default tier on every fixture.** r2SCAN has at
+  least 13× margin; M06-L has 3×, at benzene.
+- **No grid meets the tight tier everywhere.** Only r2SCAN on H2O2 at
+  `@ultrafine` does.
 
-∂τ/∂R contracts AO second derivatives with the density, and
-`evaluate_ao_hessian_on_grid` already provides them. This is one more term
-class in the existing XC nuclear gradient, next to the `vsigma` term, plus
-the matching grid-response term. It is not a rebuild of the gradient.
+## Remaining work
 
-No CPHF or Z-vector solve is needed. τ is a functional of P, not of the
-individual orbitals, and the KS energy is variational, the same reason the
-LDA and GGA gradients need no CPHF. (The former support scope said the
-opposite, claiming that "τ depends on occupied MO gradients, not just P". That
-is wrong: its own formula writes τ as a contraction of P.)
+### 2. Analytic gradients, geomopt and frequencies
 
-**Gate.** Fourth-order energy FD on a C1 molecule. PySCF analytic gradients,
-with `conv_tol_grad` set (see the PySCF conv_tol_grad memory). A water
-geometry optimization with r2SCAN. Spherical-basis variants come for free
-through the existing `to_cartesian` lift. Gate one of them anyway.
+1. **The gradient: done 2026-12-04.** See "How it works" and "Evidence:
+   gradients".
+2. **The grid decision: done 2026-12-04.** Meta-GGA gradients require
+   `grid ultrafine` with the default policy and no override
+   (`validate_qualified_meta_gga_grid`), the only grid that passed the audit
+   on every fixture, at about 2× the default's cost. The default grid and
+   unpruned grids are refused by name. This mirrors UKS double hybrids
+   requiring V4.
+3. **Open, in order:**
+   - **A spherical-basis gradient gate.** It goes through the existing
+     `to_cartesian` lift, but no case covers it yet.
+   - **Geomopt and frequencies:** a water r2SCAN geometry optimization
+     against PySCF, and frequencies from FD of the analytic gradient, both on
+     `grid ultrafine`. Then admit them with the same grid check.
+4. **Long term: a τ-aware pruning rule ("V5"),** so that meta-GGA gradients
+   no longer need the tight preset.
+   - Qualify it under the `docs/DFT_GRID_CONVERGENCE.md` protocol, which
+     needs step 3's f_XC for its D:f_XC:D observable.
+   - Its fixtures must include Minnesota functionals, open shells and
+     aromatics: the cases that failed here.
+   - Benzene M06-L at 9.8e-6 on `@ultrafine` leaves only 3× margin, so
+     larger aromatics may need V5 before they need anything else.
 
-### 3. Response kernel for TDDFT, SOSCF and stability
+### 3. Response kernel: TDDFT, SOSCF, stability, polarizability
 
-These need the second derivatives with τ (`v2tau2`, `v2rhotau`, `v2sigmatau`)
-in `analytic_hessian.cpp`, which handles only LDA and GGA today. The
-alternative is to keep the step-1 rejections. Build it only if meta-GGA
-excitations or SOSCF are wanted.
-
-**Gate, if built.** PySCF TDA and Casida excitations. SOSCF reaching the DIIS
-energy. Stability λ_min against PySCF.
+These need the τ second derivatives (`v2tau2`, `v2rhotau`, `v2sigmatau`) in
+`src/dft/analytic_hessian.cpp`, which handles LDA and GGA only. Build it only
+when meta-GGA excitations, SOSCF or properties are wanted; until then the
+refusals stand. Gates, if built:
+- PySCF TDA and Casida roots;
+- SOSCF reaching the DIIS energy;
+- stability λ_min against PySCF;
+- the polarizability against `pyscf-properties`.
 
 ### 4. VV10 nonlocal correlation
 
-ωB97M-V, B97M-V and ωB97X-V need VV10. It is a separate two-grid integral with
-its own potential and gradient, and it is not specific to meta-GGA. Scope it
-only if those functionals are wanted. `docs/DISPERSION_D3.md` points
-here for it.
+ωB97M-V, B97M-V and ωB97X-V need VV10. It is a separate two-grid integral,
+with its own potential and gradient, and it is not specific to meta-GGAs.
+Scope it only when those functionals are wanted. `docs/DISPERSION_D3.md`
+points here for it.
 
 ## Out of scope
 
-- Laplacian-dependent meta-GGAs, until one is wanted (see above).
-- Double hybrids with meta-GGA parts. They are uncommon, and they would be a
-  new XC-II and kernel contract in the double-hybrid gradient
-  (`docs/DH_IMPLEMENTATION.md`).
-- PCM with meta-GGA, beyond what step 1 inherits. The PCM reaction field does
-  not depend on the functional, so single points should work. Gradients wait
-  for `docs/PCM_GEOMETRY.md`.
-- r2SCAN-3c-style composite methods. They also need D4 and a special basis.
-
-## Depends on / enables
-
-Independent of spherical DFT (landed) and of dispersion.
+- **Laplacian-dependent meta-GGAs,** until one is wanted. ∇²ρ would be the
+  trace of `evaluate_ao_hessian_on_grid` contracted with the density, with a
+  separate Fock term; neither touches the τ code.
+- **Double hybrids with meta-GGA parts.** They would need a new XC-II and
+  kernel contract in the double-hybrid gradient (`docs/DH_IMPLEMENTATION.md`).
+- **PCM gradients with meta-GGAs:** they wait for step 2 and
+  `docs/PCM_GEOMETRY.md`.
+- **r2SCAN-3c-style composites.** They also need D4 and a special basis.

@@ -1,4 +1,5 @@
-"""Meta-GGA single-point references (docs/META_GGA_SCOPE.md step 1).
+"""Meta-GGA references (docs/META_GGA_SCOPE.md steps 1-2): energies, and for
+a `calculation gradient` input the analytic gradient with grid response.
 
 PySCF RKS/UKS energies with the input's functional, Planck's GBS and CODATA
 2018 Bohr, symmetry off, on Planck's unpruned grid (grid_radial_points x
@@ -33,11 +34,20 @@ def energy(path):
         # level grid with its default (NWChem) pruning, point for point.
         mf.grids.level = grid_level(field(path.read_text(), "grid"))
     mf.conv_tol = 1e-12
+    mf.conv_tol_grad = 1e-9
     mf.kernel()
     assert mf.converged
-    return mf.e_tot
+    if s["calc"] != "gradient":
+        return mf.e_tot, None
+    g = mf.nuc_grad_method()
+    g.grid_response = True
+    return mf.e_tot, g.kernel()
 
 
 if __name__ == "__main__":
     for arg in sys.argv[1:]:
-        print(f"{pathlib.Path(arg).stem}: E = {energy(pathlib.Path(arg)):.10f}")
+        e, grad = energy(pathlib.Path(arg))
+        print(f"{pathlib.Path(arg).stem}: E = {e:.10f}")
+        if grad is not None:
+            for i, row in enumerate(grad):
+                print(f"  Atom {i + 1}: {row[0]:15.10f} {row[1]:15.10f} {row[2]:15.10f}")

@@ -123,6 +123,14 @@ CASES = {
     'water4_6a_b3lyp': (water_chain(4, 6.0), 0, 1, 'rhf', 'b3lyp', 'lyp'),
     # Cost at size (S5).
     'water12_b3lyp': (water_chain(12, 3.0), 0, 1, 'rhf', 'b3lyp', 'lyp'),
+    # Meta-GGA gradients (docs/META_GGA_SCOPE.md step 2): which grid they need.
+    'h2o2_r2scan': (H2O2, 0, 1, 'rhf', 'mgga_x_r2scan', 'mgga_c_r2scan'),
+    'h2o2_m06l': (H2O2, 0, 1, 'rhf', 'mgga_x_m06_l', 'mgga_c_m06_l'),
+    'h2o2_cation_uks_r2scan': (H2O2, 1, 2, 'uhf', 'mgga_x_r2scan', 'mgga_c_r2scan'),
+    'h2o2_cation_uks_m06l': (H2O2, 1, 2, 'uhf', 'mgga_x_m06_l', 'mgga_c_m06_l'),
+    'benzene_r2scan': (BENZENE, 0, 1, 'rhf', 'mgga_x_r2scan', 'mgga_c_r2scan'),
+    'benzene_m06l': (BENZENE, 0, 1, 'rhf', 'mgga_x_m06_l', 'mgga_c_m06_l'),
+    'water_dimer_m06l': (WATER_DIMER, 0, 1, 'rhf', 'mgga_x_m06_l', 'mgga_c_m06_l'),
 }
 
 TEMPLATE = """%begin_control

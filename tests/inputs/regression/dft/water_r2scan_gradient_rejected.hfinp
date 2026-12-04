@@ -1,4 +1,4 @@
-# Boundary marker (docs/META_GGA_SCOPE.md step 1): meta-GGA runs single points only; the KS gradient has no tau term.
+# Boundary marker (docs/META_GGA_SCOPE.md step 2): meta-GGA analytic gradients are refused on the default grid (pyscf-nwchem-2.13@fine), which failed the gradient orientation audit (benzene M06-L 4.9e-5 Ha/Bohr).
 %begin_control
     basis            sto-3g
     basis_type       cartesian

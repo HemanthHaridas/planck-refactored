@@ -29,7 +29,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF from RHF or ROHF; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
-| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGA single points; D3; TDDFT |
+| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGA energies and gradients; D3; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
 | Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI |
@@ -44,7 +44,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 240 cases, plus `smoke` and `extended`. The four
+  `core` 245 cases, plus `smoke` and `extended`. The four
   `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
@@ -214,7 +214,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 - **Analytic gradients:** RHF, UHF, ROHF (with W = Pa·Fa·Pa + Pb·Fb·Pb),
   RMP2, UMP2, RI-MP2, RKS, UKS, PCM, ECP terms, D3, global double hybrids
-  (RKS and UKS). Cartesian and spherical except double hybrids.
+  (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical except double hybrids.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
 - **Frequencies:** semi-numerical Hessian from analytic gradients, with
@@ -270,8 +270,14 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh). RKS and UKS,
   Cartesian and spherical, symmetry and MPI. Equal to PySCF to ≤ 4.8e-11 Eh,
   the PBE control's floor, on the unpruned 150 × 590 grid and on the default
-  `pyscf-nwchem-2.13@fine` policy. Gradients, the response kernel
-  and VV10 are refused by name; so are Laplacian-dependent functionals.
+  `pyscf-nwchem-2.13@fine` policy.
+- **Meta-GGA analytic gradients** (`docs/META_GGA_SCOPE.md` step 2,
+  2026-12-04): the τ term from the AO second derivatives, with no CPHF.
+  RKS and UKS, equal to PySCF to ≤ 3.8e-10 and to energy FD to ≤ 1.4e-9
+  Ha/Bohr. Admitted on `grid ultrafine` only; the default grid failed the
+  gradient orientation audit (benzene M06-L 4.9e-5 Ha/Bohr). Geomopt,
+  frequencies, the response kernel and VV10 are refused by name, and so are
+  Laplacian-dependent functionals.
 - **Grids** (`docs/DFT_GRID_CONVERGENCE.md`, `DFT_DEFAULT_GRID_SCOPE.md`):
   Treutler–Ahlrichs radial (PySCF level table), Lebedev angular, Becke
   partition (threaded), versioned pruning policies (`legacy`,

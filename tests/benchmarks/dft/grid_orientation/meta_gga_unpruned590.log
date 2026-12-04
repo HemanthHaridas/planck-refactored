@@ -1,0 +1,8 @@
+case                   policy@grid                   max|dg| Ha/Bohr  max|dE| Eh    points pts/atom   wall s  peak GB
+h2o2_r2scan            pyscf-nwchem-2.13@fine              2.408e-06   1.118e-07    206500    51625     0.99     0.27
+h2o2_m06l              pyscf-nwchem-2.13@fine              1.977e-05   5.197e-07    206500    51625     0.98     0.27
+h2o2_cation_uks_r2scan pyscf-nwchem-2.13@fine              3.563e-06   1.118e-07    206500    51625     2.30     0.31
+h2o2_cation_uks_m06l   pyscf-nwchem-2.13@fine              3.812e-05   1.977e-06    206500    51625     2.31     0.31
+benzene_r2scan         pyscf-nwchem-2.13@fine              1.302e-05   9.927e-07    619500    51625    12.81     2.09
+benzene_m06l           pyscf-nwchem-2.13@fine              2.810e-05   1.251e-05    619500    51625    13.68     2.09
+water_dimer_m06l       pyscf-nwchem-2.13@fine              7.098e-06   2.396e-07    289100    48183     1.43     0.45

@@ -155,6 +155,31 @@ namespace DFT::Driver
             return {};
         }
 
+        // Meta-GGA analytic gradients (docs/META_GGA_SCOPE.md step 2): the
+        // orientation audit passed the default tier (3e-5 Ha/Bohr) on every
+        // fixture only at pyscf-nwchem-2.13@ultrafine (worst: benzene M06-L
+        // 9.8e-6). The default @fine fails it (benzene M06-L 4.9e-5), and so
+        // does an unpruned 590 grid on the default radial count (H2O2+ M06-L
+        // 3.8e-5). A tau-aware pruning rule is the long-term replacement.
+        std::expected<void, std::string> validate_qualified_meta_gga_grid(
+            const HartreeFock::Calculator &calculator)
+        {
+            const auto grid = resolve_calculator_grid_spec(calculator);
+            if (!grid)
+                return std::unexpected("meta-GGA gradient grid resolution failed: " + grid.error());
+            if (grid->pruning_policy != DFT::GridPruningPolicy::PySCFNWChem213 ||
+                grid->request.level != DFT::GridLevel::UltraFine ||
+                grid->request.radial_points != 0 || grid->request.angular_points != 0)
+            {
+                return std::unexpected(
+                    "meta-GGA analytic gradients require grid ultrafine with the default grid_policy "
+                    "(pyscf-nwchem-2.13) and no grid_radial_points / grid_angular_points override: "
+                    "only that grid passed the gradient orientation audit for meta-GGAs "
+                    "(docs/META_GGA_SCOPE.md step 2).");
+            }
+            return {};
+        }
+
         constexpr double NUMERICAL_GRADIENT_STEP_BOHR = 1.0e-3;
 
         bool dft_gradient_debug_enabled()
@@ -3054,11 +3079,12 @@ namespace DFT::Driver
             return {};
         }
 
-        // Meta-GGA (docs/META_GGA_SCOPE.md step 1): τ and V^τ exist in the KS
-        // SCF only. Everything that differentiates or linearizes the XC energy
-        // would silently drop the τ terms (the KS gradient picks its terms by
-        // vsigma.cols(), the response kernels by is_lda/gga_like), so every
-        // other workflow is refused by name.
+        // Meta-GGA (docs/META_GGA_SCOPE.md): τ and V^τ in the KS SCF (step 1)
+        // and the τ term of the XC nuclear gradient (step 2). The analytic
+        // gradient runs only on the qualified grid
+        // (validate_qualified_meta_gga_grid). Geomopt and frequencies wait for
+        // their own gates; the response kernels (TDDFT, SOSCF, stability,
+        // polarizability) for step 3. All of these are refused by name.
         std::expected<void, std::string> validate_meta_gga_support(
             const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals)
         {
@@ -3066,10 +3092,15 @@ namespace DFT::Driver
                 return {};
             const auto refuse = [](const std::string &what) -> std::expected<void, std::string>
             {
-                return std::unexpected("meta-GGA functionals support RKS/UKS single-point energies only "
-                                       "(docs/META_GGA_SCOPE.md step 1), not " + what + ".");
+                return std::unexpected("meta-GGA functionals support RKS/UKS single points and analytic "
+                                       "gradients only (docs/META_GGA_SCOPE.md), not " + what + ".");
             };
-            if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
+            if (calculator._calculation == HartreeFock::CalculationType::Gradient)
+            {
+                if (auto qualified = validate_qualified_meta_gga_grid(calculator); !qualified)
+                    return qualified;
+            }
+            else if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
                 return refuse(workflow_label(calculator._calculation));
             if (functionals.has_double_hybrid_pt2)
                 return refuse("double-hybrid PT2");
