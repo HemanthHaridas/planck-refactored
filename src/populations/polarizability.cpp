@@ -145,20 +145,17 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Properties::solve_frequ
             return std::unexpected("dynamic response: operator size does not match the rotations.");
         Eigen::MatrixXd B = Eigen::MatrixXd::Zero(2 * n, Bu.cols());
         B.topRows(n) = Bu;
-        // ponytail: (A + B) and (A − B) are two batched passes per iteration;
-        // one pass could carry both channel sets.
+        if (!pair.paired)
+            return std::unexpected("dynamic response: the operator has no (A − B).");
         const BatchResponseAction action =
             [&](const Eigen::MatrixXd &X) -> std::expected<Eigen::MatrixXd, std::string>
         {
-            auto p = pair.plus(X.topRows(n));
-            if (!p)
-                return std::unexpected(p.error());
-            auto m = pair.minus(X.bottomRows(n));
-            if (!m)
-                return std::unexpected(m.error());
+            auto pm = pair.paired(X.topRows(n), X.bottomRows(n));
+            if (!pm)
+                return std::unexpected(pm.error());
             Eigen::MatrixXd Y(2 * n, X.cols());
-            Y.topRows(n) = *p - omega * X.bottomRows(n);
-            Y.bottomRows(n) = *m - omega * X.topRows(n);
+            Y.topRows(n) = pm->first - omega * X.bottomRows(n);
+            Y.bottomRows(n) = pm->second - omega * X.topRows(n);
             return Y;
         };
         Eigen::VectorXd diag(2 * n);
@@ -214,7 +211,14 @@ HartreeFock::Properties::ResponsePair HartreeFock::Properties::scf_response_pair
     };
     ResponsePair pair;
     pair.plus = [hessian, finite](const Eigen::MatrixXd &X) { return finite(hessian->apply(X)); };
-    pair.minus = [hessian, finite](const Eigen::MatrixXd &X) { return finite(hessian->minus(X)); };
+    pair.paired = [hessian](const Eigen::MatrixXd &Xp, const Eigen::MatrixXd &Xm)
+        -> std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
+    {
+        auto Y = hessian->apply_pair(Xp, Xm);
+        if (!Y.first.allFinite() || !Y.second.allFinite())
+            return std::unexpected("orbital Hessian action failed");
+        return Y;
+    };
     pair.diagonal = hessian->diagonal();
     pair.restricted = !scf.is_uhf;
     pair.n_occ_a = pair.restricted ? n_electrons / 2 : n_alpha;

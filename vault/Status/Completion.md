@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-12-02
+Last updated: 2026-12-04
 
 What Planck can do today and how each piece is validated. What remains is in
 `vault/Status/Open Work.md`. How each piece landed (the dated log, with its
@@ -44,7 +44,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 220 cases, plus `smoke` and `extended`. The four
+  `core` 221 cases, plus `smoke` and `extended`. The four
   `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
@@ -245,7 +245,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   response densities, through both derivative Fock builds on
   `FockChannel`s. At 532 nm, activities equal the semi-numerical run within
   its step error (≤ 8.2e-4 Å⁴/amu) on water (pinned to pyscf-properties),
-  C1 H2O2 and RI-JK H2O2.
+  C1 H2O2 and RI-JK H2O2. Each dynamic-α GMRES iteration applies
+  (A + B) and (A − B) in one integral pass per kernel
+  (`OrbitalHessian::apply_pair`, `build_uks_orbital_hessian_pair_op`;
+  `docs/FREQUENCY_CLOSURE_SCOPE.md` piece E), HF and KS.
 - **Analytic RHF Hessian under RI-JK** (`docs/RI_JK_HESSIAN.md`): fitted
   twins of the explicit ERI Hessian (frozen-fit term on 3c/2c second
   derivatives, plus the fit response) and of the derivative Fock, on the

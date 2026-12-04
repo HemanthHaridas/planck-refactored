@@ -7,8 +7,8 @@ Scope, open. Status lives in `vault/Status/`. It builds on
 
 ## Answer so far
 
-**One measurement closes item 7; one optional code piece remains. The UHF and KS
-Hessians are a separate item.**
+**One measurement closes item 7; the code is done. The UHF and KS Hessians are
+a separate item.**
 
 Item 7 closes when every frequency-type run the HF binary can do takes the
 analytic Hessian, or, where it cannot, takes a semi-numerical Hessian whose
@@ -20,7 +20,7 @@ cost has been measured:
 | B. The RI-JK analytic Hessian, with IR and Raman | large | done 2026-12-02 |
 | C. Analytic Raman at a laser wavelength (dynamic α) | medium | done 2026-12-02 |
 | D. The scaling measurements: multi-node MPI, a 30–40-atom molecule, the analytic path's memory | measurement | cluster time |
-| E. One pass for (A + B) and (A − B) in the dynamic response | small, optional | nothing |
+| E. One pass for (A + B) and (A − B) in the dynamic response | small, optional | done 2026-12-04 |
 
 **The UHF and KS analytic Hessians are not part of item 7.** They moved to
 Open Work item 12 (decided 2026-12-02). Each is a Hessian of its own size:
@@ -91,20 +91,38 @@ These need hardware, not code (`tests/benchmarks/CLUSTER_RUNBOOK.md`):
   binding, process the response columns in blocks. That costs one more
   integral pass per block, and the CPHF already solves in blocks.
 
-## E. One pass for (A + B) and (A − B) (optional)
+## E. One pass for (A + B) and (A − B) (done 2026-12-04)
 
-The dynamic response applies (A + B) and (A − B) as two batched Fock
-passes per iteration (`frequency_response_solver`, a `ponytail:` note).
-One pass carrying both channel sets halves the integral passes of every
-dynamic-α solve: piece C's field responses, and the semi-numerical laser
-Raman at every displacement. Gate: bitwise or roundoff-equal α(ω) on the
-existing `pyscf-properties` cases.
+The dynamic response used to apply (A + B) and (A − B) as two batched Fock
+passes per GMRES iteration. Each operator now has one paired action that
+applies (A + B) to one block and (A − B) to the other in a single pass:
+
+- **HF:** `OrbitalHessian::apply_pair` puts the symmetric (J, K) channels and
+  the antisymmetric K channels into one `SCF::fock_batch`. `apply` is its
+  (A + B)-only case; the separate `minus` forms were removed.
+- **KS:** `build_uks_orbital_hessian_pair_op` puts J, the (A + B) full-range K
+  and the (A − B) full-range K into one Coulomb pass, and both halves'
+  short-range K into one more. With c_fr = 0 the Coulomb pass leaves out the
+  (A − B) channels, which sit at the tail. The XC kernel is prepared once,
+  and `build_uks_orbital_hessian_batch_op` is the (A + B)-only case.
+- **Solver:** `ResponsePair::paired` replaced `minus`;
+  `solve_frequency_response` calls it once per iteration.
+
+This halves the integral passes of every dynamic-α solve: piece C's field
+responses, and the polarizability at every displacement of a semi-numerical
+laser-Raman run. RI-JK builds per channel either way, so it does not change.
+
+**Gate.** Every printed digit of the nine dynamic-α and laser-Raman cases is
+unchanged against the two-pass build. The cases are RHF, UHF, PBE, B3LYP
+(exact and RI-JK), UKS CAM-B3LYP spherical, analytic Raman on C1 H2O2 (exact
+and RI-JK), and semi-numerical Raman. The only change is the
+`d alpha_ab - d alpha_ba` diagnostic, at 1e-14. The new
+`water_cation_uks_hse06_alpha_1064nm_631gd_sph` covers the c_fr = 0 branch and
+equals `pyscf-properties` `polarizability_with_freq` to every printed digit.
 
 ## Order
 
-A, B and C are done. D runs whenever cluster time exists. E is optional:
-it halves the integral passes of every dynamic-α solve, which C made part of
-every laser-Raman frequency run.
+A, B, C and E are done. D runs whenever cluster time exists.
 
 ## Not in this scope
 

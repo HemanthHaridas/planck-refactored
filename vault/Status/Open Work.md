@@ -9,7 +9,7 @@ tags: [status, open-work, canonical, roadmap]
 
 # Open Work
 
-Last rewritten: 2026-11-29; priorities updated 2026-12-02. This is the canonical list of what remains; what
+Last rewritten: 2026-11-29; priorities updated 2026-12-04. This is the canonical list of what remains; what
 is done lives in `vault/Status/Completion.md`. Each item names its scope or
 answer doc, which holds the measurements and the ruled-out routes. Superseded
 plans are in
@@ -61,7 +61,7 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    need); PySCF has no ROMP2 gradient, so its gate is energy FD.
    ROHF-CCSD needs f_ov ≠ 0, which the generated kernels assume away.
    `docs/ROHF_CORRELATION_SCOPE.md`.
-7. **Cheaper frequencies.** Nearly closed. The semi-numerical Hessian has
+7. **Cheaper frequencies.** Code done; only cluster measurements are left. The semi-numerical Hessian has
    symmetry-unique displacements and MPI across displacements
    (`docs/FREQUENCY_COST.md`). The analytic RHF Hessian
    (`docs/ANALYTIC_HESSIAN.md`) is the default since 2026-12-02
@@ -80,8 +80,11 @@ spherical basis sets. A narrower target reorders it. Numbers are stable
    - C. analytic Raman at a laser wavelength (dynamic α): done 2026-12-02
      (`docs/ANALYTIC_DYNAMIC_RAMAN.md`; activities equal the
      semi-numerical run within its step error, ≤ 8.2e-4 Å⁴/amu);
-   - D. the multi-node, 30–40-atom and memory measurements (cluster);
-   - E. optional: one pass for (A + B) and (A − B).
+   - E. one pass for (A + B) and (A − B) in the dynamic response: done
+     2026-12-04 (`OrbitalHessian::apply_pair`,
+     `build_uks_orbital_hessian_pair_op`; every dynamic-α digit unchanged);
+   - D. the multi-node, 30–40-atom and memory measurements: open, waits
+     for cluster time.
 
    The UHF and KS analytic Hessians are item 12 (moved out 2026-12-02), so
    item 7 closes with A–D.
@@ -127,26 +130,24 @@ checks; RI under MPI step M2 (`docs/RI_MPI_SCOPE.md`).
 
 The priority above is importance; this is the order the open items can
 close, by their dependency chains (re-ranked 2026-12-02; closed items leave
-the table). Item numbers stay as above.
+the table; re-ranked 2026-12-04, item 7 to the end with the other
+hardware-blocked items). Item numbers stay as above.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 7. Cheaper frequencies (finish) | D: cluster time | the scaling measurements; optional one-pass dynamic response (`docs/FREQUENCY_CLOSURE_SCOPE.md`) |
-| 2 | 3. Meta-GGA | nothing | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
-| 3 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
-| 4 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
-| 5 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
-| 6 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 7 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
-| 8 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
+| 1 | 3. Meta-GGA | nothing | τ in the SCF with other workflows refusing → gradients → response kernel → VV10 |
+| 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
+| 3 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
+| 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient (ROMP2 energies done); and in parallel: does determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen leaves canonical-only) → ROHF-(T) |
+| 5 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
+| 6 | 4, leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, with item 8's qualification → DH auto-select |
+| 7 | 2. SCF robustness | a cluster (4.8 GB step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS by outcome |
+| 8 | 7. Cheaper frequencies (finish) | D: cluster time | the multi-node, 30–40-atom and memory measurements (`docs/FREQUENCY_CLOSURE_SCOPE.md`) |
 
 Why this order:
 
-- **Item 7 stays first** because its code is done (A–C, 2026-12-02); only
-  the cluster measurements (D) and the optional one-pass response (E) are
-  left, so it closes as soon as cluster time exists.
-- **Meta-GGA moves up to second**, ahead of D4 and ROHF correlation. It is
-  the only open "Necessary" item that needs no hardware, and it carries the
+- **Meta-GGA is first**, ahead of D4 and ROHF correlation. It is the only
+  open "Necessary" item that needs no hardware, and it carries the
   functionals routine work now uses (r2SCAN, ωB97M-V).
 - **D4 follows meta-GGA.** r2SCAN-D4 needs both, and D3 is the workaround
   until then.
@@ -158,10 +159,11 @@ Why this order:
 - **ROHF correlation and the DH extensions are narrower.** Each serves a
   smaller set of runs and has a working alternative (UHF-based methods,
   Cartesian DH gradients).
-- **Orders 7–8 wait on hardware, not code.** Run them whenever cluster or
+- **Orders 6–8 wait on hardware, not code.** Run them whenever cluster or
   large-memory time exists, alongside the code item in progress. Item 2 is
-  last only because it is blocked; it remains the top open "Necessary"
-  item.
+  late only because it is blocked; it remains the top open "Necessary"
+  item. Item 7's code is done (A–C and E); only the cluster measurements
+  (D) are left, so it closes as soon as cluster time exists.
 
 ## 1. Correctness decisions and external dependencies
 

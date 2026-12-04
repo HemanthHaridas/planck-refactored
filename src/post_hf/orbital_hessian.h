@@ -1,6 +1,7 @@
 #ifndef HF_POST_HF_ORBITAL_HESSIAN_H
 #define HF_POST_HF_ORBITAL_HESSIAN_H
 
+#include <utility>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -38,18 +39,18 @@ namespace HartreeFock::Correlation
         // A x. A failed Fock build returns NaN, which poisons the caller's
         // solve visibly rather than silently.
         Eigen::VectorXd operator()(const Eigen::VectorXd &x) const;
-        // (A − B) x, the other half of the linear response (dynamic
-        // polarizability, docs/IR_RAMAN_SPECTRA.md step 6). Coulomb cancels; per
-        // spin (RHF the one block):
+        // A on every column of X in one integral pass (SCF::fock_batch); the
+        // single-vector form is its one-column case.
+        Eigen::MatrixXd apply(const Eigen::MatrixXd &X) const;
+        // (A + B) Xp and (A − B) Xm in one integral pass: the two halves of
+        // the dynamic response (docs/IR_RAMAN_SPECTRA.md step 6); apply is
+        // its Xp-only case. Coulomb cancels in (A − B); per spin (RHF the one
+        // block):
         //   ((A − B) x)^σ_ai = (e_a − e_i) x^σ_ai − [Cv_σᵀ K(Dσ − Dσᵀ) Co_σ]_ai,
         // K the raw exchange build of the antisymmetric density
         //   (= (e_a − e_i)δ − (ab|ij) + (aj|ib) applied to x).
-        Eigen::VectorXd minus(const Eigen::VectorXd &x) const;
-        // The same two actions on every column of X, sharing one integral
-        // pass (SCF::fock_batch). The single-vector forms are their
-        // one-column case.
-        Eigen::MatrixXd apply(const Eigen::MatrixXd &X) const;
-        Eigen::MatrixXd minus(const Eigen::MatrixXd &X) const;
+        std::pair<Eigen::MatrixXd, Eigen::MatrixXd> apply_pair(const Eigen::MatrixXd &Xp,
+                                                               const Eigen::MatrixXd &Xm) const;
         // The orbital-gap diagonal (e_a - e_i), the GMRES preconditioner.
         const Eigen::VectorXd &diagonal() const { return diagonal_; }
         Eigen::Index size() const { return diagonal_.size(); }

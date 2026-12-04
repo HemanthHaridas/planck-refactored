@@ -4,6 +4,7 @@
 #include <expected>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <Eigen/Dense>
 #include "base/types.h"
@@ -82,20 +83,19 @@ namespace DFT::Driver
     using UksBatchOp = std::function<Eigen::MatrixXd(const Eigen::MatrixXd &)>;
     [[nodiscard]] std::expected<UksBatchOp, std::string>
     build_uks_orbital_hessian_batch_op(const UksOrbitalHessianInputs &in);
-    [[nodiscard]] std::expected<UksBatchOp, std::string>
-    build_uks_orbital_hessian_minus_batch_op(const UksOrbitalHessianInputs &in);
+    // (A + B) on the first argument and (A − B) on the second, in one integral
+    // pass per kernel: the dynamic response's two halves (docs/IR_RAMAN_SPECTRA.md
+    // step 6). (A − B) is the orbital gaps minus (c_fr K + c_sr K_SR) of the
+    // antisymmetric density per spin (no Coulomb, no XC kernel). The batch op
+    // above is its (A + B)-only case. A failed pass returns NaN.
+    using UksPairOp = std::function<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>(const Eigen::MatrixXd &X_plus,
+                                                                                const Eigen::MatrixXd &X_minus)>;
+    [[nodiscard]] std::expected<UksPairOp, std::string>
+    build_uks_orbital_hessian_pair_op(const UksOrbitalHessianInputs &in);
 
     // The XC kernel is prepared once here (the ground densities are fixed), so
     // each product costs one trial-density grid pass, not a Libxc evaluation.
     [[nodiscard]] std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
     build_uks_orbital_hessian_op(const UksOrbitalHessianInputs &in);
-
-    // The other half of the spin-conserving response, (A − B), on the same
-    // packed [alpha | beta] rotations and from the same inputs: the orbital
-    // gaps minus -(c_fr K + c_sr K_SR) of the antisymmetric density per spin
-    // (no Coulomb, no XC kernel). Dynamic polarizability, docs/IR_RAMAN_SPECTRA.md
-    // step 6.
-    [[nodiscard]] std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
-    build_uks_orbital_hessian_minus_op(const UksOrbitalHessianInputs &in);
 }
 #endif

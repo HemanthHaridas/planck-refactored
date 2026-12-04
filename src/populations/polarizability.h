@@ -50,12 +50,16 @@ namespace HartreeFock::Properties
     // then assembles from U exactly as the static α (ω = 0 gives W = 0 and
     // the static equations). The actions act on packed a-major rotations,
     // spin-stacked [α | β], one vector per column; `restricted` means one
-    // block with U^β = U^α. `minus` is unused by the static solver.
+    // block with U^β = U^α. `paired` applies (A + B) to its first argument
+    // and (A − B) to its second in one integral pass, so each GMRES iteration
+    // costs one pass; the static solver uses only `plus`.
     using BatchResponseAction = std::function<std::expected<Eigen::MatrixXd, std::string>(const Eigen::MatrixXd &)>;
+    using PairedResponseAction = std::function<std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>(
+        const Eigen::MatrixXd &X_plus, const Eigen::MatrixXd &X_minus)>;
     struct ResponsePair
     {
-        BatchResponseAction plus;  // (A + B)
-        BatchResponseAction minus; // (A − B)
+        BatchResponseAction plus;    // (A + B)
+        PairedResponseAction paired; // ((A + B) X_plus, (A − B) X_minus), dynamic only
         Eigen::VectorXd diagonal;  // e_a − e_i
         int n_occ_a = 0, n_virt_a = 0, n_occ_b = 0, n_virt_b = 0;
         bool restricted = false;

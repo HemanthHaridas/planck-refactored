@@ -183,12 +183,13 @@ its fresh-application check deliberately.
   - Blocks go round-robin into fixed bins summed in bin order, so the result
     does not depend on the thread count.
   - `apply` is the one-trial case.
-- `build_uks_orbital_hessian_batch_op` and
-  `build_uks_orbital_hessian_minus_batch_op` (`src/dft/ks_orbital_hessian.cpp`)
-  apply (A + B) and (A − B) to every column. J and full-range K come from
-  one Coulomb pass (channels `{dPt, 1, dPσ, −c_fr}`), short-range K from one
-  more. The single-vector builders (SOSCF, stability) wrap them;
-  `build_spin_conserving_ks_hessian` prepares the kernel once for both.
+- `build_uks_orbital_hessian_pair_op` (`src/dft/ks_orbital_hessian.cpp`)
+  applies (A + B) to every column of one block and (A − B) to every column
+  of another. J and both halves' full-range K come from one Coulomb pass
+  (channels `{dPt, 1, dPσ, −c_fr}` and `{−, −, Dσ, c_fr}`), short-range K
+  from one more. `build_uks_orbital_hessian_batch_op` is its (A + B)-only
+  case, and the single-vector builders (SOSCF, stability) wrap that;
+  `build_spin_conserving_ks_hessian` prepares the kernel once for every form.
 - A failed kernel application returns NaN, which the solvers report.
 
 ### Derivative integrals and translational invariance
