@@ -1504,10 +1504,11 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
 
+    # Keep this unit test independent of polarizability's SCF response dependencies.
     add_executable(planck-multipole-integrals
         ${CMAKE_SOURCE_DIR}/tests/multipole_integrals.cpp
         ${INT_SRC}
-        ${POPULATIONS_SRC}
+        ${SRC_DIR}/populations/multipole.cpp
         ${LOOKUP_SRC}
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
@@ -1983,18 +1984,13 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
 
-    # POPULATIONS_SRC is a glob, so this target picks up every file added to
-    # src/populations -- including esp.cpp, which unlike the Mulliken/Lowdin/
-    # Mayer sources calls into the integral engine (_compute_electronic_potential)
-    # and the element table (element_from_z). Those are needed to LINK even
-    # though population_analysis.cpp never calls them.
+    # Compile only the population analyses exercised here; the populations glob
+    # also includes ESP and polarizability with unrelated integral/SCF dependencies.
     add_executable(planck-population-analysis
         ${CMAKE_SOURCE_DIR}/tests/population_analysis.cpp
-        ${POPULATIONS_SRC}
-        ${INT_SRC}
-        ${LOOKUP_SRC}
-        ${SRC_DIR}/basis/spherical.cpp
-        ${SRC_DIR}/basis/spherical_recurrence.cpp
+        ${SRC_DIR}/populations/mulliken.cpp
+        ${SRC_DIR}/populations/lodwin.cpp
+        ${SRC_DIR}/populations/bond-order.cpp
     )
 
     add_executable(planck-symmetry-units
