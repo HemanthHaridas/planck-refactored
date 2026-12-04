@@ -4600,10 +4600,14 @@ namespace DFT::Driver
             }
             HartreeFock::Logger::blank();
 
+            // The optimizer's last SCF is at the optimized geometry and set
+            // these on the calculator (as the results JSON already assumes).
             return Result{
                 .total_energy = opt_result->energy,
                 .xc_energy = 0.0,
                 .integrated_electrons = 0.0,
+                .solvation_energy = calculator._solvation_energy,
+                .dispersion_energy = calculator._dispersion_energy,
                 .converged = opt_result->converged};
         }
 

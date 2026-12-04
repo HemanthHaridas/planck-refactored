@@ -61,11 +61,14 @@ A quantum chemistry program implementing restricted, unrestricted, and restricte
 | C++ compiler | C++23 (`std::expected`) | GCC ≥ 13 or Clang ≥ 17; AppleClang 21 verified |
 | CMake | ≥ 3.5 | System package manager |
 | Python 3 | ≥ 3.10 | Optional but recommended — see below |
+| BLAS and LAPACK | any | **Required.** Accelerate on macOS (found automatically); elsewhere a system OpenBLAS or reference LAPACK (Debian/Ubuntu: `libopenblas-dev`). Choose another with `-DBLA_VENDOR=...` |
+| OpenSSL | any | Required; system package manager (licensed Boys core) |
 | Eigen | 3.4.0 | Fetched automatically at configure time |
 | libmsym | latest | Fetched automatically |
 | libxc | latest | Fetched automatically (`planck-dft` only) |
 | libecpint | pinned commit | Fetched automatically; ECP integrals (MIT, notice installed to `share/doc/planck`) |
 | simple-dftd3 | 1.7.0 | Fetched automatically; D3 dispersion (LGPL-3.0-or-later). Needs a Fortran compiler (e.g. gfortran); without one the build continues with `PLANCK_WITH_DFTD3=OFF`. It is linked statically, so anyone who redistributes a built binary must meet the LGPL's terms for it |
+| dftd4 | 4.3.1 | Fetched automatically; D4 dispersion (LGPL-3.0-or-later, same terms as simple-dftd3). Built on simple-dftd3's mctc-lib and Planck's BLAS/LAPACK; fetches multicharge (EEQ charges) itself. Off with `PLANCK_WITH_DFTD3` |
 | OpenMP | any | Optional; system package manager |
 
 <p align="justify">
@@ -202,6 +205,7 @@ compile time for higher excitation ranks.
 | `BUILD_TOOLS` | `ON` | Build `chkdump`. |
 | `BUILD_MPI` | `OFF` | Build the unified `planck-mpi` front end. |
 | `PLANCK_WITH_DFTD3` | `ON` | D3 dispersion through simple-dftd3. Switches itself off, with a configure warning, when no Fortran compiler is found; `dispersion` inputs then fail by name. |
+| `PLANCK_WITH_DFTD4` | `ON` | D4 dispersion through dftd4. Needs `PLANCK_WITH_DFTD3` (it shares its mctc-lib) and switches off with it; `dispersion d4` then fails by name. |
 | `CMAKE_BUILD_TYPE` | *(empty)* | **Set this explicitly to `Release` for any timing or production run.** An empty value drops `-DNDEBUG`, which re-enables the CC tensor bounds assertions and makes benchmarks meaningless. |
 
 #### Coupled-cluster kernel generation (ccgen)
@@ -435,8 +439,8 @@ Kohn-Sham DFT settings. Only read by `planck-dft`; ignored by `hartree-fock`. Th
 | `use_sao_blocking` | bool | `.true.`, `.false.` | `.true.` | Enable symmetry-adapted AO blocking for the Coulomb matrix assembly. |
 | `print_grid_summary` | bool | `.true.`, `.false.` | `.true.` | Print a per-atom grid point count summary before the KS iterations. |
 | `save_checkpoint` | bool | `.true.`, `.false.` | `.false.` | Write a `.dftchk` checkpoint file after successful convergence. |
-| `dispersion` | enum | `none`, `d3bj`, `d3zero`, `d3bj-atm`, `d3zero-atm` | `none` | Grimme D3 correction with Becke-Johnson or zero damping; `-atm` adds the three-body term. Included in the energy, gradient, geometry optimization and frequencies, and printed as `Dispersion Energy`. |
-| `dispersion_functional` | string | any simple-dftd3 parameter-set name | derived | Parameters to use. By default derived from the functional (`b3lyp`, `pbe0`, `hse06`, `b2plyp`, `pbe`, `blyp`, `bp86`, ...); a functional without D3 parameters is rejected by name. |
+| `dispersion` | enum | `none`, `d3bj`, `d3zero`, `d3bj-atm`, `d3zero-atm`, `d4` | `none` | Grimme D3 correction with Becke-Johnson or zero damping (`-atm` adds the three-body term), or D4 (EEQ charges for the molecule's total charge, three-body term on, as dftd4 defaults). Included in the energy, gradient, geometry optimization and frequencies, and printed as `Dispersion Energy`. |
+| `dispersion_functional` | string | any simple-dftd3 / dftd4 parameter-set name | derived | Parameters to use. By default derived from the functional (`b3lyp`, `pbe0`, `hse06`, `b2plyp`, `pbe`, `blyp`, `bp86`, `r2scan`, ...); a functional without parameters is rejected by name. |
 
 <p align="justify">
 Range-separated hybrids are supported for single-point energies, analytic

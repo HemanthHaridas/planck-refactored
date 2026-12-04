@@ -9422,7 +9422,7 @@ Matrix".
 | KS-DFT main loop | `src/dft/driver.cpp` | `DFT::Driver::run`, `run_ks_scf_scaffold` |
 | Analytic XC Hessian-vector product (`fxc`, for SOSCF) | `src/dft/analytic_hessian.cpp` | `compute_analytic_xc_hessian_vector_product{,_polarized}`, `orbital_energy_difference_diagonal` |
 | libxc `fxc` wrapper | `src/dft/base/wrapper.h` | `evaluate_{lda,gga}_fxc` |
-| D3 dispersion energy and gradient | `src/dft/dispersion.cpp` | `DFT::Dispersion::compute`, `parameter_set_name` |
+| D3 and D4 dispersion energy and gradient | `src/dft/dispersion.cpp` | `DFT::Dispersion::compute` (the `d4` branch calls dftd4), `parameter_set_name` |
 | Meta-GGA τ on the grid | `src/dft/xc_grid.cpp` | `evaluate_density_channel` (only when `needs_tau`) |
 | Meta-GGA \(V^\tau\) | `src/dft/ks_matrix.cpp` | `assemble_xc_matrix` |
 | Meta-GGA gradient grid gate | `src/dft/driver.cpp` | `validate_qualified_meta_gga_grid` |
@@ -9576,6 +9576,34 @@ Eh, and the dimer gradient to \(8.2\times10^{-10}\) Ha/Bohr per component,
 also with symmetry reorientation on. The dimer geometry optimization lands
 \(1.0\times10^{-8}\) Eh above PySCF's tightly converged optimum. Full record:
 `docs/DISPERSION_D3.md`.
+
+### D4: Charge-Dependent Dispersion
+
+D4 keeps D3's form, a damped \(-C_6/r^6 - C_8/r^8\) sum over atom pairs
+plus a three-body term, and changes where the \(C_6\) come from. In D3 they
+depend on each atom's coordination number only. In D4 they also depend on
+its **partial charge**: an atom that has given away electrons is less
+polarizable, so it disperses less. The \(C_6\) are built by Casimir-Polder
+integration of reference polarizabilities, each scaled by a charge-dependent
+factor, so a cation's dispersion really is weaker than the neutral's.
+
+The charges come from an electronegativity-equilibration (EEQ) model:
+minimize a quadratic in the charges, with atomic electronegativities and
+hardnesses and a Coulomb coupling, subject to the charges summing to the
+molecule's total charge. That is one linear solve, of size
+\((N+1)\times(N+1)\) with the constraint as a Lagrange multiplier, per
+geometry. It is why D4 needs LAPACK and why Planck must pass the
+molecular charge. The charges never use the SCF density; that is D4's design,
+so the term is still a function of the geometry and the total charge only,
+and it plugs into exactly the two call sites D3 uses.
+
+In Planck, `dispersion d4` calls dftd4 (v4.3.1) through the same
+`Dispersion::compute`, with the ATM three-body term on as dftd4 defaults.
+On the water cation the D4 term is \(-1.51\times10^{-4}\) Eh against
+\(-2.95\times10^{-4}\) for neutral water at the same geometry, the charge
+dependence D3 cannot see. Validated against the dftd4 program to all 14
+printed digits and against PySCF for the KS part. Full record:
+`docs/DISPERSION_D4.md`.
 
 ### VV10 Nonlocal Correlation
 
@@ -11664,7 +11692,8 @@ driver.cpp
 | Analytic KS-DFT gradient (RKS/UKS, LDA/GGA/global hybrid, range-separated hybrid) | Complete |
 | TD-DFT / linear response (RKS singlet/triplet, UKS spin-conserving, Casida/TDA, semilocal XC kernels) | Complete, including global-hybrid and erf range-separated exact exchange (B3LYP, HSE06, CAM-B3LYP, wB97X; PySCF-gated to 4e-4 eV per root). Yukawa/Gaussian screened-exchange functionals are rejected for TDDFT |
 | DFT geometry optimization / gradients | Complete within the functional-specific workflow restrictions; for double hybrids see the three DH rows below |
-| D3 dispersion (`d3bj`, `d3zero`, `-atm` variants) | Complete for `planck-dft`: energy, analytic gradient, geomopt, frequencies, and the KS half of DH gradients, through simple-dftd3 (needs a Fortran compiler, `PLANCK_WITH_DFTD3`). PySCF-gated: D3 energies to every printed digit, totals ≤ 3e-11 Eh, gradient ≤ 8.2e-10 Ha/Bohr. HF-D3, D4 and modified damping are not implemented |
+| D3 dispersion (`d3bj`, `d3zero`, `-atm` variants) | Complete for `planck-dft`: energy, analytic gradient, geomopt, frequencies, and the KS half of DH gradients, through simple-dftd3 (needs a Fortran compiler, `PLANCK_WITH_DFTD3`). PySCF-gated: D3 energies to every printed digit, totals ≤ 3e-11 Eh, gradient ≤ 8.2e-10 Ha/Bohr. HF-D3 and modified damping are not implemented |
+| D4 dispersion (`d4`) | Complete for `planck-dft` through dftd4 v4.3.1 (EEQ charges for the total charge, ATM on), at the same call sites as D3, so every KS workflow. D4 term equal to the dftd4 program to all 14 printed digits, gradient within 7.2e-11 Ha/Bohr (`docs/DISPERSION_D4.md`). Needs BLAS/LAPACK, now required by every Planck build |
 | Global hybrid XC functionals (B3LYP, PBE0, compatible libxc IDs) | Complete |
 | Range-separated hybrid XC functionals (for example HSE06) | Complete for single-point, gradient, geometry optimization, frequency, and geomopt+frequency workflows |
 | Meta-GGA XC functionals (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh; any τ-dependent libxc entry) | Complete: RKS/UKS single points, TDDFT, SOSCF, stability, polarizability, IR and Raman, Cartesian and spherical, symmetry and MPI, equal to PySCF on the same grid. Analytic gradients, geometry optimization and frequencies on `grid ultrafine` only. Laplacian-dependent functionals and meta-GGA double hybrids refused by name |

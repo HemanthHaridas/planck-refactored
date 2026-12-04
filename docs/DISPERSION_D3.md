@@ -133,8 +133,8 @@ they are central differences of the gated gradient.
 
 - HF-D3. HF-D3 parameters exist (`hf`), and the hook would be the same two
   lines in the HF SCF and gradient. Nobody has asked for it.
-- D4 (charge-dependent C6; needs atomic charges). VV10 nonlocal
-  correlation is done, with meta-GGA (`docs/META_GGA_SCOPE.md` step 4).
+- D4 and VV10 are done elsewhere: `docs/DISPERSION_D4.md` and
+  `docs/META_GGA_SCOPE.md` step 4.
 - Modified damping variants (`d3mbj`, `d3mzero`, `d3op`). simple-dftd3 has
   them, and one more branch in `compute` would add each.
 - `results_json` reports `electronic_energy` as total minus nuclear repulsion,

@@ -10,6 +10,9 @@
 #ifdef PLANCK_WITH_DFTD3
 #include "s-dftd3.h"
 #endif
+#ifdef PLANCK_WITH_DFTD4
+#include "dftd4.h"
+#endif
 
 namespace DFT::Dispersion
 {
@@ -54,9 +57,9 @@ namespace DFT::Dispersion
         if (xs == "b88" && cs == "p86")
             return "bp86";
         return std::unexpected(std::format(
-            "D3 dispersion: no parameter set is known for exchange '{}' + correlation '{}'; "
+            "{} dispersion: no parameter set is known for exchange '{}' + correlation '{}'; "
             "name one with dispersion_functional",
-            *x, *c));
+            dft._dispersion == "d4" ? "D4" : "D3", *x, *c));
     }
 
     std::expected<Result, std::string> compute(const HartreeFock::Calculator &calculator)
@@ -68,10 +71,6 @@ namespace DFT::Dispersion
         if (variant == "none")
             return result;
 
-#ifndef PLANCK_WITH_DFTD3
-        return std::unexpected("dispersion " + variant +
-                               " needs a build with PLANCK_WITH_DFTD3=ON (simple-dftd3; requires a Fortran compiler)");
-#else
         auto name = parameter_set_name(calculator._dft);
         if (!name)
             return std::unexpected(name.error());
@@ -93,6 +92,68 @@ namespace DFT::Dispersion
         if (real.empty())
             return result;
 
+        if (variant == "d4")
+        {
+#ifndef PLANCK_WITH_DFTD4
+            return std::unexpected("dispersion d4 needs a build with PLANCK_WITH_DFTD4=ON (dftd4; requires a Fortran "
+                                   "compiler and PLANCK_WITH_DFTD3)");
+#else
+            // EEQ charges are constrained to the molecule's total charge.
+            const double charge = static_cast<double>(molecule.charge);
+            dftd4_error err = dftd4_new_error();
+            auto message = [&](const std::string &what) -> std::string
+            {
+                char buffer[512] = {};
+                int size = sizeof(buffer);
+                dftd4_get_error(err, buffer, &size);
+                return std::format("D4 dispersion ('{}'): {} failed: {}", *name, what, buffer);
+            };
+            dftd4_structure mol = nullptr;
+            dftd4_model model = nullptr;
+            dftd4_param param = nullptr;
+            // ponytail: same straight-line shape as D3 below, one cleanup at the end.
+            auto run = [&]() -> std::expected<void, std::string>
+            {
+                mol = dftd4_new_structure(err, static_cast<int>(real.size()), numbers.data(), xyz.data(), &charge,
+                                          nullptr, nullptr);
+                if (dftd4_check_error(err))
+                    return std::unexpected(message("structure setup"));
+                model = dftd4_new_d4_model(err, mol);
+                if (dftd4_check_error(err))
+                    return std::unexpected(message("model setup"));
+                // dftd4's default: the ATM three-body term on (s9 = 1), as in
+                // the dftd4 program and PySCF's disp = 'd4'.
+                param = dftd4_load_rational_damping(err, name->data(), true);
+                if (dftd4_check_error(err))
+                    return std::unexpected(message("parameter lookup"));
+                std::vector<double> gradient(3 * real.size());
+                double sigma[9];
+                dftd4_get_dispersion(err, mol, model, param, &result.energy, gradient.data(), sigma);
+                if (dftd4_check_error(err))
+                    return std::unexpected(message("evaluation"));
+                for (std::size_t i = 0; i < real.size(); ++i)
+                    for (int k = 0; k < 3; ++k)
+                        result.gradient(real[i], k) = gradient[3 * i + k];
+                return {};
+            };
+            auto status = run();
+            if (param)
+                dftd4_delete_param(&param);
+            if (model)
+                dftd4_delete_model(&model);
+            if (mol)
+                dftd4_delete_structure(&mol);
+            dftd4_delete_error(&err);
+            if (!status)
+                return std::unexpected(status.error());
+            return result;
+#endif
+        }
+
+#ifndef PLANCK_WITH_DFTD3
+        return std::unexpected("dispersion " + variant +
+                               " needs a build with PLANCK_WITH_DFTD3=ON (simple-dftd3; requires a Fortran compiler)");
+#else
         const bool zero_damping = variant.starts_with("d3zero");
         const bool atm = variant.ends_with("-atm");
 

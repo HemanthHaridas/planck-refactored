@@ -33,6 +33,8 @@ because other docs cite them, so a closed item keeps a one-line stub.
 - 4. The default DFT grid, qualified for gradients, 2026-11-29
   (`docs/DFT_DEFAULT_GRID_SCOPE.md`). Its leftovers are 4a below.
 - 5. CI green, 2026-11-29 (`docs/CI.md`).
+- 9. D4 dispersion, 2026-12-04 (`docs/DISPERSION_D4.md`): dftd4 v4.3.1 on
+  simple-dftd3's mctc-lib; BLAS and LAPACK became Planck requirements.
 - 10. Range-separated RI-JK derivatives, 2026-11-30 (`docs/RI_JK_ROUTINE.md`
   step 18).
 - 11. IR and Raman spectra, 2026-11-30 (`docs/IR_RAMAN_SPECTRA.md`).
@@ -71,10 +73,6 @@ Without these the product is broken or misleading.
 8. **Double-hybrid gradient extensions,** in order: spherical, frozen-core
    PT2, then RI-DH (O9). Frozen-core PT2 waits on frozen-core MP2 gradients
    (§2). Scope: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
-9. **D4 dispersion.** Three steps, mirroring D3. Scope:
-   `docs/DISPERSION_D4_SCOPE.md`. The risks:
-   - building dftd4 / mctc-lib next to simple-dftd3;
-   - getting a PySCF reference on macOS arm64.
 12. **Analytic UHF and KS Hessians.** Not scoped yet. Today UHF, ROHF, RKS
     and UKS frequencies run on the semi-numerical Hessian, which is the
     workaround. KS runs are most routine frequency runs, and the RHF
@@ -133,30 +131,27 @@ close in, following their dependency chains.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
-| 2 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
-| 3 | 13. V5 meta-GGA pruning | nothing | design → qualify (energy, D:V_XC, D:f_XC:D, holdout) → orientation audit → relax the `grid ultrafine` gate and re-pin |
-| 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient; in parallel: can determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen drops the canonical-only assumption) → ROHF-(T) |
-| 5 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 6 | 4a. Default-grid leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or fold it into item 13) → re-qualify the UKS DH gradient on it, together with item 8's qualification → DH auto-select |
-| 7 | 2. SCF robustness | a cluster (4.8 GB for step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS, depending on what the reproduction shows |
-| 8 | 7. Cheaper frequencies (D) | cluster time | the multi-node, 30–40-atom and memory measurements |
+| 1 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
+| 2 | 13. V5 meta-GGA pruning | nothing | design → qualify (energy, D:V_XC, D:f_XC:D, holdout) → orientation audit → relax the `grid ultrafine` gate and re-pin |
+| 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient; in parallel: can determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen drops the canonical-only assumption) → ROHF-(T) |
+| 4 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
+| 5 | 4a. Default-grid leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or fold it into item 13) → re-qualify the UKS DH gradient on it, together with item 8's qualification → DH auto-select |
+| 6 | 2. SCF robustness | a cluster (4.8 GB for step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS, depending on what the reproduction shows |
+| 7 | 7. Cheaper frequencies (D) | cluster time | the multi-node, 30–40-atom and memory measurements |
 
 Why this order:
 
-- **D4 is first.** Meta-GGA is done, so r2SCAN-D4 waits only on D4; D3 is
-  the workaround until then.
-- **Item 12 next.** KS frequencies are the bulk of routine frequency runs,
-  and the RHF Hessian's response machinery, block solve and property route
-  carry over. It comes after D4, which changes which functionals users can
-  run at all.
+- **Item 12 first.** Meta-GGA and D4 are done, so users can run the modern
+  functionals; KS frequencies are the bulk of routine frequency runs, and
+  the RHF Hessian's response machinery, block solve and property route
+  carry over.
 - **Item 13 (V5) after item 12.** Its workaround, `grid ultrafine`, is
   correct today and costs about 2× on meta-GGA derivatives only. It moves
   ahead if a larger aromatic fails the ultrafine tier.
 - **ROHF correlation and the DH extensions are narrower.** Each serves fewer
   runs and has a working alternative: UHF-based methods, and Cartesian DH
   gradients.
-- **Orders 6–8 wait on hardware, not code.** Run them whenever cluster or
+- **Orders 5–7 wait on hardware, not code.** Run them whenever cluster or
   large-memory time exists, alongside whatever code item is in progress.
   - Item 2 sits late only because it is blocked. It is now the only open
     "Necessary" item.
@@ -232,8 +227,8 @@ Why this order:
 
 - **CCSD(T) speed** (`docs/CCSD_T_SIZE_SCOPE.md`). Water dimer / cc-pVTZ
   takes ~37 s; CCSD is 2.7× PySCF per iteration. Open, in order:
-  1. R3c: Accelerate behind the GEMM helper, 2.5–4× on the GEMMs. Needs the
-     B1 build decision.
+  1. R3c: `dgemm` behind the GEMM helper, 2.5–4× on the GEMMs (Accelerate).
+     BLAS is linked since 2026-12-04; the switch and its gates remain.
   2. R2c: shared builder combinations.
   3. R4: re-measure.
 - **Higher (T)-type corrections** (`docs/CCSDT_Q_SCOPE.md`): CCSD[T],
@@ -338,8 +333,11 @@ None of these blocks correctness. Take each up only with a current profile.
   B-4, Phase C, derivative block fallbacks, then Phase E last.
 - **RI-JK and BLAS** (`docs/ERI_FOCK_BLAS_SCOPE.md`):
   - the unpacked `B_Q` is rebuilt every Fock build (~8 %);
-  - B1: optional `USE_BLAS`;
-  - B3: deferred.
+  - B1: route Eigen's GEMMs through BLAS (`EIGEN_USE_BLAS`). BLAS and
+    LAPACK are required since 2026-12-04 (Accelerate, OpenBLAS in CI), so
+    what remains is the switch and its gates: not bitwise equal to Eigen,
+    and OpenBLAS threads against OpenMP;
+  - B3: LAPACK `dsyevd` for large diagonalizations, with an n ≈ 200 cutoff.
 - **Gradients** (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`): block density
   screening, and a stored-ERI UMP2 response.
 - **RI** (`docs/RI_KERNEL_PERFORMANCE.md`): RI-K exploiting B_Q sparsity on

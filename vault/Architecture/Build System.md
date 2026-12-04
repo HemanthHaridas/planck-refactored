@@ -24,7 +24,15 @@ tags: [build, cmake, dependencies]
 | libxc | `ExternalProject_Add` | Static archive, XC functionals; only linked to `planck-dft` |
 | libecpint | `ExternalProject_Add` | Static archive, ECP integrals; linked to every target via a global `link_libraries`. Built with Planck's C++ compiler (libc++ vs libstdc++ would not link). Pinned to upstream v1.1.0 (`d7966f19`), which carries PR #81 (kernel constants and derivative accuracy) and per-thread caches, so `ecp.cpp` shares one `ECPIntegral` across threads (robashaw/libecpint#82, closed) |
 
-All deps are hermetic — no system installs needed, fully reproducible.
+| simple-dftd3 1.7.0 | `ExternalProject_Add` | Static Fortran archive (+ mctc-lib 0.7.0), D3 dispersion; needs a Fortran compiler |
+| dftd4 4.3.1 | `ExternalProject_Add` | Static Fortran archive (+ multicharge), D4 dispersion; finds simple-dftd3's installed mctc-lib (same 0.7.0), so one copy is linked |
+
+These are fetched and built at pinned versions. Two system libraries are
+required, as in ORCA: OpenSSL (licensed Boys core) and BLAS/LAPACK
+(`find_package(BLAS/LAPACK REQUIRED)`, linked globally; Accelerate on macOS
+by default, OpenBLAS in CI, `-DBLA_VENDOR` to choose). dftd4 links the same
+BLAS/LAPACK. Planck's own linear algebra still runs on Eigen; routing it
+through BLAS is Open Work B1.
 
 ## OpenMP
 

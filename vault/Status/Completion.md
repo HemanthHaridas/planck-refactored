@@ -29,7 +29,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF from RHF or ROHF; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
-| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3; TDDFT |
+| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3 and D4; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
 | Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI |
@@ -213,7 +213,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 ## Gradients, geometry optimization and frequencies
 
 - **Analytic gradients:** RHF, UHF, ROHF (with W = Pa·Fa·Pa + Pb·Fb·Pb),
-  RMP2, UMP2, RI-MP2, RKS, UKS, PCM, ECP terms, D3, global double hybrids
+  RMP2, UMP2, RI-MP2, RKS, UKS, PCM, ECP terms, D3, D4, global double hybrids
   (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical except double hybrids.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
@@ -302,6 +302,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   needs (water12: 27 % kept).
 - **D3 dispersion** (`docs/DISPERSION_D3.md`): BJ and zero damping, with
   ATM, through simple-dftd3; energies, gradients and every geometry workflow.
+- **D4 dispersion** (`docs/DISPERSION_D4.md`, 2026-12-04): `dispersion d4`
+  through dftd4 v4.3.1, EEQ charges for the molecule's total charge, ATM on;
+  same call sites as D3, so energies, gradients and every geometry workflow.
+  D4 term equal to the dftd4 program to all 14 printed digits (neutral,
+  cation, r2SCAN), gradient within 7.2e-11 Ha/Bohr.
 - **TDDFT** (`docs/RS_TDDFT.md`): Casida and TDA, RKS singlet/triplet and
   UKS spin-conserving, with global and range-separated exact exchange and an
   analytic f_xc kernel. Cartesian and spherical; PySCF within 4e-4 eV per
@@ -346,8 +351,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 ## Build, tests and CI
 
-- Hermetic dependencies (Eigen, libmsym, libxc, libecpint, simple-dftd3)
-  built by CMake. Tests read basis sets from the source tree.
+- Pinned dependencies (Eigen, libmsym, libxc, libecpint, simple-dftd3,
+  dftd4) built by CMake; OpenSSL and BLAS/LAPACK are required system
+  libraries (Accelerate on macOS, OpenBLAS in CI). Tests read basis sets
+  from the source tree.
 - **CI** (`docs/CI.md`): both `PLANCK_CC_MAXORDER` jobs build every
   target on Linux, then run the unit tests (93) and the core suite (186);
   the regression suites are not run under ctest. Green since run

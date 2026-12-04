@@ -222,6 +222,17 @@ set(BOYS_CACHE_INSTALL_PATH "${CMAKE_INSTALL_PREFIX}/boys_cache")
 find_package(OpenSSL REQUIRED)
 link_libraries(OpenSSL::Crypto)
 
+# BLAS and LAPACK are required, as in ORCA: Accelerate on macOS, a system
+# OpenBLAS or reference LAPACK elsewhere (Debian/Ubuntu: libopenblas-dev).
+# Pick another with -DBLA_VENDOR=... (FindBLAS vendors). dftd4 links the
+# same libraries (it needs LAPACK for its EEQ charges).
+if(APPLE AND NOT DEFINED BLA_VENDOR)
+    set(BLA_VENDOR Apple)
+endif()
+find_package(BLAS REQUIRED)
+find_package(LAPACK REQUIRED)
+link_libraries(LAPACK::LAPACK BLAS::BLAS)
+
 # Configure generated header
 configure_file(
     ${SRC_DIR}/base/basis.h.in
@@ -444,6 +455,56 @@ if(PLANCK_WITH_DFTD3)
     # dispersion.cpp, plus the startup library report of the binaries that use it.
     set_property(SOURCE ${SRC_DIR}/dft/dispersion.cpp ${SRC_DIR}/dft/main.cpp ${SRC_DIR}/mpi/main.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS PLANCK_WITH_DFTD3)
+endif()
+
+# dftd4 (LGPL-3.0-or-later): Grimme D4 dispersion (docs/DISPERSION_D4.md).
+# Fetched at build time like simple-dftd3, and built on top of it: v4.3.1 pins
+# the same mctc-lib v0.7.0, so dftd4 finds simple-dftd3's installed copy
+# (CMAKE_PREFIX_PATH) and only one mctc-lib is ever linked. multicharge (EEQ
+# charges) is fetched by dftd4 itself. BLAS/LAPACK are the ones found above.
+option(PLANCK_WITH_DFTD4 "Build Grimme D4 dispersion via dftd4 (needs PLANCK_WITH_DFTD3)" ON)
+if(PLANCK_WITH_DFTD4 AND NOT PLANCK_WITH_DFTD3)
+    message(WARNING "D4 builds on simple-dftd3's mctc-lib: building without D4 dispersion (PLANCK_WITH_DFTD4=OFF)")
+    set(PLANCK_WITH_DFTD4 OFF CACHE BOOL "" FORCE)
+endif()
+if(PLANCK_WITH_DFTD4)
+    set(DFTD4_GIT_TAG 1107ea7c7c2131719e306fd57a5f4a1579e2577e) # v4.3.1
+    set(DFTD4_INSTALL_DIR ${SRC_DIR}/external/dftd4/install)
+    externalproject_add(
+        dftd4_ep
+        PREFIX ${SRC_DIR}/external/dftd4
+        GIT_REPOSITORY https://github.com/dftd4/dftd4.git
+        GIT_TAG ${DFTD4_GIT_TAG}
+        UPDATE_DISCONNECTED TRUE
+        DEPENDS dftd3_ep
+        CMAKE_ARGS
+            -DCMAKE_INSTALL_PREFIX=${DFTD4_INSTALL_DIR}
+            -DCMAKE_INSTALL_LIBDIR:STRING=lib
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_Fortran_COMPILER=${CMAKE_Fortran_COMPILER}
+            ${_dftd3_c_compiler}
+            -DBUILD_SHARED_LIBS:BOOL=OFF
+            -DWITH_API:BOOL=ON
+            -DWITH_OpenMP:BOOL=OFF
+            -DBUILD_TESTING:BOOL=OFF
+        # Lists: CMAKE_CACHE_ARGS keeps their semicolons.
+        CMAKE_CACHE_ARGS
+            -DCMAKE_PREFIX_PATH:STRING=${DFTD3_INSTALL_DIR}
+            -DBLAS_LIBRARIES:STRING=${BLAS_LIBRARIES}
+            -DLAPACK_LIBRARIES:STRING=${LAPACK_LIBRARIES}
+        BUILD_BYPRODUCTS ${DFTD4_INSTALL_DIR}/lib/libdftd4.a ${DFTD4_INSTALL_DIR}/lib/libmulticharge.a
+    )
+    file(MAKE_DIRECTORY ${DFTD4_INSTALL_DIR}/include)
+    add_library(dftd4 STATIC IMPORTED GLOBAL)
+    set_target_properties(dftd4 PROPERTIES
+        IMPORTED_LOCATION ${DFTD4_INSTALL_DIR}/lib/libdftd4.a
+        IMPORTED_LINK_INTERFACE_LANGUAGES Fortran
+        INTERFACE_LINK_LIBRARIES "${DFTD4_INSTALL_DIR}/lib/libmulticharge.a;dftd3;LAPACK::LAPACK"
+        INTERFACE_INCLUDE_DIRECTORIES ${DFTD4_INSTALL_DIR}/include)
+    add_dependencies(dftd4 dftd4_ep)
+    link_libraries(dftd4)
+    set_property(SOURCE ${SRC_DIR}/dft/dispersion.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS PLANCK_WITH_DFTD4)
 endif()
 
 # Collect sources automatically

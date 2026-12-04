@@ -120,9 +120,13 @@ before trusting the FCIQMC/FCI thread-pair gates in a Linux BLAS build.
   BLAS prototypes, so the fact that `Accelerate.h` does not compile under
   g++-15 (measured: `vBasicOps.h` vector-cast errors) should not matter. Verify
   that on the first build.
-- **Hermeticity:** "no system installs" is a stated project property. Accelerate
-  is always present on macOS; Linux needs a system or fetched OpenBLAS. Default
-  **OFF** on Linux. Whether to default ON for Apple is a decision for the user.
+- **Decided 2026-12-04:** BLAS and LAPACK are required by every Planck build
+  (`find_package(BLAS/LAPACK REQUIRED)`, linked globally, as ORCA requires
+  them; Accelerate on macOS, OpenBLAS in CI). That landed with D4
+  (`docs/DISPERSION_D4.md`), whose EEQ charges need LAPACK. So B1 no longer
+  needs a `USE_BLAS` option or a hermeticity decision: what remains is
+  defining `EIGEN_USE_BLAS` and the gates below. Watch OpenBLAS's own threads
+  inside OpenMP regions on Linux.
 - This speeds up every large Eigen GEMM, not just RI: RI-K, the pair-factor
   build (if B0 has not already removed it), DFT AO-grid products, RI-MP2.
 - Gates: smoke + extended suites at existing tolerances; `h2_fciqmc_threads1/4`
