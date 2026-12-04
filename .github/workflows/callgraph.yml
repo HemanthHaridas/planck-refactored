@@ -32,6 +32,7 @@ jobs:
             git \
             ca-certificates \
             build-essential \
+            libopenblas-openmp-dev \
             cmake \
             valgrind \
             graphviz \

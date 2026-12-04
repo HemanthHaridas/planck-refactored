@@ -1,0 +1,38 @@
+# Meta-GGA geometry optimization + frequencies (docs/META_GGA_SCOPE.md step 2): water RKS r2SCAN 6-31G*, grid ultrafine. Against PySCF geometric_solver (gau_tight) and its analytic RKS Hessian at grids.level 7 (tests/pyscf/meta_gga_references.py).
+%begin_control
+    basis            6-31g*
+    basis_type       cartesian
+    verbosity        normal
+    calculation      geomoptfreq
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             hcore
+    max_cycles        200
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_dft
+    grid                ultrafine
+    exchange            mgga_x_r2scan
+    correlation         mgga_c_r2scan
+    print_grid_summary  .false.
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+    geomopt_grad_tol 1.5e-5   # PySCF gau_tight max force
+%end_geom
+
+%begin_coords
+3
+0 1
+O 0.000000 0.000000 0.000000
+H 0.758602 0.000000 0.504284
+H -0.758602 0.000000 0.504284
+%end_coords

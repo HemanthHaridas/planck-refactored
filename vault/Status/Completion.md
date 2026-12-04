@@ -29,10 +29,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF from RHF or ROHF; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
-| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; D3; TDDFT; no meta-GGA |
+| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3 and D4; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
-| Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI |
+| Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI; Eigen products on BLAS |
 | CI | green on Linux: every target builds, unit tests and the core suite pass, in two jobs |
 
 ## How things are validated
@@ -44,7 +44,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 221 cases, plus `smoke` and `extended`. The four
+  `core` 254 cases, plus `smoke` and `extended`. The four
   `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
@@ -213,8 +213,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 ## Gradients, geometry optimization and frequencies
 
 - **Analytic gradients:** RHF, UHF, ROHF (with W = Pa·Fa·Pa + Pb·Fb·Pb),
-  RMP2, UMP2, RI-MP2, RKS, UKS, PCM, ECP terms, D3, global double hybrids
-  (RKS and UKS). Cartesian and spherical except double hybrids.
+  RMP2, UMP2, RI-MP2, RKS, UKS, PCM, ECP terms, D3, D4, global double hybrids
+  (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical except double hybrids.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
 - **Frequencies:** semi-numerical Hessian from analytic gradients, with
@@ -265,6 +265,32 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **RKS and UKS** with LDA, GGA, global hybrids, range-separated (erf)
   hybrids and any libxc functional by name or id. Yukawa/Gaussian screened
   exchange is refused by name.
+- **Meta-GGA single points** (`docs/META_GGA_SCOPE.md` step 1, 2026-12-04):
+  τ-dependent meta-GGAs, pure, hybrid, range-separated and combined
+  (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh). RKS and UKS,
+  Cartesian and spherical, symmetry and MPI. Equal to PySCF to ≤ 4.8e-11 Eh,
+  the PBE control's floor, on the unpruned 150 × 590 grid and on the default
+  `pyscf-nwchem-2.13@fine` policy.
+- **Meta-GGA gradients, geomopt and frequencies** (`docs/META_GGA_SCOPE.md`
+  step 2, 2026-12-04): the τ term from the AO second derivatives, with no
+  CPHF.
+  - RKS and UKS, Cartesian and spherical. Gradients equal PySCF to
+    ≤ 3.8e-10 and energy FD to ≤ 1.4e-9 Ha/Bohr; geomopt and frequencies
+    are gated against PySCF.
+  - Admitted on `grid ultrafine` only. The default grid failed the gradient
+    orientation audit (benzene M06-L 4.9e-5 Ha/Bohr).
+- **Meta-GGA response** (`docs/META_GGA_SCOPE.md` step 3, 2026-12-04): the
+  τ couplings in the polarized XC kernel. TDDFT (Casida and TDA, RKS
+  singlet/triplet, UKS), SOSCF, KS stability and the static and dynamic
+  polarizability, all equal to PySCF to every printed digit.
+  Laplacian-dependent functionals and meta-GGA double hybrids are refused by
+  name.
+- **VV10 nonlocal correlation** (`docs/META_GGA_SCOPE.md` step 4,
+  2026-12-04): ωB97M-V, B97M-V, ωB97X-V. RKS and UKS single points,
+  analytic gradients, geomopt and frequencies, Cartesian and spherical,
+  `planck-mpi`. VV10 runs on its own grid (PySCF's `nlcgrids` default).
+  Energies equal to PySCF to every printed digit, gradients to ≤ 1.5e-9
+  Ha/Bohr. The response workflows refuse VV10 by name.
 - **Grids** (`docs/DFT_GRID_CONVERGENCE.md`, `DFT_DEFAULT_GRID_SCOPE.md`):
   Treutler–Ahlrichs radial (PySCF level table), Lebedev angular, Becke
   partition (threaded), versioned pruning policies (`legacy`,
@@ -276,6 +302,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   needs (water12: 27 % kept).
 - **D3 dispersion** (`docs/DISPERSION_D3.md`): BJ and zero damping, with
   ATM, through simple-dftd3; energies, gradients and every geometry workflow.
+- **D4 dispersion** (`docs/DISPERSION_D4.md`, 2026-12-04): `dispersion d4`
+  through dftd4 v4.3.1, EEQ charges for the molecule's total charge, ATM on;
+  same call sites as D3, so energies, gradients and every geometry workflow.
+  D4 term equal to the dftd4 program to all 14 printed digits (neutral,
+  cation, r2SCAN), gradient within 7.2e-11 Ha/Bohr.
 - **TDDFT** (`docs/RS_TDDFT.md`): Casida and TDA, RKS singlet/triplet and
   UKS spin-conserving, with global and range-separated exact exchange and an
   analytic f_xc kernel. Cartesian and spherical; PySCF within 4e-4 eV per
@@ -312,6 +343,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 - **OpenMP** in ERI builds, transforms, the grid and XC phases, CC kernels,
   FCI and FCIQMC.
+- **BLAS** for Eigen's matrix products (`PLANCK_EIGEN_BLAS`, default on,
+  2026-12-04; `docs/ERI_FOCK_BLAS_SCOPE.md` B1): RI-JK SCF 1.6× and CCSD
+  iterations 1.4× on Accelerate, energies equal to every printed digit.
 - **MPI** (`planck-mpi`, `docs/HPC_MPI.md`): direct SCF, conventional ERI
   builds for every engine, RI, (T) and Hessian displacements; gated by `*_mpi_smoke` cases at 2
   and 3 ranks.
@@ -320,8 +354,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 ## Build, tests and CI
 
-- Hermetic dependencies (Eigen, libmsym, libxc, libecpint, simple-dftd3)
-  built by CMake. Tests read basis sets from the source tree.
+- Pinned dependencies (Eigen, libmsym, libxc, libecpint, simple-dftd3,
+  dftd4) built by CMake; OpenSSL and BLAS/LAPACK are required system
+  libraries (Accelerate on macOS, OpenBLAS in CI). Tests read basis sets
+  from the source tree.
 - **CI** (`docs/CI.md`): both `PLANCK_CC_MAXORDER` jobs build every
   target on Linux, then run the unit tests (93) and the core suite (186);
   the regression suites are not run under ctest. Green since run

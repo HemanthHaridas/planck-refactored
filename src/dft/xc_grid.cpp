@@ -1,6 +1,7 @@
 #include "xc_grid.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -57,7 +58,8 @@ namespace DFT
             const AOGrid &ao_grid,
             const Eigen::Ref<const Eigen::MatrixXd> &density,
             Eigen::Index slice_begin = 0,
-            Eigen::Index slice_end = -1)
+            Eigen::Index slice_end = -1,
+            bool with_tau = false)
         {
             // The density matrix is symmetrized defensively before grid
             // contraction so tiny SCF asymmetries do not leak into rho or its
@@ -82,6 +84,8 @@ namespace DFT
             channel.grad_x = Eigen::VectorXd::Zero(npoints);
             channel.grad_y = Eigen::VectorXd::Zero(npoints);
             channel.grad_z = Eigen::VectorXd::Zero(npoints);
+            if (with_tau)
+                channel.tau = Eigen::VectorXd::Zero(npoints);
 
             // Over AO blocks: each block writes only its own rows, so there is
             // no cross-thread summation and no dependence on completion order.
@@ -127,6 +131,18 @@ namespace DFT
                     (2.0 * blk.grad[1].middleRows(r0, rows).array() * density_times_values.array()).rowwise().sum();
                 channel.grad_z.segment(start, rows) =
                     (2.0 * blk.grad[2].middleRows(r0, rows).array() * density_times_values.array()).rowwise().sum();
+                if (with_tau)
+                {
+                    // τ = ½ Σ_k (∇_k φ) P (∇_k φ)ᵀ per point.
+                    Eigen::MatrixXd grad_times_density(rows, blk.ncols());
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const auto grad_block = blk.grad[k].middleRows(r0, rows);
+                        grad_times_density.noalias() = grad_block * P;
+                        channel.tau.segment(start, rows) +=
+                            (0.5 * grad_block.array() * grad_times_density.array()).rowwise().sum().matrix();
+                    }
+                }
             }
 
             return channel;
@@ -155,6 +171,22 @@ namespace DFT
             }
 
             return rho;
+        }
+
+        // libxc layout: unpolarized [τ(p0), τ(p1), ...]; polarized
+        // [τ_a(p0), τ_b(p0), τ_a(p1), ...], as pack_rho.
+        std::vector<double> pack_tau(const DensityOnGrid &density)
+        {
+            const Eigen::Index npoints = density.npoints();
+            if (!density.polarized)
+                return std::vector<double>(density.total.tau.data(), density.total.tau.data() + npoints);
+            std::vector<double> tau(static_cast<std::size_t>(2 * npoints));
+            for (Eigen::Index point = 0; point < npoints; ++point)
+            {
+                tau[static_cast<std::size_t>(2 * point)] = density.alpha.tau(point);
+                tau[static_cast<std::size_t>(2 * point + 1)] = density.beta.tau(point);
+            }
+            return tau;
         }
 
         std::vector<double> pack_sigma(const DensityOnGrid &density)
@@ -217,10 +249,16 @@ namespace DFT
             if (functional_polarized != density.polarized)
                 return std::unexpected(label + " spin mode does not match the density spin structure");
 
+            if (functional.is_meta_gga_like() && functional.needs_laplacian())
+                return std::unexpected(label + " functional " + functional.name() +
+                                       " depends on the density Laplacian, which planck-dft does not evaluate "
+                                       "(docs/META_GGA_SCOPE.md); only tau-dependent meta-GGAs are supported");
             if (functional.is_meta_gga_like())
             {
-                return std::unexpected(
-                    label + " meta-GGA functionals are not supported yet because tau/laplacian terms are not wired");
+                const auto &channel = density.polarized ? density.alpha : density.total;
+                if (channel.tau.size() != density.npoints() ||
+                    (density.polarized && density.beta.tau.size() != density.npoints()))
+                    return std::unexpected(label + " meta-GGA evaluation needs tau on the grid");
             }
 
             if (!functional.is_supported_semilocal())
@@ -252,16 +290,16 @@ namespace DFT
             result.name = functional.name();
             result.family = functional.family();
             result.polarized = density.polarized;
-            result.uses_gradients = functional.is_gga_like();
+            result.uses_gradients = functional.is_gga_like() || functional.is_meta_gga_like();
 
             const std::vector<double> rho = pack_rho(density);
             std::vector<double> exc;
             std::vector<double> vrho;
             std::vector<double> vsigma;
+            std::vector<double> vtau;
 
-            // The grid layer currently supports semilocal functionals only.
-            // LDA depends on rho alone, while GGA additionally consumes sigma =
-            // grad(rho)·grad(rho) spin invariants.
+            // LDA depends on rho alone, GGA additionally on the sigma =
+            // grad(rho)·grad(rho) spin invariants, and a meta-GGA also on tau.
             if (functional.is_lda_like())
             {
                 if (auto eval = functional.evaluate_lda_exc_vxc(rho, static_cast<int>(npoints), exc, vrho); !eval)
@@ -282,6 +320,13 @@ namespace DFT
                     return std::unexpected(label + " GGA evaluation failed: " + eval.error());
                 }
             }
+            else if (functional.is_meta_gga_like())
+            {
+                if (auto eval = functional.evaluate_mgga_exc_vxc(
+                        rho, pack_sigma(density), pack_tau(density), static_cast<int>(npoints), exc, vrho, vsigma, vtau);
+                    !eval)
+                    return std::unexpected(label + " meta-GGA evaluation failed: " + eval.error());
+            }
             else
             {
                 return std::unexpected(label + " evaluation reached an unsupported functional family");
@@ -293,6 +338,10 @@ namespace DFT
                 result.vsigma.resize(npoints, 0);
             else
                 result.vsigma = unpack_point_major(vsigma, npoints, functional.sigma_components());
+            if (vtau.empty())
+                result.vtau.resize(npoints, 0);
+            else
+                result.vtau = unpack_point_major(vtau, npoints, functional.spin_components());
 
             // The XC energy density stored here is the quadrature-ready
             // integrand rho(r) * eps_xc(r).  The actual scalar XC contribution
@@ -318,6 +367,7 @@ namespace DFT
             result.exc = Eigen::VectorXd::Zero(npoints);
             result.vrho = Eigen::MatrixXd::Zero(npoints, spin_components);
             result.vsigma.resize(npoints, 0);
+            result.vtau.resize(npoints, 0);
             result.energy_density = Eigen::VectorXd::Zero(npoints);
             result.energy = 0.0;
             return result;
@@ -376,7 +426,8 @@ namespace DFT
         const AOGrid &ao_grid,
         const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
         Eigen::Index slice_begin,
-        Eigen::Index slice_end)
+        Eigen::Index slice_end,
+        bool with_tau = false)
     {
         if (auto valid = validate_ao_grid(ao_grid); !valid)
             return std::unexpected(valid.error());
@@ -386,12 +437,14 @@ namespace DFT
 
         DensityOnGrid density;
         density.polarized = false;
-        density.total = evaluate_density_channel(ao_grid, restricted_density, slice_begin, slice_end);
+        density.total = evaluate_density_channel(ao_grid, restricted_density, slice_begin, slice_end, with_tau);
 
         density.alpha.rho = 0.5 * density.total.rho;
         density.alpha.grad_x = 0.5 * density.total.grad_x;
         density.alpha.grad_y = 0.5 * density.total.grad_y;
         density.alpha.grad_z = 0.5 * density.total.grad_z;
+        if (with_tau)
+            density.alpha.tau = 0.5 * density.total.tau;
 
         density.beta = density.alpha;
         return density;
@@ -404,7 +457,8 @@ namespace DFT
         const Eigen::Ref<const Eigen::MatrixXd> &alpha_density,
         const Eigen::Ref<const Eigen::MatrixXd> &beta_density,
         Eigen::Index slice_begin,
-        Eigen::Index slice_end)
+        Eigen::Index slice_end,
+        bool with_tau = false)
     {
         if (auto valid = validate_ao_grid(ao_grid); !valid)
             return std::unexpected(valid.error());
@@ -417,13 +471,15 @@ namespace DFT
 
         DensityOnGrid density;
         density.polarized = true;
-        density.alpha = evaluate_density_channel(ao_grid, alpha_density, slice_begin, slice_end);
-        density.beta = evaluate_density_channel(ao_grid, beta_density, slice_begin, slice_end);
+        density.alpha = evaluate_density_channel(ao_grid, alpha_density, slice_begin, slice_end, with_tau);
+        density.beta = evaluate_density_channel(ao_grid, beta_density, slice_begin, slice_end, with_tau);
 
         density.total.rho = density.alpha.rho + density.beta.rho;
         density.total.grad_x = density.alpha.grad_x + density.beta.grad_x;
         density.total.grad_y = density.alpha.grad_y + density.beta.grad_y;
         density.total.grad_z = density.alpha.grad_z + density.beta.grad_z;
+        if (with_tau)
+            density.total.tau = density.alpha.tau + density.beta.tau;
 
         return density;
     }
@@ -431,32 +487,32 @@ namespace DFT
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(const AOGridEvaluation &ao_grid, const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
-                             Eigen::Index slice_begin, Eigen::Index slice_end)
+                             Eigen::Index slice_begin, Eigen::Index slice_end, bool with_tau)
     {
-        return density_restricted(ao_grid, restricted_density, slice_begin, slice_end);
+        return density_restricted(ao_grid, restricted_density, slice_begin, slice_end, with_tau);
     }
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(const ScreenedAOGrid &ao_grid, const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
-                             Eigen::Index slice_begin, Eigen::Index slice_end)
+                             Eigen::Index slice_begin, Eigen::Index slice_end, bool with_tau)
     {
-        return density_restricted(ao_grid, restricted_density, slice_begin, slice_end);
+        return density_restricted(ao_grid, restricted_density, slice_begin, slice_end, with_tau);
     }
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(const AOGridEvaluation &ao_grid, const Eigen::Ref<const Eigen::MatrixXd> &alpha_density,
                              const Eigen::Ref<const Eigen::MatrixXd> &beta_density,
-                             Eigen::Index slice_begin, Eigen::Index slice_end)
+                             Eigen::Index slice_begin, Eigen::Index slice_end, bool with_tau)
     {
-        return density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end);
+        return density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end, with_tau);
     }
 
     std::expected<DensityOnGrid, std::string>
     evaluate_density_on_grid(const ScreenedAOGrid &ao_grid, const Eigen::Ref<const Eigen::MatrixXd> &alpha_density,
                              const Eigen::Ref<const Eigen::MatrixXd> &beta_density,
-                             Eigen::Index slice_begin, Eigen::Index slice_end)
+                             Eigen::Index slice_begin, Eigen::Index slice_end, bool with_tau)
     {
-        return density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end);
+        return density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end, with_tau);
     }
 
     std::expected<XCGridEvaluation, std::string>
@@ -504,6 +560,7 @@ namespace DFT
             npoints,
             evaluation.exchange.vsigma,
             evaluation.correlation.vsigma);
+        evaluation.vtau = combine_response(npoints, evaluation.exchange.vtau, evaluation.correlation.vtau);
         evaluation.energy_density =
             evaluation.exchange.energy_density + evaluation.correlation.energy_density;
 
@@ -524,6 +581,14 @@ namespace DFT
 
     namespace
     {
+    // τ is evaluated only for a meta-GGA (a combined XC functional ignores
+    // the correlation slot).
+    bool needs_tau(const XC::Functional &exchange, const XC::Functional &correlation)
+    {
+        return exchange.is_meta_gga_like() ||
+               (!exchange.is_combined_exchange_correlation() && correlation.is_meta_gga_like());
+    }
+
     template <class AOGrid>
     std::expected<XCGridEvaluation, std::string>
     xc_restricted(
@@ -535,7 +600,8 @@ namespace DFT
         Eigen::Index slice_begin,
         Eigen::Index slice_end)
     {
-        auto density = evaluate_density_on_grid(ao_grid, restricted_density, slice_begin, slice_end);
+        auto density = density_restricted(ao_grid, restricted_density, slice_begin, slice_end,
+                                          needs_tau(exchange_functional, correlation_functional));
         if (!density)
             return std::unexpected(density.error());
 
@@ -558,7 +624,8 @@ namespace DFT
         Eigen::Index slice_begin,
         Eigen::Index slice_end)
     {
-        auto density = evaluate_density_on_grid(ao_grid, alpha_density, beta_density, slice_begin, slice_end);
+        auto density = density_unrestricted(ao_grid, alpha_density, beta_density, slice_begin, slice_end,
+                                            needs_tau(exchange_functional, correlation_functional));
         if (!density)
             return std::unexpected(density.error());
 
@@ -610,6 +677,98 @@ namespace DFT
     {
         return xc_unrestricted(molecular_grid, ao_grid, alpha_density, beta_density, exchange_functional,
                                correlation_functional, slice_begin, slice_end);
+    }
+
+    std::expected<VV10Evaluation, std::string> evaluate_vv10(
+        const MolecularGrid &grid,
+        const DensityChannelOnGrid &total,
+        double b, double C,
+        Eigen::Index outer_begin,
+        Eigen::Index outer_end)
+    {
+        const Eigen::Index n = grid.points.rows();
+        if (grid.points.cols() != 4 || total.npoints() != n)
+            return std::unexpected("VV10: grid and density point counts disagree");
+        if (b <= 0.0)
+            return std::unexpected("VV10: invalid b parameter");
+        const Eigen::Index lo = outer_end < 0 ? 0 : outer_begin;
+        const Eigen::Index hi = outer_end < 0 ? n : outer_end;
+        if (lo < 0 || hi > n || lo > hi)
+            return std::unexpected("VV10: outer slice out of range");
+
+        constexpr double thresh = 1e-8;
+        const double pi = 3.14159265358979323846;
+        const double pi43 = 4.0 * pi / 3.0;
+        const double kvv = b * 1.5 * pi * std::pow(9.0 * pi, -1.0 / 6.0);
+        const double beta = std::pow(3.0 / (b * b), 0.75) / 32.0;
+        const Eigen::VectorXd sigma = total.gradient_squared();
+
+        // Inner grid: thresholded points, packed.
+        std::vector<Eigen::Index> inner;
+        for (Eigen::Index p = 0; p < n; ++p)
+            if (total.rho(p) >= thresh)
+                inner.push_back(p);
+        const std::size_t ni = inner.size();
+        std::vector<double> xp(ni), yp(ni), zp(ni), w0p(ni), kp(ni), rpw(ni);
+        for (std::size_t j = 0; j < ni; ++j)
+        {
+            const Eigen::Index p = inner[j];
+            const double r = total.rho(p);
+            xp[j] = grid.points(p, 0), yp[j] = grid.points(p, 1), zp[j] = grid.points(p, 2);
+            double w = sigma(p) / (r * r);
+            w = C * w * w;
+            w0p[j] = std::sqrt(w + pi43 * r);
+            kp[j] = kvv * std::pow(r, 1.0 / 6.0);
+            rpw[j] = r * grid.points(p, 3);
+        }
+
+        VV10Evaluation out;
+        out.exc = Eigen::VectorXd::Zero(n);
+        out.vrho = Eigen::VectorXd::Zero(n);
+        out.vsigma = Eigen::VectorXd::Zero(n);
+        // Each outer point is an independent sum over the inner points in a
+        // fixed order: no cross-thread reduction, thread-count invariant.
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 64) if (!omp_in_parallel())
+#endif
+        for (Eigen::Index i = lo; i < hi; ++i)
+        {
+            const double r = total.rho(i);
+            if (r < thresh)
+                continue;
+            const double g2 = sigma(i);
+            double w0tmp = g2 / (r * r);
+            w0tmp = C * w0tmp * w0tmp;
+            const double w0 = std::sqrt(w0tmp + pi43 * r);
+            const double dw0dr = (0.5 * pi43 * r - 2.0 * w0tmp) / w0;
+            const double dw0dg = w0tmp * r / (g2 * w0);
+            const double k = kvv * std::pow(r, 1.0 / 6.0);
+            const double dkdr = k / 6.0;
+            const double x = grid.points(i, 0), y = grid.points(i, 1), z = grid.points(i, 2);
+            double F = 0.0, U = 0.0, W = 0.0;
+            for (std::size_t j = 0; j < ni; ++j)
+            {
+                const double dx = xp[j] - x, dy = yp[j] - y, dz = zp[j] - z;
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                const double gp = r2 * w0p[j] + kp[j];
+                const double g = r2 * w0 + k;
+                const double gt = g + gp;
+                double t = rpw[j] / (g * gp * gt);
+                F += t;
+                t *= 1.0 / g + 1.0 / gt;
+                U += t;
+                W += t * r2;
+            }
+            F *= -1.5;
+            out.exc(i) = beta + 0.5 * F;
+            out.vrho(i) = beta + F + 1.5 * (U * dkdr + W * dw0dr);
+            // sigma = 0 (a nucleus-centred point of an s density) has no
+            // gradient direction: its vsigma term carries no weight.
+            out.vsigma(i) = g2 > 0.0 ? 1.5 * W * dw0dg : 0.0;
+        }
+        for (Eigen::Index i = lo; i < hi; ++i)
+            out.energy += grid.points(i, 3) * total.rho(i) * out.exc(i);
+        return out;
     }
 
 } // namespace DFT

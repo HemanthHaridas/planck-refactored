@@ -39,6 +39,8 @@ namespace DFT
                     return std::unexpected("Polarized XC matrix assembly requires vrho with two spin columns");
                 if (!(xc_grid.vsigma.cols() == 0 || xc_grid.vsigma.cols() == 3))
                     return std::unexpected("Polarized XC matrix assembly requires vsigma with either 0 or 3 columns");
+                if (!(xc_grid.vtau.cols() == 0 || xc_grid.vtau.cols() == 2))
+                    return std::unexpected("Polarized XC matrix assembly requires vtau with either 0 or 2 columns");
             }
             else
             {
@@ -46,6 +48,8 @@ namespace DFT
                     return std::unexpected("Unpolarized XC matrix assembly requires vrho with one column");
                 if (!(xc_grid.vsigma.cols() == 0 || xc_grid.vsigma.cols() == 1))
                     return std::unexpected("Unpolarized XC matrix assembly requires vsigma with either 0 or 1 column");
+                if (!(xc_grid.vtau.cols() == 0 || xc_grid.vtau.cols() == 1))
+                    return std::unexpected("Unpolarized XC matrix assembly requires vtau with either 0 or 1 column");
             }
 
             return {};
@@ -69,9 +73,11 @@ namespace DFT
         // A = diag(w vrho / 2) Phi + diag(w) G, G = sum_k c_k dPhi/dk with
         // c = coeff (GGA only). Then
         // sum_p w vrho phi phi^T + w (phi g^T + g phi^T) = Phi^T A + A^T Phi,
-        // so M += Phi^T A here and V = M + M^T after the reduction. A screened
-        // block adds its k x k product at its kept AOs. Zero-weight points get
-        // a zero row, so a non-finite XC value there cannot leak in.
+        // so M += Phi^T A here and V = M + M^T after the reduction. A meta-GGA
+        // adds V^tau = sum_p w vtau (1/2) grad phi . grad phi^T, as
+        // M += sum_k dPhi_k^T diag(w vtau / 4) dPhi_k (halved again by M + M^T).
+        // A screened block adds its k x k product at its kept AOs. Zero-weight
+        // points get a zero row, so a non-finite XC value there cannot leak in.
         void accumulate_block(
             Eigen::MatrixXd &M,
             Eigen::MatrixXd &A,
@@ -81,7 +87,8 @@ namespace DFT
             Eigen::Index n,
             const Eigen::Ref<const Eigen::VectorXd> &w,
             const Eigen::Ref<const Eigen::VectorXd> &vrho,
-            const Eigen::MatrixXd *coeff)
+            const Eigen::MatrixXd *coeff,
+            const Eigen::VectorXd *vtau = nullptr)
         {
             const auto phi = blk.phi.middleRows(r0, n);
             Eigen::VectorXd a0(n);
@@ -98,13 +105,31 @@ namespace DFT
                     A.noalias() += ck.asDiagonal() * blk.grad[k].middleRows(r0, n);
                 }
             }
-            if (!blk.cols)
+            if (!vtau)
             {
-                M.noalias() += phi.transpose() * A;
+                if (!blk.cols)
+                {
+                    M.noalias() += phi.transpose() * A;
+                    return;
+                }
+                Mk.noalias() = phi.transpose() * A;
+                M(*blk.cols, *blk.cols) += Mk;
                 return;
             }
             Mk.noalias() = phi.transpose() * A;
-            M(*blk.cols, *blk.cols) += Mk;
+            Eigen::VectorXd t(n);
+            for (Eigen::Index i = 0; i < n; ++i)
+                t(i) = (w(i) == 0.0) ? 0.0 : 0.25 * w(i) * (*vtau)(i);
+            for (int k = 0; k < 3; ++k)
+            {
+                const auto gk = blk.grad[k].middleRows(r0, n);
+                A.noalias() = t.asDiagonal() * gk;
+                Mk.noalias() += gk.transpose() * A;
+            }
+            if (!blk.cols)
+                M.noalias() += Mk;
+            else
+                M(*blk.cols, *blk.cols) += Mk;
         }
 
         template <class AOGrid>
@@ -137,6 +162,7 @@ namespace DFT
 
             const bool polarized = xc_grid.density.polarized;
             const bool gga = xc_grid.vsigma.cols() > 0;
+            const bool meta = xc_grid.vtau.cols() > 0;
             const int nspin = polarized ? 2 : 1;
 
             // Blocked GEMMs (see accumulate_block) over the AO blocks that
@@ -158,6 +184,7 @@ namespace DFT
                 if (polarized)
                     beta_bins[bin].setZero(nbasis, nbasis);
                 Eigen::MatrixXd A, Mk, coeff_a, coeff_b;
+                Eigen::VectorXd tau_a, tau_b;
 
                 const Eigen::Index b_end = b_lo + std::min(nblocks, (bin + 1) * blocks_per_bin);
                 for (Eigen::Index b = b_lo + bin * blocks_per_bin; b < b_end; ++b)
@@ -171,6 +198,12 @@ namespace DFT
                     const auto w = molecular_grid.points.col(3).segment(p0, n);
                     if ((w.array() == 0.0).all())
                         continue;
+                    if (meta)
+                    {
+                        tau_a = xc_grid.vtau.col(0).segment(p0, n);
+                        if (polarized)
+                            tau_b = xc_grid.vtau.col(1).segment(p0, n);
+                    }
 
                     if (!polarized)
                     {
@@ -185,7 +218,7 @@ namespace DFT
                             coeff_a.col(2) = 2.0 * vs * d.grad_z.segment(p0, n).array();
                         }
                         accumulate_block(Ma, A, Mk, blk, r0, n, w, xc_grid.vrho.col(0).segment(p0, n),
-                                         gga ? &coeff_a : nullptr);
+                                         gga ? &coeff_a : nullptr, meta ? &tau_a : nullptr);
                         continue;
                     }
 
@@ -210,9 +243,9 @@ namespace DFT
                         }
                     }
                     accumulate_block(Ma, A, Mk, blk, r0, n, w, xc_grid.vrho.col(0).segment(p0, n),
-                                     gga ? &coeff_a : nullptr);
+                                     gga ? &coeff_a : nullptr, meta ? &tau_a : nullptr);
                     accumulate_block(beta_bins[bin], A, Mk, blk, r0, n, w, xc_grid.vrho.col(1).segment(p0, n),
-                                     gga ? &coeff_b : nullptr);
+                                     gga ? &coeff_b : nullptr, meta ? &tau_b : nullptr);
                 }
             }
 

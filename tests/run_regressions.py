@@ -540,6 +540,18 @@ def run_case(
                     f"{metric} mismatch: expected {expected:.10f} +/- {atol:.2e}, got {actual}"
                 )
 
+        elif ctype == "metric_close_any":
+            # Several verified answers, e.g. distinct local minima of a
+            # nonconvex optimization where roundoff picks the basin.
+            metric = check["metric"]
+            atol = float(check["atol"])
+            actual = metrics.get(metric)
+            if actual is None or not any(approx_equal(float(actual), float(e), atol) for e in check["expected"]):
+                passed = False
+                details.append(
+                    f"{metric} mismatch: expected one of {check['expected']} +/- {atol:.2e}, got {actual}"
+                )
+
         elif ctype == "metric_le":
             metric = check["metric"]
             threshold = float(check["value"])

@@ -77,6 +77,22 @@ reach different RHF stationary points from SAD guess (Planck's hcore landing
 is 59 mEh lower than PySCF's hcore landing); the hcore-vs-hcore comparison is
 the only well-defined reference.
 
+**Two minima (2026-12-04).** The SA-2 energy has two local minima from the
+same RHF (−76.8522465812 Eh in both codes), and neither is a saddle:
+
+- −77.0034974724 Eh, the hcore landing of PySCF and of a pure-Eigen Planck
+  build. 20 random orbital kicks of 0.01–0.05 (PySCF, symmetry off) all
+  reconverge to it.
+- −77.0070373309 Eh, 3.5 mEh deeper, the hcore landing of a Planck build
+  with `EIGEN_USE_BLAS` (Accelerate). PySCF reaches it from kicks of 0.2–0.5.
+
+The two builds differ by 9e-7 Eh already after the first macro-iteration:
+the early steps are trust-limited and their inner solves stop at a
+tolerance, so last-digit differences change the step, and the BLAS run
+trips the stagnation damping at iteration 4. The gate
+(`ethylene_casscf_sa2_sto3g`) accepts either minimum (`metric_close_any`),
+with the SA-gradient and no-plateau checks unchanged.
+
 ### Ethylene SS (3-21G)
 Planck's hcore guess finds a deeper RHF minimum than PySCF's SAD guess
 (36 mEh lower). Despite different RHF starting points, both codes converge to

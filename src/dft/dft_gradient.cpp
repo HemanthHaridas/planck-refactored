@@ -1,6 +1,7 @@
 #include "dft_gradient.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <string>
 #include <vector>
@@ -362,11 +363,15 @@ namespace DFT::Gradient
         // One spin channel of the XC nuclear gradient: symmetrized density and
         // the per-point weights of the AO contraction. LDA: aow = wv0 phi.
         // GGA: aow = wv0 phi + sum_k wvg_k g_k and aow_q = wv0 g_q + sum_k wvg_k h_qk.
+        // Meta-GGA adds the tau term: with tau = 1/2 sum P grad phi . grad phi,
+        // dtau/dR_Aq = -sum_{mu in A} sum_k h_qk,mu (g_k P)_mu, so
+        // E_q += sum_k diag(wvt) h_qk o (g_k P), wvt = w vtau / 2 (docs/META_GGA_SCOPE.md step 2).
         struct XCGradientChannel
         {
             Eigen::MatrixXd P;   // nb x nb, symmetric
             Eigen::VectorXd wv0; // npts
             Eigen::MatrixXd wvg; // npts x 3 (GGA only)
+            Eigen::VectorXd wvt; // npts (meta-GGA only)
         };
 
         constexpr Eigen::Index kXCGradientBins = 64; // fixed: the sum order must not depend on threads
@@ -384,7 +389,8 @@ namespace DFT::Gradient
             const AOGrid &ao,
             const XCGridEvaluation &xc,
             const std::vector<XCGradientChannel> &channels,
-            bool gga)
+            bool gga,
+            bool meta = false)
         {
             auto atoms_bf = atom_bf_lists(mol, basis);
             if (!atoms_bf)
@@ -414,6 +420,7 @@ namespace DFT::Gradient
                 grad.setZero(natoms, 3);
                 bf_t.setZero(nb, 3);
                 Eigen::MatrixXd phi, A, Aq, AP, phiP, E, owner_t, P_sub;
+                std::array<Eigen::MatrixXd, 3> gP; // meta-GGA: g_k P
                 std::array<Eigen::MatrixXd, 3> g;
                 std::array<Eigen::MatrixXd, 6> h; // xx xy xz yy yz zz
                 MolecularGrid block_grid;         // GGA: this block's points, for its AO Hessian
@@ -457,6 +464,9 @@ namespace DFT::Gradient
                         AP.noalias() = A * P;
                         if (gga)
                             phiP.noalias() = phi * P;
+                        if (meta)
+                            for (int k = 0; k < 3; ++k)
+                                gP[k].noalias() = g[k] * P;
 
                         for (int q = 0; q < 3; ++q)
                         {
@@ -467,6 +477,15 @@ namespace DFT::Gradient
                                 for (int k = 0; k < 3; ++k)
                                     Aq.noalias() += ch.wvg.col(k).segment(p0, n).asDiagonal() * h[hidx[q][k]];
                                 E += Aq.cwiseProduct(phiP);
+                            }
+                            if (meta)
+                            {
+                                const auto wvt = ch.wvt.segment(p0, n).asDiagonal();
+                                for (int k = 0; k < 3; ++k)
+                                {
+                                    Aq.noalias() = wvt * h[hidx[q][k]];
+                                    E += Aq.cwiseProduct(gP[k]);
+                                }
                             }
                             owner_t.col(q) += E.rowwise().sum();
                             if (blk.cols)
@@ -515,14 +534,16 @@ namespace DFT::Gradient
 
         // Zero the weights of points the quadrature drops, so a non-finite XC
         // value there cannot reach the block GEMMs (the old loop skipped them).
-        void mask_zero_weight(const Eigen::VectorXd &w, Eigen::VectorXd &wv0, Eigen::MatrixXd &wvg)
+        void mask_zero_weight(const Eigen::VectorXd &w, XCGradientChannel &ch)
         {
             for (Eigen::Index p = 0; p < w.size(); ++p)
                 if (w(p) == 0.0)
                 {
-                    wv0(p) = 0.0;
-                    if (wvg.size() != 0)
-                        wvg.row(p).setZero();
+                    ch.wv0(p) = 0.0;
+                    if (ch.wvg.size() != 0)
+                        ch.wvg.row(p).setZero();
+                    if (ch.wvt.size() != 0)
+                        ch.wvt(p) = 0.0;
                 }
         }
     } // namespace
@@ -550,6 +571,9 @@ namespace DFT::Gradient
             return std::unexpected("restricted density dimension mismatch for XC gradient");
 
         const bool gga = xc.vsigma.cols() >= 1;
+        const bool meta = xc.vtau.cols() >= 1;
+        if (meta && !gga)
+            return std::unexpected("meta-GGA XC gradient expects vsigma alongside vtau");
         const Eigen::VectorXd w = grid.points.col(3);
 
         XCGradientChannel ch;
@@ -564,9 +588,11 @@ namespace DFT::Gradient
             ch.wvg.col(1) = s.cwiseProduct(xc.density.total.grad_y);
             ch.wvg.col(2) = s.cwiseProduct(xc.density.total.grad_z);
         }
-        mask_zero_weight(w, ch.wv0, ch.wvg);
+        if (meta)
+            ch.wvt = 0.5 * w.cwiseProduct(xc.vtau.col(0));
+        mask_zero_weight(w, ch);
 
-        return xc_nuclear_gradient(mol, basis, grid, ao, xc, {std::move(ch)}, gga);
+        return xc_nuclear_gradient(mol, basis, grid, ao, xc, {std::move(ch)}, gga, meta);
     }
 
     template <class AOGrid>
@@ -591,6 +617,9 @@ namespace DFT::Gradient
             return std::unexpected("UKS density dimension mismatch for XC gradient");
 
         const bool gga = xc.vsigma.cols() == 3;
+        const bool meta = xc.vtau.cols() == 2;
+        if (meta && !gga)
+            return std::unexpected("meta-GGA XC gradient expects vsigma alongside vtau");
         const Eigen::VectorXd w = grid.points.col(3);
 
         std::vector<XCGradientChannel> channels(2);
@@ -616,10 +645,13 @@ namespace DFT::Gradient
                 channels[1].wvg.col(k) = ab.cwiseProduct(*ga[k]) + bb.cwiseProduct(*gb[k]);
             }
         }
+        if (meta)
+            for (int s = 0; s < 2; ++s)
+                channels[s].wvt = 0.5 * w.cwiseProduct(xc.vtau.col(s));
         for (auto &ch : channels)
-            mask_zero_weight(w, ch.wv0, ch.wvg);
+            mask_zero_weight(w, ch);
 
-        return xc_nuclear_gradient(mol, basis, grid, ao, xc, channels, gga);
+        return xc_nuclear_gradient(mol, basis, grid, ao, xc, channels, gga, meta);
     }
     } // namespace
 
@@ -657,4 +689,75 @@ namespace DFT::Gradient
         return xc_gradient_uks(mol, basis, grid, ao, xc, density_alpha, density_beta);
     }
 
+
+    std::expected<Eigen::MatrixXd, std::string> compute_vv10_coordinate_gradient(
+        const HartreeFock::Molecule &mol,
+        const MolecularGrid &grid,
+        const DensityChannelOnGrid &total,
+        double b, double C)
+    {
+        const Eigen::Index n = grid.points.rows();
+        const Eigen::Index natoms = static_cast<Eigen::Index>(mol.natoms);
+        if (total.npoints() != n || grid.owner.size() != n)
+            return std::unexpected("VV10 gradient: grid and density point counts disagree");
+        constexpr double thresh = 1e-8;
+        const double pi = 3.14159265358979323846;
+        const double pi43 = 4.0 * pi / 3.0;
+        const double kvv = b * 1.5 * pi * std::pow(9.0 * pi, -1.0 / 6.0);
+        const Eigen::VectorXd sigma = total.gradient_squared();
+
+        std::vector<Eigen::Index> pts;
+        for (Eigen::Index p = 0; p < n; ++p)
+            if (total.rho(p) >= thresh)
+                pts.push_back(p);
+        const std::size_t np = pts.size();
+        std::vector<double> x(np), y(np), z(np), w0(np), k(np), rw(np);
+        std::vector<int> owner(np);
+        for (std::size_t j = 0; j < np; ++j)
+        {
+            const Eigen::Index p = pts[j];
+            const double r = total.rho(p);
+            x[j] = grid.points(p, 0), y[j] = grid.points(p, 1), z[j] = grid.points(p, 2);
+            double t = sigma(p) / (r * r);
+            t = C * t * t;
+            w0[j] = std::sqrt(t + pi43 * r);
+            k[j] = kvv * std::pow(r, 1.0 / 6.0);
+            rw[j] = r * grid.points(p, 3);
+            owner[j] = grid.owner(p);
+        }
+        // Per point, then summed by owner in point order: no cross-thread
+        // reduction, thread-count invariant.
+        Eigen::MatrixXd per_point = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(np), 3);
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 64)
+#endif
+        for (std::size_t i = 0; i < np; ++i)
+        {
+            double gx = 0.0, gy = 0.0, gz = 0.0;
+            for (std::size_t j = 0; j < np; ++j)
+            {
+                if (owner[j] == owner[i])
+                    continue;
+                const double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                const double g = r2 * w0[i] + k[i];
+                const double gp = r2 * w0[j] + k[j];
+                const double gt = g + gp;
+                const double dphi = 1.5 / (g * gp * gt) * (w0[i] / g + w0[j] / gp + (w0[i] + w0[j]) / gt);
+                const double f = 2.0 * rw[j] * dphi;
+                gx += f * dx, gy += f * dy, gz += f * dz;
+            }
+            per_point(static_cast<Eigen::Index>(i), 0) = rw[i] * gx;
+            per_point(static_cast<Eigen::Index>(i), 1) = rw[i] * gy;
+            per_point(static_cast<Eigen::Index>(i), 2) = rw[i] * gz;
+        }
+        Eigen::MatrixXd grad = Eigen::MatrixXd::Zero(natoms, 3);
+        for (std::size_t i = 0; i < np; ++i)
+        {
+            if (owner[i] < 0 || owner[i] >= natoms)
+                return std::unexpected("VV10 gradient: grid point without a valid owner atom");
+            grad.row(owner[i]) += per_point.row(static_cast<Eigen::Index>(i));
+        }
+        return grad;
+    }
 } // namespace DFT::Gradient

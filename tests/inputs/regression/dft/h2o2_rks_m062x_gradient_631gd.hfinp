@@ -1,0 +1,38 @@
+# Meta-GGA analytic gradient (docs/META_GGA_SCOPE.md step 2): C1 H2O2, RKS M06-2X (meta-GGA hybrid), 6-31G*, grid ultrafine (the only grid meta-GGA gradients are admitted on). Against PySCF analytic gradients with grid response at grids.level 7, the same grid point for point (tests/pyscf/meta_gga_references.py).
+%begin_control
+    basis            6-31g*
+    basis_type       cartesian
+    verbosity        normal
+    calculation      gradient
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             hcore
+    max_cycles        200
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_dft
+    grid                ultrafine
+    exchange            hyb_mgga_x_m06_2x
+    correlation         mgga_c_m06_2x
+    print_grid_summary  .false.
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+4
+0 1
+O  0.000  0.000  0.000
+O  1.452  0.031 -0.018
+H -0.297  0.903  0.142
+H  1.738 -0.215  0.884
+%end_coords

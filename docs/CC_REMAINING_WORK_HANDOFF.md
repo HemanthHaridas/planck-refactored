@@ -46,7 +46,7 @@ pins reproduce with the change off.
 | 1c | UCC: the restricted CCSD and (T) work, per spin block (U1–U4) | none | **Done** (size scope, "UCC"): GEMM lowering for every UCC CCSD term (U1, U2), each intermediate built once per residual evaluation (U3a, restricted too), the merges per spin block (U3b), (T) as shared elementary GEMMs on prepared layouts (U4). Water⁺ cc-pVTZ UCC CCSD 0.339 → 0.099 s per iteration, (T) 1.33 → 0.19 s, run 9.4 → 3.8 s. The half range does not apply to UCC. What is left: building intermediates (half the residual) and the spin-block ERI preparation (33 % of the run). |
 | 1d | R2c: share linearly dependent builder combinations (four `W_t2v_oovv` → three contractions) | Re-measure its share on the lowered build | ≤ 1.06× |
 | 1f | T1: (T) V through the prepared layouts, and the energy loops | 1a (done) | ~20 % of (T) (V 6.7 %, energy loops 3.8 % of the pre-1a (T); size scope "Open") |
-| 1e | R3c: Accelerate / OpenBLAS behind `cc_gemm_contract` | **User decision**: the optional `USE_BLAS` build (B1, `docs/ERI_FOCK_BLAS_SCOPE.md`); hermeticity and bitwise reproducibility trade-offs | 2.5–4× on the GEMMs, the largest lever left |
+| 1e | R3c: BLAS behind `cc_gemm_contract` | none | **Done** 2026-12-04 through B1 (`EIGEN_USE_BLAS`, `docs/ERI_FOCK_BLAS_SCOPE.md`): CCSD iteration 0.82 → 0.59 s on the dimer cc-pVTZ (1.4×), (T) unchanged. Open follow-up: one large product per contraction outside the helper's OpenMP loops. |
 
 ## Tier 2: re-measure (gates the large-system work)
 

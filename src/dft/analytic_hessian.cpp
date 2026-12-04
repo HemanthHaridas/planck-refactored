@@ -1,6 +1,7 @@
 #include "analytic_hessian.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -183,6 +184,27 @@ namespace DFT::Driver
         const XC::Functional &exchange_functional,
         const XC::Functional &correlation_functional)
     {
+        // Meta-GGA (docs/META_GGA_SCOPE.md step 3): the one meta-GGA kernel is
+        // the polarized one. At the closed-shell point (P/2 per spin, trial
+        // dP/2 per spin) its alpha response is the restricted delta V_xc.
+        if (exchange_functional.is_meta_gga_like() ||
+            (!exchange_functional.is_combined_exchange_correlation() && correlation_functional.is_meta_gga_like()))
+        {
+            auto x_pol = XC::Functional::create(exchange_functional.id(), XC::Spin::Polarized);
+            auto c_pol = XC::Functional::create(correlation_functional.id(), XC::Spin::Polarized);
+            if (!x_pol || !c_pol)
+                return std::unexpected("compute_analytic_xc_hessian_vector_product: " +
+                                       (x_pol ? c_pol.error() : x_pol.error()));
+            const Eigen::MatrixXd half_ground = 0.5 * ground_density;
+            auto kernel = prepare_uks_xc_kernel(molecular_grid, ao_grid, half_ground, half_ground, *x_pol, *c_pol);
+            if (!kernel)
+                return std::unexpected("compute_analytic_xc_hessian_vector_product: " + kernel.error());
+            const Eigen::MatrixXd half_trial = 0.5 * trial_density;
+            auto response = kernel->apply(half_trial, half_trial);
+            if (!response)
+                return std::unexpected("compute_analytic_xc_hessian_vector_product: " + response.error());
+            return std::move(response->first);
+        }
         if (exchange_functional.is_lda_like() != correlation_functional.is_lda_like() ||
             exchange_functional.is_gga_like() != correlation_functional.is_gga_like())
             return std::unexpected(
@@ -334,11 +356,15 @@ namespace DFT::Driver
         AOGridEvaluation ao;
         Eigen::VectorXd weights;
         DensityChannelOnGrid ground_a, ground_b;
-        // Per point: rr = v2rho2 [aa,ab,bb]; rs = v2rhosigma [a-aa,a-ab,a-bb,
-        // b-aa,b-ab,b-bb]; ss = v2sigma2 [aa-aa,aa-ab,aa-bb,ab-ab,ab-bb,bb-bb];
-        // vs = vsigma [aa,ab,bb] (Libxc's polarized layout, x + c summed).
-        std::vector<double> rr, rs, ss, vs;
-        bool gga = false;
+        // Per point, Libxc's polarized layouts, exchange + correlation summed:
+        // rr = v2rho2 [aa,ab,bb]; rs = v2rhosigma [a-aa,a-ab,a-bb,b-aa,b-ab,
+        // b-bb]; ss = v2sigma2 [aa-aa,aa-ab,aa-bb,ab-ab,ab-bb,bb-bb];
+        // vs = vsigma [aa,ab,bb]. Meta-GGA (docs/META_GGA_SCOPE.md step 3):
+        // rt = v2rhotau [a-a,a-b,b-a,b-b]; st = v2sigmatau [aa-a,aa-b,ab-a,
+        // ab-b,bb-a,bb-b]; tt = v2tau2 [aa,ab,bb].
+        std::vector<double> rr, rs, ss, vs, rt, st, tt;
+        bool gga = false;  // any sigma dependence (GGA or meta-GGA)
+        bool meta = false; // any tau dependence
     };
 
     std::expected<UKSXCKernel,std::string> prepare_uks_xc_kernel(
@@ -348,40 +374,41 @@ namespace DFT::Driver
         const XC::Functional &x, const XC::Functional &c)
     {
         const auto n = ao.npoints(), nb = ao.nbasis();
-        if (x.is_lda_like() != c.is_lda_like() || x.is_gga_like() != c.is_gga_like() ||
-            (!x.is_lda_like() && !x.is_gga_like()))
-            return std::unexpected("UKS XC kernel: exchange and correlation must both be LDA-like or both "
-                                   "GGA-like");
+        // A combined XC entry carries its correlation in the exchange slot,
+        // so the configured correlation is ignored (as in the KS matrix).
+        std::vector<const XC::Functional *> parts{&x};
+        if (!x.is_combined_exchange_correlation())
+            parts.push_back(&c);
+        for (const auto *f : parts)
+            if (!f->is_supported_semilocal())
+                return std::unexpected("UKS XC kernel: " + f->name() +
+                                       " is not an LDA, GGA or tau-only meta-GGA functional");
         if (n < 0 || n > std::numeric_limits<int>::max() || nb <= 0 || grid.points.rows() != n ||
             ground_alpha.rows() != nb || ground_beta.rows() != nb)
             return std::unexpected("UKS XC kernel: grid, AO and density dimensions disagree.");
-        auto ground = evaluate_density_on_grid(ao, ground_alpha, ground_beta);
+        auto data = std::make_shared<UKSXCKernelData>();
+        for (const auto *f : parts)
+        {
+            data->gga = data->gga || f->is_gga_like() || f->is_meta_gga_like();
+            data->meta = data->meta || f->is_meta_gga_like();
+        }
+        auto ground = evaluate_density_on_grid(ao, ground_alpha, ground_beta, 0, -1, data->meta);
         if (!ground)
             return std::unexpected("UKS XC kernel: " + ground.error());
-        auto data = std::make_shared<UKSXCKernelData>();
         data->ao = ao;
         data->weights = grid.points.col(3);
         data->ground_a = std::move(ground->alpha);
         data->ground_b = std::move(ground->beta);
-        data->gga = x.is_gga_like();
 
         const std::size_t np = static_cast<std::size_t>(n);
-        std::vector<double> rho(2 * np), sigma;
+        std::vector<double> rho(2 * np), sigma, tau;
         for (std::size_t p = 0; p < np; ++p)
         {
             rho[2 * p] = data->ground_a.rho(static_cast<Eigen::Index>(p));
             rho[2 * p + 1] = data->ground_b.rho(static_cast<Eigen::Index>(p));
         }
-        std::vector<double> rr_c, rs_c, ss_c, vs_c;
-        if (!data->gga)
-        {
-            auto fx = x.evaluate_lda_fxc(rho, static_cast<int>(n), data->rr);
-            if (!fx) return std::unexpected("UKS XC kernel: " + fx.error());
-            auto fc = c.evaluate_lda_fxc(rho, static_cast<int>(n), rr_c);
-            if (!fc) return std::unexpected("UKS XC kernel: " + fc.error());
-            drop_correlation_if_combined(x, rr_c);
-        }
-        else
+        data->rr.assign(3 * np, 0.0);
+        if (data->gga)
         {
             sigma.resize(3 * np);
             const auto &ga = data->ground_a;
@@ -393,30 +420,61 @@ namespace DFT::Driver
                 sigma[3 * p + 1] = ga.grad_x(i) * gb.grad_x(i) + ga.grad_y(i) * gb.grad_y(i) + ga.grad_z(i) * gb.grad_z(i);
                 sigma[3 * p + 2] = gb.grad_x(i) * gb.grad_x(i) + gb.grad_y(i) * gb.grad_y(i) + gb.grad_z(i) * gb.grad_z(i);
             }
-            std::vector<double> exc, vrho;
-            auto vx = x.evaluate_gga_exc_vxc(rho, sigma, static_cast<int>(n), exc, vrho, data->vs);
-            if (!vx) return std::unexpected("UKS XC kernel: " + vx.error());
-            auto vc = c.evaluate_gga_exc_vxc(rho, sigma, static_cast<int>(n), exc, vrho, vs_c);
-            if (!vc) return std::unexpected("UKS XC kernel: " + vc.error());
-            auto fx = x.evaluate_gga_fxc(rho, sigma, static_cast<int>(n), data->rr, data->rs, data->ss);
-            if (!fx) return std::unexpected("UKS XC kernel: " + fx.error());
-            auto fc = c.evaluate_gga_fxc(rho, sigma, static_cast<int>(n), rr_c, rs_c, ss_c);
-            if (!fc) return std::unexpected("UKS XC kernel: " + fc.error());
-            // vsigma_c feeds the polarized gradient-coupling terms, so it is
-            // dropped with the fxc_c arrays for a combined XC functional.
-            drop_correlation_if_combined(x, rr_c, rs_c, ss_c, vs_c);
+            data->rs.assign(6 * np, 0.0);
+            data->ss.assign(6 * np, 0.0);
+            data->vs.assign(3 * np, 0.0);
         }
-        const auto combine = [](std::vector<double> &a, const std::vector<double> &b)
+        if (data->meta)
         {
-            if (b.size() != a.size()) return false;
-            for (std::size_t k = 0; k < a.size(); ++k)
-                a[k] += b[k];
+            tau.resize(2 * np);
+            for (std::size_t p = 0; p < np; ++p)
+            {
+                tau[2 * p] = data->ground_a.tau(static_cast<Eigen::Index>(p));
+                tau[2 * p + 1] = data->ground_b.tau(static_cast<Eigen::Index>(p));
+            }
+            data->rt.assign(4 * np, 0.0);
+            data->st.assign(6 * np, 0.0);
+            data->tt.assign(3 * np, 0.0);
+        }
+        const auto add = [](std::vector<double> &into, const std::vector<double> &from)
+        {
+            if (from.size() != into.size()) return false;
+            for (std::size_t k = 0; k < into.size(); ++k)
+                into[k] += from[k];
             return true;
         };
-        if (data->rr.size() != 3 * np || !combine(data->rr, rr_c) ||
-            (data->gga && (data->rs.size() != 6 * np || data->ss.size() != 6 * np || data->vs.size() != 3 * np ||
-                           !combine(data->rs, rs_c) || !combine(data->ss, ss_c) || !combine(data->vs, vs_c))))
-            return std::unexpected("UKS XC kernel: invalid functional derivative arrays.");
+        // Each functional adds the derivatives its own family has.
+        for (const auto *f : parts)
+        {
+            std::vector<double> exc, vrho, vs, vtau, rr, rs, ss, rt, st, tt;
+            bool ok = true;
+            if (f->is_lda_like())
+            {
+                auto e = f->evaluate_lda_fxc(rho, static_cast<int>(n), rr);
+                if (!e) return std::unexpected("UKS XC kernel: " + e.error());
+                ok = add(data->rr, rr);
+            }
+            else if (f->is_gga_like())
+            {
+                auto v = f->evaluate_gga_exc_vxc(rho, sigma, static_cast<int>(n), exc, vrho, vs);
+                if (!v) return std::unexpected("UKS XC kernel: " + v.error());
+                auto e = f->evaluate_gga_fxc(rho, sigma, static_cast<int>(n), rr, rs, ss);
+                if (!e) return std::unexpected("UKS XC kernel: " + e.error());
+                ok = add(data->rr, rr) && add(data->rs, rs) && add(data->ss, ss) && add(data->vs, vs);
+            }
+            else
+            {
+                std::vector<double> vsig;
+                auto v = f->evaluate_mgga_exc_vxc(rho, sigma, tau, static_cast<int>(n), exc, vrho, vsig, vtau);
+                if (!v) return std::unexpected("UKS XC kernel: " + v.error());
+                auto e = f->evaluate_mgga_fxc(rho, sigma, tau, static_cast<int>(n), rr, rs, rt, ss, st, tt);
+                if (!e) return std::unexpected("UKS XC kernel: " + e.error());
+                ok = add(data->rr, rr) && add(data->rs, rs) && add(data->ss, ss) && add(data->vs, vsig) &&
+                     add(data->rt, rt) && add(data->st, st) && add(data->tt, tt);
+            }
+            if (!ok)
+                return std::unexpected("UKS XC kernel: invalid functional derivative arrays.");
+        }
         return UKSXCKernel(std::move(data));
     }
 
@@ -444,7 +502,7 @@ namespace DFT::Driver
         {
             if (trial_alpha[t].rows() != nbasis || trial_beta[t].rows() != nbasis)
                 return std::unexpected("UKS XC kernel: invalid trial density.");
-            auto dens = evaluate_density_on_grid(ao, trial_alpha[t], trial_beta[t]);
+            auto dens = evaluate_density_on_grid(ao, trial_alpha[t], trial_beta[t], 0, -1, d.meta);
             if (!dens) return std::unexpected("UKS XC kernel: " + dens.error());
             trial.push_back(std::move(*dens));
         }
@@ -473,7 +531,8 @@ namespace DFT::Driver
         for (std::size_t bin = 0; bin < n_bins; ++bin)
         {
             Eigen::MatrixXd rhs; // count x (2k nb)
-            Eigen::VectorXd ca, cb;
+            std::array<Eigen::MatrixXd, 3> rhs_tau; // meta-GGA: diag(w dvtau / 4) grad_k phi
+            Eigen::VectorXd ca, cb, ua, ub;
             Eigen::MatrixXd tva, tvb;
             for (Eigen::Index blk = static_cast<Eigen::Index>(bin); blk < nblocks;
                  blk += static_cast<Eigen::Index>(n_bins))
@@ -482,7 +541,11 @@ namespace DFT::Driver
                 const Eigen::Index count = std::min(kPointBlock, npoints - first);
                 const auto phi = ao.values.middleRows(first, count);
                 rhs.resize(count, nch * nbasis);
+                if (d.meta)
+                    for (auto &r : rhs_tau)
+                        r.resize(count, nch * nbasis);
                 ca.resize(count), cb.resize(count);
+                ua.resize(count), ub.resize(count);
                 tva.resize(count, 3), tvb.resize(count, 3);
                 for (std::size_t t = 0; t < k; ++t)
                 {
@@ -510,15 +573,32 @@ namespace DFT::Driver
                         const double dsab = grb.dot(dga) + gra.dot(dgb);
                         const double dsbb = 2.0 * grb.dot(dgb);
 
-                        const double dvrho_a = rr_aa * dra + rr_ab * drb + rs[0] * dsaa + rs[1] * dsab + rs[2] * dsbb;
-                        const double dvsaa = rs[0] * dra + rs[3] * drb + ss[0] * dsaa + ss[1] * dsab + ss[2] * dsbb;
-                        const double dvsab_a = rs[1] * dra + rs[4] * drb + ss[1] * dsaa + ss[3] * dsab + ss[4] * dsbb;
+                        double dvrho_a = rr_aa * dra + rr_ab * drb + rs[0] * dsaa + rs[1] * dsab + rs[2] * dsbb;
+                        double dvsaa = rs[0] * dra + rs[3] * drb + ss[0] * dsaa + ss[1] * dsab + ss[2] * dsbb;
+                        double dvsab_a = rs[1] * dra + rs[4] * drb + ss[1] * dsaa + ss[3] * dsab + ss[4] * dsbb;
+                        double dvrho_b = rr_bb * drb + rr_ab * dra + rs[5] * dsbb + rs[4] * dsab + rs[3] * dsaa;
+                        double dvsbb = rs[5] * drb + rs[2] * dra + ss[5] * dsbb + ss[4] * dsab + ss[2] * dsaa;
+                        double dvsab_b = rs[4] * drb + rs[1] * dra + ss[4] * dsbb + ss[3] * dsab + ss[1] * dsaa;
+                        if (d.meta)
+                        {
+                            // The tau couplings, and dvtau for the V^tau term.
+                            const double dta = ta.tau(p), dtb = tb.tau(p);
+                            const double *rt = &d.rt[4 * i], *st = &d.st[6 * i], *tt = &d.tt[3 * i];
+                            dvrho_a += rt[0] * dta + rt[1] * dtb;
+                            dvrho_b += rt[2] * dta + rt[3] * dtb;
+                            dvsaa += st[0] * dta + st[1] * dtb;
+                            dvsab_a += st[2] * dta + st[3] * dtb;
+                            dvsab_b += st[2] * dta + st[3] * dtb;
+                            dvsbb += st[4] * dta + st[5] * dtb;
+                            const double dvtau_a = rt[0] * dra + rt[2] * drb + st[0] * dsaa + st[2] * dsab +
+                                                   st[4] * dsbb + tt[0] * dta + tt[1] * dtb;
+                            const double dvtau_b = rt[1] * dra + rt[3] * drb + st[1] * dsaa + st[3] * dsab +
+                                                   st[5] * dsbb + tt[1] * dta + tt[2] * dtb;
+                            ua(local) = 0.25 * w * dvtau_a;
+                            ub(local) = 0.25 * w * dvtau_b;
+                        }
                         ca(local) = w * dvrho_a;
                         tva.row(local) = w * (2.0 * dvsaa * gra + 2.0 * vs[0] * dga + dvsab_a * grb + vs[1] * dgb).transpose();
-
-                        const double dvrho_b = rr_bb * drb + rr_ab * dra + rs[5] * dsbb + rs[4] * dsab + rs[3] * dsaa;
-                        const double dvsbb = rs[5] * drb + rs[2] * dra + ss[5] * dsbb + ss[4] * dsab + ss[2] * dsaa;
-                        const double dvsab_b = rs[4] * drb + rs[1] * dra + ss[4] * dsbb + ss[3] * dsab + ss[1] * dsaa;
                         cb(local) = w * dvrho_b;
                         tvb.row(local) = w * (2.0 * dvsbb * grb + 2.0 * vs[2] * dgb + dvsab_b * gra + vs[1] * dga).transpose();
                     }
@@ -537,8 +617,29 @@ namespace DFT::Driver
                                       gy.array().colwise() * tvb.col(1).array() +
                                       gz.array().colwise() * tvb.col(2).array();
                     }
+                    if (d.meta)
+                    {
+                        // V^tau response, sum_k grad_k phi^T diag(w dvtau / 2) grad_k phi,
+                        // halved once more by the closing Z + Z^T.
+                        const std::array<decltype(ao.grad_x.middleRows(first, count)), 3> g{
+                            ao.grad_x.middleRows(first, count), ao.grad_y.middleRows(first, count),
+                            ao.grad_z.middleRows(first, count)};
+                        for (int q = 0; q < 3; ++q)
+                        {
+                            rhs_tau[q].middleCols(static_cast<Eigen::Index>(2 * t) * nbasis, nbasis) =
+                                (g[q].array().colwise() * ua.array()).matrix();
+                            rhs_tau[q].middleCols(static_cast<Eigen::Index>(2 * t + 1) * nbasis, nbasis) =
+                                (g[q].array().colwise() * ub.array()).matrix();
+                        }
+                    }
                 }
                 partial[bin].noalias() += phi.transpose() * rhs;
+                if (d.meta)
+                {
+                    partial[bin].noalias() += ao.grad_x.middleRows(first, count).transpose() * rhs_tau[0];
+                    partial[bin].noalias() += ao.grad_y.middleRows(first, count).transpose() * rhs_tau[1];
+                    partial[bin].noalias() += ao.grad_z.middleRows(first, count).transpose() * rhs_tau[2];
+                }
             }
         }
         Eigen::MatrixXd Z = Eigen::MatrixXd::Zero(nbasis, nch * nbasis);

@@ -105,6 +105,22 @@ namespace DFT::Gradient
         const Eigen::Ref<const Eigen::MatrixXd> &density_alpha,
         const Eigen::Ref<const Eigen::MatrixXd> &density_beta);
 
+    // VV10 (docs/META_GGA_SCOPE.md step 4): the explicit dependence of the
+    // nonlocal kernel on the grid-point positions. With
+    // E = sum_i w_i rho_i [beta + 1/2 sum_j w_j rho_j Phi_ij] and
+    // Phi = -3/2 / (g g' (g + g')), g = w0 R^2 + kappa, each point moving
+    // with its owner atom:
+    //   dE/dR_A = sum_{i on A} w_i rho_i sum_{j not on A} w_j rho_j
+    //             dPhi_ij/dR^2 * 2 (r_i - r_j),
+    // pairs on the same atom moving rigidly. The basis-function motion, the
+    // density-at-moving-point and the grid-weight terms come from the
+    // ordinary XC nuclear gradient on the VV10 grid.
+    std::expected<Eigen::MatrixXd, std::string> compute_vv10_coordinate_gradient(
+        const HartreeFock::Molecule &mol,
+        const MolecularGrid &grid,
+        const DensityChannelOnGrid &total,
+        double b, double C);
+
 } // namespace DFT::Gradient
 
 #endif

@@ -8,7 +8,7 @@ margin, at about twice the cost in a small basis and 1.15× in cc-pVTZ.
 
 Related answers: pruning qualification in `docs/DFT_GRID_CONVERGENCE.md`,
 gradient cost in `docs/DFT_XC_GRADIENT_PERFORMANCE.md`. Open items live in
-`vault/Status/Open Work.md` (priority 4).
+`vault/Status/Open Work.md` item 13, together with the meta-GGA V5 rule.
 
 ## The settings
 
@@ -315,7 +315,8 @@ Planck to three digits. `pyscf-nwchem@fine`, with larger outer bands, is
 
 ## What this leaves open
 
-Tracked in `vault/Status/Open Work.md`, item 4:
+Tracked in `vault/Status/Open Work.md`, item 13 (which also holds the meta-GGA
+V5 rule, because the same anthracene data decides both):
 - **A user-facing name for the tight preset.** An anthracene 6-31G pass, if
   wanted first, needs a machine with ≥ 12 GB (146 basis functions, ~1.7 M
   points, ~6 GB of AO blocks). The input and the audit command are in
@@ -329,10 +330,11 @@ Tracked in `vault/Status/Open Work.md`, item 4:
 Not needed unless a measurement asks for them:
 - AO screening stage 2: port the dense consumers to blocks, sort points
   spatially (22 % fewer AO entries on water12), prescreen shells by extent.
-- **A V5 pruning policy**, only if a system larger than naphthalene fails
-  the tight tier at `@ultrafine`. The STO-3G trend says anthracene 6-31G
-  would still pass with ~2× margin (~7.3e-7), so nothing measured asks for
-  it yet. It would be its own scope, qualified under the
-  `docs/DFT_GRID_CONVERGENCE.md` protocol on aromatic and cluster fixtures:
-  the two families where V4's pruning failed, and which V4's
-  single-small-molecule selection never saw.
+- **A V5 pruning policy.** For GGAs nothing measured asks for it: the STO-3G
+  trend says anthracene 6-31G would still pass the tight tier at
+  `@ultrafine` with ~2× margin (~7.3e-7). Meta-GGAs do ask: their gradients
+  failed this grid's orientation audit (benzene M06-L 4.9e-5 Ha/Bohr) and
+  now require `grid ultrafine` (`docs/META_GGA_SCOPE.md` step 5). V5 is
+  qualified under the `docs/DFT_GRID_CONVERGENCE.md` protocol on aromatic
+  and cluster fixtures, the families where V4's pruning failed, and is
+  Open Work item 13 with the tight preset.

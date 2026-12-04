@@ -1,0 +1,86 @@
+[
+ {
+  "case": "h2o2_r2scan",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 4,
+  "points": 206500,
+  "wall_mean_s": 0.9928035619998354,
+  "peak_max_bytes": 273285792,
+  "max_dE": 1.1180105730090872e-07,
+  "max_dg": 2.4078241832418967e-06
+ },
+ {
+  "case": "h2o2_m06l",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 4,
+  "points": 206500,
+  "wall_mean_s": 0.9807440310000857,
+  "peak_max_bytes": 273662624,
+  "max_dE": 5.196532697482326e-07,
+  "max_dg": 1.977304727352261e-05
+ },
+ {
+  "case": "h2o2_cation_uks_r2scan",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 4,
+  "points": 206500,
+  "wall_mean_s": 2.300712385499992,
+  "peak_max_bytes": 307167952,
+  "max_dE": 1.1175376357641653e-07,
+  "max_dg": 3.5633363917562944e-06
+ },
+ {
+  "case": "h2o2_cation_uks_m06l",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 4,
+  "points": 206500,
+  "wall_mean_s": 2.314684114499869,
+  "peak_max_bytes": 307348152,
+  "max_dE": 1.976534377945427e-06,
+  "max_dg": 3.812422715882696e-05
+ },
+ {
+  "case": "benzene_r2scan",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 12,
+  "points": 619500,
+  "wall_mean_s": 12.812446031250374,
+  "peak_max_bytes": 2088667128,
+  "max_dE": 9.927193787007127e-07,
+  "max_dg": 1.3024474618443874e-05
+ },
+ {
+  "case": "benzene_m06l",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 12,
+  "points": 619500,
+  "wall_mean_s": 13.679988041749766,
+  "peak_max_bytes": 2087897104,
+  "max_dE": 1.2514333036506287e-05,
+  "max_dg": 2.8101988865790353e-05
+ },
+ {
+  "case": "water_dimer_m06l",
+  "policy": "pyscf-nwchem-2.13",
+  "grid": "fine",
+  "mode": "gradient",
+  "natoms": 6,
+  "points": 289100,
+  "wall_mean_s": 1.4316851664998467,
+  "peak_max_bytes": 446808880,
+  "max_dE": 2.3961919737303106e-07,
+  "max_dg": 7.097892516509663e-06
+ }
+]

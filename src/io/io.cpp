@@ -1393,8 +1393,8 @@ namespace HartreeFock::IO
                 {"dispersion", [&dft](const std::string &value) -> std::expected<void, std::string>
                  {
                      if (value != "none" && value != "d3bj" && value != "d3zero" &&
-                         value != "d3bj-atm" && value != "d3zero-atm")
-                         return std::unexpected("dispersion must be none, d3bj, d3zero, d3bj-atm or d3zero-atm");
+                         value != "d3bj-atm" && value != "d3zero-atm" && value != "d4")
+                         return std::unexpected("dispersion must be none, d3bj, d3zero, d3bj-atm, d3zero-atm or d4");
                      dft._dispersion = value;
                      return {};
                  }},

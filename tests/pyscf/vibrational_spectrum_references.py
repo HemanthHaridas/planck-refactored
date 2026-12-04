@@ -31,6 +31,7 @@ from pyscf import dft, gto, scf
 
 warnings.filterwarnings("ignore", message="Module .* is under testing")
 from pyscf.gto.basis import parse_gaussian  # noqa: E402
+from input_utils import grid_level  # noqa: E402
 from pyscf.prop import polarizability  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -69,6 +70,7 @@ def setup(path):
                 calc=field(text, "calculation"),symbols=symbols, xyz=xyz, basis=basis, cart=cart, charge=charge, spin=mult - 1,
                 unrestricted=field(text, "scf_type") == "uhf", xc=xc,
                 grid=tuple(map(int, grid)) if all(grid) else None,
+                level=grid_level(field(text, "grid")),
                 raman=field(text, "raman") == ".true." or field(text, "polarizability") == ".true.")
 
 
@@ -81,6 +83,10 @@ def evaluate(s, xyz, dm0=None):
         if s["grid"]:
             mf.grids.atom_grid = s["grid"]
             mf.grids.prune = None
+        else:
+            # Planck's default policy pyscf-nwchem-2.13@<preset> is PySCF's level
+            # grid with its default pruning, point for point.
+            mf.grids.level = s["level"]
         module = polarizability.uks if s["unrestricted"] else polarizability.rks
     else:
         mf = (scf.UHF if s["unrestricted"] else scf.RHF)(mol)

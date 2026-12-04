@@ -44,8 +44,10 @@ jobs:
     - name: Install build dependencies
       # simple-dftd3 (D3 dispersion) is Fortran; naming the compiler below makes
       # a missing one fail the configure instead of quietly building without D3.
-      # OpenSSL verifies and decrypts the licensed Boys core.
-      run: sudo apt-get update && sudo apt-get install -y gfortran libssl-dev
+      # OpenSSL verifies and decrypts the licensed Boys core. BLAS and LAPACK
+      # are required (Accelerate on macOS). The OpenMP OpenBLAS runs serially
+      # inside Planck's parallel regions; the default pthreads one oversubscribes.
+      run: sudo apt-get update && sudo apt-get install -y gfortran libssl-dev libopenblas-openmp-dev
 
     - name: Write license
       # The loader reads <install prefix>/license.json.

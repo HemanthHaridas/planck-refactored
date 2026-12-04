@@ -222,6 +222,17 @@ set(BOYS_CACHE_INSTALL_PATH "${CMAKE_INSTALL_PREFIX}/boys_cache")
 find_package(OpenSSL REQUIRED)
 link_libraries(OpenSSL::Crypto)
 
+# BLAS and LAPACK are required, as in ORCA: Accelerate on macOS, a system
+# OpenBLAS or reference LAPACK elsewhere (Debian/Ubuntu: libopenblas-openmp-dev).
+# Pick another with -DBLA_VENDOR=... (FindBLAS vendors). dftd4 links the
+# same libraries (it needs LAPACK for its EEQ charges).
+if(APPLE AND NOT DEFINED BLA_VENDOR)
+    set(BLA_VENDOR Apple)
+endif()
+find_package(BLAS REQUIRED)
+find_package(LAPACK REQUIRED)
+link_libraries(LAPACK::LAPACK BLAS::BLAS)
+
 # Configure generated header
 configure_file(
     ${SRC_DIR}/base/basis.h.in
@@ -257,6 +268,18 @@ set(BUILD_TESTING ${_planck_build_testing})
 # bit-identical. ponytail: global define, revisit only if a hot path is proven
 # GEMM-bound and would benefit from parallel Eigen in its own scope.
 add_compile_definitions(EIGEN_DONT_PARALLELIZE)
+
+# Eigen's matrix products through the required BLAS (docs/ERI_FOCK_BLAS_SCOPE.md
+# B1): RI-JK SCF 1.6x and CCSD iterations 1.4x on Accelerate, nothing slower,
+# energies equal to every printed digit. Global, so every translation unit
+# (the generated CC library included) agrees on Eigen's product path. OFF gives
+# the pure-Eigen reference build. On Linux use an OpenMP OpenBLAS
+# (libopenblas-openmp-dev): it runs serially inside Planck's parallel regions,
+# where the pthreads build would oversubscribe the cores.
+option(PLANCK_EIGEN_BLAS "Route Eigen's matrix products through BLAS (EIGEN_USE_BLAS)" ON)
+if(PLANCK_EIGEN_BLAS)
+    add_compile_definitions(EIGEN_USE_BLAS)
+endif()
 
 # External project: libmsym
 set(MSYM_INSTALL_DIR ${SRC_DIR}/external/libmsym/install)
@@ -444,6 +467,56 @@ if(PLANCK_WITH_DFTD3)
     # dispersion.cpp, plus the startup library report of the binaries that use it.
     set_property(SOURCE ${SRC_DIR}/dft/dispersion.cpp ${SRC_DIR}/dft/main.cpp ${SRC_DIR}/mpi/main.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS PLANCK_WITH_DFTD3)
+endif()
+
+# dftd4 (LGPL-3.0-or-later): Grimme D4 dispersion (docs/DISPERSION_D4.md).
+# Fetched at build time like simple-dftd3, and built on top of it: v4.3.1 pins
+# the same mctc-lib v0.7.0, so dftd4 finds simple-dftd3's installed copy
+# (CMAKE_PREFIX_PATH) and only one mctc-lib is ever linked. multicharge (EEQ
+# charges) is fetched by dftd4 itself. BLAS/LAPACK are the ones found above.
+option(PLANCK_WITH_DFTD4 "Build Grimme D4 dispersion via dftd4 (needs PLANCK_WITH_DFTD3)" ON)
+if(PLANCK_WITH_DFTD4 AND NOT PLANCK_WITH_DFTD3)
+    message(WARNING "D4 builds on simple-dftd3's mctc-lib: building without D4 dispersion (PLANCK_WITH_DFTD4=OFF)")
+    set(PLANCK_WITH_DFTD4 OFF CACHE BOOL "" FORCE)
+endif()
+if(PLANCK_WITH_DFTD4)
+    set(DFTD4_GIT_TAG 1107ea7c7c2131719e306fd57a5f4a1579e2577e) # v4.3.1
+    set(DFTD4_INSTALL_DIR ${SRC_DIR}/external/dftd4/install)
+    externalproject_add(
+        dftd4_ep
+        PREFIX ${SRC_DIR}/external/dftd4
+        GIT_REPOSITORY https://github.com/dftd4/dftd4.git
+        GIT_TAG ${DFTD4_GIT_TAG}
+        UPDATE_DISCONNECTED TRUE
+        DEPENDS dftd3_ep
+        CMAKE_ARGS
+            -DCMAKE_INSTALL_PREFIX=${DFTD4_INSTALL_DIR}
+            -DCMAKE_INSTALL_LIBDIR:STRING=lib
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_Fortran_COMPILER=${CMAKE_Fortran_COMPILER}
+            ${_dftd3_c_compiler}
+            -DBUILD_SHARED_LIBS:BOOL=OFF
+            -DWITH_API:BOOL=ON
+            -DWITH_OpenMP:BOOL=OFF
+            -DBUILD_TESTING:BOOL=OFF
+        # Lists: CMAKE_CACHE_ARGS keeps their semicolons.
+        CMAKE_CACHE_ARGS
+            -DCMAKE_PREFIX_PATH:STRING=${DFTD3_INSTALL_DIR}
+            -DBLAS_LIBRARIES:STRING=${BLAS_LIBRARIES}
+            -DLAPACK_LIBRARIES:STRING=${LAPACK_LIBRARIES}
+        BUILD_BYPRODUCTS ${DFTD4_INSTALL_DIR}/lib/libdftd4.a ${DFTD4_INSTALL_DIR}/lib/libmulticharge.a
+    )
+    file(MAKE_DIRECTORY ${DFTD4_INSTALL_DIR}/include)
+    add_library(dftd4 STATIC IMPORTED GLOBAL)
+    set_target_properties(dftd4 PROPERTIES
+        IMPORTED_LOCATION ${DFTD4_INSTALL_DIR}/lib/libdftd4.a
+        IMPORTED_LINK_INTERFACE_LANGUAGES Fortran
+        INTERFACE_LINK_LIBRARIES "${DFTD4_INSTALL_DIR}/lib/libmulticharge.a;dftd3;LAPACK::LAPACK"
+        INTERFACE_INCLUDE_DIRECTORIES ${DFTD4_INSTALL_DIR}/include)
+    add_dependencies(dftd4 dftd4_ep)
+    link_libraries(dftd4)
+    set_property(SOURCE ${SRC_DIR}/dft/dispersion.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS PLANCK_WITH_DFTD4)
 endif()
 
 # Collect sources automatically
@@ -1504,10 +1577,11 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
 
+    # Keep this unit test independent of polarizability's SCF response dependencies.
     add_executable(planck-multipole-integrals
         ${CMAKE_SOURCE_DIR}/tests/multipole_integrals.cpp
         ${INT_SRC}
-        ${POPULATIONS_SRC}
+        ${SRC_DIR}/populations/multipole.cpp
         ${LOOKUP_SRC}
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
@@ -1983,18 +2057,13 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
 
-    # POPULATIONS_SRC is a glob, so this target picks up every file added to
-    # src/populations -- including esp.cpp, which unlike the Mulliken/Lowdin/
-    # Mayer sources calls into the integral engine (_compute_electronic_potential)
-    # and the element table (element_from_z). Those are needed to LINK even
-    # though population_analysis.cpp never calls them.
+    # Compile only the population analyses exercised here; the populations glob
+    # also includes ESP and polarizability with unrelated integral/SCF dependencies.
     add_executable(planck-population-analysis
         ${CMAKE_SOURCE_DIR}/tests/population_analysis.cpp
-        ${POPULATIONS_SRC}
-        ${INT_SRC}
-        ${LOOKUP_SRC}
-        ${SRC_DIR}/basis/spherical.cpp
-        ${SRC_DIR}/basis/spherical_recurrence.cpp
+        ${SRC_DIR}/populations/mulliken.cpp
+        ${SRC_DIR}/populations/lodwin.cpp
+        ${SRC_DIR}/populations/bond-order.cpp
     )
 
     add_executable(planck-symmetry-units
@@ -2437,6 +2506,8 @@ if(BUILD_TESTING)
     add_executable(planck-working-state-rebuild
         ${CMAKE_SOURCE_DIR}/tests/working_state_rebuild.cpp
         ${SRC_DIR}/scf/working_state.cpp
+        # _compute_potential includes the electric-field dipole contribution.
+        ${SRC_DIR}/populations/multipole.cpp
         ${SRC_DIR}/integrals/ecp.cpp
         ${SRC_DIR}/symmetry/symmetry.cpp
         ${SRC_DIR}/symmetry/integral_symmetry.cpp

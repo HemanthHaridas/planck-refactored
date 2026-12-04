@@ -68,6 +68,17 @@ namespace DFT::Driver
         // cannot accidentally re-resolve a different rule.
         ResolvedGridSpec grid_spec;
         std::optional<HartreeFock::Solvation::PCMState> pcm;
+        // VV10 nonlocal correlation (docs/META_GGA_SCOPE.md step 4): its own
+        // grid, PySCF's nlcgrids default (level 3, NWChem pruning =
+        // pyscf-nwchem-2.13@normal), and the functional's (b, C). Absent
+        // unless the exchange functional carries VV10.
+        struct VV10Grid
+        {
+            MolecularGrid grid;
+            ScreenedAOGrid ao;
+            double b = 0.0, C = 0.0;
+        };
+        std::optional<VV10Grid> vv10;
     };
 
     struct Result
@@ -76,7 +87,7 @@ namespace DFT::Driver
         double xc_energy = 0.0;
         double integrated_electrons = 0.0;
         double solvation_energy = 0.0;
-        double dispersion_energy = 0.0; // D3, already in total_energy
+        double dispersion_energy = 0.0; // D3 or D4, already in total_energy
         bool converged = false;
     };
 
