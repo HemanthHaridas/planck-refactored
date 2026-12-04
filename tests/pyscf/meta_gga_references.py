@@ -41,6 +41,7 @@ def energy(path):
         mf.grids.level = grid_level(field(path.read_text(), "grid"))
     mf.conv_tol = 1e-12
     mf.conv_tol_grad = 1e-9
+    mf.max_cycle = 200  # the inputs' max_cycles; PySCF's 50 stalls on the C1 VV10 cation
     mf.kernel()
     assert mf.converged
     if s["calc"] == "geomoptfreq":

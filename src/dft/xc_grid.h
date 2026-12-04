@@ -87,7 +87,32 @@ namespace DFT
         double short_range_exchange_coefficient = 0.0;
         double range_separation_omega = 0.0;
         double integrated_electrons = 0.0;
+        // VV10 nonlocal correlation (docs/META_GGA_SCOPE.md step 4), on its own
+        // grid: its energy (already in total_energy and correlation_energy)
+        // and its Cartesian AO potential matrix, the same for both spins.
+        // Empty when the functional has no VV10 part.
+        double nlc_energy = 0.0;
+        Eigen::MatrixXd nlc_matrix;
     };
+
+    // VV10 (Vydrov and Van Voorhis 2010) on one grid, the formulation of
+    // PySCF's dft.numint._vv10nlc: points with rho < 1e-8 are dropped on both
+    // sides. Per point, exc is the energy per particle (beta + F/2), and vrho
+    // and vsigma are the GGA-shaped derivatives of rho * exc for the total
+    // density. Only outer points in [outer_begin, outer_end) are evaluated
+    // (MPI slice; outer_end < 0 means all); the rest stay zero. energy is the
+    // slice's sum of w rho exc.
+    struct VV10Evaluation
+    {
+        Eigen::VectorXd exc, vrho, vsigma;
+        double energy = 0.0;
+    };
+    std::expected<VV10Evaluation, std::string> evaluate_vv10(
+        const MolecularGrid &grid,
+        const DensityChannelOnGrid &total,
+        double b, double C,
+        Eigen::Index outer_begin = 0,
+        Eigen::Index outer_end = -1);
 
     // with_tau also fills tau (meta-GGA; docs/META_GGA_SCOPE.md).
     // slice_begin/slice_end restrict the density/XC evaluation to a contiguous

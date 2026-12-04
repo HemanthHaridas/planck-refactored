@@ -29,7 +29,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF from RHF or ROHF; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
-| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); D3; TDDFT |
+| DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
 | Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI |
@@ -282,9 +282,15 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Meta-GGA response** (`docs/META_GGA_SCOPE.md` step 3, 2026-12-04): the
   τ couplings in the polarized XC kernel. TDDFT (Casida and TDA, RKS
   singlet/triplet, UKS), SOSCF, KS stability and the static and dynamic
-  polarizability, all equal to PySCF to every printed digit. VV10,
+  polarizability, all equal to PySCF to every printed digit.
   Laplacian-dependent functionals and meta-GGA double hybrids are refused by
   name.
+- **VV10 nonlocal correlation** (`docs/META_GGA_SCOPE.md` step 4,
+  2026-12-04): ωB97M-V, B97M-V, ωB97X-V. RKS and UKS single points,
+  analytic gradients, geomopt and frequencies, Cartesian and spherical,
+  `planck-mpi`. VV10 runs on its own grid (PySCF's `nlcgrids` default).
+  Energies equal to PySCF to every printed digit, gradients to ≤ 1.5e-9
+  Ha/Bohr. The response workflows refuse VV10 by name.
 - **Grids** (`docs/DFT_GRID_CONVERGENCE.md`, `DFT_DEFAULT_GRID_SCOPE.md`):
   Treutler–Ahlrichs radial (PySCF level table), Lebedev angular, Becke
   partition (threaded), versioned pruning policies (`legacy`,

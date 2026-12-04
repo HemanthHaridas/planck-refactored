@@ -1,9 +1,9 @@
-# Boundary marker (docs/META_GGA_SCOPE.md step 4): wB97M-V carries VV10 nonlocal correlation, which is not evaluated.
+# Boundary marker (docs/META_GGA_SCOPE.md step 4): the response kernels do not carry VV10, so TDDFT with a VV10 functional is refused by name.
 %begin_control
     basis            sto-3g
     basis_type       cartesian
     verbosity        normal
-    calculation      energy
+    calculation      tddft
 %end_control
 
 %begin_scf

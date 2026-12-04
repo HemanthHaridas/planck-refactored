@@ -399,6 +399,15 @@ namespace DFT
                 return func_.info && (func_.info->flags & XC_FLAGS_VV10);
             }
 
+            // VV10 parameters (b, C) from libxc (wB97M-V: 6.0, 0.01).
+            std::pair<double, double> vv10_coefficients() const
+            {
+                double b = 0.0, C = 0.0;
+                if (has_vv10())
+                    xc_nlc_coef(&func_, &b, &C);
+                return {b, C};
+            }
+
             // libxc exit(1)s inside xc_{lda,gga}_kxc if the functional was
             // built without third derivatives (DISABLE_KXC, the upstream
             // default -- Planck overrides it to OFF in CMakeLists.txt). Guard

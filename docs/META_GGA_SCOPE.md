@@ -1,9 +1,10 @@
 # What does `planck-dft` need to support meta-GGA functionals?
 
 Scope, opened 2026-10-26. Steps 1 (energies), 2 (gradients, geomopt,
-frequencies) and 3 (the response kernel) landed 2026-12-04 (PR #189); step 4
-(VV10) and step 5 (the τ-aware pruning rule) are open. When they land, rewrite this doc as the full answer. Status lives
-in `vault/Status/Open Work.md` (item 3).
+frequencies) and 3 (the response kernel) landed 2026-12-04 (PR #189), and
+step 4 (VV10 energies and gradients) the same day. Step 5 (the τ-aware
+pruning rule) is open as `vault/Status/Open Work.md` item 13 (item 3,
+meta-GGA, is closed); when it lands, rewrite this doc as the full answer.
 
 ## Answer so far
 
@@ -22,9 +23,14 @@ in `vault/Status/Open Work.md` (item 3).
   triplet and spin-conserving UKS), SOSCF, stability analysis, the static
   and dynamic polarizability, and IR and Raman spectra (on `grid
   ultrafine`). All are equal to PySCF to every printed digit.
+- **VV10 works for energies and gradients** (ωB97M-V, B97M-V, ωB97X-V):
+  RKS and UKS single points, analytic gradients, geomopt and frequencies,
+  equal to PySCF to every printed digit (gradients ≤ 1.5e-9 Ha/Bohr). The
+  response workflows (TDDFT, SOSCF, stability, polarizability, Raman) do
+  not carry VV10 and refuse it by name.
 - **Refused by name:** double hybrids with meta-GGA parts,
-  Laplacian-dependent functionals and VV10.
-- **Next:** step 4 (VV10), step 5 (the τ-aware pruning rule).
+  Laplacian-dependent functionals, and VV10 in the response workflows.
+- **Next:** step 5 (the τ-aware pruning rule).
 
 ## What runs today
 
@@ -35,7 +41,9 @@ in `vault/Status/Open Work.md` (item 3).
 | Gradients, geomopt, frequencies | RKS and UKS, Cartesian and spherical, on `grid ultrafine` with the default `grid_policy` and no radial or angular override (`validate_qualified_meta_gga_grid`); every other grid is refused by name |
 | Response | TDDFT, SOSCF, stability and polarizability: RKS and UKS on any grid |
 | Refused by name | double hybrids with meta-GGA parts |
-| Refused by name, in the grid layer | Laplacian-dependent functionals (BR89, TB09); VV10 functionals (ωB97M-V, B97M-V, ωB97X-V) |
+| VV10 (ωB97M-V, B97M-V, ωB97X-V) | RKS and UKS single points, gradients, geomopt, frequencies; Cartesian and spherical; `planck-mpi`. VV10 on its own grid (PySCF's `nlcgrids` default). Meta-GGA VV10 functionals keep the `grid ultrafine` gradient requirement |
+| Refused by name | VV10 with TDDFT, SOSCF, stability, polarizability, Raman or imaginary-mode following (`validate_vv10_support`) |
+| Refused by name, in the grid layer | Laplacian-dependent functionals (BR89, TB09) |
 | Not tested | PCM and D3 with a meta-GGA. Neither adds a meta-GGA term of its own, but no case covers them |
 
 Input needs nothing new. A libxc name or id resolves through the `Custom`
@@ -109,8 +117,46 @@ Both need only the AO gradients the GGA path already evaluates. In the code:
     double hybrid with meta-GGA parts, and routes gradients, geomopt and
     frequencies through `validate_qualified_meta_gga_grid`.
   - `validate_functional_compatibility` (`xc_grid.cpp`) refuses Laplacian
-    (`needs_laplacian()`) and VV10 (`has_vv10()`) functionals at the first
-    XC evaluation.
+    (`needs_laplacian()`) functionals at the first XC evaluation.
+  - `validate_vv10_support` (`src/dft/driver.cpp`) refuses VV10 in the
+    response workflows, whose kernels do not carry it.
+
+### VV10
+
+VV10 (Vydrov and Van Voorhis 2010) adds a nonlocal correlation energy
+
+$$
+E^{\rm nl} = \sum_i w_i \rho_i \Big[\beta + \tfrac12 \sum_j w_j \rho_j \Phi_{ij}\Big],
+\qquad
+\Phi_{ij} = -\frac{3}{2\, g_i g_j (g_i + g_j)},\quad
+g_i = \omega_0(\mathbf r_i) R_{ij}^2 + \kappa(\mathbf r_i),
+$$
+
+with ω0 from ρ and |∇ρ| (parameter C) and κ ∝ b ρ^{1/6}; libxc supplies
+(b, C) through `vv10_coefficients()` (`xc_nlc_coef`). The formulation is
+PySCF's `dft.numint._vv10nlc`, points with ρ < 1e-8 dropped on both sides.
+
+- **Its own grid.** `build_prepared_grids` (`src/dft/driver.cpp`), the one
+  place every prepare path builds its quadrature, adds a VV10 grid when the
+  exchange functional `has_vv10()`: `pyscf-nwchem-2.13@normal`, which is
+  PySCF's `nlcgrids` default (level 3, NWChem pruning) point for point.
+- **Energy and potential.** `evaluate_vv10` (`xc_grid.cpp`) returns, per
+  point, the energy per particle and GGA-shaped `vrho` / `vsigma` for the
+  total density. `add_vv10` turns them into one AO matrix through the
+  ordinary `assemble_xc_matrix`, added to both spins. The O(N²) double sum
+  is threaded over outer points with a fixed-order inner sum, so it is
+  thread-count invariant.
+- **MPI.** Each rank takes a slice of the outer points (the inner sum runs
+  over the whole VV10 grid); the energy and matrix reduce with the
+  semilocal ones.
+- **Gradient.** Two pieces, both in `compute_analytic_ks_gradient`:
+  - the ordinary XC nuclear gradient on the VV10 grid with the VV10
+    `vrho` / `vsigma` and the grid-weight derivative
+    dE/dw_i = ρ_i(β + F_i) = ρ_i(2 e_i − β): basis-function motion,
+    density at the moving points and weights;
+  - `compute_vv10_coordinate_gradient` (`dft_gradient.cpp`), the kernel's
+    explicit dependence on the point positions, each point moving with its
+    owner atom (same-atom pairs move rigidly and drop out).
 
 ## Evidence: energies
 
@@ -225,6 +271,35 @@ to every printed digit.
   kernel does not degrade the second-order step; both cases also check the
   last SOSCF gradient (≤ 1e-8).
 
+## Evidence: VV10
+
+PySCF 2.15.0 (libxc 7.1.2) through `tests/pyscf/meta_gga_references.py`,
+which needs no VV10 branch: PySCF picks VV10 up from the functional and
+uses its default `nlcgrids` (level 3), the same grid as Planck's VV10 grid.
+Water, the water cation and C1 H2O2, 6-31G\*.
+
+- **Energies** (core), main grid unpruned 150 × 590 unless named, equal to
+  PySCF to every printed digit (1e-10 Eh):
+  `water_rks_{wb97mv,b97mv,wb97xv}_631gd`,
+  `water_cation_uks_wb97mv_631gd`, spherical
+  `water_cation_uks_wb97mv_631gd_sph`, and on the default main grid
+  `water_rks_wb97mv_631gd_default_grid`.
+- **Gradients** (core), `grid ultrafine` (= PySCF level 7), analytic with
+  grid response on both grids, `conv_tol_grad` 1e-9, every component to
+  1e-8:
+
+  | Case | max \|Planck − PySCF\| |
+  |---|---|
+  | `h2o2_rks_wb97mv_gradient_631gd` | ≤ 1e-10 Ha/Bohr (every printed digit) |
+  | `h2o2_rks_wb97xv_gradient_631gd` | ≤ 1e-10 |
+  | `water_cation_uks_wb97mv_gradient_631gd` (C1, SAD) | 1.5e-9 |
+
+- **MPI** (extended): `water_cation_uks_wb97mv_mpi_smoke`, 2 and 3 ranks
+  within 1e-13 of serial.
+- **Refusal** (core): `water_wb97mv_vv10_rejected`, TDDFT with ωB97M-V.
+- Geomopt and frequencies run on the gated gradient and are not separately
+  gated.
+
 ## The grid
 
 Meta-GGAs are more sensitive to the grid than GGAs, and the default grid was
@@ -315,12 +390,11 @@ ultrafine`) matches PySCF's central differences of gradients, dipoles and
 `pyscf-properties` polarizabilities at level 7. The frequencies are
 identical; IR is within 1e-5 km/mol and Raman within 8e-6 Å⁴/amu.
 
-### 4. VV10 nonlocal correlation
+### 4. VV10 nonlocal correlation: energies and gradients done 2026-12-04
 
-ωB97M-V, B97M-V and ωB97X-V need VV10. It is a separate two-grid integral,
-with its own potential and gradient, and it is not specific to meta-GGAs.
-Scope it only when those functionals are wanted. `docs/DISPERSION_D3.md`
-points here for it.
+See "How it works → VV10" and "Evidence: VV10". Open, only if wanted: VV10
+in the response kernels (TDDFT, SOSCF, stability, polarizability), which
+needs the VV10 second derivative; until then those workflows refuse it.
 
 ### 5. A τ-aware pruning rule ("V5")
 

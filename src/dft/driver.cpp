@@ -87,14 +87,15 @@ namespace DFT::Driver
     {
         if (!HartreeFock::Mpi::distributed())
             return;
-        double scalars[4] = {
+        double scalars[5] = {
             xc_grid.total_energy, xc_grid.exchange_energy,
-            xc_grid.correlation_energy, xc_grid.integrated_electrons};
-        HartreeFock::Mpi::allreduce_inplace(scalars, 4);
+            xc_grid.correlation_energy, xc_grid.integrated_electrons, xc_grid.nlc_energy};
+        HartreeFock::Mpi::allreduce_inplace(scalars, 5);
         xc_grid.total_energy = scalars[0];
         xc_grid.exchange_energy = scalars[1];
         xc_grid.correlation_energy = scalars[2];
         xc_grid.integrated_electrons = scalars[3];
+        xc_grid.nlc_energy = scalars[4];
     }
 
     namespace
@@ -133,6 +134,52 @@ namespace DFT::Driver
                 calculator._dft._grid_angular_points,
                 calculator._dft._grid_radial_points,
                 *policy});
+        }
+
+        // The KS quadrature of a prepared system: the main grid and its
+        // screened AOs at the calculator's spec and the current geometry, and
+        // the VV10 grid when the functional carries VV10. Every prepare path
+        // (SCF, TDDFT, displaced geometries) builds its grids here.
+        std::expected<void, std::string> build_prepared_grids(
+            const HartreeFock::Calculator &calculator, PreparedSystem &prepared)
+        {
+            auto grid_spec = resolve_calculator_grid_spec(calculator);
+            if (!grid_spec)
+                return std::unexpected(grid_spec.error());
+            prepared.grid_spec = *grid_spec;
+            prepared.grid_preset = grid_spec->preset;
+            auto molecular_grid = MakeMolecularGrid(calculator._molecule, *grid_spec);
+            if (!molecular_grid)
+                return std::unexpected("DFT molecular grid construction failed: " + molecular_grid.error());
+            prepared.molecular_grid = std::move(*molecular_grid);
+            auto ao_grid = evaluate_screened_ao_basis_on_grid(calculator._shells, prepared.molecular_grid);
+            if (!ao_grid)
+                return std::unexpected("DFT AO grid evaluation failed: " + ao_grid.error());
+            prepared.set_ao_blocks(std::move(*ao_grid));
+
+            // The exchange id is resolved by initialize_functionals before any
+            // prepare path runs; the VV10 flag does not depend on the spin mode.
+            prepared.vv10.reset();
+            std::optional<XC::Functional> exchange;
+            if (calculator._dft._exchange_id > 0)
+                if (auto x = XC::Functional::create(calculator._dft._exchange_id, XC::Spin::Unpolarized))
+                    exchange = std::move(*x);
+            if (exchange && exchange->has_vv10())
+            {
+                auto vv10_spec = DFT::resolve_grid_spec(DFT::GridRequest{
+                    DFT::GridLevel::Normal, 0, 0, DFT::GridPruningPolicy::PySCFNWChem213});
+                if (!vv10_spec)
+                    return std::unexpected("VV10 grid specification failed: " + vv10_spec.error());
+                auto vv10_grid = MakeMolecularGrid(calculator._molecule, *vv10_spec);
+                if (!vv10_grid)
+                    return std::unexpected("VV10 grid construction failed: " + vv10_grid.error());
+                auto vv10_ao = evaluate_screened_ao_basis_on_grid(calculator._shells, *vv10_grid);
+                if (!vv10_ao)
+                    return std::unexpected("VV10 AO grid evaluation failed: " + vv10_ao.error());
+                const auto [b, C] = exchange->vv10_coefficients();
+                prepared.vv10 = PreparedSystem::VV10Grid{std::move(*vv10_grid), std::move(*vv10_ao), b, C};
+            }
+            return {};
         }
 
         // UKS global-double-hybrid gradients are qualified only on the fixed
@@ -1352,22 +1399,9 @@ namespace DFT::Driver
                 return std::unexpected("TDDFT / linear response requires a converged KS reference");
 
             PreparedSystem prepared;
-            auto grid_spec = resolve_calculator_grid_spec(calculator);
-            if (!grid_spec)
-                return std::unexpected("TDDFT grid specification resolution failed: " + grid_spec.error());
-            prepared.grid_spec = *grid_spec;
-            prepared.grid_preset = grid_spec->preset;
             prepared.shell_pairs = build_shellpairs(calculator._shells);
-
-            auto molecular_grid = MakeMolecularGrid(calculator._molecule, *grid_spec);
-            if (!molecular_grid)
-                return std::unexpected("TDDFT molecular grid construction failed: " + molecular_grid.error());
-            prepared.molecular_grid = std::move(*molecular_grid);
-
-            auto ao_grid = evaluate_screened_ao_basis_on_grid(calculator._shells, prepared.molecular_grid);
-            if (!ao_grid)
-                return std::unexpected("TDDFT AO grid evaluation failed: " + ao_grid.error());
-            prepared.set_ao_blocks(std::move(*ao_grid));
+            if (auto grids = build_prepared_grids(calculator, prepared); !grids)
+                return std::unexpected("TDDFT: " + grids.error());
 
             const bool unrestricted = calculator._scf._scf == HartreeFock::SCFType::UHF;
             if (!unrestricted && calculator._scf._scf != HartreeFock::SCFType::RHF)
@@ -3032,6 +3066,7 @@ namespace DFT::Driver
             bool has_range_separation = false;
             bool has_double_hybrid_pt2 = false;
             bool has_meta_gga = false;
+            bool has_vv10 = false;
         };
 
         std::string workflow_label(HartreeFock::CalculationType calculation)
@@ -3085,6 +3120,36 @@ namespace DFT::Driver
         // workflows built on it (geomopt, frequencies from FD of the gradient)
         // run only on the qualified grid (validate_qualified_meta_gga_grid).
         // Double hybrids with meta-GGA parts are refused by name.
+        // VV10 (docs/META_GGA_SCOPE.md step 4): the energy and potential are
+        // in the KS SCF (add_vv10) and the gradient carries the VV10 terms
+        // (compute_analytic_ks_gradient), so geomopt and frequencies follow.
+        // The response kernels do not carry VV10 yet: those workflows are
+        // refused by name rather than run without it.
+        std::expected<void, std::string> validate_vv10_support(
+            const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals)
+        {
+            if (!functionals.has_vv10)
+                return {};
+            const auto refuse = [](const std::string &what) -> std::expected<void, std::string>
+            {
+                return std::unexpected("VV10 functionals (e.g. wB97M-V) support RKS/UKS single points, gradients, "
+                                       "geometry optimization and frequencies only (docs/META_GGA_SCOPE.md step 4), "
+                                       "not " + what + ".");
+            };
+            const auto calc = calculator._calculation;
+            if (calc == HartreeFock::CalculationType::LinearResponse ||
+                calc == HartreeFock::CalculationType::ImaginaryFollow)
+                return refuse(workflow_label(calc));
+            const auto &scf = calculator._scf;
+            if (scf._scf_soscf_diis_tol > 0.0 || scf._scf_soscf_start > 0 || scf._scf_soscf_auto_stall > 0)
+                return refuse("SOSCF");
+            if (scf._stability_check || scf._stability_follow)
+                return refuse("stability analysis");
+            if (calculator._output._polarizability || calculator._output._raman)
+                return refuse("polarizability or Raman");
+            return {};
+        }
+
         std::expected<void, std::string> validate_meta_gga_support(
             const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals)
         {
@@ -3376,6 +3441,8 @@ namespace DFT::Driver
                     exchange->name()));
 
             const bool has_range_separation = exchange->is_range_separated();
+            // Read before exchange is moved into the result below.
+            const bool has_vv10 = exchange->has_vv10();
             const bool has_meta_gga = exchange->is_meta_gga_like() ||
                                       (!exchange->is_combined_exchange_correlation() && correlation->is_meta_gga_like());
             const double implemented_exact_exchange_coefficient =
@@ -3441,7 +3508,8 @@ namespace DFT::Driver
                 .perturbative_correlation_coefficient = perturbative_correlation_coefficient,
                 .has_range_separation = has_range_separation,
                 .has_double_hybrid_pt2 = std::abs(perturbative_correlation_coefficient) > 1.0e-14,
-                .has_meta_gga = has_meta_gga};
+                .has_meta_gga = has_meta_gga,
+                .has_vv10 = has_vv10};
         }
 
         std::expected<Eigen::MatrixXd, std::string> compute_analytic_ks_gradient(
@@ -3486,25 +3554,13 @@ namespace DFT::Driver
                 return std::unexpected("DFT geometry preparation failed: " + nuclear_repulsion.error());
 
             PreparedSystem prepared;
-            auto grid_spec = resolve_calculator_grid_spec(calculator);
-            if (!grid_spec)
-                return std::unexpected(grid_spec.error());
-            prepared.grid_spec = *grid_spec;
-            prepared.grid_preset = grid_spec->preset;
             prepared.shell_pairs = build_shellpairs(calculator._shells);
 
             if (auto res = HartreeFock::SCF::compute_working_one_electron(calculator, prepared.shell_pairs); !res)
                 return std::unexpected(res.error());
 
-            auto molecular_grid = MakeMolecularGrid(calculator._molecule, *grid_spec);
-            if (!molecular_grid)
-                return std::unexpected("DFT molecular grid construction failed: " + molecular_grid.error());
-            prepared.molecular_grid = std::move(*molecular_grid);
-
-            auto ao_grid = evaluate_screened_ao_basis_on_grid(calculator._shells, prepared.molecular_grid);
-            if (!ao_grid)
-                return std::unexpected("DFT AO grid evaluation failed: " + ao_grid.error());
-            prepared.set_ao_blocks(std::move(*ao_grid));
+            if (auto grids = build_prepared_grids(calculator, prepared); !grids)
+                return std::unexpected(grids.error());
 
             if (calculator._solvation._model != HartreeFock::SolvationModel::None)
             {
@@ -3545,22 +3601,9 @@ namespace DFT::Driver
             HartreeFock::Calculator &calculator)
         {
             PreparedSystem prepared;
-            auto grid_spec = resolve_calculator_grid_spec(calculator);
-            if (!grid_spec)
-                return std::unexpected(grid_spec.error());
-            prepared.grid_spec = *grid_spec;
-            prepared.grid_preset = grid_spec->preset;
             prepared.shell_pairs = build_shellpairs(calculator._shells);
-
-            auto molecular_grid = MakeMolecularGrid(calculator._molecule, *grid_spec);
-            if (!molecular_grid)
-                return std::unexpected("DFT molecular grid construction failed: " + molecular_grid.error());
-            prepared.molecular_grid = std::move(*molecular_grid);
-
-            auto ao_grid = evaluate_screened_ao_basis_on_grid(calculator._shells, prepared.molecular_grid);
-            if (!ao_grid)
-                return std::unexpected("DFT AO grid evaluation failed: " + ao_grid.error());
-            prepared.set_ao_blocks(std::move(*ao_grid));
+            if (auto grids = build_prepared_grids(calculator, prepared); !grids)
+                return std::unexpected(grids.error());
 
             if (calculator._solvation._model != HartreeFock::SolvationModel::None)
             {
@@ -4672,6 +4715,44 @@ namespace DFT::Driver
             (*blocks)[0][1]);
     }
 
+    namespace
+    {
+        // VV10 on its own grid for the total Cartesian density: the energy
+        // into the XC totals and the GGA-shaped potential matrix (same for
+        // both spins) into xc.nlc_matrix. Under MPI (sliced) each rank takes
+        // its slice of the VV10 outer points, so the existing energy and
+        // matrix reductions sum the slices; every rank needs the density on
+        // the whole VV10 grid for the inner sum.
+        std::expected<void, std::string> add_vv10(
+            const PreparedSystem &prepared, const Eigen::MatrixXd &total_density, bool sliced, XCGridEvaluation &xc)
+        {
+            if (!prepared.vv10)
+                return {};
+            const auto &vv = *prepared.vv10;
+            auto density = evaluate_density_on_grid(vv.ao, total_density);
+            if (!density)
+                return std::unexpected("VV10 density: " + density.error());
+            const Eigen::Index n = vv.grid.points.rows();
+            const auto [lo, hi] = sliced ? mpi_grid_slice(n) : std::pair<Eigen::Index, Eigen::Index>{0, n};
+            auto nlc = evaluate_vv10(vv.grid, density->total, vv.b, vv.C, lo, hi);
+            if (!nlc)
+                return std::unexpected(nlc.error());
+            XCGridEvaluation shaped;
+            shaped.density = std::move(*density);
+            shaped.vrho = nlc->vrho;
+            shaped.vsigma = nlc->vsigma;
+            shaped.vtau.resize(n, 0);
+            auto matrix = assemble_xc_matrix(vv.grid, vv.ao, shaped, lo, hi);
+            if (!matrix)
+                return std::unexpected("VV10 matrix: " + matrix.error());
+            xc.nlc_matrix = std::move(matrix->alpha);
+            xc.nlc_energy = nlc->energy;
+            xc.correlation_energy += nlc->energy;
+            xc.total_energy += nlc->energy;
+            return {};
+        }
+    } // namespace
+
     std::expected<XCGridEvaluation, std::string>
     evaluate_current_density_and_xc(
         const HartreeFock::Calculator &calculator,
@@ -4705,7 +4786,7 @@ namespace DFT::Driver
             if (beta_density.rows() != nbasis || beta_density.cols() != nbasis)
                 return std::unexpected("beta density matrix is not initialized for the current basis size");
 
-            return evaluate_xc_on_grid(
+            auto xc = evaluate_xc_on_grid(
                 prepared.molecular_grid,
                 prepared.ao_blocks,
                 alpha_density,
@@ -4714,9 +4795,14 @@ namespace DFT::Driver
                 correlation_functional,
                 slice_begin,
                 slice_end);
+            if (!xc)
+                return xc;
+            if (auto nlc = add_vv10(prepared, alpha_density + beta_density, slice_end >= 0, *xc); !nlc)
+                return std::unexpected(nlc.error());
+            return xc;
         }
 
-        return evaluate_xc_on_grid(
+        auto xc = evaluate_xc_on_grid(
             prepared.molecular_grid,
             prepared.ao_blocks,
             alpha_density,
@@ -4724,6 +4810,11 @@ namespace DFT::Driver
             correlation_functional,
             slice_begin,
             slice_end);
+        if (!xc)
+            return xc;
+        if (auto nlc = add_vv10(prepared, alpha_density, slice_end >= 0, *xc); !nlc)
+            return std::unexpected(nlc.error());
+        return xc;
     }
 
     namespace
@@ -4803,6 +4894,50 @@ namespace DFT::Driver
             if (!xc_grad)
                 return std::unexpected("DFT XC nuclear gradient failed: " + xc_grad.error());
 
+            // VV10 (docs/META_GGA_SCOPE.md step 4) on its own grid, for the
+            // total density: the ordinary XC nuclear gradient with the VV10
+            // vrho / vsigma (basis-function motion, density at the moving
+            // points, grid weights with dE/dw_i = rho_i (beta + F_i) =
+            // rho_i (2 exc_i - beta)), plus the kernel's explicit dependence on
+            // the point positions.
+            if (prepared.vv10)
+            {
+                const auto &vv = *prepared.vv10;
+                const Eigen::MatrixXd P_total = uks ? Eigen::MatrixXd(*P_alpha + *P_beta) : *P_alpha;
+                auto density = evaluate_density_on_grid(vv.ao, P_total);
+                if (!density)
+                    return std::unexpected("VV10 gradient density: " + density.error());
+                auto nlc = evaluate_vv10(vv.grid, density->total, vv.b, vv.C);
+                if (!nlc)
+                    return std::unexpected(nlc.error());
+                const double beta = std::pow(3.0 / (vv.b * vv.b), 0.75) / 32.0;
+                XCGridEvaluation shaped;
+                shaped.density = *density;
+                shaped.vrho = nlc->vrho;
+                shaped.vsigma = nlc->vsigma;
+                shaped.vtau.resize(vv.grid.points.rows(), 0);
+                shaped.energy_density =
+                    (density->total.rho.array() * (2.0 * nlc->exc.array() - beta)).matrix();
+                // Points below the VV10 density threshold carry no VV10 energy.
+                for (Eigen::Index p = 0; p < shaped.energy_density.size(); ++p)
+                    if (density->total.rho(p) < 1e-8)
+                        shaped.energy_density(p) = 0.0;
+                auto basis_term = DFT::Gradient::compute_xc_nuclear_gradient_rks(
+                    calculator._molecule, calculator._shells, vv.grid, vv.ao, shaped, P_total);
+                if (!basis_term)
+                    return std::unexpected("VV10 gradient: " + basis_term.error());
+                auto coordinate_term = DFT::Gradient::compute_vv10_coordinate_gradient(
+                    calculator._molecule, vv.grid, density->total, vv.b, vv.C);
+                if (!coordinate_term)
+                    return std::unexpected(coordinate_term.error());
+                if (dft_gradient_debug_enabled())
+                {
+                    print_gradient_component_report("VV10-basis+weights", *basis_term);
+                    print_gradient_component_report("VV10-coordinates", *coordinate_term);
+                }
+                *xc_grad += *basis_term + *coordinate_term;
+            }
+
             if (dft_gradient_debug_enabled())
             {
                 print_gradient_component_report("HF-like", *wf_grad);
@@ -4863,6 +4998,13 @@ namespace DFT::Driver
             xc_point_end);
         if (!xc_matrix)
             return std::unexpected(xc_matrix.error());
+        // VV10 (this rank's slice when sliced), the same for both spins,
+        // reduced with the semilocal matrix below.
+        if (xc_grid.nlc_matrix.size() != 0)
+        {
+            xc_matrix->alpha += xc_grid.nlc_matrix;
+            xc_matrix->beta += xc_grid.nlc_matrix;
+        }
 
         if (xc_point_end >= 0 && HartreeFock::Mpi::distributed())
         {
@@ -5379,11 +5521,6 @@ namespace DFT::Driver
             return std::unexpected(res.error());
 
         PreparedSystem prepared;
-        auto grid_spec = resolve_calculator_grid_spec(calculator);
-        if (!grid_spec)
-            return std::unexpected(grid_spec.error());
-        prepared.grid_spec = *grid_spec;
-        prepared.grid_preset = grid_spec->preset;
         prepared.shell_pairs = build_shellpairs(calculator._shells);
 
         RestartState restart_state;
@@ -5403,15 +5540,8 @@ namespace DFT::Driver
 
         maybe_build_sao_basis(calculator, options);
 
-        auto molecular_grid = MakeMolecularGrid(calculator._molecule, *grid_spec);
-        if (!molecular_grid)
-            return std::unexpected("DFT molecular grid construction failed: " + molecular_grid.error());
-        prepared.molecular_grid = std::move(*molecular_grid);
-
-        auto ao_grid = evaluate_screened_ao_basis_on_grid(calculator._shells, prepared.molecular_grid);
-        if (!ao_grid)
-            return std::unexpected("DFT AO grid evaluation failed: " + ao_grid.error());
-        prepared.set_ao_blocks(std::move(*ao_grid));
+        if (auto grids = build_prepared_grids(calculator, prepared); !grids)
+            return std::unexpected(grids.error());
 
         if (calculator._solvation._model != HartreeFock::SolvationModel::None)
         {
@@ -5501,6 +5631,8 @@ namespace DFT::Driver
             return std::unexpected(spherical.error());
         if (auto meta = validate_meta_gga_support(calculator, *functionals); !meta)
             return std::unexpected(meta.error());
+        if (auto vv10 = validate_vv10_support(calculator, *functionals); !vv10)
+            return std::unexpected(vv10.error());
 
         if(options.udh_gradient_validation && options.udh_pt2_scale_validation)
         {

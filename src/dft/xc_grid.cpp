@@ -1,6 +1,7 @@
 #include "xc_grid.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -252,10 +253,6 @@ namespace DFT
                 return std::unexpected(label + " functional " + functional.name() +
                                        " depends on the density Laplacian, which planck-dft does not evaluate "
                                        "(docs/META_GGA_SCOPE.md); only tau-dependent meta-GGAs are supported");
-            if (functional.has_vv10())
-                return std::unexpected(label + " functional " + functional.name() +
-                                       " includes VV10 nonlocal correlation, which planck-dft does not evaluate "
-                                       "(docs/META_GGA_SCOPE.md step 4)");
             if (functional.is_meta_gga_like())
             {
                 const auto &channel = density.polarized ? density.alpha : density.total;
@@ -680,6 +677,98 @@ namespace DFT
     {
         return xc_unrestricted(molecular_grid, ao_grid, alpha_density, beta_density, exchange_functional,
                                correlation_functional, slice_begin, slice_end);
+    }
+
+    std::expected<VV10Evaluation, std::string> evaluate_vv10(
+        const MolecularGrid &grid,
+        const DensityChannelOnGrid &total,
+        double b, double C,
+        Eigen::Index outer_begin,
+        Eigen::Index outer_end)
+    {
+        const Eigen::Index n = grid.points.rows();
+        if (grid.points.cols() != 4 || total.npoints() != n)
+            return std::unexpected("VV10: grid and density point counts disagree");
+        if (b <= 0.0)
+            return std::unexpected("VV10: invalid b parameter");
+        const Eigen::Index lo = outer_end < 0 ? 0 : outer_begin;
+        const Eigen::Index hi = outer_end < 0 ? n : outer_end;
+        if (lo < 0 || hi > n || lo > hi)
+            return std::unexpected("VV10: outer slice out of range");
+
+        constexpr double thresh = 1e-8;
+        const double pi = 3.14159265358979323846;
+        const double pi43 = 4.0 * pi / 3.0;
+        const double kvv = b * 1.5 * pi * std::pow(9.0 * pi, -1.0 / 6.0);
+        const double beta = std::pow(3.0 / (b * b), 0.75) / 32.0;
+        const Eigen::VectorXd sigma = total.gradient_squared();
+
+        // Inner grid: thresholded points, packed.
+        std::vector<Eigen::Index> inner;
+        for (Eigen::Index p = 0; p < n; ++p)
+            if (total.rho(p) >= thresh)
+                inner.push_back(p);
+        const std::size_t ni = inner.size();
+        std::vector<double> xp(ni), yp(ni), zp(ni), w0p(ni), kp(ni), rpw(ni);
+        for (std::size_t j = 0; j < ni; ++j)
+        {
+            const Eigen::Index p = inner[j];
+            const double r = total.rho(p);
+            xp[j] = grid.points(p, 0), yp[j] = grid.points(p, 1), zp[j] = grid.points(p, 2);
+            double w = sigma(p) / (r * r);
+            w = C * w * w;
+            w0p[j] = std::sqrt(w + pi43 * r);
+            kp[j] = kvv * std::pow(r, 1.0 / 6.0);
+            rpw[j] = r * grid.points(p, 3);
+        }
+
+        VV10Evaluation out;
+        out.exc = Eigen::VectorXd::Zero(n);
+        out.vrho = Eigen::VectorXd::Zero(n);
+        out.vsigma = Eigen::VectorXd::Zero(n);
+        // Each outer point is an independent sum over the inner points in a
+        // fixed order: no cross-thread reduction, thread-count invariant.
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 64) if (!omp_in_parallel())
+#endif
+        for (Eigen::Index i = lo; i < hi; ++i)
+        {
+            const double r = total.rho(i);
+            if (r < thresh)
+                continue;
+            const double g2 = sigma(i);
+            double w0tmp = g2 / (r * r);
+            w0tmp = C * w0tmp * w0tmp;
+            const double w0 = std::sqrt(w0tmp + pi43 * r);
+            const double dw0dr = (0.5 * pi43 * r - 2.0 * w0tmp) / w0;
+            const double dw0dg = w0tmp * r / (g2 * w0);
+            const double k = kvv * std::pow(r, 1.0 / 6.0);
+            const double dkdr = k / 6.0;
+            const double x = grid.points(i, 0), y = grid.points(i, 1), z = grid.points(i, 2);
+            double F = 0.0, U = 0.0, W = 0.0;
+            for (std::size_t j = 0; j < ni; ++j)
+            {
+                const double dx = xp[j] - x, dy = yp[j] - y, dz = zp[j] - z;
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                const double gp = r2 * w0p[j] + kp[j];
+                const double g = r2 * w0 + k;
+                const double gt = g + gp;
+                double t = rpw[j] / (g * gp * gt);
+                F += t;
+                t *= 1.0 / g + 1.0 / gt;
+                U += t;
+                W += t * r2;
+            }
+            F *= -1.5;
+            out.exc(i) = beta + 0.5 * F;
+            out.vrho(i) = beta + F + 1.5 * (U * dkdr + W * dw0dr);
+            // sigma = 0 (a nucleus-centred point of an s density) has no
+            // gradient direction: its vsigma term carries no weight.
+            out.vsigma(i) = g2 > 0.0 ? 1.5 * W * dw0dg : 0.0;
+        }
+        for (Eigen::Index i = lo; i < hi; ++i)
+            out.energy += grid.points(i, 3) * total.rho(i) * out.exc(i);
+        return out;
     }
 
 } // namespace DFT

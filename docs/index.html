@@ -340,6 +340,7 @@
 <li class="toc-level-3"><a href="#ks-dft-scf-loop">KS-DFT SCF Loop</a></li>
 <li class="toc-level-3"><a href="#dft-code-map">DFT Code Map</a></li>
 <li class="toc-level-3"><a href="#dispersion-correction-d3">Dispersion Correction (D3)</a></li>
+<li class="toc-level-3"><a href="#vv10-nonlocal-correlation">VV10 Nonlocal Correlation</a></li>
 <li class="toc-level-3"><a href="#td-dft-linear-response">TD-DFT / Linear Response</a></li>
 <li class="toc-level-2"><a href="#23-polarizable-continuum-solvation-c-pcm">23. Polarizable Continuum Solvation (C-PCM)</a></li>
 <li class="toc-level-3"><a href="#the-apparent-surface-charge-picture">The Apparent-Surface-Charge Picture</a></li>
@@ -4387,6 +4388,27 @@ E_{xc}^{GGA}[\rho] = \int f(\rho(\mathbf r),\, |\nabla\rho(\mathbf r)|^2)\, d\ma
 <tr><td>PW91 (<code>gga_x_pw91</code>)</td><td>PW91</td><td>PW91</td></tr>
 <tr><td>PBE (<code>gga_x_pbe</code>)</td><td>PBE (<code>gga_c_pbe</code>)</td><td>PBE (default)</td></tr>
 </tbody></table></div>
+<h4 id="meta-gga-kinetic-energy-density">Meta-GGA (kinetic-energy density)</h4>
+<p>The next rung adds the kinetic-energy density of the occupied orbitals, per spin, in libxc&#x27;s convention:</p>
+<p><span class="math-display">\[
+\tau_\sigma(\mathbf r) = \tfrac12 \sum_{i\in\sigma} |\nabla\psi_i(\mathbf r)|^2
+= \tfrac12 \sum_{\mu\nu} P^\sigma_{\mu\nu}\, \nabla\phi_\mu(\mathbf r) \cdot \nabla\phi_\nu(\mathbf r),
+\qquad
+E_{xc}^{mGGA} = \int f(\rho, \sigma, \tau)\, d\mathbf r .
+\]</span></p>
+<p>τ tells the functional what kind of region it is in. In a one-orbital region (a bond to hydrogen, a lone pair) τ equals the von Weizsäcker value <span class="math-inline">\(|\nabla\rho|^2/8\rho\)</span>; in a slowly varying region it approaches the uniform-gas value. Functionals such as SCAN and r2SCAN use the ratio to switch between the two limits, which removes much of a GGA&#x27;s self-interaction error at semilocal cost. Common ones: r2SCAN, TPSS, M06-L (pure); M06-2X, r2SCAN0, TPSSh (global hybrids); M11 (range-separated).</p>
+<p>The second form of τ above is the point to notice: τ is a contraction of the density matrix, like ρ and ∇ρ, and it needs only the AO gradients a GGA already evaluates. The KS matrix gains one term,</p>
+<p><span class="math-display">\[
+V^{\tau}_{\mu\nu} = \sum_g w_g\, v_{\tau,g}\, \tfrac12\, \nabla\phi_\mu(\mathbf r_g) \cdot \nabla\phi_\nu(\mathbf r_g),
+\qquad v_\tau = \partial f/\partial\tau .
+\]</span></p>
+<p>Three consequences follow, and each is a place a meta-GGA differs from a GGA in practice:</p>
+<ul>
+<li><strong>No CPHF in the gradient.</strong> Because τ is a functional of <span class="math-inline">\(P\)</span>, the KS energy stays variational in <span class="math-inline">\(P\)</span>, and the gradient needs only <span class="math-inline">\(\partial\tau/\partial R\)</span>. That derivative moves the AO gradients, so it uses the AO second derivatives the GGA gradient already computes.</li>
+<li><strong>The response kernel grows.</strong> TDDFT, stability, SOSCF and the polarizability need libxc&#x27;s mixed second derivatives <span class="math-inline">\(v2rhotau\)</span>, <span class="math-inline">\(v2sigmatau\)</span>, <span class="math-inline">\(v2tau2\)</span>, which add a δv_τ to the trial potential and a matching <span class="math-inline">\(V^\tau\)</span>-shaped projection.</li>
+<li><strong>Grids matter more.</strong> τ and <span class="math-inline">\(v_\tau\)</span> vary sharply near nuclei and in bonds, so meta-GGA energies converge more slowly with the grid than GGA ones. Planck&#x27;s default grid gives energies equal to PySCF on the same grid, but its gradients failed the orientation audit (benzene M06-L <span class="math-inline">\(4.9\times10^{-5}\)</span> Ha/Bohr against a <span class="math-inline">\(3\times10^{-5}\)</span> tier), so meta-GGA gradients, geometry optimization and frequencies run only on <code>grid ultrafine</code>. A τ-aware pruning rule (&quot;V5&quot;) is the open fix.</li>
+</ul>
+<p>Input needs nothing new: a libxc name such as <code>mgga_x_r2scan</code> / <code>mgga_c_r2scan</code>, or a combined <code>hyb_mgga_xc_*</code> entry, resolves through the custom-functional path. Laplacian-dependent meta-GGAs (BR89, TB09) are refused by name. Full record: <code>docs/META_GGA_SCOPE.md</code>.</p>
 <h4 id="hybrids-range-separation-and-double-hybrids">Hybrids, range separation, and double hybrids</h4>
 <p>Global hybrids mix a fraction of Hartree-Fock exchange into the KS reference:</p>
 <p><span class="math-display">\[
@@ -4492,6 +4514,12 @@ V^{xc}_{\mu\nu} = \sum_g w_g\, v_{\rho,g}\, \phi_\mu(\mathbf r_g)\, \phi_\nu(\ma
 <tr><td>Analytic XC Hessian-vector product (<code>fxc</code>, for SOSCF)</td><td><code>src/dft/analytic_hessian.cpp</code></td><td><code>compute_analytic_xc_hessian_vector_product{,_polarized}</code>, <code>orbital_energy_difference_diagonal</code></td></tr>
 <tr><td>libxc <code>fxc</code> wrapper</td><td><code>src/dft/base/wrapper.h</code></td><td><code>evaluate_{lda,gga}_fxc</code></td></tr>
 <tr><td>D3 dispersion energy and gradient</td><td><code>src/dft/dispersion.cpp</code></td><td><code>DFT::Dispersion::compute</code>, <code>parameter_set_name</code></td></tr>
+<tr><td>Meta-GGA τ on the grid</td><td><code>src/dft/xc_grid.cpp</code></td><td><code>evaluate_density_channel</code> (only when <code>needs_tau</code>)</td></tr>
+<tr><td>Meta-GGA <span class="math-inline">\(V^\tau\)</span></td><td><code>src/dft/ks_matrix.cpp</code></td><td><code>assemble_xc_matrix</code></td></tr>
+<tr><td>Meta-GGA gradient grid gate</td><td><code>src/dft/driver.cpp</code></td><td><code>validate_qualified_meta_gga_grid</code></td></tr>
+<tr><td>Main and VV10 grids for a geometry</td><td><code>src/dft/driver.cpp</code></td><td><code>build_prepared_grids</code></td></tr>
+<tr><td>VV10 energy and potential</td><td><code>src/dft/xc_grid.cpp</code>, <code>src/dft/driver.cpp</code></td><td><code>evaluate_vv10</code>, <code>add_vv10</code></td></tr>
+<tr><td>VV10 position gradient</td><td><code>src/dft/dft_gradient.cpp</code></td><td><code>compute_vv10_coordinate_gradient</code></td></tr>
 <tr><td>DFT entry point</td><td><code>src/dft/main.cpp</code></td><td><code>main</code></td></tr>
 </tbody></table></div>
 <h3 id="dispersion-correction-d3">Dispersion Correction (D3)</h3>
@@ -4540,6 +4568,33 @@ E^{ABC} = C_9^{ABC}\,
 </ul>
 <p><strong>What it does to numbers.</strong> Water/STO-3G with B3LYP-D3(BJ) gets <span class="math-inline">\(-5.74\times10^{-4}\)</span> Eh of dispersion, all of it intramolecular. The PBE water dimer gets <span class="math-inline">\(-1.38\times10^{-3}\)</span> Eh (<span class="math-inline">\(-0.87\)</span> kcal/mol) in total, and PBE0-D3(0) benzene <span class="math-inline">\(-3.11\times10^{-3}\)</span> Eh (<span class="math-inline">\(-1.95\)</span> kcal/mol). These are small next to total energies. They are not small next to the interaction energies and conformer gaps D3 exists to correct, which are typically a few kcal/mol. In the water-dimer gradient D3 contributes up to <span class="math-inline">\(1.2\times10^{-4}\)</span> Ha/Bohr, comparable to the force threshold at which a geometry optimization stops, so it moves the optimized structure.</p>
 <p>Validation, against PySCF <code>mf.disp</code> over a separately built simple-dftd3 release: D3 energies agree to every printed digit, totals to <span class="math-inline">\(3\times10^{-11}\)</span> Eh, and the dimer gradient to <span class="math-inline">\(8.2\times10^{-10}\)</span> Ha/Bohr per component, also with symmetry reorientation on. The dimer geometry optimization lands <span class="math-inline">\(1.0\times10^{-8}\)</span> Eh above PySCF&#x27;s tightly converged optimum. Full record: <code>docs/DISPERSION_D3.md</code>.</p>
+<h3 id="vv10-nonlocal-correlation">VV10 Nonlocal Correlation</h3>
+<p><strong>A different answer to the same problem.</strong> D3 adds dispersion after the fact, from atom pairs and tabulated <span class="math-inline">\(C_6\)</span> coefficients. VV10 (Vydrov and Van Voorhis, 2010) builds it into the functional instead, as a correlation energy that couples the density at two points:</p>
+<p><span class="math-display">\[
+E_c^{nl} = \sum_i w_i \rho_i \Big[\beta + \tfrac12 \sum_j w_j \rho_j\, \Phi_{ij}\Big],
+\qquad
+\Phi_{ij} = -\frac{3}{2\, g_i\, g_j\, (g_i + g_j)},
+\]</span></p>
+<p><span class="math-display">\[
+g_i = \omega_0(\mathbf r_i)\, R_{ij}^2 + \kappa(\mathbf r_i),\quad
+\omega_0 = \sqrt{C\,\frac{|\nabla\rho|^4}{\rho^4} + \frac{4\pi}{3}\rho},\quad
+\kappa = b\,\frac{3\pi}{2}\Big(\frac{\rho}{9\pi}\Big)^{1/6},\quad
+\beta = \frac{1}{32}\Big(\frac{3}{b^2}\Big)^{3/4}.
+\]</span></p>
+<p><span class="math-inline">\(\omega_0\)</span> is a local excitation frequency, so <span class="math-inline">\(\Phi\)</span> is a model of two fluctuating dipoles at <span class="math-inline">\(\mathbf r_i\)</span> and <span class="math-inline">\(\mathbf r_j\)</span>; at large <span class="math-inline">\(R_{ij}\)</span> it decays as <span class="math-inline">\(R^{-6}\)</span>, the London form. <span class="math-inline">\(b\)</span> sets the short-range damping and <span class="math-inline">\(C\)</span> the gradient correction; libxc supplies both for each functional (ωB97M-V, B97M-V and ωB97X-V: <span class="math-inline">\(b = 6.0\)</span>, <span class="math-inline">\(C = 0.01\)</span>). <span class="math-inline">\(\beta\)</span> makes the energy vanish for the uniform gas.</p>
+<p><strong>Why it gets its own grid.</strong> The double sum costs <span class="math-inline">\(O(N_{grid}^2)\)</span>, so VV10 runs on a coarser grid than the semilocal XC. Planck uses <code>pyscf-nwchem-2.13@normal</code>, which is PySCF&#x27;s <code>nlcgrids</code> default (level 3, NWChem pruning) point for point, built next to the main grid in <code>build_prepared_grids</code>. Points with <span class="math-inline">\(\rho &lt; 10^{-8}\)</span> are dropped on both sides, following PySCF&#x27;s <code>_vv10nlc</code>.</p>
+<p><strong>Potential.</strong> Differentiating <span class="math-inline">\(E_c^{nl}\)</span> with respect to <span class="math-inline">\(\rho_i\)</span> and <span class="math-inline">\(\sigma_i\)</span> gives per-point <span class="math-inline">\(v_\rho\)</span> and <span class="math-inline">\(v_\sigma\)</span> of exactly the GGA shape. So <code>evaluate_vv10</code> returns those two arrays for the <em>total</em> density, and the ordinary <code>assemble_xc_matrix</code> turns them into one AO matrix, added to both spins. No new matrix code is needed; the only new kernel is the double sum, threaded over outer points with a fixed-order inner sum, so it is thread-count invariant. Under <code>planck-mpi</code> each rank takes a slice of the outer points and the energy and matrix reduce with the semilocal ones.</p>
+<p><strong>Gradient.</strong> The VV10 grid moves with the atoms, so the gradient has two parts:</p>
+<ol>
+<li>Everything a GGA term on a moving grid already has (basis-function motion, the density at moving points, the grid-weight derivatives), obtained by calling the ordinary XC nuclear gradient on the VV10 grid with VV10&#x27;s <span class="math-inline">\(v_\rho\)</span>, <span class="math-inline">\(v_\sigma\)</span> and the weight derivative <span class="math-inline">\(\partial E/\partial w_i = \rho_i(\beta + F_i)\)</span>, where <span class="math-inline">\(F_i\)</span> is the inner sum.</li>
+<li>The kernel&#x27;s explicit dependence on the point positions through <span class="math-inline">\(R_{ij}^2\)</span> (<code>compute_vv10_coordinate_gradient</code>). Each point moves with its owner atom, so pairs on the same atom move rigidly and drop out:</li>
+</ol>
+<p><span class="math-display">\[
+\frac{\partial E}{\partial \mathbf R_A} \mathrel{+}=
+\sum_{i\in A} w_i\rho_i \sum_{j\notin A} w_j\rho_j\,
+\frac{\partial\Phi_{ij}}{\partial R_{ij}^2}\; 2(\mathbf r_i - \mathbf r_j).
+\]</span></p>
+<p>Neither part needs orbital response, for the same reason as any KS gradient. Energies match PySCF to every printed digit and gradients to <span class="math-inline">\(\le 1.5\times10^{-9}\)</span> Ha/Bohr, on water, C1 H2O2 and the C1 water cation. The response kernels (TDDFT, SOSCF, stability, polarizability) would need VV10&#x27;s second derivative, which is not implemented, so they refuse VV10 functionals by name. Full record: <code>docs/META_GGA_SCOPE.md</code> step 4.</p>
 <h3 id="td-dft-linear-response">TD-DFT / Linear Response</h3>
 <p><strong>What is implemented</strong></p>
 <p>Planck provides a TDDFT excited-state solver for <code>planck-dft</code> via <code>calculation tddft</code> (aliases: <code>td-dft</code>, <code>linearresponse</code>, <code>lr</code>) on top of the converged Kohn-Sham reference. The current implementation supports:</p>
@@ -5731,6 +5786,8 @@ driver.cpp
 <tr><td>D3 dispersion (<code>d3bj</code>, <code>d3zero</code>, <code>-atm</code> variants)</td><td>Complete for <code>planck-dft</code>: energy, analytic gradient, geomopt, frequencies, and the KS half of DH gradients, through simple-dftd3 (needs a Fortran compiler, <code>PLANCK_WITH_DFTD3</code>). PySCF-gated: D3 energies to every printed digit, totals ≤ 3e-11 Eh, gradient ≤ 8.2e-10 Ha/Bohr. HF-D3, D4 and modified damping are not implemented</td></tr>
 <tr><td>Global hybrid XC functionals (B3LYP, PBE0, compatible libxc IDs)</td><td>Complete</td></tr>
 <tr><td>Range-separated hybrid XC functionals (for example HSE06)</td><td>Complete for single-point, gradient, geometry optimization, frequency, and geomopt+frequency workflows</td></tr>
+<tr><td>Meta-GGA XC functionals (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh; any τ-dependent libxc entry)</td><td>Complete: RKS/UKS single points, TDDFT, SOSCF, stability, polarizability, IR and Raman, Cartesian and spherical, symmetry and MPI, equal to PySCF on the same grid. Analytic gradients, geometry optimization and frequencies on <code>grid ultrafine</code> only. Laplacian-dependent functionals and meta-GGA double hybrids refused by name</td></tr>
+<tr><td>VV10 nonlocal correlation (ωB97M-V, B97M-V, ωB97X-V)</td><td>Complete for RKS/UKS single points, analytic gradients, geometry optimization and frequencies, on its own grid (PySCF&#x27;s <code>nlcgrids</code> default); energies equal to PySCF to every printed digit, gradients to ≤ 1.5e-9 Ha/Bohr. TDDFT, SOSCF, stability and polarizability refuse VV10 by name</td></tr>
 <tr><td>Double-hybrid XC functionals (for example B2PLYP)</td><td>Single-point energies for RKS and UKS; derivative workflows per the next two rows</td></tr>
 <tr><td>Restricted global-double-hybrid analytic gradient</td><td>Complete for Cartesian AOs and LDA/GGA XC-II: gradient, geometry optimization, frequencies (central differences of analytic gradients) and geomopt+frequency. Water and C1 H2O2 B2PLYP/STO-3G energy-FD validated at two steps (Section 15). Range separation, solvent response, and DH response (TDDFT) workflows remain excluded</td></tr>
 <tr><td>UKS global-double-hybrid analytic gradient</td><td>Complete for <code>calculation gradient</code> only, with conventional all-active UMP2 (stored T2, no RI, no frozen core, no level shift), no solvent, and the qualified grid <code>grid_policy g4-3-v4</code> + <code>grid_radial_points 135</code> with no angular override. UKS DH geometry optimization and frequencies are rejected</td></tr>

@@ -9,7 +9,8 @@ tags: [status, open-work, canonical, roadmap]
 
 # Open Work
 
-Last rewritten: 2026-12-04; meta-GGA energies and gradients the same day. This is the canonical list of what remains. What
+Last rewritten: 2026-12-04, when meta-GGA (item 3) closed and its
+τ-aware pruning rule became item 13. This is the canonical list of what remains. What
 is done lives in `vault/Status/Completion.md`. Each item names its scope or
 answer doc, which holds the measurements and the ruled-out routes. Superseded
 plans are in
@@ -25,6 +26,10 @@ because other docs cite them, so a closed item keeps a one-line stub.
 
 **Closed:**
 - 1. CCSD(T), 2026-11-29.
+- 3. Meta-GGA, 2026-12-04 (`docs/META_GGA_SCOPE.md` steps 1–4): energies;
+  gradients, geomopt and frequencies on `grid ultrafine`; the response
+  kernel; VV10 energies and gradients. Its grid requirement is item 13; its
+  leftovers are under §2 DFT.
 - 4. The default DFT grid, qualified for gradients, 2026-11-29
   (`docs/DFT_DEFAULT_GRID_SCOPE.md`). Its leftovers are 4a below.
 - 5. CI green, 2026-11-29 (`docs/CI.md`).
@@ -39,26 +44,6 @@ Without these the product is broken or misleading.
 2. **SCF robustness on medium systems.** 32-water RKS hits `max_cycles`; it
    runs and iterates, at 4.8 GB. Step 1 is to reproduce it on the current
    build. Scope: `docs/SCF_CONVERGENCE_MEDIUM_SYSTEMS_SCOPE.md`.
-3. **Meta-GGA.** Scope: `docs/META_GGA_SCOPE.md`. Done 2026-12-04:
-   - **Energies (step 1):** τ-dependent meta-GGAs run as RKS/UKS single
-     points, equal to PySCF to ≤ 4.8e-11 Eh.
-   - **Gradients, geomopt, frequencies (step 2):** gradients equal to
-     PySCF to ≤ 3.8e-10 and to FD to ≤ 1.4e-9 Ha/Bohr, Cartesian and
-     spherical; frequencies equal to PySCF's FD of its analytic gradients.
-     All of these run on `grid ultrafine` only. The orientation audit failed
-     the default grid for meta-GGA gradients (benzene M06-L 4.9e-5 Ha/Bohr
-     against the 3e-5 tier); `@ultrafine` passed everywhere (worst 9.8e-6).
-
-   - **Response (step 3):** TDDFT, SOSCF, stability and the polarizability
-     through the τ response kernel, equal to PySCF to every printed digit.
-
-   Open, in order:
-   - **Step 4:** VV10, for ωB97M-V, B97M-V and ωB97X-V.
-   - **Step 5, long term:** a τ-aware pruning rule ("V5"), qualified under
-     `docs/DFT_GRID_CONVERGENCE.md` with Minnesota, open-shell and aromatic
-     fixtures. It needs step 3's f_XC, and it would lift the `grid
-     ultrafine` requirement.
-   - Laplacian-dependent functionals stay refused until one is wanted.
 
 ### Expected, with a workaround
 
@@ -106,6 +91,26 @@ Without these the product is broken or misleading.
       on the same grid.
     - Range-separated exchange, IR and Raman follow each of these.
     - ROHF needs item 6's ROHF orbital Hessian first.
+13. **A τ-aware pruning rule ("V5") for meta-GGA derivatives.** Scope:
+    `docs/META_GGA_SCOPE.md` step 5. Today meta-GGA gradients, geomopt and
+    frequencies run only on `grid ultrafine` (`validate_qualified_meta_gga_grid`),
+    which costs about 2× the default; that is the workaround. The default
+    grid failed the orientation audit (benzene M06-L 4.9e-5 Ha/Bohr against
+    the 3e-5 tier), and `@ultrafine` passes with only 3× margin (benzene
+    M06-L 9.8e-6), so larger aromatics may need V5 for correctness, not just
+    cost. In order:
+    1. Design the rule and qualify it under `docs/DFT_GRID_CONVERGENCE.md`:
+       XC energy, D:V_XC and D:f_XC:D against a large reference grid, with
+       a blind holdout. The f_XC term uses the meta-GGA response kernel
+       (done in item 3).
+    2. Fixtures: Minnesota functionals, open shells and aromatics (the
+       cases that failed), alongside the GGA fixtures the default grid was
+       qualified on.
+    3. Rerun the gradient orientation audit
+       (`tests/dft_grid_orientation_audit.py`, `meta_gga` fixtures) against
+       the `docs/DFT_DEFAULT_GRID_SCOPE.md` tiers.
+    4. Relax `validate_qualified_meta_gga_grid` for the grid that passes,
+       and re-pin the meta-GGA gradient gates on it.
 
 ### Nice to have
 
@@ -128,32 +133,32 @@ close in, following their dependency chains.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 3. Meta-GGA | nothing | τ in the SCF, gradients, geomopt and frequencies on `grid ultrafine`, response kernel (done 2026-12-04) → VV10 → V5 pruning |
-| 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
-| 3 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
+| 1 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
+| 2 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
+| 3 | 13. V5 meta-GGA pruning | nothing | design → qualify (energy, D:V_XC, D:f_XC:D, holdout) → orientation audit → relax the `grid ultrafine` gate and re-pin |
 | 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient; in parallel: can determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen drops the canonical-only assumption) → ROHF-(T) |
 | 5 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 6 | 4a. Default-grid leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or open V5) → re-qualify the UKS DH gradient on it, together with item 8's qualification → DH auto-select |
+| 6 | 4a. Default-grid leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or fold it into item 13) → re-qualify the UKS DH gradient on it, together with item 8's qualification → DH auto-select |
 | 7 | 2. SCF robustness | a cluster (4.8 GB for step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS, depending on what the reproduction shows |
 | 8 | 7. Cheaper frequencies (D) | cluster time | the multi-node, 30–40-atom and memory measurements |
 
 Why this order:
 
-- **Meta-GGA is first.** It is the only open "Necessary" item that needs no
-  special hardware, and it brings in functionals that routine work now uses
-  (r2SCAN, ωB97M-V).
-- **D4 follows meta-GGA.** r2SCAN-D4 needs both; D3 is the workaround until
-  then.
-- **Item 12 comes before ROHF correlation.** KS frequencies are the bulk of
-  routine frequency runs, and the RHF Hessian's response machinery, block
-  solve and property route carry over. It comes after meta-GGA and D4,
-  which change which functionals users can run at all.
+- **D4 is first.** Meta-GGA is done, so r2SCAN-D4 waits only on D4; D3 is
+  the workaround until then.
+- **Item 12 next.** KS frequencies are the bulk of routine frequency runs,
+  and the RHF Hessian's response machinery, block solve and property route
+  carry over. It comes after D4, which changes which functionals users can
+  run at all.
+- **Item 13 (V5) after item 12.** Its workaround, `grid ultrafine`, is
+  correct today and costs about 2× on meta-GGA derivatives only. It moves
+  ahead if a larger aromatic fails the ultrafine tier.
 - **ROHF correlation and the DH extensions are narrower.** Each serves fewer
   runs and has a working alternative: UHF-based methods, and Cartesian DH
   gradients.
 - **Orders 6–8 wait on hardware, not code.** Run them whenever cluster or
   large-memory time exists, alongside whatever code item is in progress.
-  - Item 2 sits late only because it is blocked. It is still the top open
+  - Item 2 sits late only because it is blocked. It is now the only open
     "Necessary" item.
   - Item 7's code is finished, so it closes as soon as cluster time exists.
 
@@ -214,6 +219,14 @@ Why this order:
   Their references need a hand-built shared simple-dftd3 until
   pyscf-dispersion loads on macOS arm64.
 - **`ImaginaryFollow` in `planck-dft`** is refused by name.
+- **Meta-GGA leftovers** (`docs/META_GGA_SCOPE.md`; the grid rule is item
+  13):
+  - VV10 in the response kernels (TDDFT, SOSCF, stability, polarizability,
+    Raman) needs the VV10 second derivative; those workflows refuse VV10
+    by name today.
+  - Laplacian-dependent functionals (BR89, TB09) stay refused until one is
+    wanted.
+  - PCM and D3 with a meta-GGA run but no case covers them.
 
 ### HF and post-HF
 
