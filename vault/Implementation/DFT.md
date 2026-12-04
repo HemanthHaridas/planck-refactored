@@ -44,13 +44,25 @@ largest (valence) region:
 
 `grid_radial_points` / `grid_angular_points` override the counts, and
 `grid_policy` selects a versioned pruning schedule (`GridPruningPolicy`).
-`legacy` is the default. `g4-3-v4` is a qualified opt-in policy, and it is
+The default is `pyscf-nwchem-2.13@fine` (PySCF level 5, `_default_ang` +
+`nwchem_prune`, the same grid as PySCF point for point); it replaced
+`legacy@normal` on 2026-11-29 (`docs/DFT_DEFAULT_GRID_SCOPE.md`). The angular
+column above is the `legacy` schedule. `g4-3-v4` is a qualified opt-in policy, and it is
 mandatory (with `grid_radial_points 135` and no angular override) for UKS
 double-hybrid gradients. See `docs/DFT_GRID_CONVERGENCE.md`.
 
 ## AO Evaluation
 
-`src/dft/ao_grid.h` — evaluates all AOs (and optionally their gradients) on all grid points. Used for density and XC potential assembly.
+`src/dft/ao_grid.h` — AO values and gradients on the grid, stored per
+128-point block (`ScreenedAOGrid`, `kAOBlock`) with only the AOs whose value
+or gradient exceeds `kAOScreenTolerance` (1e-12) somewhere in the block, in
+one contiguous buffer. Density, XC matrix and XC nuclear gradient read these
+blocks through `AOBlockView`; a screened block gathers P(s, s) and scatters
+its result back to its kept AOs. On a 3 Å water chain 27 % of the entries
+are kept, on naphthalene 83 %. The consumers not yet ported (SOSCF and
+stability Hessian products, TDDFT, the DH paths) get dense
+`AOGridEvaluation` arrays from `PreparedSystem::dense_ao()`, built from the
+blocks on first use (`docs/DFT_DEFAULT_GRID_SCOPE.md`, per-block AO screening).
 
 ## Density and XC
 
@@ -91,8 +103,9 @@ in fixed order, and MPI reductions sum in fixed rank order.
 The grid layer is threaded too (`0453c80d`): the density contraction in
 `xc_grid.cpp` and the libxc `exc_vxc` evaluation split grid points into
 disjoint slabs with no cross-thread reduction, bitwise-identical across
-1/2/3/4/6/8 threads. AO-on-grid evaluation (`src/dft/ao_grid.h`) and grid
-construction remain serial; any future reduction there must use fixed order.
+1/2/3/4/6/8 threads. AO-on-grid evaluation (`src/dft/ao_grid.h`) is threaded
+over disjoint blocks; grid construction remains serial. Any future
+reduction there must use fixed order.
 
 ## PCM Solvation
 
@@ -118,7 +131,7 @@ Support is split by workflow:
 - LDA/GGA/global-hybrid: single points, gradients, geomopt, frequencies, geomopt+freq, TDDFT
 - Range-separated hybrids (erf): the same set, including TDDFT
 - RKS global double hybrids: single points, analytic gradients, geomopt, frequencies (FD of analytic gradients), geomopt+freq
-- UKS global double hybrids: single points, analytic gradients only (conventional all-active UMP2, no solvent, qualified V4 grid)
+- UKS global double hybrids: single points, analytic gradients, geomopt, frequencies (FD of analytic gradients), geomopt+freq (conventional all-active UMP2, no solvent, qualified V4 grid)
 - Range-separated double hybrids: single-point energies only
 - Yukawa/Gaussian screened-exchange functionals: rejected by name in every workflow (only the erf kernel is implemented)
 

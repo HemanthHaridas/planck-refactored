@@ -21,6 +21,7 @@
 
 #include "basis.h"
 #include "tables.h"
+#include "diis_coefficients.h"
 
 constexpr int MAX_L = 6;
 
@@ -79,8 +80,8 @@ namespace HartreeFock
         UCCSD,   // Unrestricted CCSD
         RCCSDT,  // Restricted CCSDT
         UCCSDT,  // Unrestricted CCSDT
-        RCCSDTQ, // Restricted CCSDTQ
-        UCCGEN,  // Unrestricted generated CC (ucc2/ucc3/ucc4); rank on _cc_generated_rank
+        RCCGEN,  // Restricted generated CC, any rank (ccsd_gen ... cc6); rank on _cc_generated_rank
+        UCCGEN,  // Unrestricted generated CC, any rank (uccsd_gen ... ucc6); rank on _cc_generated_rank
         CASSCF,  // Complete active space SCF
         RASSCF,  // Restricted active space SCF
         FCI,     // Full configuration interaction (whole MO space, RHF reference)
@@ -270,6 +271,26 @@ namespace HartreeFock
         unsigned int multiplicity = 1; // Spin multiplicity
         signed int charge = 0;         // Molecular charge
 
+        // Uniform external electric field (atomic units, input frame) for
+        // finite-field calculations. Enters H_core through _compute_potential
+        // (+F·r) and the nuclear energy through _compute_nuclear_repulsion
+        // (−F·Σ Z R), both about the coordinate origin the printed dipole
+        // uses, so E(F) = E(0) − μ·F − ½ F·α·F − ...
+        Eigen::Vector3d _electric_field = Eigen::Vector3d::Zero();
+        bool has_electric_field() const noexcept { return _electric_field.squaredNorm() > 0.0; }
+
+        // Why point-group symmetry must be off, or nullptr. Ghost atoms keep
+        // their real Z, so libmsym would treat them as nuclei and mix ghost and
+        // real centres; a field breaks the group and is given in the input frame.
+        const char *symmetry_blocker() const noexcept
+        {
+            if (has_ghost_atoms())
+                return "ghost atoms are present (counterpoise / BSSE)";
+            if (has_electric_field())
+                return "an external electric field is applied";
+            return nullptr;
+        }
+
         bool _symmetry = false; // Symmetry flag
         bool _is_bohr = false;
         bool standard_is_angstrom = false;
@@ -457,8 +478,11 @@ namespace HartreeFock
         double _diis_restart_factor = 2.0; // Restart DIIS when error grows by this factor (0 = off)
         double _cc_damping = 0.8;          // Coupled-cluster damping factor for tensor CC iterations
         double _cc_max_memory_gb = 4.0;    // Soft cap for large tensor-CC intermediates (0 = off)
-        int _cc_generated_rank = 4;        // Excitation rank for the generated arbitrary-order RCC path (cc4=4, cc5=5, cc6=6)
+        int _cc_generated_rank = 4;        // Excitation rank for the generated RCCGEN/UCCGEN routes, set by the correlation keyword (io.cpp)
+        bool _cc_triples = false;          // Add (T) after the generated rank-2 CCSD (correlation ccsd(t) / uccsd(t))
         bool _cc_warm_start = true;        // Warm-start the generated arbitrary-order RCC path from a rank-(n-1) solve (cc_warm_start .false. = cold)
+        bool _cc_lambda = false;           // Solve the Λ equations after a generated RCC/UCC T solve (docs/CC_LAMBDA_SCOPE.md, 3c)
+        bool _cc_density = false;          // Unrelaxed CC 1-RDM after Λ (generated RCC; implies Λ; docs/CC_LAMBDA_SCOPE.md, 3d)
         std::string _rccsdt_backend = "auto"; // RCCSDT backend: auto (size-based), determinant, tensor, optimized (generated kernels)
 
         // SOSCF (docs/SOSCF.md, S2/S3): fixed-iteration switch,
@@ -574,6 +598,13 @@ namespace HartreeFock
         Units _units = Units::Angstrom;         // Coordinate units (Default is Angstrom)
         CoordType _type = CoordType::Cartesian; // Coordinate type (Default is Cartesian)
         bool _use_symm = true;                  // Detect point group symmetry
+        // `hessian auto|analytic|numerical`: the frequency Hessian. `auto` (the
+        // default) takes the analytic RHF Hessian (docs/ANALYTIC_HESSIAN.md)
+        // wherever it applies and finite differences of analytic gradients
+        // otherwise; `analytic` refuses what it cannot do; `numerical` always
+        // differences gradients.
+        enum class HessianMethod { Auto, Analytic, Numerical };
+        HessianMethod _hessian = HessianMethod::Auto;
     };
 
     // ── Counterpoise / BSSE specification (%begin_bsse) ──────────────────────
@@ -677,7 +708,7 @@ namespace HartreeFock
 
     struct OptionsDFT
     {
-        DFTGridQuality _grid = DFTGridQuality::Normal;
+        DFTGridQuality _grid = DFTGridQuality::Fine;
         // 0 preserves preset pruning. A supported Lebedev size uses that
         // many points on EVERY radial shell, without light-atom reduction.
         // Radial quadrature and Becke partitioning are unchanged.
@@ -686,9 +717,10 @@ namespace HartreeFock
         // fixes one radial shell count for every atom, for controlled radial
         // convergence studies; it never changes during SCF or displacements.
         int _grid_radial_points = 0;
-        // Versioned angular schedule. `legacy` is the production-compatible
-        // default; the remaining names are explicit G3 audit candidates.
-        std::string _grid_policy = "legacy";
+        // Versioned angular schedule. The default with `fine` is the only
+        // setting whose gradient orientation noise passes the default tier
+        // (docs/DFT_DEFAULT_GRID_SCOPE.md); `legacy` stays selectable by name.
+        std::string _grid_policy = "pyscf-nwchem-2.13";
         XCExchangeFunctional _exchange = XCExchangeFunctional::PBE;
         XCCorrelationFunctional _correlation = XCCorrelationFunctional::PBE;
         int _exchange_id = 0;    // 0 => resolve from _exchange through libxc
@@ -837,6 +869,7 @@ namespace HartreeFock
         // evolution nor the estimator; it only records work and wall-time
         // counters around the existing fixed-order propagation phases.
         bool profile = false;
+        bool sample_low_weight_parents = false;
 
         // The seed is USER-VISIBLE on purpose. The reproducibility contract --
         // same seed reproduces the trajectory bitwise -- is worthless if the seed
@@ -880,6 +913,9 @@ namespace HartreeFock
 
         bool _print_orbitals = false;    // Print MO energies and coefficients
         bool _print_populations = false; // Print Mulliken populations
+        bool _polarizability = false;    // Compute the static SCF polarizability (CPHF)
+        bool _raman = false;             // Raman activities in a frequency run (α at every displacement)
+        double _laser_wavelength_nm = 0.0; // α(ω) at this wavelength for polarizability/raman (0 = static)
         bool _print_geometry = true;     // Print molecular geometry
         bool _print_basis_info = true;   // Print basis set information
         bool _print_matrices = false;    // Print SCF matrices (S, H, F, etc.)
@@ -1106,135 +1142,6 @@ namespace HartreeFock
         bool _is_converged = false;    // Is convergence signalled
         DataSCF _scf;                  // SCF Data for current step
     };
-
-    // ── Shared DIIS coefficient solve with conditioning guard ─────────────────
-    //
-    // Pulay's DIIS solves the bordered linear system
-    //   [ G  -1 ] [ c   ]   [ 0 ]
-    //   [-1   0 ] [ lam ] = [-1 ]
-    // where G_{ij} = <e_i, e_j> is the m×m error-overlap (Gram) block.
-    //
-    // A common rescaling of all errors cannot change the minimizer. Normalize
-    // the errors before forming G (avoiding under/overflow), then normalize the
-    // active Gram block before bordering it with unit constraints. Otherwise
-    // rank-revealing QR sees G ~ 1e-20 next to the unit border and discards the
-    // objective near convergence, returning finite but non-minimizing weights.
-    // This scaling is NOT regularization or a convergence-tolerance change.
-    // Relative linear dependence may still require dropping old vectors. The
-    // guard intervenes on genuine numerical breakdown:
-    //   - the active Gram block is indefinite (a real negative eigenvalue, beyond
-    //     a relative noise floor), or
-    //   - the solved coefficients are non-finite or explosively large.
-    // In either case it drops the OLDEST vector (least representative of the
-    // current point) and retries, always keeping at least the two newest
-    // vectors, falling back to the newest Fock if even the final solve fails.
-    //
-    // The returned coefficient vector has one entry per input error matrix;
-    // entries for dropped (oldest) vectors are exactly zero, so callers keep
-    // combining over their full history unchanged.
-    inline Eigen::VectorXd solve_diis_coefficients(
-        const std::vector<const Eigen::MatrixXd *> &errors,
-        double max_coeff_magnitude = 1e8)
-    {
-        const std::size_t m = errors.size();
-        Eigen::VectorXd coeffs = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(m));
-        if (m == 0)
-            return coeffs;
-
-        double error_scale = 0.0;
-        for (const auto *error : errors)
-        {
-            if (!error || error->size() == 0 || !error->allFinite())
-                throw std::invalid_argument("DIIS requires finite, nonempty error matrices");
-            error_scale = std::max(error_scale, error->cwiseAbs().maxCoeff());
-        }
-        if (error_scale == 0.0)
-        {
-            coeffs(static_cast<Eigen::Index>(m - 1)) = 1.0;
-            return coeffs;
-        }
-
-        // Full m×m Gram block; sub-blocks are taken as trailing (newest) corners.
-        Eigen::MatrixXd G_full(static_cast<Eigen::Index>(m), static_cast<Eigen::Index>(m));
-        for (std::size_t i = 0; i < m; ++i)
-            for (std::size_t j = i; j < m; ++j)
-            {
-                const double gij = ((errors[i]->array() / error_scale) *
-                                    (errors[j]->array() / error_scale)).sum();
-                G_full(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j)) = gij;
-                G_full(static_cast<Eigen::Index>(j), static_cast<Eigen::Index>(i)) = gij;
-            }
-
-        // `offset` is how many of the oldest vectors we have dropped. The active
-        // block is the trailing (m-offset)×(m-offset) corner, i.e. the newest
-        // vectors. Keep at least 2.
-        std::size_t offset = 0;
-        while (true)
-        {
-            const std::size_t k = m - offset; // active subspace size
-            const Eigen::Index ki = static_cast<Eigen::Index>(k);
-            Eigen::MatrixXd G = G_full.bottomRightCorner(ki, ki);
-            const double gram_scale = G.cwiseAbs().maxCoeff();
-            if (gram_scale == 0.0)
-            {
-                coeffs(static_cast<Eigen::Index>(m - 1)) = 1.0;
-                return coeffs;
-            }
-            G /= gram_scale;
-
-            bool acceptable = true;
-            if (k > 2)
-            {
-                // Reject only a genuinely indefinite Gram block: a negative
-                // eigenvalue below -noise·λ_max signals numerical corruption,
-                // not the benign smallness of a converging subspace.
-                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(G);
-                if (es.info() != Eigen::Success)
-                    acceptable = false;
-                else
-                {
-                    const double lo = es.eigenvalues()(0);
-                    const double hi = es.eigenvalues()(ki - 1);
-                    if (lo < -1e-12 * std::max(hi, 1.0))
-                        acceptable = false;
-                }
-            }
-
-            if (acceptable || k <= 2)
-            {
-                // Solve the bordered system on the active block.
-                Eigen::MatrixXd B = Eigen::MatrixXd::Zero(ki + 1, ki + 1);
-                B.topLeftCorner(ki, ki) = G;
-                for (Eigen::Index i = 0; i < ki; ++i)
-                {
-                    B(i, ki) = -1.0;
-                    B(ki, i) = -1.0;
-                }
-                Eigen::VectorXd rhs = Eigen::VectorXd::Zero(ki + 1);
-                rhs(ki) = -1.0;
-                const Eigen::VectorXd sol = B.colPivHouseholderQr().solve(rhs);
-
-                // Accept unless the solve itself produced something unusable.
-                const bool usable =
-                    sol.allFinite() &&
-                    sol.head(ki).cwiseAbs().maxCoeff() <= max_coeff_magnitude &&
-                    std::abs(sol.head(ki).sum() - 1.0) < 1e-8;
-                if (usable)
-                {
-                    for (Eigen::Index i = 0; i < ki; ++i)
-                        coeffs(static_cast<Eigen::Index>(offset) + i) = sol(i);
-                    return coeffs;
-                }
-            }
-
-            if (k <= 2)
-            {
-                coeffs(static_cast<Eigen::Index>(m - 1)) = 1.0;
-                return coeffs;
-            }
-            ++offset; // drop one more of the oldest vectors and retry
-        }
-    }
 
     // ── DIIS working state for one spin channel ───────────────────────────────
     //
@@ -1507,6 +1414,9 @@ namespace HartreeFock
         // for the JSON results dump. _have_multipole guards whether it's valid.
         MultipoleMoments _multipole;
         bool _have_multipole = false;
+        // Static SCF polarizability (a.u.), when requested; for the JSON dump.
+        Eigen::Matrix3d _polarizability = Eigen::Matrix3d::Zero();
+        bool _have_polarizability = false;
 
         // CASSCF / RASSCF results
         OptionsActiveSpace _active_space;     // active space specification
@@ -1514,6 +1424,13 @@ namespace HartreeFock
         Eigen::VectorXd _cas_nat_occ;         // active natural occupation numbers
         Eigen::MatrixXd _cas_mo_coefficients; // converged CASSCF MO coefficients [nb×nb] in the optimization basis
         Eigen::VectorXd _cas_root_energies;   // per-root total CASSCF energies (length nroots; empty for SS-CASSCF)
+
+        // Natural orbitals of a correlated 1-RDM (cc_density today), in the
+        // working AO basis, S-orthonormal, sorted by descending occupation.
+        // Written to the checkpoint (version 9) for chkdump --natural.
+        Eigen::MatrixXd _natural_orbitals;
+        Eigen::VectorXd _natural_occupations;
+        std::string _natural_orbital_method; // e.g. "RCCSD unrelaxed"
 
         // MP2 options and cached results. _mp2 is the input-driven option block.
         // _mp2_result caches the last applied MP2 kernel result (amplitudes,
@@ -1553,6 +1470,23 @@ namespace HartreeFock
         std::shared_ptr<AuxBasis> _ri_aux_basis;
         Eigen::MatrixXd _ri_j2c; // raw 2-center Coulomb metric (P|Q)
         Eigen::MatrixXd _ri_j3c; // packed 3-center tensor (AO-pair × aux), in working AO basis
+        // Fitted pair factors B = J V^{-1/2} (packed AO pair × fitting mode),
+        // built from _ri_j3c by ensure_ri_3c_ready and cleared with it. They do
+        // not depend on the density, so the RI-JK Fock build reads them every
+        // iteration instead of re-solving (docs/RI_JK_ROUTINE.md step 11).
+        Eigen::MatrixXd _ri_pair_factors;
+        // The same factors for an attenuated kernel (erf or erfc of ω r12),
+        // each fitted in its own attenuated metric, for range-separated
+        // exchange (ensure_ri_pair_factors). Cleared with the caches above.
+        struct AttenuatedRIFactors
+        {
+            ERIKernel kernel = ERIKernel::Coulomb;
+            double omega = 0.0;
+            Eigen::MatrixXd factors;
+            // The attenuated metric they were fitted in (the gradient needs V_ω^{-1}).
+            std::shared_ptr<Correlation::RI::MetricFactorization> metric;
+        };
+        std::deque<AttenuatedRIFactors> _ri_pair_factors_attenuated; // deque: references stay valid on push_back
         std::shared_ptr<Correlation::RI::MetricFactorization> _ri_metric_factor;
         // Geometry (_molecule._standard) the RI caches above were built against.
         // The aux basis / 2-center metric / 3-center tensor all sit on the atom
@@ -1600,10 +1534,16 @@ namespace HartreeFock
         Eigen::MatrixXd _hessian;                       // 3N×3N Cartesian Hessian, Ha/Bohr²
         Eigen::VectorXd _frequencies;                   // n_vib vibrational frequencies in cm⁻¹
         Eigen::MatrixXd _normal_modes;                  // 3N × n_vib mass-unweighted normal modes
+        Eigen::VectorXd _ir_intensities;                // n_vib, km/mol (empty when not computed)
+        Eigen::VectorXd _raman_activities;              // n_vib, Å⁴/amu (empty unless `raman`)
+        Eigen::VectorXd _depolarization_ratios;         // n_vib, plane-polarized (empty unless `raman`)
+        Eigen::VectorXd _raman_cross_sections;          // n_vib, dσ/dΩ in 1e-30 cm²/sr (raman + laser_wavelength)
         std::vector<std::string> _vibrational_symmetry; // n_vib Mulliken labels
 
         double _total_energy = 0;                        // Total Energy (SCF + Nuclear Repulsion)
         double _nuclear_repulsion = 0;                   // Nuclear Repulsion Energy (Bohr)
+        double _dispersion_energy = 0.0;                 // D3 energy, included in _total_energy (0 when off)
+        double _solvation_energy = 0.0;                  // PCM solvation energy, included in _total_energy (0 when off)
         double _correlated_total_energy = 0.0;           // Correlated total energy when post-HF augments the SCF reference
         double _correlation_energy = 0.0;                // Post-HF correlation energy (0 if not computed)
         double _ccsd_reference_correlation_energy = 0.0; // CCSD correlation energy cached during CCSDT runs
@@ -1676,6 +1616,10 @@ namespace HartreeFock
                     E_nuc += Za * Zb / std::sqrt(r2);
                 }
             }
+            // Nuclei in the external field: −F·Σ Z_A R_A (see _electric_field).
+            for (std::size_t a = 0; a < N; a++)
+                E_nuc -= _molecule.nuclear_charge(a) *
+                         _molecule._electric_field.dot(_molecule._standard.row(static_cast<Eigen::Index>(a)).transpose());
             _nuclear_repulsion = E_nuc;
             return {};
         }

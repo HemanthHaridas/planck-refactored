@@ -3,31 +3,31 @@
     "b_uccsd_sto3g": {
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -24.148988598853652
+        "expected": -24.148988664919525
       },
       "uccsd_total_energy": {
         "atol": 1e-06,
-        "expected": -24.18925808470455
+        "expected": -24.189258144231257
       }
     },
     "b_uccsdt_sto3g": {
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -24.148988598853652
+        "expected": -24.148988664919525
       },
       "uccsdt_total_energy": {
         "atol": 1e-06,
-        "expected": -24.189263556910305
+        "expected": -24.1892636163823
       }
     },
     "ch4_rmp2_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -39.78320307368553
+        "expected": -39.7832030716563
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -39.72674332479202
+        "expected": -39.72674332226251
       }
     },
     "cn_anion_rimp2_ccpvdz": {
@@ -50,64 +50,148 @@
         "expected": -92.21335536331001
       }
     },
+    "h2_dft_b2plyp_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-06,
+        "expected": -1.1490390565
+      }
+    },
+    "h2_dft_b3lyp_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-06,
+        "expected": -1.1654184101
+      }
+    },
+    "h2_dft_hse06_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-06,
+        "expected": -1.1546215926
+      }
+    },
+    "h2_dft_pbe_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-06,
+        "expected": -1.1520727952
+      }
+    },
+    "h2_dft_tddft_pbe_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-06,
+        "expected": -1.1520727952
+      },
+      "lr_root1_energy_ev": {
+        "atol": 0.001,
+        "expected": 25.5194499817
+      }
+    },
+    "h2_dft_tddft_triplet_pbe_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-06,
+        "expected": -1.1520727952
+      },
+      "lr_root1_energy_ev": {
+        "atol": 0.001,
+        "expected": 16.6114486484
+      }
+    },
     "h2_rccsdt_sto3g": {
       "rccsdt_total_energy": {
         "atol": 3e-07,
-        "expected": -1.137274570976646
+        "expected": -1.1372745711424175
       },
       "rhf_total_energy": {
         "atol": 5e-08,
-        "expected": -1.1167061372361056
+        "expected": -1.1167061373483826
+      }
+    },
+    "h2_rks_b3lyp_triplet_follow_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -0.9377675638
+      },
+      "stability_rks_internal": {
+        "atol": 1e-06,
+        "expected": 0.8647607807
+      },
+      "stability_rks_triplet": {
+        "atol": 1e-06,
+        "expected": -0.2230804643
+      }
+    },
+    "h2_rks_pbe_triplet_follow_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -0.9303000743
+      },
+      "stability_rks_internal": {
+        "atol": 1e-06,
+        "expected": 0.9301607137
+      },
+      "stability_rks_triplet": {
+        "atol": 1e-06,
+        "expected": -0.1448208115
       }
     },
     "h2_rmp2_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -1.1298973809859585
+        "expected": -1.1298973810901198
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -1.1167593073964255
+        "expected": -1.11675930750634
+      }
+    },
+    "h2o_cation_uks_pbe0_soscf_631g": {
+      "dft_total_energy": {
+        "atol": 1e-09,
+        "expected": -75.8372441619
+      }
+    },
+    "h_dft_uks_b3lyp_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-06,
+        "expected": -0.467532588
       }
     },
     "hf_rmp2_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -98.58812430415765
+        "expected": -98.58812437674362
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -98.5707799860142
+        "expected": -98.5707800578816
       }
     },
     "lih_rccsdt_sto3g": {
       "rccsdt_total_energy": {
         "atol": 1e-07,
-        "expected": -7.882401799102108
+        "expected": -7.8824018124454565
       },
       "rhf_total_energy": {
         "atol": 5e-08,
-        "expected": -7.862023860127114
+        "expected": -7.862023874013715
       }
     },
     "lih_rmp2_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -7.874888499239941
+        "expected": -7.874888512947177
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -7.862023860127114
+        "expected": -7.862023874013715
       }
     },
     "nh3_rmp2_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -55.499667030106394
+        "expected": -55.49966705281976
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -55.436386833801876
+        "expected": -55.43638685338817
       }
     },
     "water_casscf_c2v_b1": {
@@ -132,24 +216,42 @@
         "expected": -75.63206280701094
       }
     },
+    "water_cation_uks_hse06_stability_631gd": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -75.8691440231
+      }
+    },
+    "water_cation_uks_hse06_stability_ccpvtz": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -75.9126406582
+      }
+    },
+    "water_cation_uks_pbe_full_restart_spherical_631gd": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -75.8658400625
+      }
+    },
     "water_radical_cation_uhf_ump2_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-06,
-        "expected": -74.68333544047587
+        "expected": -74.68333543849695
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -74.65570586363151
+        "expected": -74.65570586071773
       }
     },
     "water_rccsdt_sto3g": {
       "rccsdt_total_energy": {
         "atol": 1e-06,
-        "expected": -75.01249757526931
+        "expected": -75.01249760270858
       },
       "rhf_total_energy": {
         "atol": 5e-08,
-        "expected": -74.9629916147492
+        "expected": -74.9629916391493
       }
     },
     "water_rimp2_ccpvdz": {
@@ -162,54 +264,284 @@
         "expected": -76.02313693477348
       }
     },
+    "water_rks_b3lyp_cartesian_checkpoint_refused_spherical_631gd": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -76.4067924477
+      }
+    },
+    "water_rks_b3lyp_esp_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-07,
+        "expected": -75.2893391573
+      }
+    },
+    "water_rks_b3lyp_pcm_esp_rxnfield_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-07,
+        "expected": -75.2955913317
+      }
+    },
+    "water_rks_b3lyp_projected_restart_spherical_631gd": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -76.4067924477
+      }
+    },
+    "water_rks_b3lyp_soscf_631g": {
+      "dft_total_energy": {
+        "atol": 1e-09,
+        "expected": -76.3780474433
+      }
+    },
+    "water_rks_b3lyp_spherical_631g_exact": {
+      "dft_total_energy": {
+        "atol": 1e-09,
+        "expected": -76.3780473762
+      }
+    },
+    "water_rks_hse06_soscf_631g": {
+      "dft_total_energy": {
+        "atol": 1e-09,
+        "expected": -76.3016660987
+      }
+    },
+    "water_rks_hse06_stability_631gd": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -76.3251769533
+      },
+      "stability_rks_internal": {
+        "atol": 1e-06,
+        "expected": 0.3367221729
+      },
+      "stability_rks_triplet": {
+        "atol": 1e-06,
+        "expected": 0.2817649523
+      }
+    },
+    "water_rks_lda_soscf_631g": {
+      "dft_total_energy": {
+        "atol": 1e-09,
+        "expected": -75.8098782741
+      }
+    },
+    "water_rks_pbe_pcm_water_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-06,
+        "expected": -75.2068691911
+      }
+    },
+    "water_rks_pbe_soscf_puredeadband_631g": {
+      "dft_total_energy": {
+        "atol": 1e-09,
+        "expected": -76.2895884316
+      }
+    },
     "water_rmp2_engine_auto_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -74.9767773288321
+        "expected": -74.97677735278401
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -74.9458807609896
+        "expected": -74.94588078411208
       }
     },
     "water_rmp2_engine_hgp_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -74.97677732883209
+        "expected": -74.97677735278401
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -74.94588076098958
+        "expected": -74.94588078411208
       }
     },
     "water_rmp2_engine_os_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -74.97677732883211
+        "expected": -74.97677735278401
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -74.94588076098961
+        "expected": -74.94588078411208
       }
     },
     "water_rmp2_engine_rys_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -74.9767773288321
+        "expected": -74.97677735278401
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -74.9458807609896
+        "expected": -74.94588078411208
       }
     },
     "water_rmp2_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
-        "expected": -74.97677732883211
+        "expected": -74.97677735278401
       },
       "rhf_total_energy": {
         "atol": 1e-07,
-        "expected": -74.94588076098961
+        "expected": -74.94588078411208
+      }
+    },
+    "water_tddft_b3lyp_casida_sto3g": {
+      "lr_root1_energy_ev": {
+        "atol": 0.0001,
+        "expected": 11.6737518476
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.0001,
+        "expected": 13.9865151338
+      },
+      "lr_root3_energy_ev": {
+        "atol": 0.0001,
+        "expected": 14.5135340804
+      },
+      "lr_root4_energy_ev": {
+        "atol": 0.0001,
+        "expected": 17.8803934076
+      }
+    },
+    "water_tddft_b3lyp_tda_sto3g": {
+      "lr_root1_energy_ev": {
+        "atol": 0.0001,
+        "expected": 11.7278228606
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.0001,
+        "expected": 13.9950179088
+      },
+      "lr_root3_energy_ev": {
+        "atol": 0.0001,
+        "expected": 14.6539385714
+      },
+      "lr_root4_energy_ev": {
+        "atol": 0.0001,
+        "expected": 17.9782657185
+      }
+    },
+    "water_tddft_camb3lyp_casida_sto3g": {
+      "lr_root1_energy_ev": {
+        "atol": 0.0005,
+        "expected": 11.7792616277
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.0005,
+        "expected": 14.0890936907
+      },
+      "lr_root3_energy_ev": {
+        "atol": 0.0005,
+        "expected": 14.6108771468
+      },
+      "lr_root4_energy_ev": {
+        "atol": 0.0005,
+        "expected": 17.9912132345
+      }
+    },
+    "water_tddft_hse06_casida_sto3g": {
+      "lr_root1_energy_ev": {
+        "atol": 0.0005,
+        "expected": 11.8513569715
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.0005,
+        "expected": 14.1345051736
+      },
+      "lr_root3_energy_ev": {
+        "atol": 0.0005,
+        "expected": 14.8228561125
+      },
+      "lr_root4_energy_ev": {
+        "atol": 0.0005,
+        "expected": 18.0786352342
+      }
+    },
+    "water_tddft_hse06_triplet_casida_sto3g": {
+      "lr_root1_energy_ev": {
+        "atol": 0.0005,
+        "expected": 9.8613860808
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.0005,
+        "expected": 12.2240754624
+      },
+      "lr_root3_energy_ev": {
+        "atol": 0.0005,
+        "expected": 12.7939481582
+      },
+      "lr_root4_energy_ev": {
+        "atol": 0.0005,
+        "expected": 14.6310759683
+      }
+    },
+    "water_tddft_wb97x_tda_sto3g": {
+      "lr_root1_energy_ev": {
+        "atol": 0.0005,
+        "expected": 11.9295220969
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.0005,
+        "expected": 14.1647059816
+      },
+      "lr_root3_energy_ev": {
+        "atol": 0.0005,
+        "expected": 14.9190485089
+      },
+      "lr_root4_energy_ev": {
+        "atol": 0.0005,
+        "expected": 18.2402585247
+      }
+    },
+    "water_triplet_uks_pbe_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-05,
+        "expected": -74.8423097562
+      }
+    },
+    "water_triplet_uks_tddft_camb3lyp_sto3g": {
+      "lr_root1_energy_ev": {
+        "atol": 0.0005,
+        "expected": 2.9513959043
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.0005,
+        "expected": 3.4832858271
+      },
+      "lr_root3_energy_ev": {
+        "atol": 0.0005,
+        "expected": 7.0448342159
+      }
+    },
+    "water_triplet_uks_tddft_pbe_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-05,
+        "expected": -74.8423097562
+      },
+      "lr_root1_energy_ev": {
+        "atol": 0.01,
+        "expected": 3.1889685123
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.01,
+        "expected": 3.738365629
+      },
+      "lr_root3_energy_ev": {
+        "atol": 0.01,
+        "expected": 7.2398426196
+      }
+    },
+    "water_triplet_uks_tddft_root2_pbe_sto3g": {
+      "dft_total_energy": {
+        "atol": 1e-05,
+        "expected": -74.8423097562
+      },
+      "lr_root2_energy_ev": {
+        "atol": 0.01,
+        "expected": 3.7383656259
       }
     }
   }

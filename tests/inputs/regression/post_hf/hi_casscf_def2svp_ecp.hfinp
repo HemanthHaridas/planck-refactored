@@ -15,6 +15,7 @@
     tol_energy      1.0e-11
     tol_density     1.0e-10
     mcscf_max_iter  200
+    tol_mcscf_grad  1.0e-8
     nactele         2
     nactorb         2
     nroots          1

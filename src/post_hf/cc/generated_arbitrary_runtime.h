@@ -1,6 +1,8 @@
 #ifndef HF_POSTHF_CC_GENERATED_ARBITRARY_RUNTIME_H
 #define HF_POSTHF_CC_GENERATED_ARBITRARY_RUNTIME_H
 
+#include <Eigen/Core>
+
 #include <expected>
 #include <functional>
 #include <string>
@@ -79,6 +81,61 @@ namespace HartreeFock::Correlation::CC
         // (Gap B1) that `sector_residuals` evaluate and B4 updates.
         std::vector<std::pair<int, std::string>> sector_tags;
         std::vector<SectorResidual> sector_residuals;
+
+        // U3a (docs/CCSD_T_SIZE_SCOPE.md): every residual from one set of
+        // intermediates, built once, in the order residuals_by_rank then
+        // sector_residuals. Optional: the evaluation uses it when set, and the
+        // per-kernel entries above otherwise. Generated bundles set it; each
+        // per-kernel entry then builds the intermediates on its own.
+        using AllResidualsKernel = std::function<std::vector<TensorND>(
+            const CanonicalRHFCCReference &,
+            const TensorCCBlockCache &,
+            const ArbitraryOrderDenominatorCache &,
+            const ArbitraryOrderRCCAmplitudes &)>;
+        AllResidualsKernel all_residuals;
+    };
+
+    // Λ (left-hand) residual kernels (docs/CC_LAMBDA_SCOPE.md, 3b): read the
+    // converged t and the multipliers λ, return every Λ residual in λ's layout
+    // (occ..., vir...): the per-rank reference residuals by rank (rank r at
+    // [r-1]; none for UCC), then one per `sector_tags` entry, in that order.
+    // λ uses the amplitude container with t's ranks and sectors.
+    struct GeneratedLambdaKernels
+    {
+        using ResidualsKernel = std::function<std::vector<TensorND>(
+            const CanonicalRHFCCReference &,
+            const TensorCCBlockCache &,
+            const ArbitraryOrderDenominatorCache &,
+            const ArbitraryOrderRCCAmplitudes &amplitudes,
+            const ArbitraryOrderRCCAmplitudes &lambdas)>;
+
+        int max_excitation_rank = 0;
+        std::vector<std::pair<int, std::string>> sector_tags;
+        ResidualsKernel residuals;
+
+        // One per output, same order: the Λ residual's diagonal is
+        // -c·D (D the T denominator), so the Jacobi step divides by c·D.
+        // Derived at generation time (ccgen lagrangian.lambda_diagonal_scale).
+        std::vector<double> diagonal_scale;
+    };
+
+    // Unrelaxed one-particle density blocks (docs/CC_LAMBDA_SCOPE.md, 3d):
+    // ∂L/∂f per space block, `blocks` naming each output in order ("f_oo",
+    // ..., or UCC "f_aa_oo", ..., "f_bb_vv"), each an array in its block's
+    // slot order.
+    struct GeneratedDensityKernels
+    {
+        int max_excitation_rank = 0;
+        std::vector<std::string> blocks;
+        GeneratedLambdaKernels::ResidualsKernel compute;
+    };
+
+    struct GeneratedLambdaSolveResult
+    {
+        ArbitraryOrderRCCAmplitudes lambdas; // t's ranks and sectors
+        unsigned int iterations = 0;
+        bool converged = false;
+        ArbitraryOrderIterationMetrics metrics;
     };
 
     struct GeneratedArbitraryOrderSolveResult
@@ -159,6 +216,12 @@ namespace HartreeFock::Correlation::CC
         ArbitraryOrderTensorCCState &state,
         const ArbitraryOrderRCCAmplitudes &seed);
 
+    // The same seed on a bare amplitude container (t or λ).
+    std::expected<void, std::string>
+    seed_amplitudes(
+        ArbitraryOrderRCCAmplitudes &target,
+        const ArbitraryOrderRCCAmplitudes &seed);
+
     // Gap B4: allocate the higher Sz sector amplitude blocks the kernel bundle
     // declares (`kernels.sector_tags`) onto an already-prepared state. `prepare`
     // runs before the bundle is known, so the state starts with no sectors; this
@@ -172,6 +235,52 @@ namespace HartreeFock::Correlation::CC
     evaluate_generated_arbitrary_order_residuals(
         const ArbitraryOrderTensorCCState &state,
         const GeneratedArbitraryOrderKernels &kernels);
+
+    // Λ with T frozen (docs/CC_LAMBDA_SCOPE.md, 3c): the Λ equations are
+    // linear in λ, solved by the T solver's Jacobi/DIIS update against
+    // denominators scaled by `diagonal_scale`. λ starts at zero, so the first
+    // step is the perturbative λ, unless `initial_lambdas` (a λ from the
+    // .ccamp file) seeds it; blocks it lacks or misshapes stay zero. Converged when the residual rms is below
+    // `tol_residual`. `state` holds the converged t.
+    std::expected<GeneratedLambdaSolveResult, std::string>
+    run_generated_lambda_iterations(
+        const ArbitraryOrderTensorCCState &state,
+        const GeneratedLambdaKernels &kernels,
+        unsigned int max_iterations,
+        double tol_residual,
+        double damping,
+        bool use_diis,
+        int diis_dim,
+        const std::string &log_tag,
+        const ArbitraryOrderRCCAmplitudes *initial_lambdas = nullptr);
+
+    // The `cc_lambda` step after a converged generated T solve, with the T
+    // solver's settings, and the rms of each λ block logged. Fails if Λ does
+    // not converge. The caller passes the kernels
+    // (make_generated_lambda_kernels), as it does the T kernels, so this TU
+    // needs no registry.
+    std::expected<GeneratedLambdaSolveResult, std::string>
+    solve_lambda_after_t(
+        HartreeFock::Calculator &calculator,
+        const ArbitraryOrderTensorCCState &state,
+        const std::expected<GeneratedLambdaKernels, std::string> &kernels,
+        const std::string &tag,
+        const ArbitraryOrderRCCAmplitudes *initial_lambdas = nullptr);
+
+    // The unrelaxed MO 1-RDM at converged t and λ, in PySCF's convention
+    // (E = Σ h D + ...), symmetrized, over the CC orbitals (occupied then
+    // virtual). RCC: one spin-summed D = ∂L/∂f + 2 on the occupied diagonal.
+    // UCC: {D_α, D_β}, each ∂L/∂f_ss + 1 on its occupied diagonal, in its own
+    // spin's MO basis.
+    std::expected<std::vector<Eigen::MatrixXd>, std::string>
+    cc_one_particle_density(const ArbitraryOrderTensorCCState &state,
+                            const ArbitraryOrderRCCAmplitudes &lambdas,
+                            const std::expected<GeneratedDensityKernels, std::string> &kernels);
+
+    // Logs the rms of each block of D, its trace and its natural occupations;
+    // `suffix` ("", "_a", "_b") labels the spin.
+    void log_cc_one_particle_density(const Eigen::MatrixXd &D, int n_occ, const std::string &suffix,
+                                     const std::string &tag);
 
     std::expected<GeneratedArbitraryOrderSolveResult, std::string>
     run_generated_arbitrary_order_iterations(

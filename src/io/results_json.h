@@ -59,8 +59,14 @@ namespace HartreeFock::IO
         out << "],\n";
         // Geometry in Bohr — the frame gradients/energies are consistent with.
         out << "  \"coordinates_bohr\": " << mat_rows(mol._standard) << ",\n";
-        out << "  \"electronic_energy\": " << num(calc._total_energy - calc._nuclear_repulsion) << ",\n";
+        // electronic_energy excludes D3 (a nuclear-coordinate-only term) but
+        // keeps the PCM solvation energy, which is part of the SCF functional.
+        // Both are also reported on their own, zero when off.
+        out << "  \"electronic_energy\": "
+            << num(calc._total_energy - calc._nuclear_repulsion - calc._dispersion_energy) << ",\n";
         out << "  \"nuclear_repulsion\": " << num(calc._nuclear_repulsion) << ",\n";
+        out << "  \"dispersion_energy\": " << num(calc._dispersion_energy) << ",\n";
+        out << "  \"solvation_energy\": " << num(calc._solvation_energy) << ",\n";
         out << "  \"scf_total_energy\": " << num(calc._total_energy) << ",\n";
         out << "  \"total_energy\": " << num(calc.current_total_energy()) << ",\n";
         out << "  \"has_correlation\": " << (calc._have_correlated_total_energy ? "true" : "false");
@@ -75,6 +81,15 @@ namespace HartreeFock::IO
             out << ",\n  \"frequencies_cm1\": " << vec(calc._frequencies);
             out << ",\n  \"normal_modes\": " << mat_rows(calc._normal_modes);
             out << ",\n  \"zpe_hartree\": " << num(calc._zpe);
+            if (calc._ir_intensities.size() != 0)
+                out << ",\n  \"ir_intensities_km_mol\": " << vec(calc._ir_intensities);
+            if (calc._raman_activities.size() != 0)
+            {
+                out << ",\n  \"raman_activities_A4_amu\": " << vec(calc._raman_activities);
+                out << ",\n  \"depolarization_ratios\": " << vec(calc._depolarization_ratios);
+                if (calc._raman_cross_sections.size() != 0)
+                    out << ",\n  \"raman_cross_sections_1e-30_cm2_sr\": " << vec(calc._raman_cross_sections);
+            }
         }
         // Multipole moments (au), only when the multipole report ran. Dipole is
         // a length-3 vector; quadrupole the traceless 3×3 Cartesian tensor.
@@ -84,6 +99,8 @@ namespace HartreeFock::IO
             out << ",\n  \"dipole_au\": " << vec(m.total_dipole);
             out << ",\n  \"quadrupole_au\": " << mat_rows(m.total_quadrupole);
         }
+        if (calc._have_polarizability)
+            out << ",\n  \"polarizability_au\": " << mat_rows(calc._polarizability);
         out << "\n}\n";
 
         if (!out)

@@ -3,9 +3,12 @@
 
 #include <Eigen/Core>
 #include <expected>
+#include <span>
 #include <string>
+#include <vector>
 
 #include "base/types.h"
+#include "integrals/fock_accumulate.h"
 #include "integrals/shellpair.h"
 #include "solvation/pcm.h"
 
@@ -79,10 +82,51 @@ namespace HartreeFock
             double previous_total_energy,
             double total_energy);
 
+        // Coulomb two-electron Fock G[P] (J - ½K for RHF; {J - K_α, J - K_β}
+        // for UHF) of a density in the WORKING basis, returned in the working
+        // basis: the SCF's own two-electron operator, fitted when the SCF ran
+        // RI-JK (scf_ri_jk), exact otherwise. The one place response and
+        // gradient code chooses between them. The integral builders are Cartesian: P is lifted with
+        // to_cartesian and G brought back with to_working, both the identity
+        // in Cartesian mode. For response and gradient code; the SCF's own
+        // direct build adds incremental-Fock state on top of the same steps.
+        std::expected<Eigen::MatrixXd, std::string> two_electron_fock(
+            const HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const Eigen::MatrixXd &density);
+        std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> two_electron_fock_uhf(
+            const HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const Eigen::MatrixXd &density_alpha,
+            const Eigen::MatrixXd &density_beta);
+        // Raw exchange K_μν = Σ_λσ (μλ|νσ) D_λσ of the same operator for ANY
+        // density, symmetric or not (the antisymmetric (A − B) trial densities
+        // of dynamic response). No ½, no sign.
+        std::expected<Eigen::MatrixXd, std::string> exchange_matrix(
+            const HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const Eigen::MatrixXd &density);
+        // Several of these in one pass: one output per channel,
+        // cj J[Pj] + ck K[Pk] in raw units (fock_accumulate.h, FockChannel),
+        // densities and outputs in the working basis, each integral computed
+        // once for every channel. two_electron_fock is the channel
+        // {P, 1, P, −½}; two_electron_fock_uhf the pair {Pt, 1, Pσ, −1};
+        // exchange_matrix {−, −, D, 1}. RI-JK builds each channel from the
+        // fitted J and K.
+        std::expected<std::vector<Eigen::MatrixXd>, std::string> fock_batch(
+            const HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            std::span<const HartreeFock::Integrals::FockChannel> channels);
+
+        // diis_stall_floor: the DIIS residual below which a step is never
+        // treated as stalled (see scf.cpp). 1e-10 for HF; the KS loops pass a
+        // higher value, since their residual floor sits higher (XC grid noise,
+        // and the SOSCF deadband stops at |g| ~ 2e-9).
         bool is_converged(
             const HartreeFock::OptionsSCF &scf_options,
             const IterationMetrics &metrics,
-            unsigned int iteration) noexcept;
+            unsigned int iteration,
+            double diis_stall_floor = 1E-10) noexcept;
 
         void store_restricted_iteration(
             HartreeFock::Calculator &calculator,

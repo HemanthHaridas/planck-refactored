@@ -15,9 +15,8 @@
 #include "io/logging.h"
 #include "post_hf/casscf/aug-hessian.h"
 #include "post_hf/casscf/orbital.h"
-#include "post_hf/rhf_response.h"
+#include "post_hf/orbital_hessian.h"
 #include "post_hf/ri/ri_eri.h"
-#include "post_hf/uhf_response.h"
 #include "sad.h"
 #include "scf.h"
 #include "symmetry/fock_symmetrization.h"
@@ -241,6 +240,44 @@ namespace
         return level_shift * (S - S * density * S);
     }
 
+    // The conventional ERI tensor, built once into calculator._eri: the SCF
+    // reads it there and post-HF reuses it, so there is one copy, not a local
+    // plus a cached one. The integral engine works in the Cartesian basis
+    // (nbasis_cart); in spherical mode each shell-quartet block is transformed
+    // with the same S-normalized C applied to S/H as it is computed, so the
+    // Cartesian tensor never exists.
+    std::expected<void, std::string> build_conventional_eri(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        std::size_t nbasis, std::size_t nbasis_cart)
+    {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :",
+                                     std::format("Building ERI tensor ({:.1f} MB)",
+                                                 nbasis * nbasis * nbasis * nbasis * 8.0 / 1e6));
+        calculator._eri.clear();
+        calculator._eri.shrink_to_fit();
+        const auto *sym_ops =
+            calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr;
+        std::vector<double> eri;
+        if (calculator._shells._spherical)
+        {
+            auto eri_sph = _compute_2e_spherical(
+                shell_pairs, nbasis_cart, calculator._shells._cart_to_sph,
+                calculator._integral._engine, calculator._integral._tol_eri, sym_ops);
+            if (!eri_sph)
+                return std::unexpected(eri_sph.error());
+            eri = std::move(*eri_sph);
+        }
+        else
+            eri = _compute_2e(shell_pairs, nbasis_cart, calculator._integral._engine,
+                              HartreeFock::ERIKernel::Coulomb, 0.0,
+                              calculator._integral._tol_eri, sym_ops);
+        calculator._eri = std::move(eri);
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
+        HartreeFock::Logger::blank();
+        return {};
+    }
+
 } // namespace
 
 // ─── Orthogonalization ────────────────────────────────────────────────────────
@@ -356,10 +393,154 @@ HartreeFock::SCF::IterationMetrics HartreeFock::SCF::unrestricted_iteration_metr
     return metrics;
 }
 
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::SCF::two_electron_fock(
+    const HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    const Eigen::MatrixXd &density)
+{
+    // The SCF's own operator: fitted when the SCF ran RI-JK
+    // (docs/SCF_ORBITAL_HESSIAN_OPERATOR.md). The RI builders work in
+    // the working basis, so no lift.
+    if (calc._scf._ri_jk)
+    {
+        if (calc._ri_pair_factors.size() == 0)
+            return std::unexpected("two_electron_fock: RI-JK cache is not ready.");
+        return HartreeFock::Correlation::RI::build_ri_fock_rhf(calc, density);
+    }
+    auto D = HartreeFock::BasisFunctions::to_cartesian(calc._shells, density);
+    if (!D)
+        return std::unexpected(D.error());
+    return HartreeFock::BasisFunctions::to_working(
+        calc._shells, _compute_2e_fock(shell_pairs, *D, calc._shells.nbasis(), calc._integral._engine,
+                                       HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
+                                       integral_ops(calc)));
+}
+
+std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> HartreeFock::SCF::two_electron_fock_uhf(
+    const HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    const Eigen::MatrixXd &density_alpha,
+    const Eigen::MatrixXd &density_beta)
+{
+    if (calc._scf._ri_jk) // as two_electron_fock
+    {
+        if (calc._ri_pair_factors.size() == 0)
+            return std::unexpected("two_electron_fock_uhf: RI-JK cache is not ready.");
+        return HartreeFock::Correlation::RI::build_ri_fock_uhf(calc, density_alpha, density_beta);
+    }
+    auto Da = HartreeFock::BasisFunctions::to_cartesian(calc._shells, density_alpha);
+    auto Db = HartreeFock::BasisFunctions::to_cartesian(calc._shells, density_beta);
+    if (!Da || !Db)
+        return std::unexpected(!Da ? Da.error() : Db.error());
+    auto [fa, fb] = _compute_2e_fock_uhf(shell_pairs, *Da, *Db, calc._shells.nbasis(), calc._integral._engine,
+                                         HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
+                                         integral_ops(calc));
+    auto Ga = HartreeFock::BasisFunctions::to_working(calc._shells, fa);
+    auto Gb = HartreeFock::BasisFunctions::to_working(calc._shells, fb);
+    if (!Ga || !Gb)
+        return std::unexpected(!Ga ? Ga.error() : Gb.error());
+    return std::pair{std::move(*Ga), std::move(*Gb)};
+}
+
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::SCF::exchange_matrix(
+    const HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    const Eigen::MatrixXd &density)
+{
+    // build_ri_k takes its dense form for a non-symmetric D; the fused direct
+    // loop accumulates K(a,c) += D(b,d)·(ab|cd) over every distinct orbit tuple
+    // (fock_accumulate.h), which assumes nothing about D's symmetry, and
+    // replicates rather than symmetrizes for a density that does not carry the
+    // point group.
+    if (calc._scf._ri_jk)
+    {
+        if (calc._ri_pair_factors.size() == 0)
+            return std::unexpected("exchange_matrix: RI-JK cache is not ready.");
+        return HartreeFock::Correlation::RI::build_ri_k(calc, density);
+    }
+    auto D = HartreeFock::BasisFunctions::to_cartesian(calc._shells, density);
+    if (!D)
+        return std::unexpected(D.error());
+    return HartreeFock::BasisFunctions::to_working(
+        calc._shells, _compute_2e_k_direct(shell_pairs, *D, calc._shells.nbasis(), calc._integral._engine,
+                                           HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
+                                           integral_ops(calc)));
+}
+
+std::expected<std::vector<Eigen::MatrixXd>, std::string> HartreeFock::SCF::fock_batch(
+    const HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    std::span<const HartreeFock::Integrals::FockChannel> channels)
+{
+    const std::size_t nw = calc.working_nbasis();
+    if (calc._scf._ri_jk)
+    {
+        // ponytail: one fitted J and K per channel; no shared pass. The fitted
+        // build is already cheap; batch it if a profile says so.
+        if (calc._ri_pair_factors.size() == 0)
+            return std::unexpected("fock_batch: RI-JK cache is not ready.");
+        std::vector<Eigen::MatrixXd> unpacked;
+        for (const auto &c : channels)
+            if (c.Pk && unpacked.empty())
+                unpacked = HartreeFock::Correlation::RI::build_ri_3index_unpacked(calc);
+        std::vector<Eigen::MatrixXd> out;
+        out.reserve(channels.size());
+        for (const auto &c : channels)
+        {
+            Eigen::MatrixXd G = Eigen::MatrixXd::Zero(nw, nw);
+            if (c.Pj)
+                G += c.cj * HartreeFock::Correlation::RI::build_ri_j(calc, *c.Pj);
+            if (c.Pk)
+                G += c.ck * HartreeFock::Correlation::RI::build_ri_k(calc, *c.Pk, &unpacked);
+            out.push_back(std::move(G));
+        }
+        return out;
+    }
+    // Lift each distinct density once (to_cartesian is the identity in
+    // Cartesian mode), keyed by address: channels often share one.
+    std::vector<std::pair<const Eigen::MatrixXd *, Eigen::MatrixXd>> lifted;
+    const auto lift = [&](const Eigen::MatrixXd *D) -> std::expected<const Eigen::MatrixXd *, std::string>
+    {
+        if (!D)
+            return nullptr;
+        for (const auto &[key, M] : lifted)
+            if (key == D)
+                return &M;
+        auto L = HartreeFock::BasisFunctions::to_cartesian(calc._shells, *D);
+        if (!L)
+            return std::unexpected(L.error());
+        lifted.emplace_back(D, std::move(*L));
+        return &lifted.back().second;
+    };
+    lifted.reserve(2 * channels.size()); // stable addresses
+    std::vector<HartreeFock::Integrals::FockChannel> cart(channels.begin(), channels.end());
+    for (auto &c : cart)
+    {
+        auto Pj = lift(c.Pj);
+        auto Pk = lift(c.Pk);
+        if (!Pj || !Pk)
+            return std::unexpected(!Pj ? Pj.error() : Pk.error());
+        c.Pj = *Pj;
+        c.Pk = *Pk;
+    }
+    auto G = _compute_2e_fock_batch(shell_pairs, cart, calc._shells.nbasis(), calc._integral._engine,
+                                    HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
+                                    integral_ops(calc));
+    for (auto &M : G)
+    {
+        auto W = HartreeFock::BasisFunctions::to_working(calc._shells, M);
+        if (!W)
+            return std::unexpected(W.error());
+        M = std::move(*W);
+    }
+    return G;
+}
+
 bool HartreeFock::SCF::is_converged(
     const HartreeFock::OptionsSCF &scf_options,
     const IterationMetrics &metrics,
-    unsigned int iteration) noexcept
+    unsigned int iteration,
+    double diis_stall_floor) noexcept
 {
     // DIIS can extrapolate a Fock whose diagonalized density exactly
     // reproduces the previous one (ΔP → 0) while the DIIS residual FPS-SPF is
@@ -378,7 +559,7 @@ bool HartreeFock::SCF::is_converged(
     // threshold therefore makes any _tol_density below the DIIS noise floor
     // unreachable by construction: the run is converged and reports failure.
     //
-    // kDiisStallFloor separates the two regimes. The stall this guard exists to
+    // The stall floor (diis_stall_floor) separates the two regimes. The stall this guard exists to
     // catch sits at diis_error ~1.4e-03 (he_sad_ccpvdz, ΔP exactly 0 at iters
     // 4-8), seven orders of magnitude above the roundoff noise, so the floor
     // catches it with room to spare while never gating on noise. A caller asking
@@ -393,8 +574,13 @@ bool HartreeFock::SCF::is_converged(
     // instead of 12. Both are converged RHF to the same energy, but the extra
     // iterations change the orbitals enough to move which basin the CASSCF
     // reaches. Do not loosen this without re-running that case.
-    constexpr double kDiisStallFloor = 1E-10;
-    const double diis_tolerance = std::max(scf_options._tol_density, kDiisStallFloor);
+    //
+    // The floor is the diis_stall_floor parameter: 1E-10 (the default) for HF.
+    // planck-dft passes 1E-8: its pure-SOSCF deadband deliberately stops at
+    // |g| ~ 2e-9, where the KS residual reads 4.1e-10
+    // (water_rks_pbe_soscf_puredeadband_631g), and the lone-He stall it must
+    // still catch sits at ~1e-3.
+    const double diis_tolerance = std::max(scf_options._tol_density, diis_stall_floor);
     const bool diis_residual_ok =
         metrics.diis_error <= 0.0 || metrics.diis_error < diis_tolerance;
     return iteration > 1 &&
@@ -607,33 +793,10 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
                                      "RI-JK: density-fitted Fock build (dense ERI tensor skipped)");
     }
 
-    std::vector<double> eri;
     if (use_conventional && !calculator._scf._ri_jk)
-    {
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :",
-                                     std::format("Building ERI tensor ({:.1f} MB)", nbasis * nbasis * nbasis * nbasis * 8.0 / 1e6));
-        // The integral engine works in the Cartesian basis (nbasis_cart). In spherical
-        // mode the tensor is then transformed with the same (S-normalized) C applied to
-        // S/H, so every quantity SCF sees is consistently spherical. In Cartesian mode
-        // nbasis_cart == nbasis and no transform is applied.
-        eri = _compute_2e(shell_pairs, nbasis_cart, calculator._integral._engine,
-                          HartreeFock::ERIKernel::Coulomb, 0.0,
-                          calculator._integral._tol_eri,
-                          calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-
-        if (calculator._shells._spherical)
-        {
-            auto eri_sph = HartreeFock::BasisFunctions::transform_eri_cart_to_sph(
-                eri, calculator._shells._cart_to_sph, nbasis_cart);
-            if (!eri_sph)
-                return std::unexpected(eri_sph.error());
-            eri = std::move(*eri_sph);
-        }
-
-        calculator._eri = eri; // persist for post-HF use
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
-        HartreeFock::Logger::blank();
-    }
+        if (auto built = build_conventional_eri(calculator, shell_pairs, nbasis, nbasis_cart); !built)
+            return std::unexpected(built.error());
+    const std::vector<double> &eri = calculator._eri; // read only on the conventional path
 
     const double tol_eri = calculator._integral._tol_eri;
 
@@ -758,6 +921,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
         // ── Electronic energy  E = E_gas + G_pcm ────────────────────────────
         const double E_gas = 0.5 * (P.array() * (H + F_gas).array()).sum();
         const double E_elec = E_gas + pcm_energy;
+        calculator._solvation_energy = pcm_energy; // reported by the results JSON
         const double E_total = E_elec + calculator._nuclear_repulsion;
 
         // ── DIIS: compute Pulay error and push to subspace ────────────────────
@@ -861,11 +1025,11 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
             // diagonalization of F happens on a SOSCF iteration at all.
             const int n_occ_i = static_cast<int>(n_occ);
             const int n_virt_i = static_cast<int>(nbasis) - n_occ_i;
-            auto A_res = HartreeFock::Correlation::build_rhf_cphf_matrix(
-                calculator, shell_pairs, C_soscf_prev, eps_soscf_prev);
-            if (!A_res)
-                return std::unexpected("SOSCF: " + A_res.error());
-            const Eigen::MatrixXd &Amat = *A_res;
+            // The orbital Hessian as an operator, one Fock build per action
+            // (docs/SCF_ORBITAL_HESSIAN_OPERATOR.md); "Amat" below is
+            // this A.
+            const auto Amat = HartreeFock::Correlation::OrbitalHessian::rhf(
+                calculator, shell_pairs, C_soscf_prev, eps_soscf_prev, n_occ_i);
 
             // g_ai = F_mo(a,i), paired with Amat UNSCALED -- settled by a
             // direct finite-difference measurement against the ACTUAL RHF
@@ -877,7 +1041,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
             // A Newton step depends only on the RATIO g/H, and 4*F_mo/(4*Amat)
             // = F_mo/Amat exactly -- so using g=F_mo against Amat unscaled
             // reproduces the true step at 1/4 the arithmetic, without ever
-            // needing to touch build_rhf_cphf_matrix (which stays exactly
+            // needing to touch the orbital Hessian (which stays exactly
             // the form the MP2 Z-vector path already depends on). The two
             // earlier attempts (g=4*F_mo/Amat, ratio 4; g=2*F_mo/Amat, ratio
             // 2) were both wrong because they were derived by pattern-matching
@@ -891,7 +1055,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
                     g(a * n_occ_i + i) = F_mo(n_occ_i + a, i);
 
             const auto h_op = [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd
-            { return Amat * x; };
+            { return Amat(x); };
             const auto g_op = [&g]() -> Eigen::VectorXd
             { return g; };
 
@@ -1226,33 +1390,10 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
                                      "RI-JK: density-fitted Fock build (dense ERI tensor skipped)");
     }
 
-    std::vector<double> eri;
     if (use_conventional && !calculator._scf._ri_jk)
-    {
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :",
-                                     std::format("Building ERI tensor ({:.1f} MB)", nbasis * nbasis * nbasis * nbasis * 8.0 / 1e6));
-        // The integral engine works in the Cartesian basis (nbasis_cart). In spherical
-        // mode the tensor is then transformed with the same (S-normalized) C applied to
-        // S/H, so every quantity SCF sees is consistently spherical. In Cartesian mode
-        // nbasis_cart == nbasis and no transform is applied.
-        eri = _compute_2e(shell_pairs, nbasis_cart, calculator._integral._engine,
-                          HartreeFock::ERIKernel::Coulomb, 0.0,
-                          calculator._integral._tol_eri,
-                          calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-
-        if (calculator._shells._spherical)
-        {
-            auto eri_sph = HartreeFock::BasisFunctions::transform_eri_cart_to_sph(
-                eri, calculator._shells._cart_to_sph, nbasis_cart);
-            if (!eri_sph)
-                return std::unexpected(eri_sph.error());
-            eri = std::move(*eri_sph);
-        }
-
-        calculator._eri = eri; // persist for post-HF use
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
-        HartreeFock::Logger::blank();
-    }
+        if (auto built = build_conventional_eri(calculator, shell_pairs, nbasis, nbasis_cart); !built)
+            return std::unexpected(built.error());
+    const std::vector<double> &eri = calculator._eri; // read only on the conventional path
 
     // ── Combined-spin DIIS ────────────────────────────────────────────────────
     // Alpha and beta Fock are coupled through the shared Coulomb term, so they are
@@ -1372,6 +1513,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
         // ── Electronic energy — always from the bare gas-phase Fock plus PCM ──
         const double E_gas = 0.5 * ((Pa.array() * (H + Fa_gas).array()).sum() + (Pb.array() * (H + Fb_gas).array()).sum());
         const double E_elec = E_gas + pcm_energy;
+        calculator._solvation_energy = pcm_energy; // reported by the results JSON
         const double E_total = E_elec + calculator._nuclear_repulsion;
 
         // ── Level shift: build Fa_s/Fb_s before DIIS ─────────────────────────
@@ -1547,11 +1689,9 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
             // half the arithmetic, exactly RHF's own reasoning.
             const int n_virt_a_i = static_cast<int>(nbasis) - n_alpha;
             const int n_virt_b_i = static_cast<int>(nbasis) - n_beta;
-            auto A_res = HartreeFock::Correlation::build_uhf_cphf_matrix(
+            // Operator, as in run_rhf's SOSCF ("Amat" below is this A).
+            const auto Amat = HartreeFock::Correlation::OrbitalHessian::uhf(
                 calculator, shell_pairs, Ca_prev, Cb_prev, epsa_prev, epsb_prev, n_alpha, n_beta);
-            if (!A_res)
-                return std::unexpected("SOSCF: " + A_res.error());
-            const Eigen::MatrixXd &Amat = *A_res;
             const int nova = n_virt_a_i * n_alpha;
             const int novb = n_virt_b_i * n_beta;
 
@@ -1566,7 +1706,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
                     g(nova + a * n_beta + i) = Fb_mo(n_beta + a, i);
 
             const auto h_op = [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd
-            { return Amat * x; };
+            { return Amat(x); };
             const auto g_op = [&g]() -> Eigen::VectorXd
             { return g; };
 
@@ -2063,29 +2203,20 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
          (calculator._scf._mode == HartreeFock::SCFMode::Auto &&
           nbasis <= static_cast<std::size_t>(calculator._scf._threshold)));
 
-    std::vector<double> eri;
-    if (use_conventional)
+    // RI-JK: prime the fitted cache once (as RHF/UHF). ROHF's two-electron
+    // build is the UHF (Ga, Gb); the Roothaan coupling happens after it.
+    if (calculator._scf._ri_jk)
     {
+        if (auto ready = HartreeFock::Correlation::RI::ensure_ri_3c_ready(calculator); !ready)
+            return std::unexpected("RI-JK SCF: " + ready.error());
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :",
-                                     std::format("Building ERI tensor ({:.1f} MB)", nbasis * nbasis * nbasis * nbasis * 8.0 / 1e6));
-        // Built in the Cartesian basis (nbasis_cart), then transformed to spherical
-        // with the same S-normalized C used for S/H. Cartesian mode: no transform.
-        eri = _compute_2e(shell_pairs, nbasis_cart, calculator._integral._engine,
-                          HartreeFock::ERIKernel::Coulomb, 0.0,
-                          calculator._integral._tol_eri,
-                          calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-        if (calculator._shells._spherical)
-        {
-            auto eri_sph = HartreeFock::BasisFunctions::transform_eri_cart_to_sph(
-                eri, calculator._shells._cart_to_sph, nbasis_cart);
-            if (!eri_sph)
-                return std::unexpected(eri_sph.error());
-            eri = std::move(*eri_sph);
-        }
-        calculator._eri = eri;
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
-        HartreeFock::Logger::blank();
+                                     "RI-JK: density-fitted Fock build (dense ERI tensor skipped)");
     }
+
+    if (use_conventional && !calculator._scf._ri_jk)
+        if (auto built = build_conventional_eri(calculator, shell_pairs, nbasis, nbasis_cart); !built)
+            return std::unexpected(built.error());
+    const std::vector<double> &eri = calculator._eri; // read only on the conventional path
 
     HartreeFock::DIISState diis;
     diis.max_vecs = calculator._scf._DIIS_dim;
@@ -2123,7 +2254,12 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
         // Cartesian with spherical back-projection/forward-transform per spin channel.
         Eigen::MatrixXd Ga;
         Eigen::MatrixXd Gb;
-        if (use_conventional)
+        if (calculator._scf._ri_jk)
+        {
+            std::tie(Ga, Gb) =
+                HartreeFock::Correlation::RI::build_ri_fock_uhf(calculator, Pa, Pb);
+        }
+        else if (use_conventional)
         {
             std::tie(Ga, Gb) = HartreeFock::ObaraSaika::_compute_fock_uhf(eri, Pa, Pb, nbasis);
         }

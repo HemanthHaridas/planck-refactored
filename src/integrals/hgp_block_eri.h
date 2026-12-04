@@ -24,8 +24,10 @@
 //                 + e_j/(2(zeta+eta)) [e-1_j|f]^{m+1}
 //   (a, b+1_i| = (a+1_i, b| + (A-B)_i (a, b|        and the same on the ket.
 //
-// Coulomb only, like the closed forms: the screened scaling (scope step C5)
-// is not mirrored yet, so screened kernels decline and stay on eri_elem.
+// Coulomb only for the 4-centre loops, like the closed forms: screened
+// kernels decline and stay on eri_elem there. The RI 3c/2c builds
+// (docs/RI_KERNEL_PERFORMANCE.md) set allow_attenuated: erf is one pass at
+// omega (vrr_lanes), erfc the Coulomb pass minus the erf pass.
 #pragma once
 
 #include <algorithm>
@@ -98,6 +100,28 @@ namespace HartreeFock::Integrals
             return t;
         }
 
+        // The VRR passes that make up `kernel` at `omega`: (omega, sign) pairs.
+        // Coulomb and erf are one pass; erfc = Coulomb - erf is two. n = 0:
+        // the kernel is not one the block kernels evaluate.
+        struct KernelPasses
+        {
+            double omega[2] = {0.0, 0.0};
+            double sign[2] = {1.0, 1.0};
+            int n = 0;
+        };
+        inline KernelPasses kernel_passes(HartreeFock::ERIKernel kernel, double omega, bool allow_attenuated) noexcept
+        {
+            KernelPasses p;
+            if (kernel == HartreeFock::ERIKernel::Coulomb ||
+                (allow_attenuated && kernel == HartreeFock::ERIKernel::ShortRange && omega <= 0.0))
+                p.n = 1;
+            else if (allow_attenuated && kernel == HartreeFock::ERIKernel::LongRange && omega > 0.0)
+                p.n = 1, p.omega[0] = omega;
+            else if (allow_attenuated && kernel == HartreeFock::ERIKernel::ShortRange)
+                p.n = 2, p.omega[1] = omega, p.sign[1] = -1.0;
+            return p;
+        }
+
         // Primitive quartets per pass, and the smallest block K that uses them.
         constexpr int kLanes = 4;
         constexpr std::size_t kMinLaneK = 3;
@@ -109,10 +133,16 @@ namespace HartreeFock::Integrals
         // family pass (several member accumulators) share it. Every innermost
         // loop runs over the B lanes. out must hold n_upto(LAB) * n_upto(LCD) *
         // (M + 1) * B doubles.
+        //
+        // omega > 0: the erf(omega r12)/r12 kernel. Every rho in the recurrence
+        // becomes lambda rho, lambda = omega^2 / (omega^2 + rho), the 1/(2 delta)
+        // cross term included, and the seed gains sqrt(lambda) (as os.cpp's
+        // screened_kernel_data and the RI primitives). All of it is per-lane
+        // setup; omega = 0 leaves the Coulomb path untouched.
         template <int B>
         inline void vrr_lanes(const HartreeFock::PrimitivePair *const (&ab)[B],
                               const HartreeFock::PrimitivePair *const (&cd)[B],
-                              int LAB, int LCD, double *out)
+                              int LAB, int LCD, double *out, double omega = 0.0)
         {
             const auto &T = table();
             const int M = LAB + LCD, Ne = n_upto(LAB), Nf = n_upto(LCD), Md = M + 1;
@@ -141,6 +171,14 @@ namespace HartreeFock::Integrals
                 Tl[l] = rho * PQ2;
                 i2z[l] = 0.5 / zeta, i2e[l] = 0.5 / eta, i2d[l] = 0.5 / delta;
                 rz[l] = rho / zeta, re[l] = rho / eta;
+                if (omega > 0.0)
+                {
+                    const double lam = omega * omega / (omega * omega + rho);
+                    prefac[l] *= std::sqrt(lam);
+                    Tl[l] *= lam, i2d[l] *= lam, rz[l] *= lam, re[l] *= lam;
+                    for (int x = 0; x < 3; ++x)
+                        wp[x][l] *= lam, wq[x][l] *= lam;
+                }
             }
             // One batched Boys call for the B lanes (bitwise equal to a
             // boys_vec per lane).
@@ -267,6 +305,7 @@ namespace HartreeFock::Integrals
     {
         int min_l = 0; // handle total L in [min_l, max_l]
         int max_l = 4 * MAX_L;
+        bool allow_attenuated = false; // erf/erfc kernels (the RI builds); see the header
 
         explicit HgpBlockKernel(int lo = 0, int hi = 4 * MAX_L) noexcept : min_l(lo), max_l(hi) {}
 
@@ -278,8 +317,8 @@ namespace HartreeFock::Integrals
         {
             const int LA = r.L[0], LB = r.L[1], LC = r.L[2], LD = r.L[3];
             const int lt = LA + LB + LC + LD;
-            if (lt < min_l || lt > max_l || !r.ab || !r.cd ||
-                r.kernel != HartreeFock::ERIKernel::Coulomb || r.prim_eps != 0.0)
+            const hgp_block::KernelPasses kp = hgp_block::kernel_passes(r.kernel, r.omega, allow_attenuated);
+            if (lt < min_l || lt > max_l || !r.ab || !r.cd || kp.n == 0 || r.prim_eps != 0.0)
                 return false;
             req_ = &r;
 
@@ -313,16 +352,19 @@ namespace HartreeFock::Integrals
                         pc[l] = &Q[k % Q.size()];
                         w[l] = k0 + l < K ? pa[l]->coeff_product * pc[l]->coeff_product : 0.0;
                     }
-                    hgp_block::vrr_lanes<B>(pa, pc, LAB, LCD, VL.data());
-                    for (int e = e0; e < Ne; ++e)
-                        for (int f = f0; f < Nf; ++f)
-                        {
-                            const double *x = &VL[(static_cast<std::size_t>(e) * Nf + f) * Md * B];
-                            double sum = 0.0;
-                            for (int l = 0; l < B; ++l)
-                                sum += w[l] * x[l];
-                            acc[static_cast<std::size_t>(e) * Nf + f] += sum;
-                        }
+                    for (int ip = 0; ip < kp.n; ++ip)
+                    {
+                        hgp_block::vrr_lanes<B>(pa, pc, LAB, LCD, VL.data(), kp.omega[ip]);
+                        for (int e = e0; e < Ne; ++e)
+                            for (int f = f0; f < Nf; ++f)
+                            {
+                                const double *x = &VL[(static_cast<std::size_t>(e) * Nf + f) * Md * B];
+                                double sum = 0.0;
+                                for (int l = 0; l < B; ++l)
+                                    sum += w[l] * x[l];
+                                acc[static_cast<std::size_t>(e) * Nf + f] += kp.sign[ip] * sum;
+                            }
+                    }
                 }
             };
             if (K >= hgp_block::kMinLaneK)

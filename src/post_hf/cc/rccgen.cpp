@@ -1,14 +1,21 @@
 #include "post_hf/cc/rccgen.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <cstdlib>
 #include <format>
+#include <optional>
 
 #include "io/logging.h"
 #include "post_hf/cc/cc_amplitude_checkpoint.h"
+#include "post_hf/cc/ccsd_t.h"
 #include "post_hf/cc/generated_arbitrary_runtime.h"
 #include "post_hf/cc/generated_kernel_registry.h"
+#include "post_hf/integrals.h"
+#include "populations/multipole.h"
+
+#include <Eigen/Eigenvalues>
 
 #ifndef PLANCK_CC_ARBITRARY_LOWER_RANKS
 #define PLANCK_CC_ARBITRARY_LOWER_RANKS 0
@@ -37,7 +44,8 @@ namespace HartreeFock::Correlation::CC
             HartreeFock::Calculator &calculator,
             ArbitraryOrderTensorCCState &state,
             int rank,
-            const std::string &tag)
+            const std::string &tag,
+            std::optional<ArbitraryOrderRCCAmplitudes> &lambda_seed)
         {
             const bool restart_requested =
                 calculator._scf._guess == HartreeFock::SCFGuess::ReadDensity ||
@@ -103,6 +111,23 @@ namespace HartreeFock::Correlation::CC
                 return false;
             }
 
+            // SCF phases (and rotations within degenerate sets) differ between
+            // runs; rotate t and λ onto this run's orbitals.
+            {
+                const auto &part = state.reference.orbital_partition;
+                const Eigen::MatrixXd C = calculator._info._scf.alpha.mo_coefficients.leftCols(
+                    part.n_occ + part.n_virt);
+                if (auto aligned = align_checkpoint_to_orbitals(*chk, {C}, calculator._overlap, {part.n_occ});
+                    !aligned)
+                {
+                    HartreeFock::Logger::logging(
+                        HartreeFock::LogLevel::Warning, tag,
+                        std::format("Ignoring CC amplitude checkpoint '{}': {}; cold-starting.",
+                                    ccamp_path, aligned.error()));
+                    return false;
+                }
+            }
+
             // The seed hook validates per-rank dims; a sidecar carrying more ranks
             // than this solve would over-fill, so cap it. Fewer ranks (e.g. a
             // ccsdt sidecar seeding a cc4 run) is exactly the intended partial seed.
@@ -123,6 +148,14 @@ namespace HartreeFock::Correlation::CC
                 HartreeFock::LogLevel::Info, tag,
                 std::format("Warm-started rank {} from CC amplitude checkpoint '{}' (seeded {} rank(s), method '{}').",
                             rank, ccamp_path, chk->amplitudes.by_rank.size(), chk->meta.method));
+            // λ was solved at the stored t, which just seeded this run.
+            if (chk->lambdas)
+            {
+                lambda_seed = std::move(chk->lambdas);
+                HartreeFock::Logger::logging(
+                    HartreeFock::LogLevel::Info, tag,
+                    std::format("Read λ from CC amplitude checkpoint '{}'.", ccamp_path));
+            }
             return true;
         }
 
@@ -133,7 +166,8 @@ namespace HartreeFock::Correlation::CC
             int rank,
             bool warm_start,
             bool try_restart,
-            const std::string &tag)
+            const std::string &tag,
+            std::optional<ArbitraryOrderRCCAmplitudes> &lambda_seed)
         {
             auto state_res = prepare_generated_arbitrary_order_state(
                 calculator, shell_pairs, rank, tag);
@@ -153,7 +187,7 @@ namespace HartreeFock::Correlation::CC
             // already supplied the lower-rank amplitudes there is no point solving
             // rank-1 again in memory.
             const bool seeded_from_disk =
-                try_restart && try_restart_from_sidecar(calculator, *state_res, rank, tag);
+                try_restart && try_restart_from_sidecar(calculator, *state_res, rank, tag, lambda_seed);
 
             // The lowest generated rank the registry can supply. With the rank-3
             // arbitrary companion built it is 3 (cc4 warm-starts from a generated
@@ -161,8 +195,9 @@ namespace HartreeFock::Correlation::CC
             constexpr int generated_floor = PLANCK_CC_ARBITRARY_LOWER_RANKS ? 3 : 4;
             if (!seeded_from_disk && warm_start && rank - 1 >= generated_floor)
             {
+                std::optional<ArbitraryOrderRCCAmplitudes> unused;
                 auto seed_res = solve_generated_rcc(
-                    calculator, shell_pairs, rank - 1, warm_start, false, tag);
+                    calculator, shell_pairs, rank - 1, warm_start, false, tag, unused);
                 if (!seed_res)
                     return std::unexpected(std::format(
                         "warm-start rank-{} seed failed: {}", rank - 1, seed_res.error()));
@@ -187,6 +222,11 @@ namespace HartreeFock::Correlation::CC
                 return std::unexpected("tol_density must be positive.");
             if (damping < 0.0 || damping > 1.0)
                 return std::unexpected("cc_damping must be between 0 and 1.");
+
+            // The iterations and (T) read only the CC blocks. Every rank's
+            // prepare, the warm-start recursion's included, has run before any
+            // rank iterates, so the AO tensor has no reader left.
+            HartreeFock::Correlation::release_eri(calculator, tag);
 
             return run_generated_arbitrary_order_iterations(
                 std::move(*state_res),
@@ -216,6 +256,51 @@ namespace HartreeFock::Correlation::CC
         }
     }
 
+    std::expected<void, std::string> report_cc_density_properties(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const std::vector<Eigen::MatrixXd> &D_mo,
+        const std::vector<Eigen::MatrixXd> &C,
+        const std::string &method,
+        const std::string &tag)
+    {
+        const Eigen::MatrixXd &S = calculator._overlap;
+        Eigen::MatrixXd P = Eigen::MatrixXd::Zero(S.rows(), S.cols());
+        for (std::size_t s = 0; s < D_mo.size(); ++s)
+        {
+            if (C[s].rows() != S.rows() || C[s].cols() != D_mo[s].rows())
+                return std::unexpected("CC density: MO coefficients do not match the density.");
+            P += C[s] * D_mo[s] * C[s].transpose();
+        }
+
+        auto moments = HartreeFock::ObaraSaika::_compute_multipole_moments_for_density(calculator, shell_pairs, P);
+        if (!moments)
+            return std::unexpected("CC density: " + moments.error());
+        const Eigen::Vector3d &mu = moments->total_dipole;
+        HartreeFock::Logger::logging(
+            HartreeFock::LogLevel::Info, tag,
+            std::format("CC dipole (a.u.) x = {:.10f}  y = {:.10f}  z = {:.10f}", mu.x(), mu.y(), mu.z()));
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, tag,
+                                     std::format("CC dipole norm = {:.10f}", mu.norm()));
+
+        // Natural orbitals of the total density in the AO metric.
+        Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> es(S * P * S, S);
+        if (es.info() != Eigen::Success)
+            return std::unexpected("CC density: natural-orbital diagonalization failed.");
+        calculator._natural_occupations = es.eigenvalues().reverse();
+        calculator._natural_orbitals = es.eigenvectors().rowwise().reverse();
+        calculator._natural_orbital_method = method + " unrelaxed";
+        HartreeFock::Logger::logging(
+            HartreeFock::LogLevel::Info, tag,
+            std::format("CC natural occupation sum = {:.10f}", calculator._natural_occupations.sum()));
+        for (Eigen::Index k = 0; k < calculator._natural_occupations.size(); ++k)
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, tag,
+                std::format("CC total natural occupation {} = {:.10f}", k + 1,
+                            calculator._natural_occupations(k)));
+        return {};
+    }
+
     std::expected<void, std::string> run_rccgen(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs)
@@ -224,6 +309,18 @@ namespace HartreeFock::Correlation::CC
             return std::unexpected(
                 "run_rccgen: the generated RCC path is currently available only for "
                 "single-point calculations.");
+
+        // The generated RCC kernels (ccsd(t), cc2..cc6, ccsdt_gen) are correct
+        // only as the spatial spin-adapted emit; OFF emits the historical
+        // spin-orbital defect, which converges to a wrong energy.
+#ifndef PLANCK_CC_SPIN_ADAPT
+#define PLANCK_CC_SPIN_ADAPT 1 // CMake always defines it; ON is its default.
+#endif
+        if (!PLANCK_CC_SPIN_ADAPT)
+            return std::unexpected(
+                "run_rccgen: this build emitted the generated RCC kernels without spin "
+                "adaptation (-DPLANCK_CC_SPIN_ADAPT=OFF), which gives wrong energies. "
+                "Reconfigure with -DPLANCK_CC_SPIN_ADAPT=ON.");
 
         calculator._have_ccsd_reference_energy = false;
         calculator._ccsd_reference_correlation_energy = 0.0;
@@ -234,12 +331,13 @@ namespace HartreeFock::Correlation::CC
         // registry are both rank-generic, so a single call site serves every rank
         // the build generated. Rank 3 through this path (Route B) is what lets a
         // ccsdt_gen run write a SPATIAL .ccamp that a later cc4 run seeds from.
-        constexpr int generated_floor = PLANCK_CC_ARBITRARY_LOWER_RANKS ? 3 : 4;
+        // Rank 2 is generated in every build; the registry refuses ranks this
+        // build did not generate (rank 3 without the companion, rank > MAXORDER).
         const int rank = calculator._scf._cc_generated_rank;
-        if (rank < generated_floor)
+        if (rank < 2)
             return std::unexpected(std::format(
-                "run_rccgen: generated arbitrary-order RCC path requires rank >= {}, got {}.",
-                generated_floor, rank));
+                "run_rccgen: generated arbitrary-order RCC path requires rank >= 2, got {}.",
+                rank));
 
         const std::string method = rcc_method_label(rank);
         const std::string tag = method + " :";
@@ -252,9 +350,10 @@ namespace HartreeFock::Correlation::CC
                 "Running generated arbitrary-order RCC tensor kernels (rank={}, warm_start={}).",
                 rank, warm_start ? "on" : "off"));
 
+        std::optional<ArbitraryOrderRCCAmplitudes> lambda_seed;
         auto solve_res = solve_generated_rcc(
             calculator, shell_pairs, rank, warm_start, /*try_restart=*/true,
-            method + "[TENSOR] :");
+            method + "[TENSOR] :", lambda_seed);
         if (!solve_res)
             return std::unexpected("run_rccgen: " + solve_res.error());
 
@@ -284,6 +383,50 @@ namespace HartreeFock::Correlation::CC
 
         calculator._correlation_energy = solve_res->correlation_energy;
 
+        // (T) on the converged spatial t1/t2 (correlation ccsd(t), docs/CCSD_T_SCOPE.md).
+        if (calculator._scf._cc_triples)
+        {
+            if (rank != 2)
+                return std::unexpected(std::format(
+                    "RCCSD(T): (T) follows CCSD only (rank 2), got rank {}.", rank));
+            const auto t_start = std::chrono::steady_clock::now();
+            auto e_t = compute_rccsd_t_energy(calculator, solve_res->state);
+            if (!e_t)
+                return std::unexpected("RCCSD(T): " + e_t.error());
+            const double t_sec = std::chrono::duration<double>(
+                std::chrono::steady_clock::now() - t_start).count();
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, "RCCSD(T) :",
+                std::format("E_corr(CCSD) = {:.10f}  E(T) = {:.10f}  t={:.3f}s",
+                            solve_res->correlation_energy, *e_t, t_sec));
+            calculator._correlation_energy += *e_t;
+        }
+
+        std::optional<GeneratedLambdaSolveResult> lam_res;
+        if (calculator._scf._cc_lambda || calculator._scf._cc_density)
+        {
+            auto lam = solve_lambda_after_t(calculator, solve_res->state,
+                                            make_generated_lambda_kernels(rank, /*ucc=*/false), tag,
+                                            lambda_seed ? &*lambda_seed : nullptr);
+            if (!lam)
+                return std::unexpected("run_rccgen: " + lam.error());
+            if (calculator._scf._cc_density)
+            {
+                auto D = cc_one_particle_density(solve_res->state, lam->lambdas,
+                                                 make_generated_density_kernels(rank, /*ucc=*/false));
+                if (!D)
+                    return std::unexpected("run_rccgen: " + D.error());
+                const auto &part = solve_res->state.reference.orbital_partition;
+                log_cc_one_particle_density(D->front(), part.n_occ, "", tag);
+                const Eigen::MatrixXd C = calculator._info._scf.alpha.mo_coefficients.leftCols(
+                    part.n_occ + part.n_virt);
+                if (auto props = report_cc_density_properties(calculator, shell_pairs, *D, {C}, method, tag);
+                    !props)
+                    return std::unexpected("run_rccgen: " + props.error());
+            }
+            lam_res = std::move(*lam);
+        }
+
         // Persist the converged amplitudes to a .ccamp sidecar so a later run can
         // warm-start from them (X3). Gated on the same _save_checkpoint flag as the
         // SCF checkpoint; a write failure is a warning, never a run failure — the
@@ -298,8 +441,12 @@ namespace HartreeFock::Correlation::CC
                 .basis_name = calculator._basis._basis_name,
                 .n_occ = static_cast<std::uint64_t>(solve_res->state.reference.orbital_partition.n_occ),
                 .n_virt = static_cast<std::uint64_t>(solve_res->state.reference.orbital_partition.n_virt),
+                .mo_coefficients = {calculator._info._scf.alpha.mo_coefficients.leftCols(
+                    solve_res->state.reference.orbital_partition.n_occ +
+                    solve_res->state.reference.orbital_partition.n_virt)},
             };
-            auto saved = save_cc_amplitudes(ccamp_path, solve_res->state.amplitudes, meta);
+            auto saved = save_cc_amplitudes(ccamp_path, solve_res->state.amplitudes, meta,
+                                            lam_res ? &lam_res->lambdas : nullptr);
             if (!saved)
                 HartreeFock::Logger::logging(
                     HartreeFock::LogLevel::Warning, tag,

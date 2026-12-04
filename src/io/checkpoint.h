@@ -11,7 +11,7 @@
 // Binary checkpoint format (.hfchk).  Layout (in order, all little-endian):
 //
 //  [8]  magic: "PLNKCHK\0"
-//  [4]  version: uint32 = 8
+//  [4]  version: uint32 = 9
 //  [8]  nbasis: uint64
 //  [1]  is_uhf: uint8   (1 when the checkpoint carries separate alpha/beta
 //                       spin channels; used for both UHF and ROHF)
@@ -65,6 +65,12 @@
 //    [1]              has_casscf_active_orbitals: uint8
 //    [4]              casscf_active_start: int32 (0-based MO index) when flag is 1
 //    [4]              casscf_active_count: int32 when flag is 1
+//
+//  Version 9 further appends:
+//    [1]              has_natural_orbitals: uint8
+//    [4 + len]        method label (e.g. "RCCSD unrelaxed") when flag is 1
+//    [matrix]         natural orbital coefficients (nbasis × n), S-orthonormal
+//    [vector]         occupations (n), descending
 //
 //  Version 7 adds basis_type metadata to the fixed molecule header so restart
 //  paths can distinguish Cartesian and spherical checkpoints even when the

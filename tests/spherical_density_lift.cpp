@@ -138,9 +138,10 @@ namespace
         sph._cart_to_sph = C;
         auto w = HartreeFock::BasisFunctions::to_working(sph, M6);
         auto c = HartreeFock::BasisFunctions::to_cartesian(sph, M5);
-        if (!w || (*w - C * M6 * C.transpose()).norm() != 0.0)
+        // Roundoff tolerance, not bitwise: two TUs may contract the product differently (FMA).
+        if (!w || (*w - C * M6 * C.transpose()).norm() > 1e-14 * (C * M6 * C.transpose()).norm())
             fail("to_working must equal C M Cᵀ");
-        if (!c || (*c - C.transpose() * M5 * C).norm() != 0.0)
+        if (!c || (*c - C.transpose() * M5 * C).norm() > 1e-14 * (C.transpose() * M5 * C).norm())
             fail("to_cartesian must equal Cᵀ M C");
         if (HartreeFock::BasisFunctions::to_working(sph, M5) ||
             HartreeFock::BasisFunctions::to_cartesian(sph, M6))

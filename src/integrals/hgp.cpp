@@ -1618,6 +1618,28 @@ Eigen::MatrixXd HartreeFock::HeadGordonPople::_compute_2e_fock_direct(
     return G;
 }
 
+std::vector<Eigen::MatrixXd> HartreeFock::HeadGordonPople::_compute_2e_fock_batch_direct(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs,
+    std::span<const HartreeFock::Integrals::FockChannel> channels,
+    const std::size_t nbasis,
+    const HartreeFock::ERIKernel kernel,
+    const double omega,
+    const double tol_eri,
+    const std::vector<HartreeFock::SignedAOSymOp> *sym_ops,
+    bool density_screen)
+{
+    const Eigen::MatrixXd Q = hgp_schwarz_matrix(shell_pairs, nbasis, sym_ops);
+    Eigen::MatrixXd unused;
+    std::vector<Eigen::MatrixXd> out;
+    HartreeFock::Integrals::FusedFockDensities dens;
+    dens.channels = channels;
+    HartreeFock::Integrals::fused_fock_build(
+        shell_pairs, nbasis, Q, kernel, omega, tol_eri,
+        /*spin_resolved=*/false, dens, unused, unused, unused, hgp_eri_elem,
+        sym_ops, HartreeFock::Integrals::FusedTerm::Combined, {}, true, density_screen, &out);
+    return out;
+}
+
 std::pair<Eigen::MatrixXd, Eigen::MatrixXd>
 HartreeFock::HeadGordonPople::_compute_2e_jk_direct(
     const std::vector<HartreeFock::ShellPair> &shell_pairs,
@@ -1830,4 +1852,10 @@ std::array<double, 12> HartreeFock::HeadGordonPople::_compute_eri_deriv_elem_nat
     }
 
     return result;
+}
+
+void HartreeFock::HeadGordonPople::release_thread_scratch() noexcept
+{
+    g_hgp_scratch = EriScratch{};
+    g_hgp_hoist_comp_scratch = EriScratch{};
 }

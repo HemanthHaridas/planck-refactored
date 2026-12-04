@@ -171,6 +171,9 @@ namespace HartreeFock::Correlation
         double e_corr = 0.0;
         double e_corr_ss = 0.0;
         double e_corr_os = 0.0;
+        // ROHF only: the semicanonical singles, included in e_corr but in
+        // neither spin component (PySCF ROMP2 e_corr_singles).
+        double e_corr_singles = 0.0;
         bool converged = true;
         int n_iter = 0;
         int nocca = 0;
@@ -198,6 +201,14 @@ namespace HartreeFock::Correlation
         const HartreeFock::OptionsMP2 &options);
 
     std::expected<UMP2Result, std::string> ump2_kernel(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const HartreeFock::OptionsMP2 &options);
+
+    // Semicanonical ROHF-MP2 (ROMP2; Knowles et al., CPL 186, 130 (1991)):
+    // UMP2 doubles on the semicanonical orbitals plus the singles from their
+    // nonzero f_ov. Equal to PySCF mp.RMP2(rohf_mf), i.e. mp/romp2.py.
+    std::expected<UMP2Result, std::string> romp2_kernel(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         const HartreeFock::OptionsMP2 &options);

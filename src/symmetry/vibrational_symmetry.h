@@ -24,6 +24,13 @@ namespace HartreeFock
         std::expected<std::vector<std::string>, std::string> assign_vibrational_symmetry(
             const HartreeFock::Calculator &calc,
             const Eigen::MatrixXd &normal_modes);
+
+        // 3N×3N Cartesian representations D_R of every operation of the FULL point
+        // group on the current (symmetrized) geometry: D_R moves the 3-block of atom a
+        // to its image atom and rotates it by R. Gradients transform as g(R·x) =
+        // D_R g(x), so H = D_R H D_Rᵀ. Empty when symmetry is off, C1 or linear.
+        std::vector<Eigen::MatrixXd> cartesian_symmetry_operations(
+            const HartreeFock::Calculator &calc);
     } // namespace Symmetry
 } // namespace HartreeFock
 

@@ -698,28 +698,44 @@ namespace DFT
         result.atomic_weights.resize(total_points);
         result.partition_weights.resize(total_points);
 
-        Eigen::Index row = 0;
-        for (Eigen::Index atom = 0; atom < natoms; ++atom)
+        // Owner and local index of every row, so the Becke weights (O(natoms²) per
+        // point, the serial bottleneck of a fine grid) run over rows in parallel.
+        // Each row is written by one thread from its own inputs: bitwise identical
+        // at any thread count.
+        std::vector<Eigen::Index> local(static_cast<std::size_t>(total_points));
         {
-            const Eigen::MatrixXd &atomic_grid = atomic_grids[static_cast<std::size_t>(atom)];
-            for (Eigen::Index i = 0; i < atomic_grid.rows(); ++i, ++row)
-            {
-                const Eigen::Vector3d point = atomic_grid.row(i).head<3>().transpose();
-                const auto partition = detail::becke_partition_weight(
-                    static_cast<int>(atom),
-                    point,
-                    atomic_numbers,
-                    coordinates_bohr);
-                if (!partition)
-                    return std::unexpected(partition.error());
-
-                result.points.row(row).head<3>() = point.transpose();
-                result.points(row, 3) = atomic_grid(i, 3) * (*partition);
-                result.owner(row) = static_cast<int>(atom);
-                result.atomic_weights(row) = atomic_grid(i, 3);
-                result.partition_weights(row) = *partition;
-            }
+            Eigen::Index row = 0;
+            for (Eigen::Index atom = 0; atom < natoms; ++atom)
+                for (Eigen::Index i = 0; i < atomic_grids[static_cast<std::size_t>(atom)].rows(); ++i, ++row)
+                {
+                    result.owner(row) = static_cast<int>(atom);
+                    local[static_cast<std::size_t>(row)] = i;
+                }
         }
+
+        bool underflow = false;
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 512) reduction(|| : underflow)
+#endif
+        for (Eigen::Index row = 0; row < total_points; ++row)
+        {
+            const int atom = result.owner(row);
+            const Eigen::MatrixXd &atomic_grid = atomic_grids[static_cast<std::size_t>(atom)];
+            const Eigen::Index i = local[static_cast<std::size_t>(row)];
+            const Eigen::Vector3d point = atomic_grid.row(i).head<3>().transpose();
+            const auto partition = detail::becke_partition_weight(atom, point, atomic_numbers, coordinates_bohr);
+            if (!partition)
+            {
+                underflow = true;
+                continue;
+            }
+            result.points.row(row).head<3>() = point.transpose();
+            result.points(row, 3) = atomic_grid(i, 3) * (*partition);
+            result.atomic_weights(row) = atomic_grid(i, 3);
+            result.partition_weights(row) = *partition;
+        }
+        if (underflow)
+            return std::unexpected("becke_partition_weight: partition weights underflowed");
 
         return result;
     }

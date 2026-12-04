@@ -1,0 +1,28 @@
+# Static SCF polarizability (docs/IR_RAMAN_SPECTRA.md step 2), pinned to pyscf-properties.
+%begin_control
+    basis       6-31g
+    calculation energy
+    polarizability .true.
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type    uhf
+    guess       sad
+    tol_energy  1.0e-11
+    tol_density 1.0e-10
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+3
+1   2
+O     0.050000     0.030000     0.020000
+H     0.758602     0.000000     0.504284
+H    -0.758602     0.010000     0.504284
+%end_coords

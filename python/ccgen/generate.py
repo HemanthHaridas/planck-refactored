@@ -217,7 +217,8 @@ def _process_term_chunk(
     # Projection is streamed term-by-term so we never materialize the full
     # projected list for a large BCH expansion.  This keeps memory usage closer
     # to "current chunk" size instead of "all terms for the manifold".
-    projected_terms = iter(iter_projected_terms_from_terms(terms, manifold))
+    projected_terms = iter(iter_projected_terms_from_terms(
+        terms, manifold, require_connected=connected_only))
 
     while True:
         t1 = time.monotonic()
@@ -560,12 +561,19 @@ def generate_cc_equations(
     debug: bool = False,
     parallel_workers: int | None = None,
     cache_dir: str | None = None,
-    engine: str = "wick",
+    engine: str = "diagram",
 ) -> dict[str, list[AlgebraTerm]]:
     """Generate coupled-cluster equations for a given method.
 
     Parameters
     ----------
+    engine : str
+        ``"diagram"`` (default) builds each manifold from enumerated diagrams:
+        connected by construction and ~200x faster than Wick at CCSDT.
+        ``"wick"`` is the textbook BCH + Wick projection; the options below
+        marked wick-only (``connected_only=False``, ``collect_denominators``,
+        ``permutation_grouping``, ``exploit_symmetry``, ``parallel_workers``,
+        ``cache_dir``, ``debug``) need it, and the diagram engine refuses them.
     collect_denominators : bool
         If True, apply orbital energy denominator collection as a
         post-canonicalization pass.  Diagonal Fock terms like
@@ -594,6 +602,20 @@ def generate_cc_equations(
         targets = targets_for_method(method)
 
     if engine == "diagram":
+        wick_only = {
+            "connected_only=False": not connected_only,
+            "collect_denominators": collect_denominators,
+            "permutation_grouping": permutation_grouping,
+            "exploit_symmetry": exploit_symmetry,
+            "parallel_workers": parallel_workers not in (None, 1),
+            "cache_dir": cache_dir is not None,
+            "debug": debug,
+        }
+        requested = [name for name, on in wick_only.items() if on]
+        if requested:
+            raise ValueError(
+                f"{', '.join(requested)} need engine='wick'; the diagram "
+                "engine does not implement them")
         return _generate_diagram_equations(method, targets, canonical_fock)
     if engine != "wick":
         raise ValueError(f"unknown engine {engine!r}; expected 'wick' or 'diagram'")
@@ -1032,9 +1054,23 @@ def print_cpp_planck(
     force_arbitrary: bool = False,
     spin_adapt: bool = False,
     ucc: bool = False,
+    lambda_: bool = False,
+    density: bool = False,
     **kwargs: Any,
 ) -> str:
     """Generate Planck-compatible C++ tensor kernels.
+
+    ``density`` emits the unrelaxed one-particle density blocks instead:
+    ∂L/∂f per space block (``f_oo``, ``f_ov``, ``f_vo``, ``f_vv``), read
+    with t and λ (docs/CC_LAMBDA_SCOPE.md, 3d). L comes from the
+    general-Fock equations, whose f_ov terms make up D_ov; terms still
+    carrying an f_ov factor after the derivative vanish on Planck's canonical
+    reference and are dropped. Spin-adapted (RCC) only.
+
+    ``lambda_`` emits the Λ residual kernels instead of the T ones
+    (docs/CC_LAMBDA_SCOPE.md, 3b): the derivative of the CC Lagrangian built
+    from the adapted T equations, read with t and λ, written in λ's
+    (occ..., vir...) layout, at any rank, restricted or UCC.
 
     ``dress_operators=True`` (D7.3) rewrites the residual to reference the
     recognized CC intermediates (Wmnij/Wabef/Wmbej + tau/tau_c) and emits their
@@ -1090,7 +1126,7 @@ def print_cpp_planck(
         dress_kwargs.pop("engine", None)
         dress_kwargs.pop("canonical_fock", None)
         eqs = generate_cc_equations(
-            method, engine="diagram", canonical_fock=True, **dress_kwargs)
+            method, engine="diagram", canonical_fock=not density, **dress_kwargs)
         if dressing == "derived":
             # W3.2: the factorizer derives operators from each term's own
             # contraction tree instead of matching hand-seeded fingerprints. It
@@ -1103,6 +1139,8 @@ def print_cpp_planck(
             eqs, dressed_intermediates = _dress_operator_equations(eqs)
             dressed_intermediates = dressed_intermediates or None
     else:
+        if density:
+            kwargs = dict(kwargs, canonical_fock=False)
         eqs = generate_cc_equations(method, **kwargs)
 
     if ucc and spin_adapt:
@@ -1165,6 +1203,85 @@ def print_cpp_planck(
         # docs/CCGEN_CCSDTQ_MULTISECTOR.md.
         if include_intermediates:
             include_intermediates = False
+
+    if density:
+        if not (spin_adapt or ucc) or lambda_ or dressing == "recognized":
+            raise NotImplementedError(
+                "density kernels are emitted from spin-adapted or UCC equations, undressed "
+                "or dressing='derived', and not together with lambda_ "
+                "(docs/CC_LAMBDA_SCOPE.md, 3d)")
+        from .lagrangian import density_terms, lagrangian_terms
+
+        def carries_f_ov(term):
+            return any(f.name.split("_")[0] == "f" and f.indices[0].space != f.indices[1].space
+                       for f in term.factors)
+
+        spin = "ucc" if ucc else "rcc"
+        dens = density_terms(lagrangian_terms(eqs, spin), spin)
+        eqs = {f"{name}_{block}": kept
+               for name in (("f_aa", "f_bb") if ucc else ("f",))
+               for block in ("oo", "ov", "vo", "vv")
+               if (kept := [t for t in dens[name].get(block, ()) if not carries_f_ov(t)])}
+
+    lambda_symmetrizers = None
+    if lambda_:
+        if not (spin_adapt or ucc) or dressing == "recognized":
+            raise NotImplementedError(
+                "Λ kernels are emitted from spin-adapted or UCC equations, undressed "
+                "or dressing='derived' (docs/CC_LAMBDA_SCOPE.md, 3b)")
+        from .lagrangian import lambda_diagonal_scale, lambda_residual_terms
+        from .optimization.permutation import block_symmetry_group, fold_external_symmetry
+        eqs = lambda_residual_terms(eqs, "ucc" if ucc else "rcc", occ_first=True)
+        # Each Λ residual is G symmetrized over its amplitude block's group,
+        # R = Σ_g s_g g(G). Folding G gives X with Σ_g s_g g(X) = R / |G| and
+        # merges the G terms that are images of each other, so X is scaled by |G|.
+        lambda_symmetrizers = {}
+        lambda_scales = {}
+        for key, terms in eqs.items():
+            n = len(terms[0].free_indices) // 2
+            tag = key.split("_", 1)[1] if "_" in key else None
+            k_alpha = tag[:n].count("a") if (tag and not ucc) else None
+            group = block_symmetry_group(terms[0], ucc, k_alpha)
+            lambda_scales[key] = lambda_diagonal_scale(terms, group, ucc)
+            if len(group) > 1:
+                eqs[key] = [t.scaled(len(group)) for t in fold_external_symmetry(terms, group)]
+                lambda_symmetrizers[key] = group
+
+    # Symmetrize once: the spin-adapted rank-3 residual is the aabaab block,
+    # antisymmetric under a<->b and under i<->j. Emit one term per orbit (X) and
+    # let the kernel form R = sum_g s_g g(X) in one o^3v^3 pass. 806 ccsdt
+    # triples terms fold to 273 orbits, a 2.67x cut in modelled FLOPs
+    # (docs/CCGEN_GENERATED_CC_COST.md #9). Before factorization, so no
+    # operator is built for a folded-away term.
+    symmetrizers = None
+    if spin_adapt and "triples" in eqs and not lambda_:
+        from .optimization.permutation import (
+            AAB_TRIPLES_GROUP, fold_external_symmetry)
+        eqs = dict(eqs)
+        eqs["triples"] = fold_external_symmetry(eqs["triples"], AAB_TRIPLES_GROUP)
+        symmetrizers = {"triples": AAB_TRIPLES_GROUP}
+    # Not for densities: a 1-RDM block has no antisymmetry.
+    if ucc and not lambda_ and not density:
+        # Same fold on every UCC block whose free indices include two of one
+        # (space, spin): same-spin doubles and all four triples blocks. CCSDT
+        # 2484 -> 802 terms (docs/CCGEN_UCC_ORBIT_FOLD.md). Exact because
+        # UCC amplitudes stay antisymmetric within each same-spin class: they
+        # start at zero or from a .ccamp this solver wrote, and Jacobi/DIIS take
+        # linear combinations.
+        from .optimization.permutation import (
+            fold_external_symmetry, spin_class_group)
+        eqs = dict(eqs)
+        symmetrizers = {}
+        for target, terms in eqs.items():
+            if not terms or not terms[0].free_indices:
+                continue
+            group = spin_class_group(terms[0])
+            if len(group) > 1:
+                eqs[target] = fold_external_symmetry(terms, group)
+                symmetrizers[target] = group
+
+    if lambda_:
+        symmetrizers = lambda_symmetrizers
 
     if ucc and include_intermediates:
         # Same reasoning as the spin_adapt force-off above: CSE was built for the
@@ -1238,9 +1355,13 @@ def print_cpp_planck(
         # (CH4) with energies bitwise identical and iteration counts unchanged,
         # and it shrinks the -O1-pinned registry TU 1.5x. No case was found where
         # the unmerged form wins, so it gets no flag. See
-        # docs/CCGEN_MERGE_TRANSPOSES.md.
+        # docs/CCGEN_GENERATED_CC_COST.md.
         eqs, dressed_intermediates = factorize_equations(
             eqs, spatial=spin_adapt, merge_transposes=True)
+        if spin_adapt or ucc:
+            from .optimization.factorize import merge_operand_reads
+            eqs, dressed_intermediates = merge_operand_reads(
+                eqs, dressed_intermediates, ucc=ucc)
         dressed_intermediates = dressed_intermediates or None
 
     if dressed_intermediates is not None:
@@ -1253,6 +1374,11 @@ def print_cpp_planck(
         method,
         eqs,
         intermediates=intermediates,
+        # M3.0 for the route that runs: each derived builder is emitted as its
+        # own contraction tree, not one flat n-ary nest. Flat, a t1.t3.v builder
+        # ran at o^5v^4 and took 55 % of a C2H6 CCSDT run
+        # (docs/CCGEN_GENERATED_CC_COST.md, #10).
+        factor_builder_bodies=(dressing == "derived"),
         # UCC terms are already resolved AlgebraTerms, exactly like spin-adapted
         # ones, so the closed-shell relabel-only lowering must not run on them
         # either -- and it would crash on the block-tagged target names.
@@ -1261,6 +1387,9 @@ def print_cpp_planck(
         # U5.0: prefix the emitted SYMBOLS so a UCC TU can coexist with the RCC
         # one for the same method (they collide otherwise).
         ucc=ucc,
+        symmetrizers=symmetrizers,
+        lambda_scales=lambda_scales if lambda_ else None,
+        density=density,
     )
 
 

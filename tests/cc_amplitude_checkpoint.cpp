@@ -25,6 +25,7 @@
 // silently discard every existing version-2 sidecar's by_rank data.
 
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -429,6 +430,98 @@ int main()
         assert(loaded->meta.n_virt_beta == 0);
 
         std::filesystem::remove(v2_path);
+    }
+
+    // Version 4: λ (docs/CC_LAMBDA_SCOPE.md, 3c).
+    {
+        const std::string lam_path = temp_path("planck_ccamp_lambda.ccamp");
+        const ArbitraryOrderRCCAmplitudes t = make_sample_with_sector();
+        ArbitraryOrderRCCAmplitudes lam = t;
+        for (auto &x : lam.by_rank)
+            for (double &v : x.data)
+                v = -2.0 * v + 0.25;
+        for (auto &[key, x] : lam.sectors)
+            for (double &v : x.data)
+                v = 3.0 * v - 1.0;
+        CCAmplitudeCheckpointMeta m4{
+            .max_rank = 4, .method = "cc4", .basis_name = "sto-3g", .n_occ = 2, .n_virt = 2};
+
+        // Round trip: t and λ both bytewise equal.
+        assert(save_cc_amplitudes(lam_path, t, m4, &lam));
+        auto l1 = load_cc_amplitudes(lam_path);
+        assert(l1 && l1->lambdas);
+        assert(l1->amplitudes.by_rank.size() == 4 && l1->amplitudes.sectors.size() == 1);
+        for (std::size_t r = 0; r < 4; ++r)
+        {
+            assert(l1->amplitudes.by_rank[r].data == t.by_rank[r].data);
+            assert(l1->lambdas->by_rank[r].dims == lam.by_rank[r].dims);
+            assert(l1->lambdas->by_rank[r].data == lam.by_rank[r].data);
+        }
+        assert(l1->lambdas->sectors.size() == 1);
+        assert(l1->lambdas->sectors[0].first == lam.sectors[0].first);
+        assert(l1->lambdas->sectors[0].second.data == lam.sectors[0].second.data);
+
+        // A T-only rewrite of the same path drops λ.
+        assert(save_cc_amplitudes(lam_path, t, m4));
+        auto l2 = load_cc_amplitudes(lam_path);
+        assert(l2 && !l2->lambdas);
+        assert(l2->amplitudes.by_rank[3].data == t.by_rank[3].data);
+
+        // A truncated λ block errors rather than reading as "no λ".
+        assert(save_cc_amplitudes(lam_path, t, m4, &lam));
+        std::filesystem::resize_file(lam_path, std::filesystem::file_size(lam_path) - 8);
+        assert(!load_cc_amplitudes(lam_path));
+
+        // A version-3 file (no has_lambda field) reads with no λ: write a
+        // T-only v4 file, drop its trailing has_lambda, and stamp version 3.
+        assert(save_cc_amplitudes(lam_path, t, m4));
+        std::filesystem::resize_file(lam_path, std::filesystem::file_size(lam_path) - 4);
+        {
+            std::fstream f(lam_path, std::ios::binary | std::ios::in | std::ios::out);
+            const std::uint32_t v3 = 3;
+            f.seekp(8);
+            f.write(reinterpret_cast<const char *>(&v3), 4);
+        }
+        auto l3 = load_cc_amplitudes(lam_path);
+        assert(l3 && !l3->lambdas);
+        assert(l3->amplitudes.sectors.size() == 1);
+        assert(l3->amplitudes.by_rank[3].data == t.by_rank[3].data);
+
+        std::filesystem::remove(lam_path);
+    }
+
+    // Orbitals stored in v4, and the rotation onto new orbitals: flip the
+    // sign of occupied orbital 0 and swap virtuals 0 and 1.
+    {
+        const std::string orb_path = temp_path("planck_ccamp_orbitals.ccamp");
+        const ArbitraryOrderRCCAmplitudes t = make_sample(); // t1 [2,3], t2 [2,2,3,3]
+        ArbitraryOrderRCCAmplitudes lam = t;
+        CCAmplitudeCheckpointMeta m{.max_rank = 2, .method = "cc2", .basis_name = "x", .n_occ = 2, .n_virt = 3,
+                                    .mo_coefficients = {Eigen::MatrixXd::Identity(5, 5)}};
+        assert(save_cc_amplitudes(orb_path, t, m, &lam));
+        auto chk = load_cc_amplitudes(orb_path);
+        assert(chk && chk->meta.mo_coefficients.size() == 1);
+        assert(chk->meta.mo_coefficients[0] == Eigen::MatrixXd::Identity(5, 5));
+
+        Eigen::MatrixXd C_now = Eigen::MatrixXd::Zero(5, 5);
+        C_now(0, 0) = -1.0; C_now(1, 1) = 1.0; C_now(2, 3) = 1.0; C_now(3, 2) = 1.0; C_now(4, 4) = 1.0;
+        assert(align_checkpoint_to_orbitals(*chk, {C_now}, Eigen::MatrixXd::Identity(5, 5), {2}));
+        const auto &t1 = chk->amplitudes.by_rank[0].data; // [i][a], row-major
+        assert(t1[0 * 3 + 0] == -t.by_rank[0].data[0 * 3 + 1]); // new (0,0) = -old (0,1)
+        assert(t1[1 * 3 + 2] == t.by_rank[0].data[1 * 3 + 2]);
+        const auto &t2 = chk->amplitudes.by_rank[1].data; // [i][j][a][b]
+        auto at = [](int i, int j, int a, int b) { return ((i * 2 + j) * 3 + a) * 3 + b; };
+        assert(t2[at(0, 1, 0, 2)] == -t.by_rank[1].data[at(0, 1, 1, 2)]);
+        assert(t2[at(0, 0, 1, 1)] == t.by_rank[1].data[at(0, 0, 0, 0)]); // two occupied flips
+        assert(chk->lambdas->by_rank[0].data == t1); // λ rotates the same way
+
+        // Occupied and virtual mixed: refused.
+        auto chk2 = load_cc_amplitudes(orb_path);
+        Eigen::MatrixXd C_mix = Eigen::MatrixXd::Identity(5, 5);
+        C_mix(0, 0) = C_mix(2, 2) = std::sqrt(0.5);
+        C_mix(0, 2) = std::sqrt(0.5); C_mix(2, 0) = -std::sqrt(0.5);
+        assert(!align_checkpoint_to_orbitals(*chk2, {C_mix}, Eigen::MatrixXd::Identity(5, 5), {2}));
+        std::filesystem::remove(orb_path);
     }
 
     std::cout << "cc_amplitude_checkpoint: all round-trip and error cases passed\n";

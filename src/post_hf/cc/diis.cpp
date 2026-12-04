@@ -1,5 +1,10 @@
 #include "post_hf/cc/diis.h"
 
+#include "base/diis_coefficients.h"
+
+#include <algorithm>
+#include <vector>
+
 namespace HartreeFock::Correlation::CC
 {
     AmplitudeDIIS::AmplitudeDIIS(int max_vecs)
@@ -35,30 +40,18 @@ namespace HartreeFock::Correlation::CC
         if (!ready())
             return std::unexpected("AmplitudeDIIS::extrapolate: need at least two stored vectors.");
 
-        // The augmented DIIS system is the standard Pulay least-squares problem.
-        // Keeping it explicit makes the algebra easy to compare with the SCF DIIS
-        // implementation elsewhere in the codebase.
+        // The SCF's coefficient solve: it scales the Gram block before bordering
+        // it. Unscaled, rank-revealing QR saw G ~ 1e-20 beside the unit border
+        // near convergence and returned arbitrary weights summing to 1, so the
+        // generated CC residual stalled at 1e-10..1e-9 (BH/STO-3G rank 3).
         const Eigen::Index m = static_cast<Eigen::Index>(amplitude_history_.size());
-        Eigen::MatrixXd B = Eigen::MatrixXd::Zero(m + 1, m + 1);
-        for (Eigen::Index i = 0; i < m; ++i)
-        {
-            for (Eigen::Index j = i; j < m; ++j)
-            {
-                const double bij = error_history_[static_cast<std::size_t>(i)].dot(
-                    error_history_[static_cast<std::size_t>(j)]);
-                B(i, j) = bij;
-                B(j, i) = bij;
-            }
-            B(i, m) = -1.0;
-            B(m, i) = -1.0;
-        }
-
-        Eigen::VectorXd rhs = Eigen::VectorXd::Zero(m + 1);
-        rhs(m) = -1.0;
-
-        const Eigen::VectorXd coeffs = B.colPivHouseholderQr().solve(rhs);
-        if ((B * coeffs - rhs).norm() > 1e-8)
-            return std::unexpected("AmplitudeDIIS::extrapolate: DIIS linear solve did not converge.");
+        std::vector<const Eigen::VectorXd *> errors;
+        errors.reserve(error_history_.size());
+        for (const auto &e : error_history_)
+            errors.push_back(&e);
+        if (!std::ranges::all_of(error_history_, [](const auto &e) { return e.allFinite(); }))
+            return std::unexpected("AmplitudeDIIS::extrapolate: non-finite residual in the DIIS history.");
+        const Eigen::VectorXd coeffs = solve_diis_coefficients(errors);
 
         Eigen::VectorXd out = Eigen::VectorXd::Zero(amplitude_history_.front().size());
         for (Eigen::Index i = 0; i < m; ++i)

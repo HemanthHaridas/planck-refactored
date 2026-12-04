@@ -1,5 +1,6 @@
 #include "mp2.h"
 #include "mp2_internal.h"
+#include "scf/semicanonical.h"
 
 #include <expected>
 #include <string>
@@ -86,19 +87,21 @@ namespace
     }
 }
 
-namespace HartreeFock::Correlation
+namespace
 {
-    std::expected<UMP2Result, std::string> ump2_kernel(
+    // The UMP2 doubles on a given orbital set: canonical UHF orbitals, or the
+    // semicanonical ROHF ones (whose f_oo, f_vv are diagonal, so the same
+    // diagonal-denominator kernel is exact for the doubles).
+    std::expected<HartreeFock::Correlation::UMP2Result, std::string> ump2_doubles(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        const HartreeFock::OptionsMP2 &options)
+        const HartreeFock::OptionsMP2 &options,
+        const UMP2Dims &dims,
+        const Eigen::MatrixXd &Ca, const Eigen::MatrixXd &Cb,
+        const Eigen::VectorXd &epsa, const Eigen::VectorXd &epsb)
     {
-        auto dims_res = detail::resolve_ump2_dims(calculator, options);
-        if (!dims_res)
-            return std::unexpected(dims_res.error());
-        const UMP2Dims &dims = *dims_res;
-
-        auto eris_res = detail::make_eris_ump2(calculator, shell_pairs, dims);
+        using namespace HartreeFock::Correlation;
+        auto eris_res = detail::make_eris_ump2(calculator, shell_pairs, dims, Ca, Cb, epsa, epsb);
         if (!eris_res)
             return std::unexpected(eris_res.error());
         const UChemistsERIs &eris = *eris_res;
@@ -131,6 +134,76 @@ namespace HartreeFock::Correlation
             out.t2_ab.clear();
             out.t2_bb.clear();
         }
+        return out;
+    }
+
+    // Second-order singles of the semicanonical ROHF reference,
+    // sum_ia f_ia^2 / (e_i - e_a), over one spin's active occupied and virtual
+    // orbitals (PySCF mp/romp2.py e_singles).
+    double rohf_singles(const HartreeFock::SCF::SemicanonicalSpin &spin,
+                        const std::vector<int> &active, int nocc_full)
+    {
+        double e = 0.0;
+        for (int i : active)
+        {
+            if (i >= nocc_full)
+                continue;
+            for (int a : active)
+                if (a >= nocc_full)
+                    e += spin.f_ov(i, a - nocc_full) * spin.f_ov(i, a - nocc_full) /
+                         (spin.mo_energies(i) - spin.mo_energies(a));
+        }
+        return e;
+    }
+} // namespace
+
+namespace HartreeFock::Correlation
+{
+    std::expected<UMP2Result, std::string> ump2_kernel(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const HartreeFock::OptionsMP2 &options)
+    {
+        // ROHF orbitals are not canonical for either spin Fock; the diagonal
+        // denominators below would be wrong for them.
+        if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
+            return std::unexpected("ump2_kernel: ROHF references go through romp2_kernel.");
+        auto dims_res = detail::resolve_ump2_dims(calculator, options);
+        if (!dims_res)
+            return std::unexpected(dims_res.error());
+        const auto &scf = calculator._info._scf;
+        return ump2_doubles(calculator, shell_pairs, options, *dims_res,
+                            scf.alpha.mo_coefficients, scf.beta.mo_coefficients,
+                            scf.alpha.mo_energies, scf.beta.mo_energies);
+    }
+
+    std::expected<UMP2Result, std::string> romp2_kernel(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const HartreeFock::OptionsMP2 &options)
+    {
+        if (calculator._scf._scf != HartreeFock::SCFType::ROHF)
+            return std::unexpected("romp2_kernel: ROHF reference required.");
+        auto dims_res = detail::resolve_ump2_dims(calculator, options);
+        if (!dims_res)
+            return std::unexpected(dims_res.error());
+        const UMP2Dims &dims = *dims_res;
+
+        const auto &scf = calculator._info._scf;
+        auto semi = HartreeFock::SCF::semicanonicalize_rohf(
+            scf.alpha.mo_coefficients, scf.alpha.fock, scf.beta.fock,
+            dims.nocca_full, dims.noccb_full);
+        if (!semi)
+            return std::unexpected(semi.error());
+
+        auto out = ump2_doubles(calculator, shell_pairs, options, dims,
+                                semi->alpha.mo_coefficients, semi->beta.mo_coefficients,
+                                semi->alpha.mo_energies, semi->beta.mo_energies);
+        if (!out)
+            return out;
+        out->e_corr_singles = rohf_singles(semi->alpha, dims.active_a, dims.nocca_full) +
+                              rohf_singles(semi->beta, dims.active_b, dims.noccb_full);
+        out->e_corr += out->e_corr_singles;
         return out;
     }
 

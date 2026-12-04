@@ -4,6 +4,8 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <Eigen/Dense>
 
@@ -51,6 +53,12 @@ namespace DFT::Driver
         [[nodiscard]] std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
         apply(const Eigen::Ref<const Eigen::MatrixXd> &trial_alpha,
               const Eigen::Ref<const Eigen::MatrixXd> &trial_beta) const;
+        // The same for k trial pairs in one grid pass (apply is k = 1),
+        // threaded over point blocks in fixed bins, so independent of the
+        // thread count.
+        [[nodiscard]] std::expected<std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>>, std::string>
+        apply_batch(const std::vector<Eigen::MatrixXd> &trial_alpha,
+                    const std::vector<Eigen::MatrixXd> &trial_beta) const;
     };
 
     [[nodiscard]] std::expected<UKSXCKernel,std::string> prepare_uks_xc_kernel(
@@ -96,7 +104,7 @@ namespace DFT::Driver
     // virtual-major order pack_hessian_vector_product_cphf_order (F3.5)
     // already uses -- idx(a,i) = a*n_occ + i. This is the RKS analogue of
     // the single line `A(ai,ai) += eps(a) - eps(i)` inside
-    // HartreeFock::Correlation::build_rhf_cphf_matrix
+    // HartreeFock::Correlation::OrbitalHessian
     // (src/post_hf/rhf_response.cpp) -- it has no XC-functional dependence
     // at all (it is pure orbital-energy bookkeeping), so it is correct for
     // RHF and RKS alike given the same C/eps. Pure plumbing: no grid, no

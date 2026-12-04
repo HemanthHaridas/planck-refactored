@@ -3,7 +3,11 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
+#include <vector>
+
+#include <Eigen/Core>
 
 #include "post_hf/cc/amplitudes.h"
 
@@ -18,7 +22,7 @@
 //
 // Binary layout, little-endian:
 //   [8]      magic  "PLNKCCA\0"
-//   [4]      version u32 = 3
+//   [4]      version u32 = 4
 //   [4]      max_rank i32       -- highest excitation rank represented
 //                                  (informational + read_tensor's bounds
 //                                  check; NOT the by_rank trip count, see
@@ -63,6 +67,20 @@
 //   For each sector:
 //     [4+len]    excitation_rank i32, tag string (the (rank, tag) key)
 //     [tensor]   same order/dims/count/data body as a by_rank entry
+//   [4]      n_orbital_sets i32 (version 4; 0, 1 = RHF, 2 = UHF α, β), then
+//            that many [8 rows][8 cols][rows×cols f64, column-major] MO
+//            coefficient matrices: the orbitals t (and λ) were solved in.
+//            A restart rotates every index onto the current orbitals with
+//            align_checkpoint_to_orbitals, since SCF phases are not stable
+//            between runs.
+//   [4]      has_lambda i32 (version 4; 0 or 1). When 1, the Λ multipliers
+//            solved at exactly these t follow in t's own layout:
+//            [4] n_by_rank, that many tensors, then a sector block as above.
+//            (docs/CC_LAMBDA_SCOPE.md, 3c.) save_cc_amplitudes writes λ only
+//            when given, so a T-only rewrite leaves no stale λ behind.
+//
+// VERSIONS 1-3 carry no λ block and read with `lambdas` empty. In version 4
+// the t sector block is always present (it may be empty).
 //
 // VERSION 1 COMPATIBILITY: a version-1 file has no reference_type byte, no
 // n_by_rank, no UHF counts, and no trailing sector block -- its by_rank
@@ -114,20 +132,27 @@ namespace HartreeFock::Correlation::CC
         std::uint64_t n_occ_beta = 0;
         std::uint64_t n_virt_alpha = 0;
         std::uint64_t n_virt_beta = 0;
+
+        // Version 4: MO coefficients (working AO basis × CC orbitals) per
+        // spin the amplitudes were solved in; empty for older files.
+        std::vector<Eigen::MatrixXd> mo_coefficients;
     };
 
     struct CCAmplitudeCheckpoint
     {
         CCAmplitudeCheckpointMeta meta;
         ArbitraryOrderRCCAmplitudes amplitudes;
+        std::optional<ArbitraryOrderRCCAmplitudes> lambdas; // Λ at these t, if stored
     };
 
     // Write amplitudes + metadata to `path`, including any higher Sz sectors
-    // in `amplitudes.sectors`. Overwrites any existing file.
+    // in `amplitudes.sectors`, and λ when `lambdas` is given (it must have
+    // been solved at these amplitudes). Overwrites any existing file.
     std::expected<void, std::string> save_cc_amplitudes(
         const std::string &path,
         const ArbitraryOrderRCCAmplitudes &amplitudes,
-        const CCAmplitudeCheckpointMeta &meta);
+        const CCAmplitudeCheckpointMeta &meta,
+        const ArbitraryOrderRCCAmplitudes *lambdas = nullptr);
 
     // Read a sidecar back, including any sector block (empty for a version-1
     // file or a version-2 file with no sectors -- both are valid and are not
@@ -136,6 +161,18 @@ namespace HartreeFock::Correlation::CC
     // seed_arbitrary_order_amplitudes / sector_tensor) does the dim check.
     std::expected<CCAmplitudeCheckpoint, std::string> load_cc_amplitudes(
         const std::string &path);
+
+    // Rotate the stored t (and λ) onto the current orbitals: each occupied
+    // index by U_oo and each virtual by U_vv, U = C_storedᵀ S C_now per spin.
+    // RCC (one orbital set): every axis uses it. UCC (two): each axis's spin
+    // is its sector tag's letter. Errors, so the caller cold-starts, when the
+    // stored occupied or virtual space is not the current one. A file without
+    // stored orbitals is left unchanged.
+    std::expected<void, std::string> align_checkpoint_to_orbitals(
+        CCAmplitudeCheckpoint &checkpoint,
+        const std::vector<Eigen::MatrixXd> &mo_coefficients,
+        const Eigen::MatrixXd &overlap,
+        const std::vector<int> &n_occ);
 } // namespace HartreeFock::Correlation::CC
 
 #endif // HF_POSTHF_CC_AMPLITUDE_CHECKPOINT_H
