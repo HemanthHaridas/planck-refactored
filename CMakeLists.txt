@@ -2433,6 +2433,8 @@ if(BUILD_TESTING)
     add_executable(planck-working-state-rebuild
         ${CMAKE_SOURCE_DIR}/tests/working_state_rebuild.cpp
         ${SRC_DIR}/scf/working_state.cpp
+        # _compute_potential includes the electric-field dipole contribution.
+        ${SRC_DIR}/populations/multipole.cpp
         ${SRC_DIR}/integrals/ecp.cpp
         ${SRC_DIR}/symmetry/symmetry.cpp
         ${SRC_DIR}/symmetry/integral_symmetry.cpp
