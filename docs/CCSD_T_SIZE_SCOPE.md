@@ -430,7 +430,6 @@ transform first), and the ERI preparation is a transform, not a CC kernel.
 
 | # | Step | Expected |
 |---|---|---|
-| R3c | Accelerate `dgemm` behind the GEMM helper | 2.5–4× on the GEMMs; a build decision |
 | R2c | Share linearly dependent combinations of builders | 4 o³v³ builders → 3 contractions (≤ 1.06×) |
 | T1 | (T): V through layouts, energy loops | ~20 % of (T) |
 | R4 | Re-measure the size ladder against PySCF | timing and footprint in separate runs |
@@ -438,13 +437,15 @@ transform first), and the ERI preparation is a transform, not a CC kernel.
 Beyond these: build the MO blocks from a direct or RI transform without
 storing the AO tensor. RI-CCSD would be its own scope.
 
-**R3c, Accelerate behind the GEMM helper.** Every lowered contraction goes
-through one product call, so swapping Eigen for `cblas_dgemm` is a change in
-one place: the optional `USE_BLAS` build (B1 in
-`docs/ERI_FOCK_BLAS_SCOPE.md`). Accelerate is always present on macOS;
-Linux needs a system or fetched OpenBLAS. BLAS results are not bitwise equal
-to Eigen's; Accelerate is bitwise reproducible across thread counts,
-OpenBLAS/MKL unmeasured. A user decision, not a generator step.
+**R3c, BLAS behind the GEMM helper: done 2026-12-04** through B1
+(`docs/ERI_FOCK_BLAS_SCOPE.md`). Every lowered contraction is one Eigen
+product in `cc_gemm_contract`, and `EIGEN_USE_BLAS` (on by default) sends it
+to `dgemm`; no CC code changed. Water dimer / cc-pVTZ: CCSD iteration
+0.82 → 0.59 s (1.4×), (T) unchanged, run 37.4–38.7 → 32.9–34.4 s, energies
+equal to every printed digit. Not the 2.5–4× expected: the isolated products
+gain 6–12×, but most run inside the helper's OpenMP loops, where the threads
+share Accelerate's matrix unit. A follow-up worth measuring is one large
+product per contraction outside the loop, letting BLAS thread it.
 
 **R2c, shared builder combinations.** The four `W_t2v_oovv_{c3cc,68d5,6ae9,
 7b99}` are t2·v. With the ERI pair swap v(l,k,d,c) = v(k,l,c,d) they form a

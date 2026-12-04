@@ -61,7 +61,7 @@ A quantum chemistry program implementing restricted, unrestricted, and restricte
 | C++ compiler | C++23 (`std::expected`) | GCC ≥ 13 or Clang ≥ 17; AppleClang 21 verified |
 | CMake | ≥ 3.5 | System package manager |
 | Python 3 | ≥ 3.10 | Optional but recommended — see below |
-| BLAS and LAPACK | any | **Required.** Accelerate on macOS (found automatically); elsewhere a system OpenBLAS or reference LAPACK (Debian/Ubuntu: `libopenblas-dev`). Choose another with `-DBLA_VENDOR=...` |
+| BLAS and LAPACK | any | **Required.** Accelerate on macOS (found automatically); elsewhere a system OpenBLAS, preferably its OpenMP build (Debian/Ubuntu: `libopenblas-openmp-dev`), or reference LAPACK. Choose another with `-DBLA_VENDOR=...` |
 | OpenSSL | any | Required; system package manager (licensed Boys core) |
 | Eigen | 3.4.0 | Fetched automatically at configure time |
 | libmsym | latest | Fetched automatically |
@@ -206,6 +206,7 @@ compile time for higher excitation ranks.
 | `BUILD_MPI` | `OFF` | Build the unified `planck-mpi` front end. |
 | `PLANCK_WITH_DFTD3` | `ON` | D3 dispersion through simple-dftd3. Switches itself off, with a configure warning, when no Fortran compiler is found; `dispersion` inputs then fail by name. |
 | `PLANCK_WITH_DFTD4` | `ON` | D4 dispersion through dftd4. Needs `PLANCK_WITH_DFTD3` (it shares its mctc-lib) and switches off with it; `dispersion d4` then fails by name. |
+| `PLANCK_EIGEN_BLAS` | `ON` | Route Eigen's matrix products through the required BLAS (`EIGEN_USE_BLAS`): RI-JK SCF and CC iterations run faster. `OFF` builds the pure-Eigen reference; results agree to roundoff, not bitwise. |
 | `CMAKE_BUILD_TYPE` | *(empty)* | **Set this explicitly to `Release` for any timing or production run.** An empty value drops `-DNDEBUG`, which re-enables the CC tensor bounds assertions and makes benchmarks meaningless. |
 
 #### Coupled-cluster kernel generation (ccgen)

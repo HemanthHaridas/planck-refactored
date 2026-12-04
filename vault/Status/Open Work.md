@@ -31,7 +31,7 @@ because other docs cite them, so a closed item keeps a one-line stub.
   kernel; VV10 energies and gradients. Its grid requirement is item 13; its
   leftovers are under §2 DFT.
 - 4. The default DFT grid, qualified for gradients, 2026-11-29
-  (`docs/DFT_DEFAULT_GRID_SCOPE.md`). Its leftovers are 4a below.
+  (`docs/DFT_DEFAULT_GRID_SCOPE.md`). Its leftovers are in item 13.
 - 5. CI green, 2026-11-29 (`docs/CI.md`).
 - 9. D4 dispersion, 2026-12-04 (`docs/DISPERSION_D4.md`): dftd4 v4.3.1 on
   simple-dftd3's mctc-lib; BLAS and LAPACK became Planck requirements.
@@ -49,11 +49,8 @@ Without these the product is broken or misleading.
 
 ### Expected, with a workaround
 
-4a. **Default-grid leftovers.**
-   - Give the tight preset (`pyscf-nwchem-2.13@ultrafine`) a user-facing
-     name.
-   - Then DH auto-select, which first needs the UKS DH gradient
-     re-qualified on that preset.
+4a. **Default-grid leftovers:** folded into item 13 (2026-12-04), which
+   needs the same anthracene qualification data.
 6. **ROHF correlation:** the ROMP2 gradient, ROHF-CC and ROHF-(T).
    ROMP2 energies are done (2026-11-29). Scope:
    `docs/ROHF_CORRELATION_SCOPE.md`.
@@ -89,26 +86,39 @@ Without these the product is broken or misleading.
       on the same grid.
     - Range-separated exchange, IR and Raman follow each of these.
     - ROHF needs item 6's ROHF orbital Hessian first.
-13. **A τ-aware pruning rule ("V5") for meta-GGA derivatives.** Scope:
-    `docs/META_GGA_SCOPE.md` step 5. Today meta-GGA gradients, geomopt and
-    frequencies run only on `grid ultrafine` (`validate_qualified_meta_gga_grid`),
-    which costs about 2× the default; that is the workaround. The default
-    grid failed the orientation audit (benzene M06-L 4.9e-5 Ha/Bohr against
-    the 3e-5 tier), and `@ultrafine` passes with only 3× margin (benzene
-    M06-L 9.8e-6), so larger aromatics may need V5 for correctness, not just
-    cost. In order:
-    1. Design the rule and qualify it under `docs/DFT_GRID_CONVERGENCE.md`:
-       XC energy, D:V_XC and D:f_XC:D against a large reference grid, with
-       a blind holdout. The f_XC term uses the meta-GGA response kernel
-       (done in item 3).
-    2. Fixtures: Minnesota functionals, open shells and aromatics (the
-       cases that failed), alongside the GGA fixtures the default grid was
-       qualified on.
+13. **The tight grid: a τ-aware pruning rule ("V5") and the tight preset,
+    with 4a folded in.** Scopes: `docs/META_GGA_SCOPE.md` step 5 and
+    `docs/DFT_DEFAULT_GRID_SCOPE.md` (the default-grid leftovers). One item,
+    because the same large-aromatic qualification data (anthracene) decides
+    both. The workarounds today:
+    - Meta-GGA gradients, geomopt and frequencies run only on `grid
+      ultrafine` (`validate_qualified_meta_gga_grid`), about 2× the default.
+      The default grid failed the orientation audit (benzene M06-L 4.9e-5
+      Ha/Bohr against the 3e-5 tier), and `@ultrafine` passes with only 3×
+      margin (benzene M06-L 9.8e-6), so larger aromatics may need V5 for
+      correctness, not just cost.
+    - The tight preset (`pyscf-nwchem-2.13@ultrafine`) has no user-facing
+      name, and double-hybrid auto-select waits on the UKS DH gradient being
+      re-qualified on it.
+
+    In order:
+    1. Run anthracene (and the other large-aromatic fixtures) on a ≥ 12 GB
+       machine: the reference-grid data both decisions need. V5's design
+       (step 2) can start before it.
+    2. Design V5 and qualify it under `docs/DFT_GRID_CONVERGENCE.md`: XC
+       energy, D:V_XC and D:f_XC:D against a large reference grid, with a
+       blind holdout. Fixtures: Minnesota functionals, open shells and
+       aromatics (the cases that failed), alongside the GGA fixtures the
+       default grid was qualified on. The f_XC term uses the meta-GGA
+       response kernel (item 3).
     3. Rerun the gradient orientation audit
-       (`tests/dft_grid_orientation_audit.py`, `meta_gga` fixtures) against
-       the `docs/DFT_DEFAULT_GRID_SCOPE.md` tiers.
-    4. Relax `validate_qualified_meta_gga_grid` for the grid that passes,
-       and re-pin the meta-GGA gradient gates on it.
+       (`tests/dft_grid_orientation_audit.py`, GGA and `meta_gga` fixtures)
+       against the `docs/DFT_DEFAULT_GRID_SCOPE.md` tiers.
+    4. Choose the tight grid: V5 if it passes at lower cost, otherwise name
+       `pyscf-nwchem-2.13@ultrafine`. Relax `validate_qualified_meta_gga_grid`
+       for it and re-pin the meta-GGA gradient gates.
+    5. Re-qualify the UKS DH gradient on that grid, together with item 8's
+       cc-pVDZ FD qualification, then DH auto-select.
 
 ### Nice to have
 
@@ -132,12 +142,11 @@ close in, following their dependency chains.
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
 | 1 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
-| 2 | 13. V5 meta-GGA pruning | nothing | design → qualify (energy, D:V_XC, D:f_XC:D, holdout) → orientation audit → relax the `grid ultrafine` gate and re-pin |
+| 2 | 13. The tight grid (V5 + 4a) | a ≥ 12 GB machine for the anthracene runs; V5's design can start now | anthracene runs + V5 design → qualify (energy, D:V_XC, D:f_XC:D, holdout) → orientation audit → choose V5 or name `@ultrafine`, relax the `grid ultrafine` gate and re-pin → re-qualify the UKS DH gradient (with item 8's cc-pVDZ FD) → DH auto-select |
 | 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient; in parallel: can determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen drops the canonical-only assumption) → ROHF-(T) |
 | 4 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 5 | 4a. Default-grid leftovers | a ≥ 12 GB machine | anthracene run → name the tight preset (or fold it into item 13) → re-qualify the UKS DH gradient on it, together with item 8's qualification → DH auto-select |
-| 6 | 2. SCF robustness | a cluster (4.8 GB for step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS, depending on what the reproduction shows |
-| 7 | 7. Cheaper frequencies (D) | cluster time | the multi-node, 30–40-atom and memory measurements |
+| 5 | 2. SCF robustness | a cluster (4.8 GB for step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS, depending on what the reproduction shows |
+| 6 | 7. Cheaper frequencies (D) | cluster time | the multi-node, 30–40-atom and memory measurements |
 
 Why this order:
 
@@ -145,13 +154,16 @@ Why this order:
   functionals; KS frequencies are the bulk of routine frequency runs, and
   the RHF Hessian's response machinery, block solve and property route
   carry over.
-- **Item 13 (V5) after item 12.** Its workaround, `grid ultrafine`, is
-  correct today and costs about 2× on meta-GGA derivatives only. It moves
-  ahead if a larger aromatic fails the ultrafine tier.
+- **Item 13 (the tight grid) after item 12.** Its workarounds (`grid
+  ultrafine`, an unnamed tight preset) are correct today and cost about 2×
+  on meta-GGA derivatives only. V5's design can proceed without hardware;
+  the anthracene runs, which decide both V5 and the tight preset, wait for
+  a ≥ 12 GB machine. It moves ahead if a larger aromatic fails the
+  ultrafine tier.
 - **ROHF correlation and the DH extensions are narrower.** Each serves fewer
   runs and has a working alternative: UHF-based methods, and Cartesian DH
   gradients.
-- **Orders 5–7 wait on hardware, not code.** Run them whenever cluster or
+- **Orders 5–6 wait on hardware, not code.** Run them whenever cluster or
   large-memory time exists, alongside whatever code item is in progress.
   - Item 2 sits late only because it is blocked. It is now the only open
     "Necessary" item.
@@ -226,11 +238,12 @@ Why this order:
 ### HF and post-HF
 
 - **CCSD(T) speed** (`docs/CCSD_T_SIZE_SCOPE.md`). Water dimer / cc-pVTZ
-  takes ~37 s; CCSD is 2.7× PySCF per iteration. Open, in order:
-  1. R3c: `dgemm` behind the GEMM helper, 2.5–4× on the GEMMs (Accelerate).
-     BLAS is linked since 2026-12-04; the switch and its gates remain.
+  takes ~33 s since B1 sent the GEMM helper's products to BLAS (R3c, done
+  2026-12-04: CCSD iteration 0.82 → 0.59 s). Open, in order:
+  1. One large product per contraction outside the helper's OpenMP loops,
+     so BLAS threads it (the isolated products gain 6–12×, the loops 1.8×).
   2. R2c: shared builder combinations.
-  3. R4: re-measure.
+  3. R4: re-measure against PySCF.
 - **Higher (T)-type corrections** (`docs/CCSDT_Q_SCOPE.md`): CCSD[T],
   CCSDT(Q), CCSDTQ(P) and their Λ variants. The non-Λ projections already
   generate; their gates need a CFOUR or MRCC value.
@@ -333,11 +346,9 @@ None of these blocks correctness. Take each up only with a current profile.
   B-4, Phase C, derivative block fallbacks, then Phase E last.
 - **RI-JK and BLAS** (`docs/ERI_FOCK_BLAS_SCOPE.md`):
   - the unpacked `B_Q` is rebuilt every Fock build (~8 %);
-  - B1: route Eigen's GEMMs through BLAS (`EIGEN_USE_BLAS`). BLAS and
-    LAPACK are required since 2026-12-04 (Accelerate, OpenBLAS in CI), so
-    what remains is the switch and its gates: not bitwise equal to Eigen,
-    and OpenBLAS threads against OpenMP;
-  - B3: LAPACK `dsyevd` for large diagonalizations, with an n ≈ 200 cutoff.
+  - B3: LAPACK `dsyevd` for large diagonalizations, with an n ≈ 200 cutoff;
+    deferred until a run at nb ≳ 1000 shows diagonalization in the phase
+    timer. (B1, Eigen products through BLAS, landed 2026-12-04.)
 - **Gradients** (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`): block density
   screening, and a stored-ERI UMP2 response.
 - **RI** (`docs/RI_KERNEL_PERFORMANCE.md`): RI-K exploiting B_Q sparsity on

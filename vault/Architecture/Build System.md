@@ -31,8 +31,11 @@ These are fetched and built at pinned versions. Two system libraries are
 required, as in ORCA: OpenSSL (licensed Boys core) and BLAS/LAPACK
 (`find_package(BLAS/LAPACK REQUIRED)`, linked globally; Accelerate on macOS
 by default, OpenBLAS in CI, `-DBLA_VENDOR` to choose). dftd4 links the same
-BLAS/LAPACK. Planck's own linear algebra still runs on Eigen; routing it
-through BLAS is Open Work B1.
+BLAS/LAPACK. Eigen's matrix products go to that BLAS (`PLANCK_EIGEN_BLAS`,
+default on, defines `EIGEN_USE_BLAS` globally next to
+`EIGEN_DONT_PARALLELIZE`; `OFF` is the pure-Eigen reference build). On Linux
+use the OpenMP OpenBLAS (`libopenblas-openmp-dev`), which runs serially inside
+Planck's parallel regions. See `docs/ERI_FOCK_BLAS_SCOPE.md` B1.
 
 ## OpenMP
 

@@ -32,7 +32,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3 and D4; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
-| Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI |
+| Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI; Eigen products on BLAS |
 | CI | green on Linux: every target builds, unit tests and the core suite pass, in two jobs |
 
 ## How things are validated
@@ -343,6 +343,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 - **OpenMP** in ERI builds, transforms, the grid and XC phases, CC kernels,
   FCI and FCIQMC.
+- **BLAS** for Eigen's matrix products (`PLANCK_EIGEN_BLAS`, default on,
+  2026-12-04; `docs/ERI_FOCK_BLAS_SCOPE.md` B1): RI-JK SCF 1.6× and CCSD
+  iterations 1.4× on Accelerate, energies equal to every printed digit.
 - **MPI** (`planck-mpi`, `docs/HPC_MPI.md`): direct SCF, conventional ERI
   builds for every engine, RI, (T) and Hessian displacements; gated by `*_mpi_smoke` cases at 2
   and 3 ranks.

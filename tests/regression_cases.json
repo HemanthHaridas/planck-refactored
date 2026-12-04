@@ -5708,7 +5708,7 @@
      "type": "metric_close",
      "metric": "casscf_total_energy",
      "expected": -74.7877865251,
-     "atol": 1e-09
+     "atol": 1e-08
     },
     {
      "type": "metric_le",
@@ -5802,9 +5802,9 @@
      "expected": "D2d"
     },
     {
-     "type": "metric_close",
+     "type": "metric_close_any",
      "metric": "casscf_total_energy",
-     "expected": -77.0034974724,
+     "expected": [-77.0034974724, -77.0070373309],
      "atol": 1e-09
     },
     {

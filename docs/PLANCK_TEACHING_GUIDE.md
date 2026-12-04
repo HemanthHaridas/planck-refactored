@@ -4631,14 +4631,19 @@ K_{\mu\nu} = \sum_{Q}\sum_{i} \widetilde B_{\mu i}^{Q}\, \widetilde B_{\nu i}^{Q
 so \(K\) costs a half-transform into the occupied space followed by a Gram
 product. This is the standard reason RI helps Coulomb more than exchange.
 
-Planck's `build_ri_k` does not take that route yet. It contracts the full AO
-density, \(K = \sum_Q \widetilde B^Q \mathbf P\, \widetilde B^{Q\mathsf T}\),
-which costs \(N^3\) per auxiliary function instead of \(N^2 n_{\text{occ}}\).
-It is the same matrix, and it takes any density, including the
-non-idempotent trial densities of a response calculation; the occupied form
-is the faster route when \(n_{\text{occ}} \ll N\) (open as "B2" in
-`docs/ERI_FOCK_BLAS_SCOPE.md`). Functions: `build_ri_j`, `build_ri_k`, and the
-assembled `build_ri_fock_rhf` / `build_ri_fock_uhf`.
+Planck's `build_ri_k` gets the occupied-space cost without assuming the
+density is an SCF density. It factors whatever density it is given,
+\(\mathbf P = \mathbf X \mathbf s \mathbf X^{\mathsf T}\) over the eigenvalues
+above \(10^{-12}\), and builds
+\(K = \sum_Q (\widetilde B^Q \mathbf X)\, \mathbf s\, (\widetilde B^Q \mathbf X)^{\mathsf T}\).
+An SCF density has rank \(n_{\text{occ}}\), so this costs \(N^2 n_{\text{occ}}\)
+per auxiliary function; SAD guesses, CASSCF densities and the non-idempotent
+trial densities of a response calculation stay exact, with whatever rank
+they have ("B2" in `docs/ERI_FOCK_BLAS_SCOPE.md`). Those products are large
+GEMMs, and with `PLANCK_EIGEN_BLAS` (the default) Eigen hands them to the
+system BLAS: 1.6× on a benzene / cc-pVTZ RI-JK SCF on Accelerate ("B1").
+Functions: `build_ri_j`, `build_ri_k`, and the assembled `build_ri_fock_rhf` /
+`build_ri_fock_uhf`.
 
 The `scf_ri_jk` keyword puts this builder in place of the exact Fock build,
 in the HF loops and in the Kohn-Sham assembly of `planck-dft` (pure, global
@@ -11646,6 +11651,7 @@ driver.cpp
 | Full point-group ERI reduction (direct SCF, RHF/UHF) | Complete (Cartesian and spherical-harmonic basis; petite list + skeleton-Fock symmetrization; OpenMP + Schwarz screened; metric-correct spherical \(\mathbf O_R\); validated through \(d\)-shells, C2v→C3v→Td) |
 | Memory-direct fused Fock build | Complete (one shared quartet loop for OS / HGP / Rys / Auto; contracts each canonical quartet straight into \(\mathbf F\), so no \(n_b^4\) tensor is ever allocated; block-level Schwarz and density-weighted prescreen, with the SCF building incrementally from \(\Delta\mathbf P\); handles integral symmetry natively; OpenMP over a fixed partition of the work into 64 bins, scheduled dynamically and summed in fixed order, so it is bitwise thread-count-invariant) |
 | MPI-distributed direct SCF (`planck-mpi`) | Complete (bra-triangle stripe over the fused Fock loop, one \(n_b^2\) Allreduce per iteration; unified front end dispatching to both HF and DFT; bitwise-identical to the serial build, gated by `water_rhf_mpi_smoke` and `water_dft_mpi_smoke`). Build with `-DBUILD_MPI=ON` |
+| BLAS for Eigen's matrix products (`PLANCK_EIGEN_BLAS`) | Complete, on by default: BLAS/LAPACK are required (Accelerate on macOS, OpenMP OpenBLAS on Linux) and `EIGEN_USE_BLAS` sends every large Eigen product to `dgemm`. RI-JK SCF 1.6×, CCSD iterations 1.4× on Accelerate, energies equal to every printed digit; `OFF` builds the pure-Eigen reference (`docs/ERI_FOCK_BLAS_SCOPE.md` B1) |
 | Python front end | Complete (`python/planck.py`; drives either binary and returns a results dict parsed from the binary's own `--json` dump, not from scraping the log) |
 | RMP2 and UMP2 energy | Complete |
 | RI-MP2 / DF-MP2 energy (RHF and UHF references) | Complete (auxiliary basis, 2c metric with linear-dependence filtering, packed 3c tensor, fitted \(ov\) factors). Enable with `mp2_use_ri`; auxiliary basis via `mp2_ri_basis` |

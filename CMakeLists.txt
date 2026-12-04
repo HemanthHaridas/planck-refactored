@@ -223,7 +223,7 @@ find_package(OpenSSL REQUIRED)
 link_libraries(OpenSSL::Crypto)
 
 # BLAS and LAPACK are required, as in ORCA: Accelerate on macOS, a system
-# OpenBLAS or reference LAPACK elsewhere (Debian/Ubuntu: libopenblas-dev).
+# OpenBLAS or reference LAPACK elsewhere (Debian/Ubuntu: libopenblas-openmp-dev).
 # Pick another with -DBLA_VENDOR=... (FindBLAS vendors). dftd4 links the
 # same libraries (it needs LAPACK for its EEQ charges).
 if(APPLE AND NOT DEFINED BLA_VENDOR)
@@ -268,6 +268,18 @@ set(BUILD_TESTING ${_planck_build_testing})
 # bit-identical. ponytail: global define, revisit only if a hot path is proven
 # GEMM-bound and would benefit from parallel Eigen in its own scope.
 add_compile_definitions(EIGEN_DONT_PARALLELIZE)
+
+# Eigen's matrix products through the required BLAS (docs/ERI_FOCK_BLAS_SCOPE.md
+# B1): RI-JK SCF 1.6x and CCSD iterations 1.4x on Accelerate, nothing slower,
+# energies equal to every printed digit. Global, so every translation unit
+# (the generated CC library included) agrees on Eigen's product path. OFF gives
+# the pure-Eigen reference build. On Linux use an OpenMP OpenBLAS
+# (libopenblas-openmp-dev): it runs serially inside Planck's parallel regions,
+# where the pthreads build would oversubscribe the cores.
+option(PLANCK_EIGEN_BLAS "Route Eigen's matrix products through BLAS (EIGEN_USE_BLAS)" ON)
+if(PLANCK_EIGEN_BLAS)
+    add_compile_definitions(EIGEN_USE_BLAS)
+endif()
 
 # External project: libmsym
 set(MSYM_INSTALL_DIR ${SRC_DIR}/external/libmsym/install)
