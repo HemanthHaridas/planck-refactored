@@ -1,15 +1,16 @@
 # What does `planck-dft` need to support meta-GGA functionals?
 
-Scope, opened 2026-10-26. Step 1 (energies) landed 2026-12-04 (PR #189);
-step 2 has its gradient, while geomopt and frequencies are open; steps 3–4
-are open. When they land, rewrite this doc as the full answer. Status lives
+Scope, opened 2026-10-26. Steps 1 (energies) and 2 (gradients, geomopt,
+frequencies) landed 2026-12-04 (PR #189); steps 3–4 and the τ-aware pruning
+rule are open. When they land, rewrite this doc as the full answer. Status lives
 in `vault/Status/Open Work.md` (item 3).
 
 ## Answer so far
 
 - **Energies work.** τ-dependent meta-GGAs run as RKS and UKS single points,
   equal to PySCF to ≤ 4.8e-11 Eh. That is the same floor as a PBE control.
-- **Analytic gradients work, on `grid ultrafine` only.**
+- **Analytic gradients, geometry optimization and frequencies work, on
+  `grid ultrafine` only.**
   - The τ term matches PySCF to ≤ 3.8e-10 Ha/Bohr and Planck's own
     fourth-order energy FD to ≤ 1.4e-9.
   - An orientation audit found the default grid too noisy for meta-GGA
@@ -17,11 +18,10 @@ in `vault/Status/Open Work.md` (item 3).
     `@ultrafine` passed on every fixture (worst 9.8e-6), so it is required.
   - Long term, a τ-aware pruning rule ("V5") should replace that
     requirement (step 2, item 4).
-- **Everything else is refused by name:** geomopt, frequencies, the
-  response properties, double hybrids, Laplacian-dependent functionals and
-  VV10.
-- **Next:** finish step 2 (spherical gradient gate, geomopt, frequencies),
-  then step 3 (the response kernel), step 4 (VV10), and V5.
+- **Everything else is refused by name:** the response properties (TDDFT,
+  SOSCF, stability, polarizability), double hybrids, Laplacian-dependent
+  functionals and VV10.
+- **Next:** step 3 (the response kernel), step 4 (VV10), and V5.
 
 ## What runs today
 
@@ -29,10 +29,10 @@ in `vault/Status/Open Work.md` (item 3).
 |---|---|
 | Functionals | Any τ-dependent libxc meta-GGA by name or id: pure (r2SCAN, TPSS, M06-L), global hybrid (M06-2X), range-separated erf hybrid (M11), combined `hyb_mgga_xc` (r2SCAN0, TPSSh) |
 | Single points | RKS and UKS; Cartesian and spherical; symmetry on or off; OpenMP and `planck-mpi`; any grid |
-| Analytic gradients | RKS and UKS on `grid ultrafine` with the default `grid_policy` and no radial or angular override (`validate_qualified_meta_gga_grid`); every other grid is refused by name |
-| Refused by name | geomopt, frequency, geomopt+freq, TDDFT, SOSCF, stability, polarizability and Raman, double hybrids |
+| Gradients, geomopt, frequencies | RKS and UKS, Cartesian and spherical, on `grid ultrafine` with the default `grid_policy` and no radial or angular override (`validate_qualified_meta_gga_grid`); every other grid is refused by name |
+| Refused by name | TDDFT, SOSCF, stability, polarizability and Raman (step 3), double hybrids |
 | Refused by name, in the grid layer | Laplacian-dependent functionals (BR89, TB09); VV10 functionals (ωB97M-V, B97M-V, ωB97X-V) |
-| Not tested | PCM and D3 with a meta-GGA, and a spherical-basis meta-GGA gradient. PCM and D3 do not depend on τ, and spherical gradients go through the existing `to_cartesian` lift, but no case covers them |
+| Not tested | PCM and D3 with a meta-GGA. Neither depends on τ, but no case covers them |
 
 Input needs nothing new. A libxc name or id resolves through the `Custom`
 path (`resolve_libxc_name_or_id`, `src/io/io.cpp`):
@@ -85,8 +85,9 @@ Both need only the AO gradients the GGA path already evaluates. In the code:
   and range-separated paths.
 - **Refusals.**
   - `validate_meta_gga_support` (`src/dft/driver.cpp`) refuses every
-    workflow except single points and gradients, before the SCF starts. A
-    gradient also has to pass `validate_qualified_meta_gga_grid`.
+    workflow except single points, gradients, geomopt and frequencies,
+    before the SCF starts. The last three also have to pass
+    `validate_qualified_meta_gga_grid`.
   - `validate_functional_compatibility` (`xc_grid.cpp`) refuses Laplacian
     (`needs_laplacian()`) and VV10 (`has_vv10()`) functionals at the first
     XC evaluation.
@@ -147,9 +148,32 @@ pinned on the admitted grid. All cases are C1 H2O2, 6-31G\*:
   PySCF's 273,784, which pads to a multiple of 8): every component to 1e-8.
   They are `h2o2_rks_{r2scan,m06l,m062x}_gradient_631gd` and
   `h2o2_cation_uks_m06l_gradient_631gd`.
+- Spherical, core: `h2o2_rks_r2scan_gradient_631gd_sph` and
+  `h2o2_cation_uks_m06l_gradient_631gd_sph`, equal to PySCF `cart=False` at
+  level 7 to every printed digit.
 - Refusals: `water_r2scan_gradient_rejected` (default grid) and
   `water_r2scan_gradient_unpruned_rejected` (unpruned 590 on the default
-  radial count).
+  radial count). `water_r2scan_{geomopt,freq,geomoptfreq}_rejected` check
+  the same grid refusal for the workflows built on the gradient.
+
+**Geometry optimization and frequencies** (extended), water 6-31G\*, `grid
+ultrafine`, `geomopt_grad_tol 1.5e-5` (PySCF's `gau_tight`). Frequencies in
+cm⁻¹:
+
+| Case | E_opt, Planck / PySCF | Planck (FD of analytic gradients) | PySCF analytic Hessian | PySCF FD of analytic gradients |
+|---|---|---|---|---|
+| `water_rks_r2scan_geomoptfreq_631gd` | −76.36633807955 / −76.3663380795 | 1718.23 / 3740.21 / 3871.19 | 1718.51 / 3740.19 / 3871.10 | |
+| `water_cation_uks_m06l_geomoptfreq_631gd` | −75.95072703509 / −75.9507270351 (at Planck's optimum) | 1505.18 / 3300.02 / 3362.84 | 1489.20 / 3303.67 / 3365.90 | 1505.18 / 3300.02 / 3362.84 |
+
+- **r2SCAN** agrees with PySCF's analytic Hessian to 0.28 cm⁻¹.
+- **M06-L** shows a 16 cm⁻¹ gap on the bend, and it is PySCF's.
+  - PySCF's analytic Hessian omits the grid-weight response. M06-L feels
+    that term; r2SCAN barely does.
+  - PySCF's FD of its own analytic gradients, with grid response and
+    Planck's 5e-3 Bohr step, reproduces Planck's frequencies to every
+    printed digit, so that is the reference.
+  - PySCF's geomeTRIC hit its 100-step limit on this case (M06-L grid
+    noise), so the energy reference is taken at Planck's optimum.
 
 ## The grid
 
@@ -227,30 +251,19 @@ What the gradient audit shows:
 
 ## Remaining work
 
-### 2. Analytic gradients, geomopt and frequencies
+### 2. Analytic gradients, geomopt and frequencies: done 2026-12-04
 
-1. **The gradient: done 2026-12-04.** See "How it works" and "Evidence:
-   gradients".
-2. **The grid decision: done 2026-12-04.** Meta-GGA gradients require
-   `grid ultrafine` with the default policy and no override
-   (`validate_qualified_meta_gga_grid`), the only grid that passed the audit
-   on every fixture, at about 2× the default's cost. The default grid and
-   unpruned grids are refused by name. This mirrors UKS double hybrids
-   requiring V4.
-3. **Open, in order:**
-   - **A spherical-basis gradient gate.** It goes through the existing
-     `to_cartesian` lift, but no case covers it yet.
-   - **Geomopt and frequencies:** a water r2SCAN geometry optimization
-     against PySCF, and frequencies from FD of the analytic gradient, both on
-     `grid ultrafine`. Then admit them with the same grid check.
-4. **Long term: a τ-aware pruning rule ("V5"),** so that meta-GGA gradients
-   no longer need the tight preset.
-   - Qualify it under the `docs/DFT_GRID_CONVERGENCE.md` protocol, which
-     needs step 3's f_XC for its D:f_XC:D observable.
-   - Its fixtures must include Minnesota functionals, open shells and
-     aromatics: the cases that failed here.
-   - Benzene M06-L at 9.8e-6 on `@ultrafine` leaves only 3× margin, so
-     larger aromatics may need V5 before they need anything else.
+- The gradient, the grid decision (`grid ultrafine`), the spherical gate,
+  and geometry optimization and frequencies are done. See "How it works",
+  "Evidence: gradients" and "The grid".
+- **Long term: a τ-aware pruning rule ("V5"),** so that meta-GGA
+  derivatives no longer need the tight preset.
+  - Qualify it under the `docs/DFT_GRID_CONVERGENCE.md` protocol, which
+    needs step 3's f_XC for its D:f_XC:D observable.
+  - Its fixtures must include Minnesota functionals, open shells and
+    aromatics: the cases that failed here.
+  - Benzene M06-L at 9.8e-6 Ha/Bohr on `@ultrafine` leaves only 3× margin,
+    so larger aromatics may need V5 first.
 
 ### 3. Response kernel: TDDFT, SOSCF, stability, polarizability
 

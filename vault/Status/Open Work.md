@@ -42,15 +42,14 @@ Without these the product is broken or misleading.
 3. **Meta-GGA.** Scope: `docs/META_GGA_SCOPE.md`. Done 2026-12-04:
    - **Energies (step 1):** τ-dependent meta-GGAs run as RKS/UKS single
      points, equal to PySCF to ≤ 4.8e-11 Eh.
-   - **Analytic gradients (step 2):** equal to PySCF to ≤ 3.8e-10 and to FD
-     to ≤ 1.4e-9 Ha/Bohr, on `grid ultrafine` only. The orientation audit
-     failed the default grid for meta-GGA gradients (benzene M06-L 4.9e-5
-     Ha/Bohr against the 3e-5 tier); `@ultrafine` passed everywhere (worst
-     9.8e-6).
+   - **Gradients, geomopt, frequencies (step 2):** gradients equal to
+     PySCF to ≤ 3.8e-10 and to FD to ≤ 1.4e-9 Ha/Bohr, Cartesian and
+     spherical; frequencies equal to PySCF's FD of its analytic gradients.
+     All of these run on `grid ultrafine` only. The orientation audit failed
+     the default grid for meta-GGA gradients (benzene M06-L 4.9e-5 Ha/Bohr
+     against the 3e-5 tier); `@ultrafine` passed everywhere (worst 9.8e-6).
 
    Open, in order:
-   - **Rest of step 2:** a spherical gradient gate, then geomopt and
-     frequencies on `grid ultrafine`.
    - **Step 3:** the response kernel (`v2tau2`, `v2rhotau`, `v2sigmatau`) for
      TDDFT, SOSCF, stability and the polarizability.
    - **Step 4:** VV10, for ωB97M-V, B97M-V and ωB97X-V.
@@ -128,7 +127,7 @@ close in, following their dependency chains.
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 3. Meta-GGA | nothing | τ in the SCF and gradients on `grid ultrafine` (done 2026-12-04) → geomopt and frequencies → response kernel → VV10 → V5 pruning |
+| 1 | 3. Meta-GGA | nothing | τ in the SCF, gradients, geomopt and frequencies on `grid ultrafine` (done 2026-12-04) → response kernel → VV10 → V5 pruning |
 | 2 | 9. D4 | dftd4 / mctc-lib build | build → energies → gradients; reference from a hand-built library on macOS, as for D3 |
 | 3 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
 | 4 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient; in parallel: can determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen drops the canonical-only assumption) → ROHF-(T) |

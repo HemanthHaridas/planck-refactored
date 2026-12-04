@@ -1,5 +1,7 @@
 """Meta-GGA references (docs/META_GGA_SCOPE.md steps 1-2): energies, and for
-a `calculation gradient` input the analytic gradient with grid response.
+a `calculation gradient` input the analytic gradient with grid response, and
+for `geomoptfreq` the geometric_solver optimum (gau_tight) and the harmonic
+frequencies of PySCF's analytic Hessian at it, with Planck's atomic masses.
 
 PySCF RKS/UKS energies with the input's functional, Planck's GBS and CODATA
 2018 Bohr, symmetry off, on Planck's unpruned grid (grid_radial_points x
@@ -37,11 +39,33 @@ def energy(path):
     mf.conv_tol_grad = 1e-9
     mf.kernel()
     assert mf.converged
+    if s["calc"] == "geomoptfreq":
+        return geomopt_freq(mf, s)
     if s["calc"] != "gradient":
         return mf.e_tot, None
     g = mf.nuc_grad_method()
     g.grid_response = True
     return mf.e_tot, g.kernel()
+
+
+MASS = {"H": 1.008, "C": 12.011, "N": 14.007, "O": 15.999}  # src/lookup/elements.cpp
+
+
+def geomopt_freq(mf, s):
+    import numpy as np
+    from pyscf.geomopt.geometric_solver import optimize
+    from pyscf.hessian import thermo
+    mol_eq = optimize(mf, convergence_set="gau_tight", maxsteps=100)
+    mf_eq = mf.__class__(mol_eq)
+    mf_eq.xc, mf_eq.conv_tol, mf_eq.conv_tol_grad = mf.xc, 1e-12, 1e-9
+    mf_eq.grids.level = mf.grids.level
+    mf_eq.kernel()
+    assert mf_eq.converged
+    mass = np.array([MASS[sym] for sym in s["symbols"]])
+    freqs = thermo.harmonic_analysis(mol_eq, mf_eq.Hessian().kernel(), mass=mass)["freq_wavenumber"]
+    print(f"  E_opt = {mf_eq.e_tot:.10f}")
+    print("  freqs (cm^-1): " + "  ".join(f"{f:.2f}" for f in sorted(np.asarray(freqs).real)))
+    return mf_eq.e_tot, None
 
 
 if __name__ == "__main__":

@@ -3080,11 +3080,12 @@ namespace DFT::Driver
         }
 
         // Meta-GGA (docs/META_GGA_SCOPE.md): τ and V^τ in the KS SCF (step 1)
-        // and the τ term of the XC nuclear gradient (step 2). The analytic
-        // gradient runs only on the qualified grid
-        // (validate_qualified_meta_gga_grid). Geomopt and frequencies wait for
-        // their own gates; the response kernels (TDDFT, SOSCF, stability,
-        // polarizability) for step 3. All of these are refused by name.
+        // and the τ term of the XC nuclear gradient (step 2). The gradient and
+        // the workflows built on it (geomopt, frequencies from FD of the
+        // gradient) run only on the qualified grid
+        // (validate_qualified_meta_gga_grid). The response kernels (TDDFT,
+        // SOSCF, stability, polarizability) wait for step 3 and are refused
+        // by name.
         std::expected<void, std::string> validate_meta_gga_support(
             const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals)
         {
@@ -3092,16 +3093,20 @@ namespace DFT::Driver
                 return {};
             const auto refuse = [](const std::string &what) -> std::expected<void, std::string>
             {
-                return std::unexpected("meta-GGA functionals support RKS/UKS single points and analytic "
-                                       "gradients only (docs/META_GGA_SCOPE.md), not " + what + ".");
+                return std::unexpected("meta-GGA functionals support RKS/UKS single points, analytic gradients, "
+                                       "geometry optimization and frequencies only (docs/META_GGA_SCOPE.md), not " +
+                                       what + ".");
             };
-            if (calculator._calculation == HartreeFock::CalculationType::Gradient)
+            const auto calc = calculator._calculation;
+            if (calc == HartreeFock::CalculationType::Gradient || calc == HartreeFock::CalculationType::GeomOpt ||
+                calc == HartreeFock::CalculationType::Frequency ||
+                calc == HartreeFock::CalculationType::GeomOptFrequency)
             {
                 if (auto qualified = validate_qualified_meta_gga_grid(calculator); !qualified)
                     return qualified;
             }
-            else if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
-                return refuse(workflow_label(calculator._calculation));
+            else if (calc != HartreeFock::CalculationType::SinglePoint)
+                return refuse(workflow_label(calc));
             if (functionals.has_double_hybrid_pt2)
                 return refuse("double-hybrid PT2");
             const auto &scf = calculator._scf;

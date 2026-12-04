@@ -1,4 +1,4 @@
-# Boundary marker (docs/META_GGA_SCOPE.md step 1): meta-GGA runs single points only; geomopt + frequencies need the gradient.
+# Boundary marker (docs/META_GGA_SCOPE.md step 2): meta-GGA geomoptfreq is refused on the default grid; it needs grid ultrafine.
 %begin_control
     basis            sto-3g
     basis_type       cartesian
