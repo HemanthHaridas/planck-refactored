@@ -17,7 +17,7 @@ numerical-validation evidence. No `pull_request_target` execution is introduced.
 | --- | --- | --- |
 | Python contracts and generator oracles | Python 3.12, `python[test]` extras (NumPy and opt_einsum) | Explicit workflow/runner contracts, algebra and IR checks, ERI symmetry, and independent Wick/diagram residual and emitted-kernel comparisons. No native build or PySCF. |
 | Generated UCC compiler checks | Python 3.12, C++23 g++, system Eigen headers | Spin bounds/shapes and actual syntax compilation of generated rank-2/rank-3 UCC translation units. No CMake configure, license, NumPy, or PySCF. |
-| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake, g++, OpenSSL, BLAS/LAPACK, fetched Eigen and libecpint | The same 11 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance. No generated CC production build, D3/D4, or license. |
+| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake 3.24+, git, Python, g++, OpenSSL, BLAS/LAPACK, cached dependency sources | The same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
 | Extended generator checks | Compiler/Eigen plus NumPy, opt_einsum and PySCF | Manual opt-in: rank-4 spin-adapted translation-unit compilation and two PySCF-backed CCSD residual checks. |
 | Licensed build matrix (`CC_MAXORDER=3` and `4`) | Full native dependencies and `PLANCK_LICENSE` | Builds every enabled target and runs existing unit/numerical gates. Starts after the early Python job passes. |
 
@@ -77,19 +77,21 @@ For native checks, configure the same restricted build as CI (repeat with
 
 ```sh
 cmake -S . -B build-unlicensed -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ \
-  -DCMAKE_INSTALL_PREFIX="$PWD/build-unlicensed/unlicensed-runtime" \
+  -DCMAKE_INSTALL_PREFIX="$PWD/build-unlicensed/install" \
   -DBUILD_TESTING=ON -DBUILD_MPI=OFF -DBUILD_TOOLS=OFF -DUSE_OPENMP=OFF \
   -DPLANCK_CC_MAXORDER=2 -DPLANCK_WITH_DFTD3=OFF -DPLANCK_WITH_DFTD4=OFF
 python tests/run_unlicensed_checks.py native --build-dir build-unlicensed --jobs 2
 ```
 
-The CI job verifies that the configured install prefix contains no `license.json`.
+The CI job verifies that the build runtime directory contains no `license.json`.
 The Rys box-invariance fixture evaluates Rys quadrature without initializing the
 licensed Boys loader, and compiles integral code with and without `USE_OPENMP`.
 This does not substitute for licensed HF/DFT energies or OS/HGP runtime tests.
-Do not configure multiple variants concurrently in one local checkout until B4
-isolates generated headers and dependency artifacts. Hosted matrix jobs use
-separate runner workspaces.
+Build variants own separate generated headers and dependency artifacts; they can
+share pinned source archives through `PLANCK_DEPENDENCY_CACHE`. See
+[build isolation and runtime resources](BUILD_ISOLATION.md). Hosted matrix jobs
+use separate runner workspaces. The licensed job provisions `build/runtime/license.json`
+and no longer needs to use the checkout as its install prefix.
 
 The optional extended group additionally needs PySCF and explicit compiler/Eigen
 paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with:
@@ -98,7 +100,7 @@ paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with
 gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
 ```
 
-## Local qualification (2026-12-05)
+## B5 local qualification before B4 (2026-12-05)
 
 On macOS with GCC 15 and Python 3.14, all 150 Python tests, 16 compiler checks,
 and three extended generator checks passed without skips. Both Release native
@@ -150,11 +152,12 @@ The plan that preceded this doc assumed ~14 GB free. Measured on the runner
 | after the cleanup step | 109 GB |
 | after the build | 105 GB |
 
-The build tree is 2.1 GB and `src/external` 1.9 GB. So there is no caching of
-the external projects and no `-g0`, and the shared-objects change is not
-needed for CI; it would still cut the build time. The cleanup step is kept:
-it costs seconds. Why runs in April 2026 ran out of disk was not
-investigated.
+Those historical sizes were 2.1 GB for the build tree and 1.9 GB for the old
+`src/external` tree. B4 now keeps dependencies inside each build and permits a
+shared source archive cache; these measurements do not describe its disk usage.
+CI reports the new build/external/cache paths. Compiled dependency artifacts are
+not shared across configurations. The runner cleanup step remains. Why runs in
+April 2026 ran out of disk was not investigated.
 
 ## Remaining coverage
 

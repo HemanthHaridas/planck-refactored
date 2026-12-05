@@ -46,7 +46,7 @@
 
 #include <Eigen/Dense>
 
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "symmetry/integral_symmetry.h"
 #include "base/types.h"
 #include "basis/basis.h"

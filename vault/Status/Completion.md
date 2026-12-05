@@ -363,6 +363,16 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   before/after rank-3/rank-4 residual timings showed no material regression on the
   selected fixtures. This is local validation, not a claim of a new CI run or
   complete encapsulation of public tensor storage.
+- **Build isolation and resource discovery** (2026-12-05,
+  [contract and evidence](../../docs/BUILD_ISOLATION.md)): generated headers and
+  mutable dependency trees belong to each build, with a shared pinned source
+  archive cache and explicit offline mode. Uninstalled binaries use a configured
+  runtime directory; installed resources follow the real executable after relocation.
+  Local qualification passed both 13-test serial/OpenMP gates, all five dependency
+  builds offline, six licensed HF/DFT regressions, the Boys-vector CTest, and full
+  installation plus relocated HF/DFT checks. Original source headers/cache archives
+  stayed unchanged. CMake 3.24+ is required; existing builds must provision the new
+  runtime location. Hosted Linux, Windows, and MPI are not qualified by these runs.
 - Pinned dependencies (Eigen, libmsym, libxc, libecpint, simple-dftd3,
   dftd4) built by CMake; OpenSSL and BLAS/LAPACK are required system
   libraries (Accelerate on macOS, OpenBLAS in CI). Tests read basis sets

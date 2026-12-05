@@ -1,4 +1,7 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.24)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+    message(FATAL_ERROR "Use an out-of-source build: cmake -S . -B build")
+endif()
 project(planck LANGUAGES CXX)
 
 # Default to an in-tree install/ directory for local dev builds, but only when
@@ -7,7 +10,7 @@ project(planck LANGUAGES CXX)
 # consume CMAKE_INSTALL_PREFIX, and is the standard way to tell "user passed
 # -DCMAKE_INSTALL_PREFIX=..." apart from "still at CMake's own platform default
 # (e.g. /usr/local)". This must run before ANY other use of CMAKE_INSTALL_PREFIX
-# in this file (including BASIS_INSTALL_PATH below) or FetchContent/ExternalProject
+# in this file (including resource configuration below) or FetchContent/ExternalProject
 # call that might touch it — previously this override ran unconditionally and much
 # later in the file, discarding any -DCMAKE_INSTALL_PREFIX the user passed and
 # leaving BASIS_INSTALL_PATH computed from the wrong prefix.
@@ -178,48 +181,57 @@ endif()
 
 include(FetchContent)
 set(FETCHCONTENT_QUIET TRUE)
+# Dependencies must not publish configuration-specific paths into a user registry.
+set(CMAKE_EXPORT_NO_PACKAGE_REGISTRY ON)
 
 find_package(Python3 COMPONENTS Interpreter)
 
 # Source directory
 set(SRC_DIR ${CMAKE_SOURCE_DIR}/src)
 
-# Matches the actual install(DESTINATION share) layout below: <prefix>/share/basis-sets.
-# Previously had a spurious extra /install/ segment (<prefix>/install/share/basis-sets),
-# which never existed on disk, so an uninstalled build with BASIS_PATH unset always
-# failed to find its basis sets at runtime.
-set(BASIS_INSTALL_PATH "${CMAKE_INSTALL_PREFIX}/share/basis-sets")
+# Build-tree resources are independent of the installation prefix. Licenses are
+# provisioned by the developer/CI, never copied or installed by CMake.
+set(PLANCK_BUILD_RUNTIME_DIR "${CMAKE_BINARY_DIR}/runtime" CACHE PATH
+    "Build-tree license.json and boys_cache directory (not an environment override)")
+get_filename_component(PLANCK_BUILD_RUNTIME_DIR "${PLANCK_BUILD_RUNTIME_DIR}" ABSOLUTE)
+install(DIRECTORY ${CMAKE_SOURCE_DIR}/basis-sets DESTINATION share COMPONENT RuntimeData)
 
-# Install basis sets
-install(
-    DIRECTORY ${CMAKE_SOURCE_DIR}/basis-sets
-    DESTINATION share
-)
-
-# Fixed, predictable spot for the Boys-function license file: a top-level
-# sibling of bin/ and share/ under the install prefix, e.g.
-# <prefix>/license.json. Not installed by this build (a license is issued by
-# hand, per-recipient, never generated at build time) — this only fixes
-# WHERE the loader looks for one.
-set(LICENSE_INSTALL_PATH "${CMAKE_INSTALL_PREFIX}/license.json")
-
-# Fixed, predictable spot for the cached (still-encrypted) Boys library
-# blob — a sibling of license.json under the same install prefix, same
-# non-overridable, prefix-relative pattern. Not installed or pre-populated
-# by this build; the loader creates it on first fetch. Caching is a
-# convenience over the network, not a security boundary (the cached bytes
-# are the same public ciphertext a bare `curl` returns), so — unlike the
-# license path — there is no reason for a stricter location, but there is
-# also no reason for a looser (e.g. environment-overridable) one: the cache
-# belongs to this install, not to whatever directory the caller happens to
-# be in.
-set(BOYS_CACHE_INSTALL_PATH "${CMAKE_INSTALL_PREFIX}/boys_cache")
+# A unique include namespace prevents ignored headers left by older builds from
+# shadowing configured paths, including quoted includes from src/base/types.h.
+set(PLANCK_CONFIG_INCLUDE_DIR "${CMAKE_BINARY_DIR}/generated/include")
+configure_file(cmake/paths.h.in "${PLANCK_CONFIG_INCLUDE_DIR}/planck/config/paths.h" @ONLY)
+foreach(header base/basis lookup/loader/license_path lookup/loader/cache_path)
+    get_filename_component(name "${header}" NAME)
+    configure_file("${SRC_DIR}/${header}.h.in"
+        "${PLANCK_CONFIG_INCLUDE_DIR}/planck/config/${name}.h" @ONLY)
+endforeach()
+include_directories(BEFORE "${PLANCK_CONFIG_INCLUDE_DIR}")
+include(cmake/PlanckDependencySources.cmake)
 
 # Boys-function license-gate loader (src/lookup/loader/) needs OpenSSL EVP for
 # Ed25519 signature verification and AES-256-GCM decryption. Linked globally
 # rather than per-target, since LOOKUP_SRC already reaches 37 targets and this
 # avoids per-target target_link_libraries surgery.
 find_package(OpenSSL REQUIRED)
+if(BUILD_TESTING)
+    # Resource discovery and signature verification need no scientific dependencies.
+    add_executable(planck-resource-paths tests/resource_paths.cpp
+        ${SRC_DIR}/lookup/loader/license.cpp ${SRC_DIR}/lookup/loader/signing_key.cpp)
+    target_include_directories(planck-resource-paths PRIVATE ${SRC_DIR})
+    target_link_libraries(planck-resource-paths PRIVATE OpenSSL::Crypto)
+    install(TARGETS planck-resource-paths RUNTIME DESTINATION bin
+        COMPONENT BuildIsolationTests EXCLUDE_FROM_ALL)
+    if(Python3_Interpreter_FOUND)
+        add_custom_target(planck-dependency-sources)
+        add_test(NAME planck-dependency-sources
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_dependency_sources.py)
+        add_test(NAME planck-resource-paths
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_resource_paths.py
+                --executable $<TARGET_FILE:planck-resource-paths>
+                --build-dir ${CMAKE_BINARY_DIR} --runtime-dir ${PLANCK_BUILD_RUNTIME_DIR}
+                --source-dir ${CMAKE_SOURCE_DIR})
+    endif()
+endif()
 link_libraries(OpenSSL::Crypto)
 
 # BLAS and LAPACK are required, as in ORCA: Accelerate on macOS, a system
@@ -233,26 +245,9 @@ find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)
 link_libraries(LAPACK::LAPACK BLAS::BLAS)
 
-# Configure generated header
-configure_file(
-    ${SRC_DIR}/base/basis.h.in
-    ${SRC_DIR}/base/basis.h @ONLY
-)
-configure_file(
-    ${SRC_DIR}/lookup/loader/license_path.h.in
-    ${SRC_DIR}/lookup/loader/license_path.h @ONLY
-)
-configure_file(
-    ${SRC_DIR}/lookup/loader/cache_path.h.in
-    ${SRC_DIR}/lookup/loader/cache_path.h @ONLY
-)
-
-# Fetch Eigen
-FetchContent_Declare(
-    eigen
-    URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
+# Extract a private Eigen tree from the shared pinned archive cache.
+planck_eigen_source(PLANCK_EIGEN_SOURCE_DIR)
+FetchContent_Declare(eigen SOURCE_DIR "${PLANCK_EIGEN_SOURCE_DIR}")
 # Eigen reads the same BUILD_TESTING switch as Planck and would register its
 # own (never built) tests in Planck's CTest tree. A normal variable shadows the
 # cache entry for Eigen's scope only.
@@ -282,9 +277,8 @@ if(PLANCK_EIGEN_BLAS)
 endif()
 
 # External project: libmsym
-set(MSYM_INSTALL_DIR ${SRC_DIR}/external/libmsym/install)
-set(MSYM_BUILD_DIR ${SRC_DIR}/external/libmsym/build)
-set(LIBXC_INSTALL_DIR ${SRC_DIR}/external/libxc/install)
+set(MSYM_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/libmsym/install)
+set(LIBXC_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/libxc/install)
 
 # OFF by default so planck-dft runs on any node in a heterogeneous cluster, not
 # just ones as new as the build host. See the ENABLE_XHOST note on the libxc
@@ -309,21 +303,27 @@ set_source_files_properties(
     PROPERTIES COMPILE_DEFINITIONS
     "PLANCK_LIBMSYM_VERSION=\"${LIBMSYM_VERSION}\";PLANCK_LIBMSYM_COMMIT=\"${LIBMSYM_GIT_TAG}\";PLANCK_LIBXC_COMMIT=\"${LIBXC_GIT_TAG}\"")
 
+planck_dependency_source(libmsym https://github.com/mcodev31/libmsym.git
+    ${LIBMSYM_GIT_TAG} LIBMSYM_SOURCE_DIR)
 externalproject_add(
     libmsym
-    PREFIX ${SRC_DIR}/external/libmsym
-    GIT_REPOSITORY https://github.com/mcodev31/libmsym.git
-    GIT_TAG ${LIBMSYM_GIT_TAG}
-    UPDATE_DISCONNECTED TRUE
+    PREFIX ${CMAKE_BINARY_DIR}/external/libmsym
+    SOURCE_DIR "${LIBMSYM_SOURCE_DIR}"
+    DOWNLOAD_COMMAND ""
+    UPDATE_COMMAND ""
     CMAKE_ARGS 
-        -DCMAKE_INSTALL_PREFIX=${MSYM_INSTALL_DIR} 
+        -DCMAKE_INSTALL_PREFIX=${MSYM_INSTALL_DIR}
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5
         -DBUILD_SHARED_LIBS:BOOL=OFF 
         -DMSYM_BUILD_EXAMPLES:BOOL=OFF
+        -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY:BOOL=ON
 )
 
+planck_dependency_source(libxc https://gitlab.com/libxc/libxc.git
+    ${LIBXC_GIT_TAG} LIBXC_SOURCE_DIR)
 externalproject_add(
     libxc
-    PREFIX ${SRC_DIR}/external/libxc
+    PREFIX ${CMAKE_BINARY_DIR}/external/libxc
     # libxc moved off GitHub; the old ElectronicStructureLibrary/libxc path now
     # 404s (and git then prompts for HTTPS credentials, since over HTTPS a 404 is
     # indistinguishable from a private repo needing auth). GitLab is the live
@@ -333,16 +333,16 @@ externalproject_add(
     # regressions stay on the libxc they were validated against. The previous
     # unpinned default-branch fetch is what drifted onto the dead URL. (Bumping
     # to 6.x/7.x would need a DFT build + regression check first.)
-    GIT_REPOSITORY https://gitlab.com/libxc/libxc.git
-    GIT_TAG ${LIBXC_GIT_TAG}
-    UPDATE_DISCONNECTED TRUE
-    GIT_PROGRESS TRUE
+    SOURCE_DIR "${LIBXC_SOURCE_DIR}"
+    DOWNLOAD_COMMAND ""
+    UPDATE_COMMAND ""
     CMAKE_ARGS
         -DCMAKE_INSTALL_PREFIX=${LIBXC_INSTALL_DIR}
         -DBUILD_SHARED_LIBS:BOOL=OFF
         -DBUILD_TESTING:BOOL=OFF
         -DNAMESPACE_INSTALL_INCLUDEDIR:STRING=/
         -DCMAKE_INSTALL_LIBDIR:STRING=lib
+        -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY:BOOL=ON
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5
         # libxc's DISABLE_KXC defaults ON -- it compiles out ALL third
         # derivatives (xc_lda_kxc/xc_gga_kxc, XC_FLAGS_HAVE_KXC unset on
@@ -380,16 +380,20 @@ externalproject_add(
 # Built with Planck's own C++ compiler because its API passes std::vector across
 # the boundary (libc++ vs libstdc++ would not link).
 set(LIBECPINT_GIT_TAG d7966f196a5276ac0203c8ff0cca547d840ef51d)
-set(LIBECPINT_INSTALL_DIR ${SRC_DIR}/external/libecpint/install)
+set(LIBECPINT_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/libecpint/install)
+planck_dependency_source(libecpint https://github.com/robashaw/libecpint.git
+    ${LIBECPINT_GIT_TAG} LIBECPINT_SOURCE_DIR)
 externalproject_add(
     libecpint_ep
-    PREFIX ${SRC_DIR}/external/libecpint
-    GIT_REPOSITORY https://github.com/robashaw/libecpint.git
-    GIT_TAG ${LIBECPINT_GIT_TAG}
-    UPDATE_DISCONNECTED TRUE
+    PREFIX ${CMAKE_BINARY_DIR}/external/libecpint
+    SOURCE_DIR "${LIBECPINT_SOURCE_DIR}"
+    DOWNLOAD_COMMAND ""
+    UPDATE_COMMAND ""
     CMAKE_ARGS
         -DCMAKE_INSTALL_PREFIX=${LIBECPINT_INSTALL_DIR}
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5
         -DCMAKE_INSTALL_LIBDIR:STRING=lib
+        -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY:BOOL=ON
         -DCMAKE_BUILD_TYPE=Release
         -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
         -DBUILD_SHARED_LIBS:BOOL=OFF
@@ -426,22 +430,30 @@ if(PLANCK_WITH_DFTD3)
 endif()
 if(PLANCK_WITH_DFTD3)
     set(DFTD3_GIT_TAG 84cb7cddd8d6669c4ecd59b06d53e0d373656239) # v1.7.0
-    set(DFTD3_INSTALL_DIR ${SRC_DIR}/external/dftd3/install)
+    set(DFTD3_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/dftd3/install)
+    planck_dependency_source(mctc-lib https://github.com/grimme-lab/mctc-lib.git
+        aec7f40ccf1b0dceb9156ae6dc6667fd61206916 MCTC_SOURCE_DIR)
+    planck_dependency_source(toml-f https://github.com/toml-f/toml-f.git
+        51a26158c6d52bbc59cb482bdd13f00d7fd032a3 TOMLF_SOURCE_DIR)
     # It enables C for its header install; pass ours when given (the system cc
     # may not link). Unset falls back to its own detection.
     set(_dftd3_c_compiler)
     if(CMAKE_C_COMPILER)
         set(_dftd3_c_compiler -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER})
     endif()
+    planck_dependency_source(dftd3 https://github.com/dftd3/simple-dftd3.git
+        ${DFTD3_GIT_TAG} DFTD3_SOURCE_DIR)
     externalproject_add(
         dftd3_ep
-        PREFIX ${SRC_DIR}/external/dftd3
-        GIT_REPOSITORY https://github.com/dftd3/simple-dftd3.git
-        GIT_TAG ${DFTD3_GIT_TAG}
-        UPDATE_DISCONNECTED TRUE
+        PREFIX ${CMAKE_BINARY_DIR}/external/dftd3
+        SOURCE_DIR "${DFTD3_SOURCE_DIR}"
+        DOWNLOAD_COMMAND ""
+        UPDATE_COMMAND ""
         CMAKE_ARGS
             -DCMAKE_INSTALL_PREFIX=${DFTD3_INSTALL_DIR}
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
             -DCMAKE_INSTALL_LIBDIR:STRING=lib
+            -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY:BOOL=ON
             -DCMAKE_BUILD_TYPE=Release
             -DCMAKE_Fortran_COMPILER=${CMAKE_Fortran_COMPILER}
             ${_dftd3_c_compiler}
@@ -449,7 +461,11 @@ if(PLANCK_WITH_DFTD3)
             -DWITH_API:BOOL=ON
             -DWITH_OpenMP:BOOL=OFF
             -DWITH_TESTS:BOOL=OFF
+            -DBUILD_TESTING:BOOL=OFF
             -Ds-dftd3-dependency-method=fetch
+            -DFETCHCONTENT_SOURCE_DIR_MCTC-LIB=${MCTC_SOURCE_DIR}
+            -DFETCHCONTENT_SOURCE_DIR_TOML-F=${TOMLF_SOURCE_DIR}
+            -DFETCHCONTENT_FULLY_DISCONNECTED=ON
         BUILD_BYPRODUCTS ${DFTD3_INSTALL_DIR}/lib/libs-dftd3.a ${DFTD3_INSTALL_DIR}/lib/libmctc-lib.a
     )
     # Same global link as libecpint: src/dft/dispersion.cpp is in DFT_LIB_SRC,
@@ -486,17 +502,25 @@ if(PLANCK_WITH_DFTD4 AND NOT PLANCK_WITH_DFTD3)
 endif()
 if(PLANCK_WITH_DFTD4)
     set(DFTD4_GIT_TAG 1107ea7c7c2131719e306fd57a5f4a1579e2577e) # v4.3.1
-    set(DFTD4_INSTALL_DIR ${SRC_DIR}/external/dftd4/install)
+    set(DFTD4_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/dftd4/install)
+    planck_dependency_source(multicharge https://github.com/grimme-lab/multicharge.git
+        576f499b49eb57f8c2dc1ba6f7017800f1e332d9 MULTICHARGE_SOURCE_DIR)
+    planck_dependency_source(mstore https://github.com/grimme-lab/mstore.git
+        6a166125738dd2f0edd62afd22c3479d7b8efbeb MSTORE_SOURCE_DIR)
+    planck_dependency_source(dftd4 https://github.com/dftd4/dftd4.git
+        ${DFTD4_GIT_TAG} DFTD4_SOURCE_DIR)
     externalproject_add(
         dftd4_ep
-        PREFIX ${SRC_DIR}/external/dftd4
-        GIT_REPOSITORY https://github.com/dftd4/dftd4.git
-        GIT_TAG ${DFTD4_GIT_TAG}
-        UPDATE_DISCONNECTED TRUE
+        PREFIX ${CMAKE_BINARY_DIR}/external/dftd4
+        SOURCE_DIR "${DFTD4_SOURCE_DIR}"
+        DOWNLOAD_COMMAND ""
+        UPDATE_COMMAND ""
         DEPENDS dftd3_ep
         CMAKE_ARGS
             -DCMAKE_INSTALL_PREFIX=${DFTD4_INSTALL_DIR}
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
             -DCMAKE_INSTALL_LIBDIR:STRING=lib
+            -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY:BOOL=ON
             -DCMAKE_BUILD_TYPE=Release
             -DCMAKE_Fortran_COMPILER=${CMAKE_Fortran_COMPILER}
             ${_dftd3_c_compiler}
@@ -504,6 +528,13 @@ if(PLANCK_WITH_DFTD4)
             -DWITH_API:BOOL=ON
             -DWITH_OpenMP:BOOL=OFF
             -DBUILD_TESTING:BOOL=OFF
+            -DMCTCLIB_FIND_METHOD=cmake
+            -DMULTICHARGE_WITH_TESTS:BOOL=OFF
+            -DMULTICHARGE_FIND_METHOD=fetch
+            -DMSTORE_FIND_METHOD=fetch
+            -DFETCHCONTENT_SOURCE_DIR_MULTICHARGE=${MULTICHARGE_SOURCE_DIR}
+            -DFETCHCONTENT_SOURCE_DIR_MSTORE=${MSTORE_SOURCE_DIR}
+            -DFETCHCONTENT_FULLY_DISCONNECTED=ON
         # Lists: CMAKE_CACHE_ARGS keeps their semicolons.
         CMAKE_CACHE_ARGS
             -DCMAKE_PREFIX_PATH:STRING=${DFTD3_INSTALL_DIR}
@@ -1208,8 +1239,8 @@ endif()
 # Install executable
 install(TARGETS hartree-fock DESTINATION bin)
 # libecpint is linked statically, so its MIT notice ships with the binaries.
-install(FILES ${SRC_DIR}/external/libecpint/src/libecpint_ep/LICENSE
-        DESTINATION share/doc/planck RENAME libecpint-LICENSE)
+install(FILES "${LIBECPINT_SOURCE_DIR}/LICENSE"
+        DESTINATION share/doc/planck RENAME libecpint-LICENSE COMPONENT RuntimeData)
 install(TARGETS planck-dft DESTINATION bin)
 
 # ── planck-mpi: unified hybrid MPI/OpenMP front end (opt-in) ───────────────────

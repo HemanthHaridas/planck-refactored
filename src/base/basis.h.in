@@ -3,6 +3,7 @@
 
 #include <string>
 #include <cstdlib>
+#include "base/resource_paths.h"
 
 inline std::string get_basis_path()
 {
@@ -12,8 +13,7 @@ inline std::string get_basis_path()
     {
         return std::string(env_path);
     }
-    // Fallback to compiled-in install path
-    return "@BASIS_INSTALL_PATH@";
+    return Planck::Resources::basis_directory().string();
 }
 
 #endif // !HF_BASIS_DEF_H

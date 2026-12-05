@@ -49,7 +49,7 @@
 
 #include <Eigen/Dense>
 
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "base/tables.h"
 #include "base/types.h"
 #include "basis/basis.h"

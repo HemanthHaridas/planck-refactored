@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-#include "basis.h"
+#include <planck/config/basis.h>
 #include "tables.h"
 #include "diis_coefficients.h"
 

@@ -2,7 +2,7 @@
 #include "dft/base/grid.h"
 #include "dft/ks_matrix.h"
 #include "dft/xc_grid.h"
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "basis/basis.h"
 
 #include <Eigen/Dense>

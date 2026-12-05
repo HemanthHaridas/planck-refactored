@@ -2,7 +2,7 @@
 // molecular total-energy gradient or external quantum-chemistry oracle.
 #include "dft/udh_two_particle_density.h"
 #include "udh_dense_oracle.h"
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "basis/basis.h"
 #include "integrals/base.h"
 #include "integrals/shellpair.h"
