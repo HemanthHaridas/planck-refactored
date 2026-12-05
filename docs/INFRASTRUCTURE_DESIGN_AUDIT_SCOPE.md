@@ -1,7 +1,7 @@
 # Planck infrastructure and design remediation scope
 
 Scope date: 2026-12-05. Source baseline: `a37ad27a`.
-Progress reviewed: 2026-12-05, through `b9801b37` and the B4 implementation described below.
+Progress reviewed: 2026-12-05, through the B6 implementation and local qualification described below.
 
 Planck's largest architectural liabilities are the manually maintained build
 dependency graph, calculation state whose validity depends on caller discipline,
@@ -49,8 +49,12 @@ Completed designs have separate architecture answers linked from their sections.
   qualified. Both 13-test native gates, offline dependencies,
   licensed regressions, and full installation/relocation passed; see
   [BUILD_ISOLATION.md](BUILD_ISOLATION.md).
-- [ ] **B6 — Next implementation milestone:** coordinate generator-mode cleanup
-  with tests and the regression manifest.
+- [x] **B6 — Supported generator configurations:** normal build/API/CLI paths reject
+  defective modes; historical tests use an explicit reproduction API. Cache and
+  regression migrations passed, with unchanged supported generated output; see
+  [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md).
+- [ ] **Next implementation milestone — B3 before A1:** migrate CMake-scraping
+  contract tests, then consolidate target dependency ownership.
 - [ ] **Remaining remediation:** A1–A3, B1–B3, and B7–B8 remain open. C1–C6 are
   preservation requirements throughout the work, rather than completed refactors.
 
@@ -165,7 +169,7 @@ behavioral effects, not just the number of files edited.
 | B3 | Difficult to extend | Behavioral workflow tests | Open | CMake-scraping tests before A1; driver tests before A3 | Test contracts and refactor confidence |
 | B4 | Difficult to extend | Isolated build artifacts | Complete; local gates passed | Early, separate from A1 | Configure, packaging, dependency builds |
 | B5 | Difficult to extend | CI coverage and feedback order | Partial: early jobs complete locally; hosted qualification and broader coverage open | Early, staged | Contributor and release feedback |
-| B6 | Difficult to extend | Historical generator configurations | Open | Early, coordinated with B5 and regression manifest | Generator API, CLI, CMake, tests |
+| B6 | Difficult to extend | Historical generator configurations | Complete; local gates passed | Early milestone delivered | Generator API, CLI, CMake, tests |
 | B7 | Difficult to extend | Runtime provisioning boundary | Open | Separate deployment work | Startup, cache, offline and MPI use |
 | B8 | Difficult to extend | Structured result contract | Open | Incremental | Frontend, regression tooling, consumers |
 | C1–C6 | Good | Preserve proven boundaries | Ongoing preservation | Throughout | Validation constraints on other work |
@@ -627,46 +631,63 @@ rewrote source-tree headers. B4 now provides independent build artifacts; hosted
 matrix jobs also use separate runner workspaces. The historical B5 timings do not
 measure clean hosted builds.
 
-### B6 Historical defective generator modes remain exposed
+### B6 Supported generator configurations — completed milestone
 
-**Problem.** Normal configuration surfaces retain modes explicitly documented as
-producing defective historical output, while regression tooling and generator unit
-tests still actively depend on those options and flags. Their presence expands
-the state space and creates subtle breakage hazards when retired.
+**Status.** Implemented and locally qualified on 2026-12-05. The supported
+configuration and migration contract is [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md).
+Hosted CI qualification remains separate under B5.
 
-**How it was found.** [CMakeLists.txt](../CMakeLists.txt) retains
-`PLANCK_CC_SPIN_ADAPT=OFF` and `PLANCK_CC_DRESSING=recognized`, and
-[generate.py](../python/ccgen/generate.py) / [generate_planck_cc_kernels.py](../python/generate_planck_cc_kernels.py)
-still accept `dress_operators=True`, `dressing="recognized"`, and `spin_adapt=False`.
-Crucially, [run_regressions.py](../tests/run_regressions.py) inspects
-`CMakeCache.txt` for `PLANCK_CC_SPIN_ADAPT:BOOL=ON` via `requires_build_option`
-in `tests/regression_cases.json` (removing the CMake cache entry without
-updating the manifest would silently **skip** gated CC regressions), and multiple
-modules in `python/ccgen/tests/` (`test_dressing.py`, `test_dressing_derived.py`,
-`test_dressing_flag.py`, `test_dressed_tu_coinclusion.py`, `test_emit_flag_matrix.py`,
-`test_intermediate_layout_agreement.py`, `test_reference_vs_pyscf.py`,
-`test_ucc_loop_bounds.py`) explicitly call `dress_operators=True`,
-`dressing="recognized"`, or `spin_adapt=False`.
+**Problem.** Normal configuration surfaces retained modes documented as producing
+incorrect historical kernels. Generator tests and molecular regression gates still
+actively depended on those switches, making removal liable to disable coverage.
 
-**Solution.** Define the supported generator configuration set and reject retired
-modes early in normal build/API/CLI paths with precise migration errors. If
-historical reproduction is retained, move it behind an explicitly named
-experimental/reproduction entry point and update or relocate all dependent
-`python/ccgen/tests/` cases in the same change. Update `tests/regression_cases.json`
-and `requires_build_option` handling in `tests/run_regressions.py` atomically
-when `PLANCK_CC_SPIN_ADAPT` ceases to be a CMake toggle. Preserve independently
-derived Wick/diagram reference paths; they are verification oracles, not
-known-defective modes.
+**How it was found.** At the audit baseline, [CMakeLists.txt](../CMakeLists.txt)
+exposed `PLANCK_CC_SPIN_ADAPT=OFF` and `PLANCK_CC_DRESSING=recognized`.
+[generate.py](../python/ccgen/generate.py) and both generation CLIs accepted the
+recognized route; Planck's Python emitter even defaulted to unadapted RCC.
+`requires_build_option` in [regression_cases.json](../tests/regression_cases.json)
+gated four generated CC cases on `PLANCK_CC_SPIN_ADAPT`. Removing that cache entry
+alone would silently skip them. Historical dressing, tau, byte-pin, layout, and
+co-inclusion tests also called these modes directly.
 
-**Blast radius.** Generator API callers, command-line scripts, CMake caches,
-`python/ccgen/tests/`, `run_regressions.py` manifest gating, emitted source
-expectations, and documentation.
+**Implemented solution.**
 
-**Acceptance gates.** Supported defaults produce equivalent kernels and results.
-Normal entry points reject retired modes before expensive generation/build work.
-Verify `python/ccgen/tests/` passes with the migrated tests under B5 and confirm
-`run_regressions.py` executes (never skips) all `ccsd`/`ccsdt`/`ccsdtq` cases
-after CMake option cleanup. Cross-engine reference comparisons remain active.
+- Normal Planck generation defaults to spatial RCC, or spin-blocked UCC when
+  explicitly selected. A shared validator rejects unadapted RCC, recognized
+  dressing, and its legacy boolean alias before equation generation.
+- CMake rejects retired values before compiler detection or dependency work.
+  Valid old `ON`/`derived` cache entries migrate automatically and are removed;
+  spatial RCC is mandatory, and the existing dressing toggle selects derived
+  dressing. The native spin-adaptation definition remains constant at `1`.
+- Historical research uses `ccgen.reproduction.print_historical_cpp_planck`;
+  dependent tests explicitly import that unsupported entry point. Independent
+  Wick/diagram and numerical reference paths remain active.
+- The four obsolete manifest gates are removed atomically with the cache options.
+  The runner rejects any future gate on the removed option, while retaining real
+  opt-in gates such as UCC and arbitrary lower ranks.
+- Early unlicensed CI includes the new API/CLI/cache/manifest contracts. Broader
+  validation repaired stale hash, sharded-output, registry-header, and expected-
+  failure fixtures after checking baseline behavior; numerical references and
+  tolerances are unchanged.
+
+**Blast radius.** CMake cache users, generator API/CLI callers, generator test
+fixtures, regression-manifest authors, and installation/generator documentation.
+Supported CMake output is unchanged. Python callers relying on the defective
+implicit RCC default now receive spatial kernels; explicit defective settings
+receive migration errors. No scientific input, checkpoint, or license policy changes.
+
+**Completed acceptance evidence.**
+
+- 165 strict Python checks and 16 generated-C++ compiler checks passed without skips.
+- The affected 248-test selection passed with four documented historical expected
+  failures and no skips; those expected failures are excluded from the strict gate.
+- Primary CMake migration and the complete kernel-generation target passed.
+  All 106 generated files and eight native compile/link command files matched
+  their saved baselines exactly; the existing binaries were therefore reused.
+- Eleven molecular cases passed without skips, including all four formerly gated
+  cases, spatial CCSD/CCSD(T), restricted rank-3/rank-4 CC, UCC ranks 2/3/4, and
+  restricted/unrestricted lambda solves. Existing rank-4/UCC/MPI/OpenMP settings
+  were preserved. No numerical tolerance or reference value changed.
 
 ### B7 Provisioning and numerical startup are intertwined
 
@@ -905,7 +926,7 @@ does not authorize treating all implementation work as completed or validated.
 | --- | --- | --- | --- |
 | 0 | Baseline and contract inventory | Audit complete; measurements continue per change | Static baseline captured; A4/B5 have local evidence. Capture affected compile variants, numerical outputs, and resource measurements before each remaining implementation. |
 | 1 | Explicit invalid-tensor failures | Complete: A4 checked-boundary milestone | Checked factories/accessors, boundary validation, and dummy-slot removal delivered. Release negative-path, numerical, and selected performance gates passed; public-field and borrowed-view obligations remain explicit. |
-| 2 | Early feedback, build isolation, and retired modes | Partial: B4 and early B5 complete locally; B6 open | Finish B5 hosted qualification and broader coverage. B4 artifact/cache/resource gates passed locally. Next land B6 with `regression_cases.json` (`requires_build_option`) and generator-test migrations. |
+| 2 | Early feedback, build isolation, and retired modes | Partial: B4, B6, and early B5 complete locally | B4 isolation and B6 supported-mode/cache/manifest gates passed. Finish B5 hosted qualification and broader coverage; next implementation is B3 CMake-contract migration before A1. |
 | 3 | CMake test migration and build target ownership | Open | First update/replace CMake-scraping B3 assertions (`test_udh_*_contract.py`), then implement A1 incrementally, breaking/isolating cross-directory cycles, replacing global `link_libraries`, retaining compile variants (`USE_MPI`, `USE_OPENMP`, `USING_Libxc`, `PLANCK_CC_*`), and running serial + threaded gates. |
 | 4 | State and behavioral boundaries | Open | Implement A2 ownership/invalidation boundaries (reconciling `set_scf_mode_auto`, `_eri`/`_symm_skeleton_eri`/RI keys, frame-aware density reuse, and `Result` synchronization) and replace driver-text B3 assertions (`test_dh_workflow_audit.py`). Apply B1 where interfaces expose layout/spin ambiguity. |
 | 5 | Driver extraction | Open | Implement A3 service by service. Migrate B2 policy checks without changing supported combinations. Preserve C1–C6 and measure memory/performance where ownership changes affect them. |
@@ -958,6 +979,11 @@ disabling scientific checks. Checkpoint and result-schema compatibility must be
 handled through explicit readers/adapters, not assumptions about internal layout.
 
 ## Resolved decisions
+
+- **B6 supported generator modes:** spatial RCC is mandatory; UCC remains opt-in.
+  Dressing is undressed or derived. Valid legacy caches migrate, defective values
+  fail early, and historical output is available only through an explicitly named
+  unsupported reproduction API. Independent reference engines remain supported.
 
 - **B4 artifact/resource ownership:** share immutable source archives; extract and
   compile privately per build. Build-tree licenses/caches live in a configured

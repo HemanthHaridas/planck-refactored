@@ -25,10 +25,10 @@ if str(ROOT) not in sys.path:
 
 import ccgen.generate as generate_mod
 
+from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck
 from ccgen.generate import (
     generate_cc_equations,
     PipelineStats,
-    print_cpp_planck,
 )
 from ccgen.indices import make_occ, make_vir
 from ccgen.sqops import create, annihilate

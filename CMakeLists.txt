@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
     message(FATAL_ERROR "Use an out-of-source build: cmake -S . -B build")
 endif()
+include(cmake/PlanckCCConfiguration.cmake)
 project(planck LANGUAGES CXX)
 
 # Default to an in-tree install/ directory for local dev builds, but only when
@@ -47,33 +48,9 @@ set(PLANCK_CC_MAXORDER "3" CACHE STRING
     "Max CC excitation rank to generate Planck kernels for (2=CCSD, 3=CCSDT, 4=CCSDTQ, 5=CC5, 6=CC6)")
 option(PLANCK_CC_INCLUDE_INTERMEDIATES
     "Emit ccgen intermediate builders in generated CC kernels" OFF)
-# Emit genuine spatial (restricted) RCC kernels via the R1.0 spin-adaptation
-# instead of raw spin-orbital algebra bound to spatial storage. Without this the
-# generated energy carries the 0.25*t2*oovv defect and the correlation energy is
-# ~4x wrong (the Be-CCSDTQ defect).
-#
-# DEFAULT ON since 2026-08-26. It was OFF "for byte-compatibility with the
-# historical (defective) emit until Gap B lands" -- Gap B (the rank-4 multi-sector
-# t4 SOLVE) has landed and is gated end to end by `be_rccsdtq_sto3g`, so that
-# condition is satisfied and the old default only preserved a known-wrong emit.
-#
-# Leaving it OFF cost a full investigation: every generated-kernel measurement in
-# docs/CCGEN_SPIN_ADAPT_DEFAULT.md was taken under the defective emit
-# and read as a rank-3 kernel defect. With it ON the generated rank-3 CCSDT kernel
-# matches the hand-written path to all ten digits on Be, LiH and CH4. The
-# generated-kernel regression cases now require this option, so they skip rather
-# than silently measure the defective emit.
-#
-# Set -DPLANCK_CC_SPIN_ADAPT=OFF only to reproduce that historical emit.
-option(PLANCK_CC_SPIN_ADAPT
-    "Emit spatial (spin-adapted) RCC kernels instead of the raw spin-orbital defect" ON)
-# Global, so every binary that runs the generated RCC kernels (run_rccgen) can
-# refuse the defective emit by name instead of returning a wrong energy.
-if(PLANCK_CC_SPIN_ADAPT)
-    add_compile_definitions(PLANCK_CC_SPIN_ADAPT=1)
-else()
-    add_compile_definitions(PLANCK_CC_SPIN_ADAPT=0)
-endif()
+# Spatial RCC is mandatory. Keep the compiler contract constant for consumers;
+# this is no longer a configurable cache option.
+add_compile_definitions(PLANCK_CC_SPIN_ADAPT=1)
 # U5.3: also emit UNRESTRICTED (spin-block resolved) CC kernels alongside the
 # restricted ones, as <method>_ucc_planck_generated.cpp. They define distinct
 # symbols (U5.0) so both link into one binary, and are reached through
@@ -88,8 +65,8 @@ option(PLANCK_CC_ARBITRARY_LOWER_RANKS
     "Also emit rank<4 methods (ccsd/ccsdt) in arbitrary-order spatial form as \
 <method>_arbitrary_planck_generated.cpp, for cross-rank .ccamp restart seeds" OFF)
 # Rewrite the generated residual to reference dressed CC intermediates and emit
-# their build_<name> functions, instead of the flat undressed residual. WHICH
-# intermediates is PLANCK_CC_DRESSING's job, below. Costs ~9s at rank 3 / ~62s at
+# their build_<name> functions, instead of the flat undressed residual. The
+# intermediates are derived from contraction trees. Costs ~9s at rank 3 / ~62s at
 # rank 4 of extra generation time. Forces intermediates off (CSE and dressing share one emission
 # channel), and is rejected by the generator alongside --factorize-tau (which no
 # CMake option currently sets, so there is nothing to guard here at configure time).
@@ -106,27 +83,6 @@ option(PLANCK_CC_ARBITRARY_LOWER_RANKS
 # docs/CCGEN_WIRING_THE_DERIVATION_ROUTE.md); `recognized` is retired and wrong.
 option(PLANCK_CC_DRESS_OPERATORS
     "Emit dressed CC kernels (W/tau intermediates) instead of the flat residual" OFF)
-# W4.2b: WHICH dressed-operator route, when dressing is on. Mirrors the emitter's
-# one --dressing axis rather than adding a second boolean here:
-#   recognized -- hand-seeded Stanton-Gauss fingerprints (retired route)
-#   derived    -- the factorizer, deriving operators from each term's own
-#                 contraction tree (docs/CCGEN_TWO_DRESSING_ROUTES.md)
-# Ignored unless PLANCK_CC_DRESS_OPERATORS=ON. `derived` is the default because
-# `recognized` is RETIRED and produces wrong kernels (52% short on Be/STO-3G, five
-# failed fix attempts -- docs/CCGEN_DRESSING_AND_SPIN_ADAPTATION.md). It defaulted
-# to `recognized` "to keep dressing's historical meaning" until 2026-08-28, which is
-# the same reasoning that made PLANCK_CC_SPIN_ADAPT=OFF ship a ~4x wrong energy:
-# a default preserving historical rather than correct behaviour. Set
-# -DPLANCK_CC_DRESSING=recognized only to reproduce that retired emit.
-set(PLANCK_CC_DRESSING "derived" CACHE STRING
-    "Dressed-operator route when PLANCK_CC_DRESS_OPERATORS=ON (recognized|derived)")
-set_property(CACHE PLANCK_CC_DRESSING PROPERTY STRINGS recognized derived)
-if(PLANCK_CC_DRESS_OPERATORS AND
-   NOT PLANCK_CC_DRESSING STREQUAL "recognized" AND
-   NOT PLANCK_CC_DRESSING STREQUAL "derived")
-    message(FATAL_ERROR
-        "PLANCK_CC_DRESSING must be 'recognized' or 'derived', got '${PLANCK_CC_DRESSING}'")
-endif()
 set(PLANCK_CC_INTERMEDIATE_THRESHOLD "5" CACHE STRING
     "Min usage count for extracted ccgen intermediates")
 # ccgen equation-generation engine. 'diagram' is canonical-by-construction and
@@ -939,18 +895,11 @@ if(Python3_Interpreter_FOUND)
         --arbitrary-lower-ranks
         --dressing derived
     )
-    if(PLANCK_CC_SPIN_ADAPT)
-        list(APPEND _ccgen_planck_kernel_args --spin-adapt)
-        list(APPEND _ccgen_rank2_kernel_args --spin-adapt)
-    endif()
-    # W3.1: the emitter now takes one dressing axis with a value. The option name
-    # stays PLANCK_CC_DRESS_OPERATORS (an existing, documented switch), but the
-    # flag it passes is the current spelling -- `--dress-operators` still works as
-    # a deprecated alias, and passing it here would print that warning on every
-    # configure. `derived` (the factorizer route) is not selectable yet; it is
-    # refused by the emitter until W3.2 wires it.
+    list(APPEND _ccgen_planck_kernel_args --spin-adapt)
+    list(APPEND _ccgen_rank2_kernel_args --spin-adapt)
+    # Derived dressing is the only supported dressed route.
     if(PLANCK_CC_DRESS_OPERATORS)
-        list(APPEND _ccgen_planck_kernel_args --dressing ${PLANCK_CC_DRESSING})
+        list(APPEND _ccgen_planck_kernel_args --dressing derived)
     endif()
 
     # The UCC emit is a SECOND invocation, not a flag on the first: --ucc and
@@ -965,7 +914,7 @@ if(Python3_Interpreter_FOUND)
     # Same dressing axis as the RCC emit: the derived route factorizes whatever
     # manifold reaches it, spin-resolved UCC terms included.
     if(PLANCK_CC_DRESS_OPERATORS)
-        list(APPEND _ccgen_ucc_kernel_args --dressing ${PLANCK_CC_DRESSING})
+        list(APPEND _ccgen_ucc_kernel_args --dressing derived)
     endif()
 
     # Every ccgen python source the generator can reach, so an edit anywhere in

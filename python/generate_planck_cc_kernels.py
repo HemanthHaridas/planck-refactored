@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from ccgen.generate import print_cpp_planck
+from ccgen.configuration import validate_planck_configuration
 
 
 def main() -> None:
@@ -44,17 +45,9 @@ def main() -> None:
              "(experimental; default off).",
     )
     parser.add_argument(
-        "--spin-adapt",
-        action="store_true",
-        help="Emit genuine spatial (restricted) RCC kernels via the R1.0 "
-             "spin-adaptation instead of raw spin-orbital algebra bound to "
-             "spatial storage. Without this the emitted energy carries the "
-             "0.25*t2*oovv defect (spin-orbital 1/4 with no spin sum), which "
-             "drives the correlation energy ~4x wrong. Applies to BOTH the "
-             "tensor-backend and arbitrary-order TUs this script emits; it does "
-             "NOT touch the warm-start .inc (emitted elsewhere, correct on a "
-             "spin-orbital reference). Default off for byte-compatibility with "
-             "the historical (defective) emit.",
+        "--spin-adapt", action=argparse.BooleanOptionalAction, default=None,
+        help="Emit spatial RCC kernels (automatic unless --ucc is selected). "
+             "--no-spin-adapt is retired for RCC.",
     )
     parser.add_argument(
         "--ucc",
@@ -93,26 +86,9 @@ def main() -> None:
              "plain <method>_planck_generated.cpp (tensor_backend types) is still "
              "emitted unchanged.",
     )
-    # W3.1: ONE dressing axis with a value, not a second boolean. ccgen has two
-    # routes that derive dressed operators -- recognition (hand-seeded
-    # fingerprints, retired) and derivation (from each term's contraction tree) --
-    # and they are alternatives, never combined. A `--derive-operators` boolean
-    # would make that a fourth dressing-ish axis on a function whose three
-    # existing ones already need prose to explain, and every pairwise combination
-    # becomes a question with no meaningful answer.
     parser.add_argument(
-        "--dressing",
-        choices=("none", "recognized", "derived"),
-        default=None,
-        help="Which dressed-operator route to emit. 'none' (default) is the "
-             "undressed emit. 'recognized' rewrites the residual to reference the "
-             "recognized CC intermediates (Wmnij/Wabef/Wmbej + tau/tau_c) and "
-             "emits their build_<name> functions; it requires the diagram engine "
-             "+ canonical Fock (both forced), is mutually exclusive with "
-             "--factorize-tau (dressing already recognizes tau), forces "
-             "intermediates off (CSE and dressing share the same emission "
-             "channel), and adds ~9s at rank 3 / ~62s at rank 4. 'derived' is the "
-             "factorizer route (not yet wired -- W3.2).",
+        "--dressing", default=None, metavar="{none,derived}",
+        help="Dressing route: none (default) or derived. Recognized is retired.",
     )
     parser.add_argument(
         "--lambda",
@@ -132,8 +108,7 @@ def main() -> None:
     parser.add_argument(
         "--dress-operators",
         action="store_true",
-        help="Deprecated alias for --dressing recognized. Kept so existing "
-             "invocations keep emitting the same kernels.",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--intermediate-memory-budget-mb",
@@ -164,18 +139,12 @@ def main() -> None:
             parser.error(f"--shards expects METHOD=N with N >= 1, got {item!r}")
         shard_counts[name.lower()] = int(n)
 
-    # Resolve the alias onto the one axis before anything reads it, so there is a
-    # single source of truth for "which dressing".
-    if args.dress_operators and args.dressing is not None:
-        parser.error(
-            "--dress-operators is an alias for --dressing recognized; pass one or "
-            "the other, not both")
-    dressing = args.dressing
-    if dressing is None:
-        dressing = "recognized" if args.dress_operators else "none"
-    if args.dress_operators:
-        print("[ccgen] --dress-operators is deprecated; use --dressing recognized",
-              file=sys.stderr)
+    try:
+        args.spin_adapt, dressing = validate_planck_configuration(
+            spin_adapt=args.spin_adapt, ucc=args.ucc, dressing=args.dressing,
+            dress_operators=args.dress_operators)
+    except ValueError as exc:
+        parser.error(str(exc))
     if dressing != "none" and args.factorize_tau:
         parser.error(
             f"--dressing {dressing} and --factorize-tau are mutually exclusive: dressing "
@@ -225,9 +194,8 @@ def main() -> None:
         # redefinitions). V1.3.2 removed that collision by method-suffixing every builder
         # (`build_tau_ccsdtq`), so the suppression now only prevents dressing from reaching
         # the one path that runs. Gated by test_dressed_tu_coinclusion.
-        # W3.2: pass the AXIS, not a boolean -- print_cpp_planck routes
-        # `recognized` and `derived` to different operator sources but the same
-        # downstream emit, so the caller does not need to know which.
+        # Pass the supported dressing route; retired modes were rejected before
+        # creating the output directory.
         # Dressing supersedes tau collapse and forces CSE off inside
         # print_cpp_planck; passing factorize_tau alongside it raises, so drop it here
         # (the CLI already rejects the combination outright).

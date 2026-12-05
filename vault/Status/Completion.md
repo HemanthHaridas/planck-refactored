@@ -354,6 +354,16 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 ## Build, tests and CI
 
+- **Supported generator configurations** (B6, 2026-12-05,
+  [contract and evidence](../../docs/CC_GENERATOR_MODES.md)): spatial RCC is
+  mandatory; normal build/API/CLI paths reject recognized dressing and unadapted
+  RCC before generation. Valid old caches migrate, historical tests use an
+  explicit reproduction API, and four obsolete regression gates are removed.
+  Local qualification passed 165 strict Python and 16 compiler checks, the
+  affected 248-test selection (four documented historical expected failures),
+  CMake migration/generation, and eleven molecular cases without skips.
+  All 106 generated files and native compile/link commands matched the baseline.
+
 - **CC tensor checked boundaries** (2026-12-05,
   [contract and local evidence](../../docs/CC_TENSOR_VALIDATION.md)): explicit
   constructor/factory errors, checked reads/writes and view binding, and storage

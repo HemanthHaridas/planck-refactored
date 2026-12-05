@@ -1052,13 +1052,53 @@ def print_cpp_planck(
     dress_operators: bool = False,
     dressing: str | None = None,
     force_arbitrary: bool = False,
+    spin_adapt: bool | None = None,
+    ucc: bool = False,
+    lambda_: bool = False,
+    density: bool = False,
+    **kwargs: Any,
+) -> str:
+    """Emit supported Planck kernels: spatial RCC or spin-blocked UCC.
+
+    RCC spin adaptation is automatic. Dressing is ``none`` or ``derived``.
+    Retired settings fail before generation; see docs/CC_GENERATOR_MODES.md.
+    ``lambda_`` and ``density`` select the left residual and unrelaxed 1-RDM.
+    """
+    from .configuration import validate_planck_configuration
+
+    spin_adapt, dressing = validate_planck_configuration(
+        spin_adapt=spin_adapt, ucc=ucc, dressing=dressing,
+        dress_operators=dress_operators)
+    return _print_cpp_planck(
+        method, include_intermediates=include_intermediates,
+        intermediate_threshold=intermediate_threshold,
+        intermediate_memory_budget_bytes=intermediate_memory_budget_bytes,
+        intermediate_peak_memory_budget_bytes=intermediate_peak_memory_budget_bytes,
+        factorize_tau=factorize_tau, dressing=dressing,
+        force_arbitrary=force_arbitrary, spin_adapt=spin_adapt, ucc=ucc,
+        lambda_=lambda_, density=density, **kwargs)
+
+
+def _print_cpp_planck(
+    method: str,
+    include_intermediates: bool = False,
+    intermediate_threshold: int = 5,
+    intermediate_memory_budget_bytes: int | None = None,
+    intermediate_peak_memory_budget_bytes: int | None = None,
+    factorize_tau: bool = False,
+    dress_operators: bool = False,
+    dressing: str | None = None,
+    force_arbitrary: bool = False,
     spin_adapt: bool = False,
     ucc: bool = False,
     lambda_: bool = False,
     density: bool = False,
     **kwargs: Any,
 ) -> str:
-    """Generate Planck-compatible C++ tensor kernels.
+    """Shared emitter implementation; production validates configuration first.
+
+    Raw RCC and recognized dressing remain only for the reproduction API.
+    Their presence here does not make those historical modes scientifically valid.
 
     ``density`` emits the unrelaxed one-particle density blocks instead:
     ∂L/∂f per space block (``f_oo``, ``f_ov``, ``f_vo``, ``f_vv``), read
@@ -1075,8 +1115,8 @@ def print_cpp_planck(
     ``dress_operators=True`` (D7.3) rewrites the residual to reference the
     recognized CC intermediates (Wmnij/Wabef/Wmbej + tau/tau_c) and emits their
     ``build_<name>`` functions, dependency-ordered.  It generates against the
-    CANONICAL-Fock residual (Planck feeds only a canonical Fock; see
-    cc_canonical_fock_only) and is exact vs the undressed residual.  Supersedes
+    CANONICAL-Fock residual, but its historical spatial lowering is defective.
+    Production callers must use derived dressing instead. Supersedes
     ``factorize_tau`` (which only collapses tau); the two are mutually exclusive.
     Default off -> byte-identical to the undressed emit.
 
