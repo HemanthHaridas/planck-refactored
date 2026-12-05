@@ -459,6 +459,12 @@ preparation; it is not a guarantee of permanently network-free scientific startu
 
 ### Running the tests
 
+Reconfigure existing builds after updating the test definitions. With CMake
+3.24–3.26, run `cmake -S . -B build` a second time after the initial configure
+to populate the build-contract metadata, or pre-create the query as described in
+[BUILD_CONTRACTS.md](docs/BUILD_CONTRACTS.md). CMake 3.27+ produces it on the first
+configure.
+
 **Early checks without a license:** the native runner builds exactly its selected
 targets and rejects missing/skipped tests. Start from a configured build:
 
@@ -474,6 +480,9 @@ python3 -m venv build/python-tests
 build/python-tests/bin/python -m pip install -e './python[test]'
 build/python-tests/bin/python tests/run_unlicensed_checks.py python
 ```
+
+This group also requires CMake and a working C++ compiler for small isolated
+build-contract fixtures; it does not build Planck's numerical executables.
 
 Generated translation-unit checks also need a C++23 compiler and Eigen headers.
 This example uses the Eigen source tree created by the default configure; replace

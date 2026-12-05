@@ -29,11 +29,7 @@ class U1ContractTests(unittest.TestCase):
         handoff = self.source.split("build_udh_pt2_stationary_contract(", 1)[1]
         self.assertIn("build_udh_pt2_energy_contract(r,g,s,options,c,scope)", handoff)
 
-    def test_independent_oracle_is_in_detached_target(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-pt2-stationary", 1)[1].split("    )", 1)[0]
-        self.assertIn("tests/udh_pt2_stationary.cpp", target)
-        self.assertIn("dft/udh_pt2_gradient.cpp", target)
+    def test_independent_oracle_uses_scalar_reference(self):
         oracle = (ROOT / "tests/udh_pt2_stationary.cpp").read_text()
         residual = oracle.split("residual_oracle(const SpinOrbital", 1)[1].split(
             "UDHPT2StationaryScalar eval", 1)[0]

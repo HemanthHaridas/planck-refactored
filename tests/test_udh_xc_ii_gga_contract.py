@@ -56,12 +56,7 @@ class U8bXCIITests(unittest.TestCase):
         self.assertIn("coarse diagnostic only", self.oracle)
         self.assertIn("near(fd,ref,ch==4?4e-6:2e-6)", self.oracle)
 
-    def test_detached_link_dependencies(self):
-        target = (ROOT / "CMakeLists.txt").read_text().split(
-            "add_executable(planck-udh-xc-ii-gga", 1)[1].split("    )", 1)[0]
-        for path in ("dft/udh_xc_ii_gga.cpp", "dft/ks_matrix.cpp", "tests/udh_xc_ii_gga.cpp"):
-            self.assertIn(path, target)
-        self.assertNotIn("dft/driver.cpp", target)
+    def test_no_driver_enablement(self):
         self.assertNotIn("build_udh_gga_complete_xc_ii_gradient", (ROOT / "src/dft/driver.cpp").read_text())
 
 

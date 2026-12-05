@@ -1,0 +1,168 @@
+# Evaluated build contracts before target consolidation
+
+B3 CMake-contract milestone, implemented locally on 2026-12-05. The remaining
+B3 workflow/source-policy migration is separate. A1 target consolidation is next.
+
+## Problem and how it was found
+
+Ten UDH Python modules split `CMakeLists.txt` at literal `add_executable(...)`
+markers, then asserted that implementation filenames appeared before a particular
+closing parenthesis. DH O4/O5 tests checked their oracle filenames anywhere in
+that file. These assertions encoded formatting and ownership rather than the
+link requirement: helper functions, `target_sources`, or extraction into a
+library could fail a correct build, while an unused matching string could pass.
+This was identified by inspecting the contract tests while preparing A1.
+
+The existing native oracles already call the implementation and compare numerical
+results. Their compilation/linking and execution provide the positive requirement.
+The missing structural contract was whether those executable targets remained
+registered as the intended tests and isolated from the DFT workflow driver.
+
+## Solution and scope
+
+[check_build_contracts.py](../tests/check_build_contracts.py) reads CMake's evaluated
+File API codemodel and CTest's JSON inventory. For each of eleven named oracles it
+requires an executable target, exactly one enabled same-name CTest, and no compiled
+`src/dft/driver.cpp` in its transitive build dependency graph. Once built, the
+CTest command must resolve to that target's executable artifact. Target and test
+names are the stable interface; there is no positive implementation filename list.
+
+The graph is CMake's **build dependency graph**, not a reconstructed linker command.
+Excluding the driver from that whole graph is intentionally stricter than excluding
+it only from direct compilation. Static/object library extraction does not evade
+the check. Imported opaque libraries are not inspected internally. The forbidden
+driver path is an explicit source policy: moving/renaming that workflow source
+requires updating this boundary policy during A3. This is not a semantic detector
+of every possible implementation of a workflow driver.
+
+Two gates have different guarantees:
+
+- **Configured-only:** the unlicensed native runner checks all eleven graph
+  boundaries and registrations before building its existing thirteen lightweight
+  targets. Unbuilt numerical oracles are allowed. CTest may omit the command for
+  an unbuilt executable, so executable binding is checked only when available.
+  This is structural coverage, not numerical coverage.
+- **Built binding:** the `planck-build-contracts` CTest requires all eleven oracle
+  artifacts and their exact CTest bindings. The licensed matrix already builds all
+  targets and runs all non-regression CTests, so it includes this gate and the
+  eleven numerical tests. The checker does not build or execute the oracles itself;
+  numerical CTests remain required separately.
+
+An absent File API reply, wrong source/build/configuration, missing or disabled
+registration, wrong executable binding, or forbidden dependency fails explicitly.
+Full mode never counts an absent executable as coverage. Like other build tools,
+the checker assumes configuration reflects the current sources; reconfigure after
+changing CMake. CTest metadata alone cannot prove that an old binary is up to date.
+
+## Removed assertion to replacement coverage
+
+All paths in the first column are under `tests/`. Native names below have the
+`planck-` prefix; each is both a target and its numerical CTest name. Every row also
+receives the common graph, registration, and executable-binding checks above.
+
+| Python module | Removed positive source-list requirement | Existing linked numerical oracle |
+| --- | --- | --- |
+| `test_udh_pt2_stationary_contract.py` | Stationary test and `udh_pt2_gradient` implementation | `udh-pt2-stationary` |
+| `test_udh_ks_response_contract.py` | Response test, `udh_ks_response`, `analytic_hessian`, `xc_grid`, and `ks_matrix` | `udh-ks-response` |
+| `test_udh_pt2_orbital_contract.py` | Orbital test, `udh_pt2_orbital`, `udh_pt2_gradient`, and `udh_ks_response` | `udh-pt2-orbital` |
+| `test_udh_zvector_contract.py` | Z-vector test, `udh_zvector`, `udh_pt2_orbital`, `udh_ks_response`, and `dh_pt2_gradient` | `udh-zvector` |
+| `test_udh_relaxed_density_contract.py` | Relaxed-density test, `udh_relaxed_density`, `udh_zvector`, and `dh_pt2_gradient` | `udh-relaxed-density` |
+| `test_udh_overlap_density_contract.py` | Overlap test and `udh_overlap_density` | `udh-overlap-density` |
+| `test_udh_two_particle_density_contract.py` | Two-particle test and `udh_two_particle_density` | `udh-two-particle-density` |
+| `test_udh_xc_ii_lda_contract.py` | LDA test, `udh_xc_ii`, and `ks_matrix` | `udh-xc-ii-lda` |
+| `test_udh_xc_ii_gga_contract.py` | GGA test, `udh_xc_ii_gga`, and `ks_matrix` | `udh-xc-ii-gga` |
+| `test_udh_stationary_transfer_contract.py` | Transfer test, `udh_ks_response`, `udh_zvector`, `udh_two_particle_density`, and `udh_overlap_density` | `udh-stationary-transfer` |
+| `test_dh_o4_contractions.py` | `tests/dh_o4_contractions.cpp` occurs somewhere in CMake | `dh-pt2-amplitude-density` calls the O4 oracle |
+| `test_dh_o5_backtransform.py` | `tests/dh_o5_backtransform.cpp` occurs somewhere in CMake | `dh-pt2-amplitude-density` calls the O5 oracle |
+
+The eight UDH modules from orbital through stationary-transfer also asserted that
+`dft/driver.cpp` was absent from the direct target text. Those assertions are
+replaced by transitive graph checks; the same exclusion now covers all eleven
+oracles. Linking and executing an oracle preserves its dependency on the called
+primitive without insisting on which translation unit or library owns it.
+
+Other C++ text assertions are retained, including DH main-to-oracle calls,
+independent-reference policies, driver non-enablement checks, and the U9 warning
+that its synthetic transfer fixture is not molecular acceptance. These are not
+claimed as migrated behavioral coverage. `test_ucc_eri_symmetry.py` does not scrape
+CMake and is unchanged. Driver callback/correction/restoration mutation checks
+remain part of the later B3 gate before A3.
+
+## Blast radius
+
+Changes affect CMake test metadata, twelve Python contract modules, the unlicensed
+runner, and CI query initialization. Production source ownership, dependencies,
+compiler options, numerical code, reference values, tolerances, supported methods,
+and resource/license policy are unchanged. Some numerical oracles require licensed
+Boys initialization, so they are not added to the early unlicensed runtime subset.
+
+The strict Python group now includes O4 and U9 source-policy modules as well as
+small build-contract fixtures. It needs CMake and a working C++ compiler; fixtures
+compile trivial programs sequentially with one build job, without Planck libraries,
+Eigen, license data, or network access. CI's Ubuntu runner provides that compiler.
+
+The migration risk is losing an implicit dependency while removing text checks.
+The retained native oracle calls, full-build requirement, unchanged numerical
+CTest gates, and negative link tests address that risk. This milestone does not
+claim to solve arbitrary stale binaries, opaque imported libraries, or all
+source-layout sensitivity in the remaining tests.
+
+## Configuration and local commands
+
+CMake 3.27+ uses `cmake_file_api(QUERY)` to request a reply during the initial
+configure. For supported CMake 3.24–3.26, pre-create the query as CI does:
+
+```sh
+mkdir -p build/.cmake/api/v1/query/client-planck-contracts
+touch build/.cmake/api/v1/query/client-planck-contracts/codemodel-v2
+cmake -S . -B build
+```
+
+Alternatively, configure a fresh older-CMake build twice: the first invocation
+creates the query, and the second produces the reply. Existing configured builds
+need reconfiguration to register this milestone's new CTest.
+
+```sh
+python tests/check_build_contracts.py --build-dir build --config Release --configured-only
+python tests/run_unlicensed_checks.py python
+# After building the eleven oracles (normally part of the full build):
+ctest --test-dir build -C Release --output-on-failure -R '^planck-build-contracts$'
+```
+
+For multi-configuration generators, select the built configuration explicitly.
+The check does not start another build. Run the eleven numerical CTests too; the
+binding-only command above is not the full scientific gate.
+
+## Local qualification
+
+Evidence from macOS; hosted Linux and CMake 3.24 execution remain unqualified.
+The legacy on-disk query protocol is exercised by the fixture suite. No full
+production rebuild was needed: eleven existing binaries and their compile/link
+command files (33 SHA-256 hashes) matched the pre-change baseline after configure.
+
+- Eight fixture tests exercise actual CMake configure/link/CTest behavior. Helpers,
+  formatting, and renamed files/functions behind static and object libraries pass.
+  Missing implementation links fail the linker; missing/disabled registrations,
+  misrouting to another successful executable, direct/transitive driver sources,
+  missing metadata, and wrong configuration/source identity fail the checker.
+  Unbuilt oracles pass only configured mode. Both client-owned and shared reply
+  formats are covered. Temporary mutations are confined to disposable fixtures.
+- A runner test confirms that graph-check failure stops the native path before
+  starting a build. Strict selection still rejects skips and expected failures.
+- All 23 affected CTests passed, including all eleven numerical oracles, retained
+  contract CTests, and the built-binding check. Existing scientific
+  references and tolerances were retained.
+
+- All 182 strict Python tests passed without skips or expected failures, including
+  the eight build-contract fixtures and runner failure-path check (23.36 s).
+- The serial runner passed configured graph checks, incremental target builds,
+  and all thirteen runtime tests without a runtime license (122.69 s test time).
+- OpenMP configured graph checks, incremental builds, and all thirteen runtime
+  tests passed (128.13 s); a separate runtime-only rerun passed the same exact
+  subset with the previously retained runtime license temporarily moved aside
+  (see the archived log for timing). The original license was restored afterward.
+- Actionlint 1.7.12 passed with ShellCheck disabled; documentation links and
+  `git diff --check` passed. These are local results, not a new hosted CI run.
+
+Build/test jobs ran sequentially. Logs are retained locally under
+`build/b3-validation/`.

@@ -36,12 +36,6 @@ class U4ContractTests(unittest.TestCase):
             self.assertNotIn(dense, self.header)
         oracle = (ROOT / "tests/dh_zvector_oracle.h").read_text()
         self.assertIn("apply_udh_eq27_hessian(in,unit)", oracle)
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-zvector", 1)[1].split("    )", 1)[0]
-        for source in ("tests/udh_zvector.cpp", "dft/udh_zvector.cpp", "dft/udh_pt2_orbital.cpp",
-                       "dft/udh_ks_response.cpp", "dft/dh_pt2_gradient.cpp"):
-            self.assertIn(source, target)
-        self.assertNotIn("dft/driver.cpp", target)
         driver = (ROOT / "src/dft/driver.cpp").read_text()
         self.assertNotIn("solve_udh_zvector", driver)
 
