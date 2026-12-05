@@ -99,10 +99,11 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     # disambiguates the two. The freq table has two formats: 2-col
     # "  N         freq" (no symmetry) and 3-col "  N  Irrep  freq" (with
     # symmetry, e.g. inside a geomopt+freq run); the optional irrep group
-    # tolerates both.
+    # tolerates both, including "?" for unassigned mixed/degenerate modes.
+    # Horizontal whitespace keeps incomplete rows from consuming the next line.
     **{
         f"vib_freq_{n}": re.compile(
-            rf"^\[INF\]\s+{n}\s+(?:[A-Za-z][A-Za-z0-9_'\"]*\s+)?([-+0-9Ee\.]+)\s*$",
+            rf"^\[INF\][ \t]+{n}[ \t]+(?:(?:[A-Za-z][A-Za-z0-9_'\"]*|\?)[ \t]+)?([-+0-9Ee\.]+)[ \t]*$",
             re.MULTILINE,
         )
         for n in range(1, 13)

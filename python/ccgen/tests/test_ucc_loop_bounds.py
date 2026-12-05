@@ -42,6 +42,7 @@ the space-grouped variant raises a slot-mapping conflict.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import shutil
@@ -232,6 +233,9 @@ class UccTranslationUnitCompilesTests(unittest.TestCase):
 
     @staticmethod
     def _eigen_include(root):
+        if configured := os.environ.get("EIGEN_INCLUDE_DIR"):
+            candidate = pathlib.Path(configured).expanduser().resolve()
+            return candidate if (candidate / "Eigen/Core").is_file() else None
         for candidate in (
             root / "build-ccgen-test" / "_deps" / "eigen-src",
             root / "build" / "_deps" / "eigen-src",
@@ -241,9 +245,15 @@ class UccTranslationUnitCompilesTests(unittest.TestCase):
                 return candidate
         return None
 
+    @staticmethod
+    def _compiler():
+        if configured := os.environ.get("CXX"):
+            return shutil.which(configured)
+        return shutil.which("g++") or shutil.which("clang++")
+
     def _compile(self, method):
         root = pathlib.Path(__file__).resolve().parents[3]
-        compiler = shutil.which("g++") or shutil.which("clang++")
+        compiler = self._compiler()
         if compiler is None:
             self.skipTest("no C++ compiler on PATH")
         eigen = self._eigen_include(root)
@@ -254,7 +264,7 @@ class UccTranslationUnitCompilesTests(unittest.TestCase):
 
     def _compile_source(self, code, label):
         root = pathlib.Path(__file__).resolve().parents[3]
-        compiler = shutil.which("g++") or shutil.which("clang++")
+        compiler = self._compiler()
         if compiler is None:
             self.skipTest("no C++ compiler on PATH")
         eigen = self._eigen_include(root)

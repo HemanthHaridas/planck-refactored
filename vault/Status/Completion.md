@@ -33,7 +33,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
 | Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI; Eigen products on BLAS |
-| CI | green on Linux: every target builds, unit tests and the core suite pass, in two jobs |
+| CI | Licensed Linux rank-3/rank-4 gate; early unlicensed Python, compiler, and serial/OpenMP jobs locally qualified; hosted qualification pending |
 
 ## How things are validated
 
@@ -367,10 +367,19 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   dftd4) built by CMake; OpenSSL and BLAS/LAPACK are required system
   libraries (Accelerate on macOS, OpenBLAS in CI). Tests read basis sets
   from the source tree.
-- **CI** (`docs/CI.md`): both `PLANCK_CC_MAXORDER` jobs build every
-  target on Linux, then run the unit tests (93) and the core suite (186);
-  the regression suites are not run under ctest. Green since run
-  46226099698 (`847b23c6`), about 95 min end to end.
+- **Early unlicensed CI** (2026-12-05, [coverage and evidence](../../docs/CI.md)):
+  independent Python/generator, generated-UCC compiler, and serial/OpenMP C++
+  subsets are configured for fork PRs without secrets. The strict runner rejects
+  skips, expected failures, missing prerequisites, and incomplete native reports.
+  Local macOS qualification passed 150 Python tests, 16 compiler checks, three
+  optional extended checks, and 11 native tests in each variant with no license.
+  Actionlint passed; hosted Linux/fork execution and branch protection remain
+  unverified.
+- **Licensed CI** (`docs/CI.md`): both `PLANCK_CC_MAXORDER` jobs build every
+  target on Linux and run unit tests; the rank-3 job also runs the core suite.
+  Regression suites are excluded from CTest to avoid duplicate execution.
+  Historical run 46226099698 (`847b23c6`, 2026-11-29) passed 93 unit tests and
+  186 core cases in about 95 min end to end; this is not current-run evidence.
 
 ## Deliberately not pursued
 
