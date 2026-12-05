@@ -66,6 +66,10 @@ namespace HartreeFock::Correlation::CC
                         "validate_kernel_bundle: residual kernel missing for excitation rank " +
                         std::to_string(rank) + ".");
                 }
+                if (auto amp = state.amplitudes.tensor(rank); !amp)
+                    return std::unexpected("validate_kernel_bundle: " + amp.error());
+                if (auto denom = state.denominators.tensor(rank); !denom)
+                    return std::unexpected("validate_kernel_bundle: " + denom.error());
             }
             // Gap B4: the state must carry an amplitude block for every sector the
             // bundle declares a residual for (ensure_amplitude_sectors reconciles
@@ -89,6 +93,10 @@ namespace HartreeFock::Correlation::CC
                         "validate_kernel_bundle: state has no amplitude block for sector (rank {}, tag {}); "
                         "call ensure_amplitude_sectors before solving.",
                         sr.excitation_rank, sr.tag));
+                if (auto amp = state.amplitudes.sector_tensor(sr.excitation_rank, sr.tag); !amp)
+                    return std::unexpected("validate_kernel_bundle: " + amp.error());
+                if (auto denom = state.denominators.sector_tensor(sr.excitation_rank, sr.tag); !denom)
+                    return std::unexpected("validate_kernel_bundle: " + denom.error());
             }
             return {};
         }
@@ -240,6 +248,8 @@ namespace HartreeFock::Correlation::CC
                             std::chrono::steady_clock::now() - rank_start).count(),
                         tensor.data.size()));
             }
+            if (auto valid = tensor.validate_storage(); !valid)
+                return std::unexpected("evaluate_generated_arbitrary_order_residuals: " + valid.error());
             auto denominator = state.denominators.tensor(rank);
             if (!denominator)
             {
@@ -264,6 +274,8 @@ namespace HartreeFock::Correlation::CC
         for (const auto &sr : kernels.sector_residuals)
         {
             TensorND tensor = residual(sr.kernel);
+            if (auto valid = tensor.validate_storage(); !valid)
+                return std::unexpected("evaluate_generated_arbitrary_order_residuals: " + valid.error());
             // U2.2: validate against the BLOCK's denominator, not the rank's
             // reference one -- under an unrestricted reference they have different
             // shapes (see ensure_amplitude_sectors). Falls back to the rank's on

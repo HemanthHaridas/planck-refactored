@@ -469,9 +469,89 @@ namespace
     }
 } // namespace
 
+// A malformed buffer must be rejected before entering generated kernels or
+// updating amplitudes, for both reference blocks and independent spin sectors.
+bool test_corrupt_storage_is_rejected()
+{
+    using namespace HartreeFock::Correlation::CC;
+    for (bool sector : {false, true})
+    {
+        for (int corrupted = 0; corrupted < 3; ++corrupted)
+        {
+            ArbitraryOrderRCCAmplitudes amps;
+            ArbitraryOrderResiduals residuals;
+            ArbitraryOrderDenominatorCache denominators;
+            if (sector)
+            {
+                amps.sectors.push_back({{1, "aa"}, TensorND({2, 3}, 1.0)});
+                residuals.sectors.push_back({{1, "aa"}, TensorND({2, 3}, 2.0)});
+                denominators.sectors.push_back({{1, "aa"}, TensorND({2, 3}, 3.0)});
+            }
+            else
+            {
+                amps.by_rank.emplace_back(std::vector<int>{2, 3}, 1.0);
+                residuals.by_rank.emplace_back(std::vector<int>{2, 3}, 2.0);
+                denominators.by_rank.emplace_back(std::vector<int>{2, 3}, 3.0);
+            }
+            auto &a = sector ? amps.sectors[0].second : amps.by_rank[0];
+            auto &r = sector ? residuals.sectors[0].second : residuals.by_rank[0];
+            auto &d = sector ? denominators.sectors[0].second : denominators.by_rank[0];
+            (corrupted == 0 ? a : corrupted == 1 ? r : d).data.pop_back();
+            const auto before = a.data;
+            AmplitudeDIIS diis(4);
+            auto result = update_amplitudes_with_jacobi_diis(
+                amps, residuals, denominators, diis, 1.0, false);
+            if (!expect(!result && result.error().find("storage size") != std::string::npos,
+                        "solver must reject malformed storage") ||
+                !expect(a.data == before && diis.size() == 0,
+                        "failed validation must not mutate amplitudes or DIIS"))
+                return false;
+        }
+
+        ArbitraryOrderTensorCCState state;
+        state.max_excitation_rank = 1;
+        state.amplitudes.by_rank.emplace_back(std::vector<int>{2, 3}, 1.0);
+        state.denominators.by_rank.emplace_back(std::vector<int>{2, 3}, 2.0);
+        if (sector)
+        {
+            state.amplitudes.sectors.push_back({{1, "aa"}, TensorND({2, 3}, 1.0)});
+            state.denominators.sectors.push_back({{1, "aa"}, TensorND({2, 3}, 2.0)});
+        }
+        bool called = false;
+        bool malformed_output = false;
+        GeneratedArbitraryOrderKernels kernels;
+        kernels.max_excitation_rank = 1;
+        kernels.energy = [](const auto &, const auto &, const auto &, const auto &) { return 0.0; };
+        auto kernel = [&](const auto &, const auto &, const auto &, const auto &) {
+            called = true;
+            TensorND out({2, 3}, 0.0);
+            if (malformed_output)
+                out.data.pop_back();
+            return out;
+        };
+        if (sector)
+            kernels.sector_residuals.push_back({1, "aa", kernel});
+        else
+            kernels.residuals_by_rank.push_back(kernel);
+        auto &a = sector ? state.amplitudes.sectors[0].second : state.amplitudes.by_rank[0];
+        a.data.pop_back();
+        auto bad_input = evaluate_generated_arbitrary_order_residuals(state, kernels);
+        if (!expect(!bad_input && !called, "invalid storage must fail before the kernel runs"))
+            return false;
+        a.data.push_back(1.0);
+        malformed_output = true;
+        auto bad_output = evaluate_generated_arbitrary_order_residuals(state, kernels);
+        if (!expect(!bad_output && called && bad_output.error().find("storage size") != std::string::npos,
+                    "kernel output storage must be validated before publication"))
+            return false;
+    }
+    return true;
+}
+
 int main()
 {
     bool ok = true;
+    ok = test_corrupt_storage_is_rejected() && ok;
     ok = test_pack_round_trip() && ok;
     ok = test_make_zero_residuals() && ok;
     ok = test_make_zero_amplitudes_allocates_sectors() && ok;

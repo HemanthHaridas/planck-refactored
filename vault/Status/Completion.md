@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 What Planck can do today and how each piece is validated. What remains is in
 `vault/Status/Open Work.md`. How each piece landed (the dated log, with its
@@ -354,6 +354,15 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 ## Build, tests and CI
 
+- **CC tensor checked boundaries** (2026-12-05,
+  [contract and local evidence](../../docs/CC_TENSOR_VALIDATION.md)): explicit
+  constructor/factory errors, checked reads/writes and view binding, and storage
+  validation at amplitude/residual and generated-kernel boundaries. Shared dummy
+  fallback references are removed; unchecked hot accessors are unchanged. Five
+  focused CTests and nine molecular CC regressions passed locally. Alternating
+  before/after rank-3/rank-4 residual timings showed no material regression on the
+  selected fixtures. This is local validation, not a claim of a new CI run or
+  complete encapsulation of public tensor storage.
 - Pinned dependencies (Eigen, libmsym, libxc, libecpint, simple-dftd3,
   dftd4) built by CMake; OpenSSL and BLAS/LAPACK are required system
   libraries (Accelerate on macOS, OpenBLAS in CI). Tests read basis sets
