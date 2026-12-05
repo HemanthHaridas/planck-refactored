@@ -72,10 +72,12 @@ Planck reaches −74.7877864784 Eh when uphill acceptance is enabled
 3.6e-08 Eh.
 
 ### Twisted ethylene SA-2
-Both codes converge from `guess hcore` to −77.0034974 Eh. Planck and PySCF
-reach different RHF stationary points from SAD guess (Planck's hcore landing
-is 59 mEh lower than PySCF's hcore landing); the hcore-vs-hcore comparison is
-the only well-defined reference.
+From `guess hcore` both codes reach the same RHF (−76.8522465812 Eh) and
+the SA-2 minimum −77.0034974 Eh. From a SAD start they diverge at the RHF:
+Planck's SAD reaches the same RHF as its hcore start, while PySCF's `minao`
+reaches a higher one (−76.7930232515 Eh, 59 mEh above) and from it the SA-2
+solution −76.9930595724 Eh. So the hcore-vs-hcore comparison is the only
+well-defined cross-code reference (rechecked 2026-12-04).
 
 **Two minima (2026-12-04).** The SA-2 energy has two local minima from the
 same RHF (−76.8522465812 Eh in both codes), and neither is a saddle:
@@ -92,6 +94,19 @@ tolerance, so last-digit differences change the step, and the BLAS run
 trips the stagnation damping at iteration 4. The gate
 (`ethylene_casscf_sa2_sto3g`) accepts either minimum (`metric_close_any`),
 with the SA-gradient and no-plateau checks unchanged.
+
+Which minimum each start reaches (2026-12-04, Planck, 1/2/4/8 threads):
+
+| start | BLAS build (Accelerate) | pure-Eigen build |
+|---|---|---|
+| `guess hcore` | −77.0070373309 at every thread count | −77.0034974724 at every thread count |
+| `guess sad` | −77.0034974724 at every thread count | −77.0034974724 at every thread count |
+
+Both builds are thread-count invariant; the hcore start's basin depends only
+on the build's arithmetic. From Planck's SAD start (same RHF) every
+combination reaches the upper minimum. That is one input and one BLAS
+vendor, not a proof that the SAD path is roundoff-proof; the gate keeps the
+hcore start, which is the cross-code reference.
 
 ### Ethylene SS (3-21G)
 Planck's hcore guess finds a deeper RHF minimum than PySCF's SAD guess
