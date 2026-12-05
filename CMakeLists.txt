@@ -456,11 +456,16 @@ if(PLANCK_WITH_DFTD3)
     # which several test targets compile. The Fortran link language pulls in
     # libgfortran.
     file(MAKE_DIRECTORY ${DFTD3_INSTALL_DIR}/include)
+    add_library(mctc_lib STATIC IMPORTED GLOBAL)
+    set_target_properties(mctc_lib PROPERTIES
+        IMPORTED_LOCATION ${DFTD3_INSTALL_DIR}/lib/libmctc-lib.a
+        IMPORTED_LINK_INTERFACE_LANGUAGES Fortran)
+    add_dependencies(mctc_lib dftd3_ep)
     add_library(dftd3 STATIC IMPORTED GLOBAL)
     set_target_properties(dftd3 PROPERTIES
         IMPORTED_LOCATION ${DFTD3_INSTALL_DIR}/lib/libs-dftd3.a
         IMPORTED_LINK_INTERFACE_LANGUAGES Fortran
-        INTERFACE_LINK_LIBRARIES ${DFTD3_INSTALL_DIR}/lib/libmctc-lib.a
+        INTERFACE_LINK_LIBRARIES mctc_lib
         INTERFACE_INCLUDE_DIRECTORIES ${DFTD3_INSTALL_DIR}/include)
     add_dependencies(dftd3 dftd3_ep)
     link_libraries(dftd3)
@@ -507,11 +512,19 @@ if(PLANCK_WITH_DFTD4)
         BUILD_BYPRODUCTS ${DFTD4_INSTALL_DIR}/lib/libdftd4.a ${DFTD4_INSTALL_DIR}/lib/libmulticharge.a
     )
     file(MAKE_DIRECTORY ${DFTD4_INSTALL_DIR}/include)
+    # Model the archive dependencies explicitly: Linux linkers must see
+    # multicharge before mctc-lib, which supplies its van der Waals radii.
+    add_library(multicharge STATIC IMPORTED GLOBAL)
+    set_target_properties(multicharge PROPERTIES
+        IMPORTED_LOCATION ${DFTD4_INSTALL_DIR}/lib/libmulticharge.a
+        IMPORTED_LINK_INTERFACE_LANGUAGES Fortran
+        INTERFACE_LINK_LIBRARIES "mctc_lib;LAPACK::LAPACK")
+    add_dependencies(multicharge dftd4_ep)
     add_library(dftd4 STATIC IMPORTED GLOBAL)
     set_target_properties(dftd4 PROPERTIES
         IMPORTED_LOCATION ${DFTD4_INSTALL_DIR}/lib/libdftd4.a
         IMPORTED_LINK_INTERFACE_LANGUAGES Fortran
-        INTERFACE_LINK_LIBRARIES "${DFTD4_INSTALL_DIR}/lib/libmulticharge.a;dftd3;LAPACK::LAPACK"
+        INTERFACE_LINK_LIBRARIES "multicharge;mctc_lib"
         INTERFACE_INCLUDE_DIRECTORIES ${DFTD4_INSTALL_DIR}/include)
     add_dependencies(dftd4 dftd4_ep)
     link_libraries(dftd4)
