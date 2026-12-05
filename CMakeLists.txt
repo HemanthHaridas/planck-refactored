@@ -2127,6 +2127,22 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/cc/common.cpp
     )
 
+    # Exercise the production Release contract even in a Debug build. Unlike
+    # ordinary tests, this fixture must compile its inline accessors with NDEBUG
+    # too; it uses explicit checks rather than assert().
+    add_executable(planck-cc-tensor-validation
+        ${CMAKE_SOURCE_DIR}/tests/cc_tensor_validation.cpp
+        ${SRC_DIR}/post_hf/cc/common.cpp
+        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
+    )
+    target_include_directories(planck-cc-tensor-validation PRIVATE ${SRC_DIR} ${eigen_SOURCE_DIR})
+    target_compile_definitions(planck-cc-tensor-validation PRIVATE NDEBUG)
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/cc_tensor_validation.cpp
+        PROPERTIES COMPILE_OPTIONS -DNDEBUG)
+    set_target_properties(planck-cc-tensor-validation PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    add_test(NAME planck-cc-tensor-validation COMMAND planck-cc-tensor-validation)
+
     # cc_gemm_contract staircase (R3b) against a reference loop.
     add_executable(planck-cc-gemm-contract
         ${CMAKE_SOURCE_DIR}/tests/cc_gemm_contract.cpp

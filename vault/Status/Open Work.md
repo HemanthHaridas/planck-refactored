@@ -285,6 +285,16 @@ Why this order:
 
 ## 3. Build and test
 
+- **Infrastructure/design remediation**
+  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), 2026-12-05): the A4
+  checked-tensor-boundary milestone is implemented and locally qualified; see
+  [the API and evidence](../../docs/CC_TENSOR_VALIDATION.md). Next stages are B5
+  early unlicensed CI, B4 build-directory isolation, and coordinated B6 generator
+  configuration cleanup. B3's CMake-contract migration precedes A1 target
+  consolidation. A2 state ownership, A3 driver extraction, and the remaining
+  interface/provisioning/output work remain open. Teaching value does not constrain
+  the remediation. Public tensor fields and raw-pointer view lifetimes still
+  require caller discipline; checked APIs do not make invalid unchecked access safe.
 - **The libxc pin uses an API that upstream removed.** Planck pins `4bd0e1e3`
   (Feb 2023). Its multi-term hybrid API and every double-hybrid definition
   were removed upstream and only return in libxc 8.0.0.
@@ -410,5 +420,6 @@ None of these blocks correctness. Take each up only with a current profile.
   `mo_symmetry.cpp`).
 - Audit reversed-shell-pair reconstruction in the explicit-engine and
   screened gradient fallbacks.
-- A geometry-derived working-state object, but only once there is a
-  concrete invalidation defect.
+- Geometry-derived working-state ownership and complete cache identities under
+  A2 of `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`, including the documented
+  invalidation and frame/density-reuse discrepancies.
