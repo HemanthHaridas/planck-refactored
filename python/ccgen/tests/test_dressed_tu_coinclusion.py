@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ccgen.generate import print_cpp_planck  # noqa: E402
+from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 # Intermediate names; the emitted symbol is `build_<name>_<method>` (V1.3.2).
@@ -59,7 +59,7 @@ class _CoInclude(unittest.TestCase):
         cxx = _compiler()
         if cxx is None:
             self.skipTest("no C++ compiler available")
-        eigen = REPO / "build" / "_deps" / "eigen-src"
+        eigen = Path(os.environ.get("EIGEN_INCLUDE_DIR", REPO / "build" / "external" / "sources" / "eigen-3.4.0" / "eigen-3.4.0"))
         if not eigen.is_dir():
             self.skipTest("Eigen fetch not present (configure the build first)")
         return cxx, eigen

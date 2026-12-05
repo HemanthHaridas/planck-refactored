@@ -761,19 +761,18 @@ def missing_build_option(
 ) -> str | None:
     """The build option this case needs but the tree does not have, if any.
 
-    Accepts a string or a list: some cases need MORE than one option ON, and
-    depend on every one of them. `PLANCK_CC_SPIN_ADAPT` is the motivating case
-    -- the generated CC kernels are only correct with it ON (CMakeLists.txt
-    documents OFF as the ~4x-wrong historical emit), so a generated-kernel case
-    run without it silently measures the defective emit rather than the kernel
-    it means to gate. That cost a full investigation before it was noticed.
+    Accepts a string or a list for genuine optional build features, such as
+    UCC and arbitrary-order lower-rank kernels. RCC spin adaptation is mandatory
+    and must not appear here as an optional cache gate.
     """
     required = case.get("requires_build_option")
+    names = [required] if isinstance(required, str) else list(required or [])
+    if "PLANCK_CC_SPIN_ADAPT" in names:
+        raise ValueError("PLANCK_CC_SPIN_ADAPT is mandatory, not a regression build-option gate")
     if not required:
         return None
     if build_options is None:
         return None
-    names = [required] if isinstance(required, str) else list(required)
     for name in names:
         if build_options.get(name) != "ON":
             return name

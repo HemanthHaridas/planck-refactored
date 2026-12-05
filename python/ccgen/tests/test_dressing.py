@@ -1628,13 +1628,13 @@ class DressOperatorsEmitTests(unittest.TestCase):
 
     def test_default_off_is_byte_identical(self):
         # The load-bearing safety property.
-        from ccgen.generate import print_cpp_planck
+        from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck
         base = print_cpp_planck("ccsd")
         off = print_cpp_planck("ccsd", dress_operators=False)
         self.assertEqual(base, off)
 
     def test_dress_operators_emits_builders(self):
-        from ccgen.generate import print_cpp_planck
+        from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck
         tu = print_cpp_planck("ccsd", dress_operators=True)
         # V1.3.2: builder symbols are method-suffixed so two dressed TUs can share the
         # registry's single translation unit.
@@ -1647,7 +1647,7 @@ class DressOperatorsEmitTests(unittest.TestCase):
     def test_intermediate_builders_are_dependency_ordered(self):
         # D7.3.3: tau/tau_c builders (no deps) precede the W builders that use
         # them, so there is no forward reference.
-        from ccgen.generate import print_cpp_planck
+        from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck
         tu = print_cpp_planck("ccsd", dress_operators=True)
         pos = lambda s: tu.index(s)
         self.assertLess(pos("build_tau_ccsd("), pos("build_Wmnij_ccsd("))

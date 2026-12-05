@@ -1,25 +1,13 @@
-"""W3.2: `dressing="derived"` routes the factorizer through production.
+"""Derived production dressing and the historical unadapted bridge oracle.
 
-The derivation route had an emit bridge and a value gate but **no production
-caller** -- it was deferred in its own commit and never revisited. This wires it
-into `print_cpp_planck` alongside the recognition route, on ONE dressing axis.
-
-The load-bearing property is that going through production changes nothing:
-`print_cpp_planck(dressing="derived")` must equal what the standalone bridge
-`emit_factorized_from_equations` already produced. If those ever diverge, the
-production path has grown behaviour the value gate never covered.
-
-The two routes deliberately run at DIFFERENT points in the composition:
-`recognized` dresses before spin-adaptation (its hand-seeded specs declare GCC
-layouts, which `adapt_intermediate_spec` must then transform), while `derived`
-factorizes after (it derives operators FROM whatever manifold reaches it, so its
-specs are already in the adapted layout). Same emit path, different source.
+Supported spatial/UCC output is covered by test_supported_configuration and
+numerical oracles. The raw-equation bridge comparison is explicitly historical.
 """
 import unittest
 
 
 class DressingDerivedTests(unittest.TestCase):
-    def test_production_matches_the_standalone_bridge(self):
+    def test_historical_unadapted_emit_matches_the_standalone_bridge(self):
         """The whole point of W3.2: a caller, with no behaviour change.
 
         M4 made `merge_transposes` unconditional for `derived`, and production
@@ -29,15 +17,15 @@ class DressingDerivedTests(unittest.TestCase):
         property under test is unchanged: production must not grow behaviour the
         value gate never covered.
         """
-        from ccgen.generate import generate_cc_equations, print_cpp_planck
+        from ccgen.generate import generate_cc_equations
         from ccgen.optimization.factorize import emit_factorized_from_equations
-
-        via_production = print_cpp_planck("ccsd", dressing="derived")
+        from ccgen.reproduction import print_historical_cpp_planck
+        via_historical = print_historical_cpp_planck("ccsd", dressing="derived")
         eqs = generate_cc_equations("ccsd", engine="diagram", canonical_fock=True)
         via_bridge = emit_factorized_from_equations("ccsd", eqs,
                                                     merge_transposes=True,
                                                     factor_builder_bodies=True)
-        self.assertEqual(via_production, via_bridge)
+        self.assertEqual(via_historical, via_bridge)
 
     def test_production_actually_merges(self):
         """M4: guard the setting above from being silently relaxed.
@@ -58,17 +46,16 @@ class DressingDerivedTests(unittest.TestCase):
         self.assertEqual(print_cpp_planck("ccsd"),
                          print_cpp_planck("ccsd", dressing="none"))
 
-    def test_legacy_boolean_is_recognized(self):
+    def test_retired_dressing_is_rejected(self):
         from ccgen.generate import print_cpp_planck
-        self.assertEqual(print_cpp_planck("ccsd", dress_operators=True),
-                         print_cpp_planck("ccsd", dressing="recognized"))
+        for kwargs in ({"dress_operators": True}, {"dressing": "recognized"}):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "retired"):
+                print_cpp_planck("ccsd", **kwargs)
 
-    def test_the_three_routes_are_distinct(self):
-        """Guards against a route being accepted and silently doing nothing."""
+    def test_supported_routes_are_distinct(self):
         from ccgen.generate import print_cpp_planck
-        tus = {d: print_cpp_planck("ccsd", dressing=d)
-               for d in ("none", "recognized", "derived")}
-        self.assertEqual(len(set(tus.values())), 3, "two routes emit the same TU")
+        self.assertNotEqual(print_cpp_planck("ccsd", dressing="none"),
+                            print_cpp_planck("ccsd", dressing="derived"))
 
     def test_derived_composes_with_spin_adapt(self):
         """Production emits spatial kernels; derived must survive adaptation."""

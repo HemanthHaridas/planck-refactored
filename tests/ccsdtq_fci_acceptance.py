@@ -13,7 +13,7 @@ rms(res) ~1e-13, so this is not a convergence-tolerance issue). Pass a tighter
 --atol only to study that gap, not as the acceptance bar.
 
 PREREQUISITE: the binary must be built spin-adapted:
-    cmake .. -DPLANCK_CC_MAXORDER=4 -DPLANCK_CC_SPIN_ADAPT=ON
+    cmake .. -DPLANCK_CC_MAXORDER=4
     cmake --build . --target hartree-fock
 Without spin-adaptation (or with a broken ERI convention / emit) the generated
 kernels are grossly wrong and the total dives ~0.2 Eh below FCI. This script
@@ -63,7 +63,7 @@ def find_binary(explicit: str | None) -> Path:
         if cand.is_file():
             return cand
     sys.exit("[FAIL] hartree-fock binary not found under build/; pass --binary. "
-             "Build it with -DPLANCK_CC_MAXORDER=4 -DPLANCK_CC_SPIN_ADAPT=ON.")
+             "Build it with -DPLANCK_CC_MAXORDER=4.")
 
 
 def main() -> int:

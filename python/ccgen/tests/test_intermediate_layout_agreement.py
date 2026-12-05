@@ -73,7 +73,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ccgen.generate import print_cpp_planck  # noqa: E402
+from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck  # noqa: E402
 from ccgen.tests.emitted_cpp_eval import gemm_reads  # noqa: E402
 
 # Rank 2 is the cheap anchor and exhibits the defect in full; the mechanism lives in the

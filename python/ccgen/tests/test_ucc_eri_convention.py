@@ -36,6 +36,7 @@ import unittest
 
 from ccgen.emit.planck_tensor_cpp import _block_needs_explicit_exchange
 from ccgen.generate import print_cpp_planck
+from ccgen.reproduction import print_historical_cpp_planck
 
 
 class ExchangePredicateTests(unittest.TestCase):
@@ -138,7 +139,7 @@ class EmittedExchangeTests(unittest.TestCase):
         """Two-index blocks are plain on both sides already."""
         self.assertEqual(re.findall(r"\(f_[ab]+_[a-z]+\([^)]*\) - ", self.src), [])
 
-    def test_rcc_emit_is_byte_identical(self):
+    def test_historical_rcc_emit_is_byte_identical(self):
         import hashlib
         for method, digest in (
             ("ccsd", "af74826e253415a261f9b57efd4ed906827ef0c70cb9da6989e0f941d3b9f656"),
@@ -146,7 +147,7 @@ class EmittedExchangeTests(unittest.TestCase):
         ):
             with self.subTest(method=method):
                 self.assertEqual(
-                    hashlib.sha256(print_cpp_planck(method, engine="wick").encode()).hexdigest(),
+                    hashlib.sha256(print_historical_cpp_planck(method, engine="wick").encode()).hexdigest(),
                     digest)
 
 

@@ -1069,7 +1069,8 @@ class SpinAdaptedEmitTests(unittest.TestCase):
         self.assertNotIn("build_W_", sa,
                          "spin-adapted emit must not emit CSE build_W_* intermediates")
         # the raw (non-spin-adapt) path is unaffected: it still uses intermediates
-        raw = print_cpp_planck("ccsdtq", spin_adapt=False, engine="diagram",
+        from ccgen.reproduction import print_historical_cpp_planck
+        raw = print_historical_cpp_planck("ccsdtq", spin_adapt=False, engine="diagram",
                                include_intermediates=True)
         self.assertIn("build_W_", raw,
                       "the raw path should keep intermediates (guard is spin-adapt-only)")
@@ -1144,7 +1145,7 @@ class SpinAdaptedEmitTests(unittest.TestCase):
         if shutil.which(cxx) is None:
             self.skipTest(f"{cxx} not available")
         repo = Path(__file__).resolve().parents[3]
-        eigen = repo / "build" / "_deps" / "eigen-src"
+        eigen = Path(os.environ.get("EIGEN_INCLUDE_DIR", repo / "build" / "external" / "sources" / "eigen-3.4.0" / "eigen-3.4.0"))
         if not eigen.is_dir():
             self.skipTest("Eigen fetch not present (configure the build first)")
 
@@ -1179,7 +1180,7 @@ class SpinAdaptedEmitTests(unittest.TestCase):
         if shutil.which(cxx) is None:
             self.skipTest(f"{cxx} not available")
         repo = Path(__file__).resolve().parents[3]
-        eigen = repo / "build" / "_deps" / "eigen-src"
+        eigen = Path(os.environ.get("EIGEN_INCLUDE_DIR", repo / "build" / "external" / "sources" / "eigen-3.4.0" / "eigen-3.4.0"))
         if not eigen.is_dir():
             self.skipTest("Eigen fetch not present (configure the build first)")
 
@@ -1201,10 +1202,8 @@ class SpinAdaptedEmitTests(unittest.TestCase):
             os.unlink(src)
 
     def test_codegen_cli_spin_adapt_switch(self):
-        # A1: `generate_planck_cc_kernels.py --spin-adapt` emits spatial kernels;
-        # without it the CCSD energy carries the raw 0.25 spin-orbital defect. The
-        # default stays defective (byte-compatible with the historical emit), the
-        # switch is opt-in. Exercised via subprocess to cover the CLI wiring.
+        # RCC is spatial by default; the explicit compatibility flag emits
+        # identical kernels. Exercise the current sharded CLI output.
         import subprocess
         import sys
         import tempfile
@@ -1221,9 +1220,9 @@ class SpinAdaptedEmitTests(unittest.TestCase):
                     capture_output=True, text=True, timeout=300)
                 self.assertEqual(proc.returncode, 0,
                                  f"codegen failed:\n{proc.stderr[-1500:]}")
-                return (Path(d) / "ccsd_planck_generated.cpp").read_text()
+                return (Path(d) / "ccsd_planck_generated_s0.cpp").read_text()
 
-        raw = emit([])
+        default = emit([])
         adapted = emit(["--spin-adapt"])
 
         def energy_kernel(src):
@@ -1231,8 +1230,9 @@ class SpinAdaptedEmitTests(unittest.TestCase):
             end = src.find("compute_ccsd_singles", start)
             return src[start:end] if end > 0 else src[start:]
 
-        self.assertIn("0.25", energy_kernel(raw),
-                      "default codegen should keep the raw spin-orbital defect")
+        self.assertEqual(default, adapted)
+        self.assertNotIn("0.25", energy_kernel(default),
+                         "default codegen must emit the spatial energy")
         self.assertNotIn("0.25", energy_kernel(adapted),
                          "--spin-adapt must emit the spatial 2J-K energy")
 
@@ -1240,7 +1240,7 @@ class SpinAdaptedEmitTests(unittest.TestCase):
         # A2: the REAL build path. generated_kernel_registry.cpp #includes the
         # generated ccsdtq TU (guarded by PLANCK_CC_MAXORDER>=4) and defines
         # make_generated_rccsdtq_kernels(), which the driver's run_rccsdtq calls.
-        # Generate the spin-adapted TUs (as -DPLANCK_CC_SPIN_ADAPT=ON would) and
+        # Generate the mandatory spatial TUs and
         # syntax-check the registry against them -- validates the multi-sector
         # sector_tensor reads compile in the linked-binary context, not just the
         # standalone TU.
@@ -1255,7 +1255,7 @@ class SpinAdaptedEmitTests(unittest.TestCase):
         if shutil.which(cxx) is None:
             self.skipTest(f"{cxx} not available")
         repo = Path(__file__).resolve().parents[3]
-        eigen = repo / "build" / "_deps" / "eigen-src"
+        eigen = Path(os.environ.get("EIGEN_INCLUDE_DIR", repo / "build" / "external" / "sources" / "eigen-3.4.0" / "eigen-3.4.0"))
         if not eigen.is_dir():
             self.skipTest("Eigen fetch not present (configure the build first)")
         script = repo / "python" / "generate_planck_cc_kernels.py"
@@ -1281,6 +1281,14 @@ class SpinAdaptedEmitTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=600)
             self.assertEqual(proc.returncode, 0,
                              f"rank-2 codegen failed:\n{proc.stderr[-1500:]}")
+            # The current registry also declares lambda and density kernels.
+            for mode in ("--lambda", "--density"):
+                proc = subprocess.run(
+                    [sys.executable, str(script), "--output-dir", str(gcc_dir),
+                     "--methods", "ccsd", "ccsdtq", "--engine", "diagram",
+                     "--dressing", "derived", mode],
+                    capture_output=True, text=True, timeout=600)
+                self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
             proc = subprocess.run(
                 [cxx, "-std=c++23", "-fsyntax-only", "-w",
                  "-DPLANCK_CC_MAXORDER=4",
