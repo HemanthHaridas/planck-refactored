@@ -21,6 +21,18 @@ endif()
 
 include(CTest)
 
+if(BUILD_TESTING)
+    # Query CMake's evaluated graph so tests survive target_sources/helpers and
+    # implementation extraction into libraries. Replies are written at generation.
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/.cmake/api/v1/query/client-planck-contracts")
+    file(WRITE "${CMAKE_BINARY_DIR}/.cmake/api/v1/query/client-planck-contracts/codemodel-v2" "")
+    if(COMMAND cmake_file_api)
+        cmake_file_api(QUERY API_VERSION 1 CODEMODEL 2)
+    else()
+        message(STATUS "CMake 3.24-3.26: configure twice on a fresh build unless the File API query was pre-created (see docs/BUILD_CONTRACTS.md)")
+    endif()
+endif()
+
 # C++ standard settings
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -1360,6 +1372,9 @@ if(BUILD_TESTING)
         add_test(NAME planck-dh-o5-backtransform-contract
             COMMAND ${Python3_EXECUTABLE} -m unittest discover
                 -s ${CMAKE_SOURCE_DIR}/tests -p test_dh_o5_backtransform.py -v)
+        add_test(NAME planck-build-contracts
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/check_build_contracts.py
+                --build-dir ${CMAKE_BINARY_DIR} --config "$<CONFIG>")
         add_test(NAME planck-udh-u0-fixtures
             COMMAND ${Python3_EXECUTABLE} -m unittest discover
                 -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_u0_fixtures.py -v)

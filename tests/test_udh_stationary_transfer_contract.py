@@ -39,13 +39,7 @@ class U9StationaryTransferTests(unittest.TestCase):
         self.assertIn("transport(r.alpha,oa,x.s+h*d.s)", self.oracle)
         self.assertIn("transport(r.beta,ob,x.s+h*d.s)", self.oracle)
 
-    def test_standalone_scope_and_all_dependencies(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-stationary-transfer", 1)[1].split("    )", 1)[0]
-        for source in ("tests/udh_stationary_transfer.cpp", "dft/udh_ks_response.cpp",
-                       "dft/udh_zvector.cpp", "dft/udh_two_particle_density.cpp", "dft/udh_overlap_density.cpp"):
-            self.assertIn(source, target)
-        self.assertNotIn("dft/driver.cpp", target)
+    def test_standalone_scope(self):
         self.assertIn("not molecular acceptance", self.oracle)
         # U8 physical grid operators retain their independently accepted suite;
         # this synthetic geometry callback must not be described as that test.

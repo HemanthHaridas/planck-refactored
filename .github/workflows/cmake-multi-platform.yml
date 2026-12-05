@@ -76,6 +76,10 @@ jobs:
         persist-credentials: false
     - name: Install native dependencies
       run: sudo apt-get update && sudo apt-get install -y g++ cmake git python3 libssl-dev libopenblas-openmp-dev
+    - name: Initialize build contract query (CMake 3.24 compatibility)
+      run: |
+        mkdir -p "$BUILD_DIR/.cmake/api/v1/query/client-planck-contracts"
+        touch "$BUILD_DIR/.cmake/api/v1/query/client-planck-contracts/codemodel-v2"
     - name: Configure without a license or dispersion dependencies
       run: >
         cmake -S . -B "$BUILD_DIR"
@@ -159,6 +163,10 @@ jobs:
       env:
         PLANCK_LICENSE: ${{ secrets.PLANCK_LICENSE }}
 
+    - name: Initialize build contract query (CMake 3.24 compatibility)
+      run: |
+        mkdir -p "$BUILD_DIR/.cmake/api/v1/query/client-planck-contracts"
+        touch "$BUILD_DIR/.cmake/api/v1/query/client-planck-contracts/codemodel-v2"
     - name: Configure CMake
       run: >
         cmake -B "$BUILD_DIR" -S "$GITHUB_WORKSPACE"

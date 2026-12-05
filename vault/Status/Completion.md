@@ -354,6 +354,16 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 ## Build, tests and CI
 
+- **Evaluated CMake contracts before target consolidation** (B3 milestone,
+  2026-12-05, [mapping and evidence](../../docs/BUILD_CONTRACTS.md)): twelve
+  modules' CMake-text assertions now use eleven evaluated target boundaries,
+  executable/CTest bindings, and existing linked numerical oracles. Helpers and
+  static/object library extraction pass; missing links, wrong test routing, and
+  direct/transitive driver dependencies fail. Local gates passed 182 strict
+  Python checks, 23 affected CTests, and both thirteen-test serial/OpenMP runners.
+  Production binaries and compile/link commands are unchanged. A1 is next;
+  driver/workflow source-policy migration remains open under B3.
+
 - **Supported generator configurations** (B6, 2026-12-05,
   [contract and evidence](../../docs/CC_GENERATOR_MODES.md)): spatial RCC is
   mandatory; normal build/API/CLI paths reject recognized dressing and unadapted

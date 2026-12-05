@@ -2,6 +2,7 @@
 import io
 from pathlib import Path
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -9,6 +10,13 @@ import run_unlicensed_checks as ci
 
 
 class RequiredCoverageTests(unittest.TestCase):
+    def test_invalid_oracle_graph_stops_before_native_build(self):
+        with patch.object(ci.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "graph")) as run:
+            with self.assertRaises(subprocess.CalledProcessError):
+                ci.run_native(Path("unconfigured-build"), 1)
+        self.assertEqual(run.call_count, 1)
+        self.assertIn("--configured-only", run.call_args.args[0])
+
     def test_passing_test_is_accepted(self):
         suite = unittest.TestSuite([unittest.FunctionTestCase(lambda: None)])
         self.assertEqual(ci.run_python_suite(suite, io.StringIO()), 0)

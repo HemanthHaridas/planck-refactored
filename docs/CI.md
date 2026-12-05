@@ -15,11 +15,11 @@ numerical-validation evidence. No `pull_request_target` execution is introduced.
 
 | Job | Required dependencies | Coverage and cost boundary |
 | --- | --- | --- |
-| Python contracts and generator oracles | Python 3.12, CMake 3.24+, `python[test]` extras (NumPy and opt_einsum) | Explicit workflow/runner and supported-generator contracts (including early CMake rejection), algebra and IR checks, ERI symmetry, and independent Wick/diagram residual and emitted-kernel comparisons. No native build or PySCF. |
+| Python contracts and generator oracles | Python 3.12, CMake 3.24+, a C++ compiler, `python[test]` extras (NumPy and opt_einsum) | Explicit workflow/runner and supported-generator contracts (including early CMake rejection), algebra and IR checks, ERI symmetry, and independent Wick/diagram residual and emitted-kernel comparisons. Small isolated CMake/link fixtures; no Planck native build or PySCF. |
 | Generated UCC compiler checks | Python 3.12, C++23 g++, system Eigen headers | Spin bounds/shapes and actual syntax compilation of generated rank-2/rank-3 UCC translation units. No CMake configure, license, NumPy, or PySCF. |
-| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake 3.24+, git, Python, g++, OpenSSL, BLAS/LAPACK, cached dependency sources | The same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
+| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake 3.24+, git, Python, g++, OpenSSL, BLAS/LAPACK, cached dependency sources | Configured graph/registration checks for 11 detached oracles, then the same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
 | Extended generator checks | Compiler/Eigen plus NumPy, opt_einsum and PySCF | Manual opt-in: rank-4 spin-adapted translation-unit compilation and two PySCF-backed CCSD residual checks. |
-| Licensed build matrix (`CC_MAXORDER=3` and `4`) | Full native dependencies and `PLANCK_LICENSE` | Builds every enabled target and runs existing unit/numerical gates. Starts after the early Python job passes. |
+| Licensed build matrix (`CC_MAXORDER=3` and `4`) | Full native dependencies and `PLANCK_LICENSE` | Builds every enabled target and runs existing unit/numerical gates plus built oracle/CTest binding checks. Starts after the early Python job passes. |
 
 The exact selected Python tests and native target/test names live in
 [run_unlicensed_checks.py](../tests/run_unlicensed_checks.py). This is deliberately
@@ -33,6 +33,13 @@ exactly the selected targets, and require a JUnit report containing every select
 test without skips or failures. A renamed or removed target cannot silently reduce
 coverage. Ordinary standalone unittest invocations retain their existing optional
 skip behavior; CI invokes the strict runner.
+
+The [B3 build contracts](BUILD_CONTRACTS.md) use CMake File API metadata, including
+transitive build dependencies, rather than handwritten source lists. Early native
+jobs check configured boundaries before building their selected targets; the full
+`planck-build-contracts` CTest requires all 11 oracle executables to exist. Their
+separate numerical CTests remain mandatory in the licensed matrix. CI pre-creates
+the query for CMake 3.24–3.26; local first-configure instructions are in that document.
 
 Compiler checks require explicit `CXX` and `EIGEN_INCLUDE_DIR`. The workflow
 installs `libeigen3-dev` and uses `/usr/include/eigen3`; it does not rely on a
@@ -99,6 +106,17 @@ paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with
 ```sh
 gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
 ```
+
+## B3 CMake-contract qualification (2026-12-05)
+
+The strict Python selection passed all 182 tests, including eight actual CMake
+configure/link fixtures. All 23 affected CTests passed, including the eleven native
+oracles and their built-target binding check. The serial and OpenMP early runners
+passed configured graph checks and their thirteen runtime tests. See
+[BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) for the unlicensed runtime qualification,
+assertion mapping, negative mutations, and supported library extractions.
+Native binaries and compile/link commands were unchanged. Hosted qualification
+and the broader driver/source-policy portion of B3 remain open.
 
 ## B6 generator configuration qualification (2026-12-05)
 

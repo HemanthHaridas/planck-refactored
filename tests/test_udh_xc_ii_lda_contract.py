@@ -48,15 +48,7 @@ class U8aXCIITests(unittest.TestCase):
                       "lda_xc_teter93", "for(double h:{1e-3,2e-4})"):
             self.assertIn(token, self.oracle)
 
-    def test_detached_target_only(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-xc-ii-lda", 1)[1].split("    )", 1)[0]
-        self.assertIn("dft/udh_xc_ii.cpp", target)
-        self.assertIn("tests/udh_xc_ii_lda.cpp", target)
-        # The independent ordinary-XC-matrix oracle needs its definition,
-        # not just the declaration from ks_matrix.h.
-        self.assertIn("dft/ks_matrix.cpp", target)
-        self.assertNotIn("dft/driver.cpp", target)
+    def test_no_driver_enablement(self):
         self.assertNotIn("build_udh_lda_complete_xc_ii_gradient", (ROOT / "src/dft/driver.cpp").read_text())
 
 

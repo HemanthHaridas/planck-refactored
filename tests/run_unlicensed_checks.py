@@ -22,6 +22,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 # licensed executable tests, long rank-4 work, and historical expected failures.
 PYTHON_TESTS = (
     "test_unlicensed_ci_runner",
+    "test_build_contracts",
+    "test_dh_o4_contractions",
+    "test_udh_stationary_transfer_contract",
     "ccgen.tests.test_supported_configuration",
     "ccgen.tests.test_dressing_flag",
     "test_udh_molecular_audit",
@@ -127,6 +130,9 @@ def check_native_report(path: Path, expected=NATIVE_TESTS) -> None:
 
 def run_native(build_dir: Path, jobs: int) -> int:
     build_dir = build_dir.resolve()
+    subprocess.run([sys.executable, str(ROOT / "tests/check_build_contracts.py"),
+                    "--build-dir", str(build_dir), "--config", "Release",
+                    "--configured-only"], check=True)
     regex = "^(" + "|".join(re.escape(name) for name in NATIVE_TESTS) + ")$"
     ctest = ["ctest", "--test-dir", str(build_dir), "-C", "Release", "-R", regex]
     listing = subprocess.run([*ctest, "--show-only=json-v1"], check=True,
