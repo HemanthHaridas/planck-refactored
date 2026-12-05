@@ -1,35 +1,116 @@
-# What does CI build and run, and how does it fit on a GitHub runner?
+# How does CI separate early checks from licensed numerical validation?
 
-CI builds every target on Linux and runs the unit tests and the core
-regression suite. It is green since run 46226099698 (`847b23c6`,
-2026-11-29). Workflow: `.github/workflows/cmake-multi-platform.yml`.
+CI runs explicit Python, generator-compiler, and native test subsets without a
+Planck license, including on fork pull requests. The full rank-3/rank-4 native
+builds and licensed numerical regressions remain separate. Workflow:
+[cmake-multi-platform.yml](../.github/workflows/cmake-multi-platform.yml).
 
 ## What runs
 
-Triggers: push and pull request to `devel`, and `workflow_dispatch` (any
-branch: `gh workflow run cmake-multi-platform.yml --ref <branch>`). Pull
-requests from forks skip both jobs, because the licensed Boys core needs the
-`PLANCK_LICENSE` secret and forks cannot read it.
+Triggers: push and pull request to `devel`, and `workflow_dispatch`. The early
+jobs use read-only repository permissions, do not receive `PLANCK_LICENSE`, and
+do not depend on the licensed build. Checkout credentials are not persisted in
+these jobs. Forks skip only the licensed matrix; a skipped licensed job is not
+numerical-validation evidence. No `pull_request_target` execution is introduced.
 
-Two jobs on `ubuntu-latest`, g++ and gfortran, Release:
+| Job | Required dependencies | Coverage and cost boundary |
+| --- | --- | --- |
+| Python contracts and generator oracles | Python 3.12, `python[test]` extras (NumPy and opt_einsum) | Explicit workflow/runner contracts, algebra and IR checks, ERI symmetry, and independent Wick/diagram residual and emitted-kernel comparisons. No native build or PySCF. |
+| Generated UCC compiler checks | Python 3.12, C++23 g++, system Eigen headers | Spin bounds/shapes and actual syntax compilation of generated rank-2/rank-3 UCC translation units. No CMake configure, license, NumPy, or PySCF. |
+| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake, g++, OpenSSL, BLAS/LAPACK, fetched Eigen and libecpint | The same 11 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance. No generated CC production build, D3/D4, or license. |
+| Extended generator checks | Compiler/Eigen plus NumPy, opt_einsum and PySCF | Manual opt-in: rank-4 spin-adapted translation-unit compilation and two PySCF-backed CCSD residual checks. |
+| Licensed build matrix (`CC_MAXORDER=3` and `4`) | Full native dependencies and `PLANCK_LICENSE` | Builds every enabled target and runs existing unit/numerical gates. Starts after the early Python job passes. |
+
+The exact selected Python tests and native target/test names live in
+[run_unlicensed_checks.py](../tests/run_unlicensed_checks.py). This is deliberately
+not discovery of the entire `ccgen` suite: other modules include long experiments,
+historical expected failures, or different dependencies. Selection is visible with
+`python tests/run_unlicensed_checks.py <group> --list`.
+
+The runner rejects missing prerequisites, empty selections, skipped tests, and
+expected failures. Native checks verify CTest registration before building, build
+exactly the selected targets, and require a JUnit report containing every selected
+test without skips or failures. A renamed or removed target cannot silently reduce
+coverage. Ordinary standalone unittest invocations retain their existing optional
+skip behavior; CI invokes the strict runner.
+
+Compiler checks require explicit `CXX` and `EIGEN_INCLUDE_DIR`. The workflow
+installs `libeigen3-dev` and uses `/usr/include/eigen3`; it does not rely on a
+developer's preconfigured `build/_deps/eigen-src` directory. An invalid explicit
+path does not fall back to an unrelated local installation.
+
+## Full numerical gate
+
+Both licensed jobs use `ubuntu-latest`, g++ and gfortran, Release. The following
+timings and counts are historical measurements from 2026-11-29, not a report of
+the current run or a fixed test inventory:
 
 | Job | Build | Unit tests (`ctest`) | Regression |
 |---|---|---|---|
 | `PLANCK_CC_MAXORDER=3` | every target, ~83 min | 93 tests, ~6 min | `run_regressions.py --suite core`, 186 cases, ~4 min |
 | `PLANCK_CC_MAXORDER=4` | every target, also the rank-4 kernels, ~80 min | 93 tests, ~5 min | none: the rank-4 cases are too slow here |
 
-About 95 min end to end. Each job's steps: free runner disk, install
+About 95 min end to end in that measurement. Each licensed job's steps: free runner disk, install
 gfortran and OpenSSL, write the licence, configure, build, report disk use,
 `ctest`, regression.
 
 - `ctest` runs with `-E '^planck-regression-'`. The regression suites are
   also registered as CTest tests; under ctest they duplicated core and ran
   extended past ctest's 1500 s timeout.
-- The smoke and extended suites stay local. The four
-  `{h2,lih,water,ch4}_rccsdt_sto3g` routing failures are in extended, so
-  core has no known failures.
+- Molecular smoke and extended suites stay outside this workflow's default gate.
+  Select routing fixtures that match the configured CC backend; a fixture that
+  requires a prototype banner is not suitable for a generated-backend build.
 - `BASIS_PATH` points at the source tree's `basis-sets/`, for ctest and the
   runner alike.
+
+## Running the early checks locally
+
+Use an isolated Python environment with `python -m pip install -e './python[test]'`:
+
+```sh
+python tests/run_unlicensed_checks.py python
+CXX=g++ EIGEN_INCLUDE_DIR=/usr/include/eigen3 python tests/run_unlicensed_checks.py compiler
+```
+
+For native checks, configure the same restricted build as CI (repeat with
+`USE_OPENMP=ON` for the parallel variant):
+
+```sh
+cmake -S . -B build-unlicensed -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_INSTALL_PREFIX="$PWD/build-unlicensed/unlicensed-runtime" \
+  -DBUILD_TESTING=ON -DBUILD_MPI=OFF -DBUILD_TOOLS=OFF -DUSE_OPENMP=OFF \
+  -DPLANCK_CC_MAXORDER=2 -DPLANCK_WITH_DFTD3=OFF -DPLANCK_WITH_DFTD4=OFF
+python tests/run_unlicensed_checks.py native --build-dir build-unlicensed --jobs 2
+```
+
+The CI job verifies that the configured install prefix contains no `license.json`.
+The Rys box-invariance fixture evaluates Rys quadrature without initializing the
+licensed Boys loader, and compiles integral code with and without `USE_OPENMP`.
+This does not substitute for licensed HF/DFT energies or OS/HGP runtime tests.
+Do not configure multiple variants concurrently in one local checkout until B4
+isolates generated headers and dependency artifacts. Hosted matrix jobs use
+separate runner workspaces.
+
+The optional extended group additionally needs PySCF and explicit compiler/Eigen
+paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with:
+
+```sh
+gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
+```
+
+## Local qualification (2026-12-05)
+
+On macOS with GCC 15 and Python 3.14, all 150 Python tests, 16 compiler checks,
+and three extended generator checks passed without skips. Both Release native
+variants passed all 11 selected tests with no license file at their configured
+prefixes: serial in 119.48 s and OpenMP in 127.87 s (test time only). Compile flags
+confirmed that the serial variant omitted `USE_OPENMP`/`-fopenmp` and the parallel
+variant included them. Both JUnit reports passed the runner's coverage checks.
+
+Actionlint 1.7.12 accepted the workflow; ShellCheck was not installed. These local
+builds reused existing dependency sources/artifacts, so their timings do not
+measure a clean hosted build. Ubuntu/Python 3.12 execution, fork PR execution,
+and required-check settings still need hosted qualification after publication.
 
 ## Keeping it green: what macOS hides
 
@@ -75,7 +156,12 @@ needed for CI; it would still cut the build time. The cleanup step is kept:
 it costs seconds. Why runs in April 2026 ran out of disk was not
 investigated.
 
-## Not covered
+## Remaining coverage
 
-Callgraph Profiling (`callgraph.yml`) is disabled. No macOS or Windows
-runners, sanitizers, timing, or the smoke and extended suites.
+Callgraph Profiling (`callgraph.yml`) is disabled. The default workflow still
+does not cover macOS/Windows runners, MPI, sanitizers, performance qualification,
+the full `ccgen` suite, or molecular smoke/extended suites. Alternate compiler and
+platform coverage remains follow-up B5 work. The early jobs are useful on forks,
+but their local validation is not proof that a hosted fork run or branch-protection
+configuration has been exercised. Required-check settings must account for the
+new job names separately from the licensed matrix.

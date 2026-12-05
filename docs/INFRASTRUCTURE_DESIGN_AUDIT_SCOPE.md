@@ -523,6 +523,10 @@ uninstalled `ctest` license resolution, and unavailability diagnostics.
 
 ### B5 CI feedback is narrow and expensive
 
+Implementation coverage and qualification evidence are recorded in [CI.md](CI.md).
+The problem and discovery below describe the audit baseline; outstanding work is
+tracked in [Open Work](../vault/Status/Open%20Work.md).
+
 **Problem.** Cheap independent checks wait for a full native build, while the main
 matrix exercises a limited set of platforms/configurations. Fork contributions
 receive no build coverage because `cmake-multi-platform.yml` skips the entire
