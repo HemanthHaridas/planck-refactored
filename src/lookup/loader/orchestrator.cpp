@@ -5,7 +5,7 @@
 
 #include "lookup/boys.h"
 #include "lookup/loader/cache.h"
-#include "lookup/loader/cache_path.h"
+#include <planck/config/cache_path.h>
 #include "lookup/loader/decrypt.h"
 #include "lookup/loader/fetch.h"
 #include "lookup/loader/license.h"

@@ -6,7 +6,7 @@
 #include "io/io.h"
 #include "io/results_json.h"
 #include "integrals/os.h"
-#include "lookup/loader/license_path.h"
+#include <planck/config/license_path.h>
 #include "lookup/loader/orchestrator.h"
 #include <algorithm>
 #include <array>

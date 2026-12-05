@@ -69,6 +69,8 @@ GROUPS = {"python": PYTHON_TESTS, "compiler": COMPILE_TESTS, "extended": EXTENDE
 # match nothing or select an unbuilt/new licensed test. Rys uses its own
 # quadrature path; its box-invariance test does not initialize the Boys loader.
 NATIVE_TESTS = (
+    "planck-resource-paths",
+    "planck-dependency-sources",
     "planck-cc-tensor-validation",
     "planck-cc-tensor-index",
     "planck-cc-gemm-contract",

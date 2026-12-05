@@ -75,19 +75,19 @@ jobs:
       with:
         persist-credentials: false
     - name: Install native dependencies
-      run: sudo apt-get update && sudo apt-get install -y g++ cmake libssl-dev libopenblas-openmp-dev
+      run: sudo apt-get update && sudo apt-get install -y g++ cmake git python3 libssl-dev libopenblas-openmp-dev
     - name: Configure without a license or dispersion dependencies
       run: >
         cmake -S . -B "$BUILD_DIR"
         -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release
-        -DCMAKE_INSTALL_PREFIX="$BUILD_DIR/unlicensed-runtime"
+        -DCMAKE_INSTALL_PREFIX="$BUILD_DIR/install"
         -DBUILD_TESTING=ON -DBUILD_MPI=OFF -DBUILD_TOOLS=OFF
         -DUSE_OPENMP=${{ matrix.openmp }}
         -DCMAKE_REQUIRE_FIND_PACKAGE_OpenMP=${{ matrix.openmp }}
         -DPLANCK_CC_MAXORDER=2 -DPLANCK_WITH_DFTD3=OFF -DPLANCK_WITH_DFTD4=OFF
     - name: Build and run the exact unlicensed test subset
       run: |
-        test ! -e "$BUILD_DIR/unlicensed-runtime/license.json"
+        test ! -e "$BUILD_DIR/runtime/license.json"
         python3 tests/run_unlicensed_checks.py native --build-dir "$BUILD_DIR" --jobs 2
 
   generator-extended:
@@ -152,15 +152,16 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y gfortran libssl-dev libopenblas-openmp-dev
 
     - name: Write license
-      # The loader reads <install prefix>/license.json.
-      run: echo "$PLANCK_LICENSE" > "${GITHUB_WORKSPACE}/license.json"
+      # Uninstalled binaries use their build-owned runtime directory.
+      run: |
+        mkdir -p "$BUILD_DIR/runtime"
+        printf '%s\n' "$PLANCK_LICENSE" > "$BUILD_DIR/runtime/license.json"
       env:
         PLANCK_LICENSE: ${{ secrets.PLANCK_LICENSE }}
 
     - name: Configure CMake
       run: >
         cmake -B "$BUILD_DIR" -S "$GITHUB_WORKSPACE"
-        -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE"
         -DCMAKE_CXX_COMPILER=g++
         -DCMAKE_C_COMPILER=gcc
         -DCMAKE_Fortran_COMPILER=gfortran
@@ -176,7 +177,7 @@ jobs:
       if: always()
       run: |
         df -h /
-        du -sh "$BUILD_DIR" "$GITHUB_WORKSPACE/src/external" 2>/dev/null || true
+        du -sh "$BUILD_DIR" "$BUILD_DIR/external" "$BUILD_DIR/_source-cache" 2>/dev/null || true
 
     - name: Unit tests
       working-directory: ${{ env.BUILD_DIR }}

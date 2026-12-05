@@ -8,7 +8,7 @@
 #include <string_view>
 #include <tuple>
 
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "base/types.h"
 #include "integrals/fused_fock.h"
 #include "integrals/hgp.h"

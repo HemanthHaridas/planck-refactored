@@ -3,7 +3,7 @@
 #include <iostream>
 #include <string>
 
-#include "lookup/loader/license_path.h"
+#include <planck/config/license_path.h>
 #include "lookup/loader/orchestrator.h"
 
 bool require_boys_library()

@@ -27,7 +27,7 @@
 #include <vector>
 
 #include "require_boys_library.h"
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "base/types.h"
 #include "basis/basis.h"
 #include "integrals/base.h"

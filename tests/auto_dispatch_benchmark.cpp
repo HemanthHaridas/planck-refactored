@@ -26,7 +26,7 @@
 #include <tuple>
 #include <vector>
 
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "base/types.h"
 #include "basis/basis.h"
 #include "integrals/hgp.h"

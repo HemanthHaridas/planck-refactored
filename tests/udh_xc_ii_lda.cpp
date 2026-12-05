@@ -1,7 +1,7 @@
 #include "dft/udh_xc_ii.h"
 #include "dft/dh_pt2_gradient.h"
 #include "dft/ks_matrix.h"
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "basis/basis.h"
 #include "integrals/base.h"
 #include "integrals/shellpair.h"
