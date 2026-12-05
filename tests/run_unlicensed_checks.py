@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 # licensed executable tests, long rank-4 work, and historical expected failures.
 PYTHON_TESTS = (
     "test_unlicensed_ci_runner",
+    "test_regression_metrics",
     "test_udh_molecular_audit",
     "test_dh_workflow_audit",
     "test_dh_grid_sigma_hoist",
