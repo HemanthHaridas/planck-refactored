@@ -116,7 +116,9 @@ gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=tr
 
 ## A1 external-dependency qualification — current (2026-12-07)
 
-Implemented and locally qualified, but uncommitted on `codex/scoped-dependencies`.
+Implemented as `6b02b9e6`, locally qualified, and published in draft
+[PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200) on
+`codex/scoped-dependencies`, stacked on #199.
 The full primary build
 passed for all 95 Planck targets in 5,246.45 s with two compiler jobs. This broad
 rebuild followed compile/include/link command changes and is not a clean-build
@@ -145,8 +147,9 @@ Eigen's BLAS path; BLAS-off is covered by a compiled fixture only.
 
 ## A1 lookup-library qualification — committed (2026-12-07)
 
-The first A1 slice is committed as `f45ff49f` and locally qualified; it has not been
-published. All 186 strict
+The first A1 slice is committed as `f45ff49f`, locally qualified, and published in
+draft [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199), stacked
+on #198. All 186 strict
 Python checks, configured ownership/oracle boundaries, and 48 preprocessing
 comparisons passed. The full enabled-target build passed in 749.01 s with two
 compiler jobs. All 102 non-regression CTests passed at both one and four threads;

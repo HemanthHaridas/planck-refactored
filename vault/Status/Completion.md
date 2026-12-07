@@ -355,7 +355,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 ## Build, tests and CI
 
 - **External dependency ownership** (second A1 slice, locally qualified
-  2026-12-07; uncommitted on `codex/scoped-dependencies`, not published,
+  2026-12-07; committed as `6b02b9e6` on `codex/scoped-dependencies`, published in
+  draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) above #199,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): explicit
   Eigen, symmetry, XC, ECP, and dispersion requirements replace directory-wide
   links and repeated raw archive setup. ECP include consumers fall from 92 to 42,
@@ -369,7 +370,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   basis-boundary analysis is documented, but no basis extraction has started.
 
 - **Lookup implementation ownership** (first A1 slice, locally qualified
-  2026-12-07; committed as `f45ff49f`, not published,
+  2026-12-07; committed as `f45ff49f`, published in draft
+  [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) above #198,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): two static
   libraries own eight lookup implementations; 459 compile actions become eight
   without changing scientific target flags. Four evaluated ownership fixtures

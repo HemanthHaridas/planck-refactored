@@ -8,8 +8,8 @@ ownership is the next analyzed slice; no scientific library extraction has start
 
 | Slice | Implementation and publication | Qualification |
 | --- | --- | --- |
-| Lookup libraries | Committed as `f45ff49f`; not pushed or published | Completed locally, including molecular and MPI gates |
-| External dependency ownership | Uncommitted on `codex/scoped-dependencies`; not published | Completed locally: full build, 192 Python tests, both 13-test native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases |
+| Lookup libraries | `f45ff49f`, draft [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199), stacked on #198 | Completed locally, including molecular and MPI gates |
+| External dependency ownership | `6b02b9e6`, draft [PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200), stacked on #199 | Completed locally: full build, 192 Python tests, both 13-test native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases |
 | Scientific source ownership | Basis boundary analyzed; no implementation started | Preprocessing equivalence, clean baseline, and extraction gates remain |
 
 These are bounded slices of
@@ -19,7 +19,9 @@ source dependencies and compile variants determine which objects can be shared.
 No teaching-value constraint limits the resulting boundaries. The next step is
 preprocessing equivalence and baseline measurement for the basis extraction.
 
-## External dependency ownership — locally qualified, uncommitted
+Both implementation slices are pushed and published for review; neither is merged.
+
+## External dependency ownership — locally qualified and published
 
 **Problem.** Directory-wide `link_libraries` made unrelated targets inherit
 OpenSSL, BLAS/LAPACK, ECP, and D3/D4 requirements. Raw libmsym/libxc archive paths,

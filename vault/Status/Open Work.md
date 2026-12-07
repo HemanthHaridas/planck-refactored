@@ -303,16 +303,20 @@ Why this order:
   milestone is now implemented and locally qualified
   ([contract and evidence](../../docs/BUILD_CONTRACTS.md)); driver/source-policy
   migration remains open.
-  A1 lookup-library ownership is committed as `f45ff49f` and locally qualified:
+  A1 lookup-library ownership is committed as `f45ff49f`, published in draft
+  [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199), and locally qualified:
   459 lookup compile actions become eight. All 186 strict
   Python checks, 48 preprocessing comparisons, the full build, 102 CTests and 297
   core cases at each of one/four threads, both thirteen-test unlicensed native
   gates, eleven generated-CC cases, and two MPI smoke cases passed.
-  Scoped external dependencies are implemented but uncommitted on
-  `codex/scoped-dependencies`. Their full 95-target rebuild, 192 strict Python
+  Scoped external dependencies are committed as `6b02b9e6` on
+  `codex/scoped-dependencies`, with draft
+  [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) stacked on #199.
+  Their full 95-target rebuild, 192 strict Python
   tests, both 13-test native subsets, and 102 CTests at one/four threads passed.
   All 297 core cases passed at both thread counts, along with eleven generated-CC
-  cases and two MPI smoke cases. This slice is locally qualified and unpublished.
+  cases and two MPI smoke cases. Both slices are locally qualified and published;
+  neither has merged.
   Scientific library ownership follows
   ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
   A2 state ownership, A3 driver extraction, and the remaining

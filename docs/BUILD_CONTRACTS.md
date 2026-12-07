@@ -4,7 +4,9 @@ B3 CMake-contract milestone, implemented locally on 2026-12-05. The remaining
 B3 workflow/source-policy migration is separate. A1's first slice,
 [lookup-library ownership](BUILD_SHARED_OBJECTS_SCOPE.md), is implemented and
 locally qualified as of 2026-12-07; the rest of A1 remains open.
-External-dependency isolation is implemented and locally qualified in the uncommitted next slice. Its
+External-dependency isolation is implemented and locally qualified in `6b02b9e6`,
+published as draft [PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200)
+on top of lookup [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199). Its
 full build, 192 strict Python tests, both native subsets, and all 102 CTests at
 one/four threads passed, as did all 297 core cases at both thread counts, eleven
 generated-CC cases, and two MPI smoke cases. See the linked scope for evidence

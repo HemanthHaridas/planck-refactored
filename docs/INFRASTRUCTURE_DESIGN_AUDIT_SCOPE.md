@@ -3,13 +3,13 @@
 ## Current status
 
 **Reviewed 2026-12-07. A1's lookup and external-dependency slices are locally
-qualified; basis extraction is analyzed but not implemented.** Current work is
-local and unpublished.
+qualified; basis extraction is analyzed but not implemented.** Both implementation
+slices are committed, pushed, and published as stacked draft PRs #199 and #200.
 
 | Work | Current state | Remaining gate or next action |
 | --- | --- | --- |
-| A1 lookup libraries | Committed as `f45ff49f`; locally qualified | Publish when requested |
-| A1 external dependencies | Locally qualified, uncommitted on `codex/scoped-dependencies`; full build, 192 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Commit/publish when requested; hosted/platform qualification remains |
+| A1 lookup libraries | `f45ff49f`, draft [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199); locally qualified | Review/merge and hosted qualification |
+| A1 external dependencies | `6b02b9e6`, draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200); full build, 192 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Review/merge and hosted/platform qualification |
 | A1 scientific libraries | Basis boundary analyzed; no extraction started | Prove compatible compile variants and measure a clean baseline |
 | Earlier A4/B5/B4/B6/B3 milestones | Published in five open PRs; locally qualified | Review/merge and outstanding hosted qualification |
 
@@ -35,15 +35,18 @@ These results belong to `f45ff49f`. The external-dependency slice has its own
 
 ### Published stack and remaining scope
 
-Five milestones are implemented and published: A4 checked tensor boundaries,
+Seven milestones are implemented and published: A4 checked tensor boundaries,
 B5 early unlicensed CI, B4 build/resource isolation, B6 supported generator modes,
-and the CMake-contract portion of B3. **All five remediation PRs are still open;
+the CMake-contract portion of B3, and A1's lookup and external-dependency slices.
+**All seven remediation PRs are still open;
 these changes have not merged into `devel`.** The stack is
 [#193](https://github.com/HemanthHaridas/planck-refactored/pull/193) →
 [#194](https://github.com/HemanthHaridas/planck-refactored/pull/194) →
 [#196](https://github.com/HemanthHaridas/planck-refactored/pull/196) →
 [#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) →
-[#198](https://github.com/HemanthHaridas/planck-refactored/pull/198).
+[#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) →
+draft [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) →
+draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200).
 
 The completed B3 local gate passed 182 strict Python checks, 23 affected CTests, and
 thirteen native tests in each serial/OpenMP variant without a runtime license.
@@ -65,7 +68,7 @@ measurements are retained later as historical evidence.
 ## What has been delivered
 
 “Delivered” means implemented, committed, published in the PR stack, and locally
-qualified. It does not mean merged. B3 and B5 are only partially complete overall.
+qualified. It does not mean merged. A1, B3, and B5 are only partially complete overall.
 
 | Milestone | Commit and PR | Result and evidence |
 | --- | --- | --- |
@@ -74,6 +77,8 @@ qualified. It does not mean merged. B3 and B5 are only partially complete overal
 | B4 — Build/resource isolation | `a16b3644`, [#196](https://github.com/HemanthHaridas/planck-refactored/pull/196) | Private mutable build artifacts, shared pinned source archives, and build/installed runtime discovery. Offline dependencies, thirteen-test native gates, licensed regressions, installation, and relocation passed. [Contract](BUILD_ISOLATION.md). |
 | B6 — Supported generator modes | `6c72f1e5`, [#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) | Defective modes rejected; explicit historical reproduction and cache/manifest migrations preserve supported output and numerical coverage. [Contract](CC_GENERATOR_MODES.md). |
 | B3 — CMake-contract migration | `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) | Twelve modules' source-list assertions replaced by evaluated target boundaries and executable bindings, backed by eleven numerical oracles. A1's test prerequisite is complete. [Mapping and evidence](BUILD_CONTRACTS.md). |
+| A1 — Lookup ownership | `f45ff49f`, draft [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) | Eight lookup implementations have explicit library owners; 459 compile actions become eight. Local build, structural, molecular, and MPI gates passed. [Evidence](BUILD_SHARED_OBJECTS_SCOPE.md). |
+| A1 — External dependency ownership | `6b02b9e6`, draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) | Explicit usage requirements replace global links; build, fixture, native, molecular, and MPI gates passed. Basis extraction remains separate. [Evidence](BUILD_SHARED_OBJECTS_SCOPE.md#qualification-of-external-dependency-ownership). |
 
 ### A4 Checked tensor boundaries — completed milestone
 
@@ -351,7 +356,7 @@ Hosted Linux and actual CMake 3.24 execution remain unqualified.
 
 **A1's lookup-library slice is committed and locally qualified.** External
 dependency ownership has passed its build, structural, native, molecular, and MPI
-gates locally, but remains uncommitted. Scientific library boundaries
+gates locally and is published in draft #200 above lookup draft #199. Scientific library boundaries
 follow it. Keep each extraction independently reviewable and preserve compile
 variants and B3's evaluated build contracts. Build, scientific-state, driver, and
 output migrations remain separate steps.
@@ -366,7 +371,7 @@ not an implemented or qualified library change.
 
 | Work | Sequence and completion requirement | Blast radius |
 | --- | --- | --- |
-| A1 — Build dependency ownership | Lookup ownership committed and locally qualified. External ownership locally qualified but uncommitted. Basis extraction is analyzed; preprocessing, measurements, implementation, and variant gates follow. | Repository-wide compilation and linking |
+| A1 — Build dependency ownership | Lookup and external ownership locally qualified and published in drafts #199/#200. Basis extraction is analyzed; preprocessing, measurements, implementation, and variant gates follow. | Repository-wide compilation and linking |
 | A2 — Calculation state ownership | Foundation work in stages. Establish ownership/invalidation boundaries, full cache identities, frame-aware density reuse, and result synchronization. | All calculation workflows |
 | B3 — Driver/source-policy tests | Before or alongside A3. Replace callback/order text checks with executable selection, correction, restoration, and failure-path tests; prove mutation sensitivity. | Workflow tests and interfaces |
 | A3 — Driver boundaries | After initial A1/A2 and behavioral seams. Extract one service at a time with numerical and memory/performance gates. | HF/DFT workflows and module consumers |
@@ -387,7 +392,7 @@ order, not evidence that an otherwise valid calculation is currently incorrect.
 
 #### A1 Manual per-executable dependency graphs
 
-**Status.** First slice committed as `f45ff49f` and locally qualified; not published. Two static
+**Status.** First slice committed as `f45ff49f`, locally qualified, and published in draft #199. Two static
 libraries now own the eight lookup sources, with an interface target for combined
 consumers. Fifty-seven former full-source consumers plus two narrower consumers
 use explicit links. Scientific target flags are unchanged; four ownership fixtures
@@ -403,7 +408,7 @@ inspection shows ECP include consumers falling from 92 to 42 and D3/D4 consumers
 from 92 to four. The full rebuild, 192 strict Python tests, both native subsets,
 and 102 CTests at one/four threads passed. All 297 core cases passed at both thread
 counts, along with eleven generated-CC cases and two MPI smoke cases. This slice
-is locally qualified; changes remain uncommitted and unpublished.
+is locally qualified and published as `6b02b9e6` in draft #200.
 Most scientific implementation lists and workflow cycles remain. Do not mark A1
 complete because these first reusable boundaries are implemented.
 
