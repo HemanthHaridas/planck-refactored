@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Check configured oracle boundaries, without parsing handwritten CMake lists.
+"""Check evaluated ownership and dependency boundaries without parsing CMake text.
 
 Positive implementation requirements are exercised by linking and running the
-native oracle tests. This checks target/test identity and the static policy that
-detached oracles must not depend on the DFT workflow driver, even through libraries.
+native oracle tests. Policies cover lookup ownership, external-build isolation,
+target/test identity, and exclusion of the DFT workflow driver from detached
+oracles, including dependencies through intermediate libraries.
 """
 from __future__ import annotations
 
@@ -28,6 +29,37 @@ ORACLES = (
     "planck-udh-stationary-transfer",
     "planck-dh-pt2-amplitude-density",
 )
+
+ISOLATED_TARGETS = (
+    "planck_elements", "planck_boys_loader", "planck-resource-paths",
+    "planck-boys-vec", "planck-cc-tensor-validation", "planck-cc-tensor-index",
+    "planck-cc-gemm-contract", "planck-cc-ucc-denominator", "planck-cc-arbitrary-solver",
+)
+
+
+def check_dependency_isolation(build_dir: Path, config="", expected_source: Path = ROOT,
+                               isolated_targets=ISOLATED_TARGETS):
+    """Small runtime/CC primitives must not build unrelated scientific packages."""
+    _, targets = read_configured_targets(build_dir, config, expected_source)
+    by_name = {target["name"]: target for target in targets.values()}
+    forbidden = {"libmsym", "libxc", "libecpint_ep", "dftd3_ep", "dftd4_ep"}
+    names = list(isolated_targets)
+    if "planck_cc_generated" in by_name:
+        names.append("planck_cc_generated")
+    for name in names:
+        if name not in by_name:
+            raise ValueError(f"Missing isolated target: {name}")
+        pending = list(by_name[name].get("dependencies", []))
+        seen = set()
+        while pending:
+            target_id = pending.pop()["id"]
+            if target_id in seen:
+                continue
+            seen.add(target_id)
+            target = targets[target_id]
+            if target["name"] in forbidden:
+                raise ValueError(f"{name}: unrelated scientific dependency {target['name']}")
+            pending.extend(target.get("dependencies", []))
 
 
 def read_configured_targets(build_dir: Path, config="", expected_source: Path = ROOT):
@@ -73,6 +105,7 @@ def check_lookup_ownership(build_dir: Path, config="", expected_source: Path = R
         for group in by_name[name].get("compileGroups", []):
             definitions = {d["define"].split("=", 1)[0] for d in group.get("defines", [])}
             forbidden = {"USE_MPI", "USE_OPENMP", "USING_Libxc",
+                         "EIGEN_DONT_PARALLELIZE", "EIGEN_USE_BLAS",
                          "PLANCK_CC_MAXORDER", "PLANCK_CC_UCC",
                          "PLANCK_CC_DRESS_OPERATORS", "PLANCK_CC_ARBITRARY_LOWER_RANKS"}
             flags = " ".join(f["fragment"] for f in group.get("compileCommandFragments", []))
@@ -161,12 +194,13 @@ def main() -> int:
     args = parser.parse_args()
     try:
         check_lookup_ownership(args.build_dir, config=args.config)
+        check_dependency_isolation(args.build_dir, config=args.config)
         check_contracts(args.build_dir, config=args.config, configured_only=args.configured_only)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup source ownership and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

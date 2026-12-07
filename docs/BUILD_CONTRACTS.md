@@ -4,6 +4,11 @@ B3 CMake-contract milestone, implemented locally on 2026-12-05. The remaining
 B3 workflow/source-policy migration is separate. A1's first slice,
 [lookup-library ownership](BUILD_SHARED_OBJECTS_SCOPE.md), is implemented and
 locally qualified as of 2026-12-07; the rest of A1 remains open.
+External-dependency isolation is implemented and locally qualified in the uncommitted next slice. Its
+full build, 192 strict Python tests, both native subsets, and all 102 CTests at
+one/four threads passed, as did all 297 core cases at both thread counts, eleven
+generated-CC cases, and two MPI smoke cases. See the linked scope for evidence
+and coverage limits; hosted qualification remains separate.
 
 ## Problem and how it was found
 
@@ -61,11 +66,31 @@ changing CMake. CTest metadata alone cannot prove that an old binary is up to da
 Both CLI modes additionally check the first A1 library boundary: every compiled
 lookup implementation must have exactly one expected static-library owner,
 `planck_elements` or `planck_boys_loader`. Omitted sources, duplicate compilation,
-and scientific MPI/OpenMP/libxc/CC variants on those libraries fail. These are
+and scientific MPI/OpenMP/libxc/CC variants on those libraries fail. The current
+dependency slice also rejects Eigen compile policy on lookup libraries. These are
 module ownership policies; they do not reinstate per-executable source lists.
 Four CMake fixtures exercise the valid boundary and those failure cases. The
-current strict Python selection has 186 checks; the B3 qualification counts below
-remain the historical evidence for that earlier milestone.
+lookup milestone passed 186 strict Python checks; the B3 qualification counts below
+remain the historical evidence for that earlier milestone. Six dependency-interface
+fixtures bring the current selection to 192; that strict gate passed on 2026-12-07.
+Both 13-test unlicensed native subsets and the full 102-test CTest suite at
+one/four threads also passed. The 297 core cases at both thread counts, eleven
+generated-CC cases, and two MPI smoke cases completed local qualification.
+
+## A1 external-dependency isolation
+
+Both CLI modes also check that small lookup/CC targets do not acquire transitive
+build dependencies on libmsym, libxc, libecpint, or D3/D4. The generated CC library,
+when configured, obeys the same boundary. This is a negative module-dependency
+policy, not a per-executable implementation list. Prebuilt opaque archives are
+outside that build-graph check. A separate evaluated CMake directory-property
+guard rejects root `LINK_LIBRARIES` settings, including prebuilt-library leakage.
+
+The new fixture project builds consumers of the real dependency-interface module:
+Eigen with/without BLAS, unrelated targets, imported headers/archives created only
+at build time, and optional dispersion. Mutations exercise a global link and a
+scientific build dependency hidden behind an interface library. This supplements
+the full native link and numerical gates; it does not replace them.
 
 ## Removed assertion to replacement coverage
 

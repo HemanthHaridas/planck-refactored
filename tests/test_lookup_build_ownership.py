@@ -22,6 +22,8 @@ elseif(MODE STREQUAL "variant")
     target_compile_definitions(planck_boys_loader PRIVATE USE_MPI)
 elseif(MODE STREQUAL "threaded")
     target_compile_options(planck_boys_loader PRIVATE -fopenmp)
+elseif(MODE STREQUAL "eigen")
+    target_compile_definitions(planck_boys_loader PRIVATE EIGEN_DONT_PARALLELIZE)
 endif()
 """
 
@@ -56,7 +58,7 @@ class LookupOwnershipTests(unittest.TestCase):
             self.check_project("missing")
 
     def test_scientific_variants_cannot_enter_shared_lookup_objects(self):
-        for mode in ("variant", "threaded"):
+        for mode in ("variant", "threaded", "eigen"):
             with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "scientific compile variants"):
                 self.check_project(mode)
 

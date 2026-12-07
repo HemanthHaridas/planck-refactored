@@ -49,8 +49,13 @@ dftd4 needs mctc-lib, multicharge and LAPACK.
   Planck (`find_package(BLAS/LAPACK REQUIRED)`, as ORCA requires them):
   Accelerate on macOS, OpenBLAS in CI (`libopenblas-dev`), `-DBLA_VENDOR` to
   choose. dftd4 receives the resolved `BLAS_LIBRARIES` / `LAPACK_LIBRARIES`,
-  so it links the same library as everything else. D4 uses LAPACK only for
+  so it uses the same vendor as Eigen consumers. D4 uses LAPACK only for
   the EEQ solve, an (N+1)² system per geometry.
+- **Target ownership.** `planck_dispersion` carries D3/D4 only to their four
+  implementation consumers. D4 links `multicharge`, then `mctc_lib`; multicharge
+  owns its LAPACK requirement. Unrelated executables no longer inherit Fortran
+  runtime links. This replaces the original directory-wide settings; the current
+  build qualification is tracked in [the A1 scope](BUILD_SHARED_OBJECTS_SCOPE.md).
 - `PLANCK_WITH_DFTD4` (default on) needs `PLANCK_WITH_DFTD3` and switches off
   with it; `dispersion d4` then fails by name.
 

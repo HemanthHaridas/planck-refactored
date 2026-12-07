@@ -2,9 +2,24 @@
 
 ## Current status
 
-**Reviewed 2026-12-07. A1's first slice is implemented and locally qualified on
-`codex/lookup-libraries`, based on `20dc3de5` (B3 CMake contracts).** It gives lookup
-implementation sources shared static-library owners. The milestone has not been published.
+**Reviewed 2026-12-07. A1's lookup and external-dependency slices are locally
+qualified; basis extraction is analyzed but not implemented.** Current work is
+local and unpublished.
+
+| Work | Current state | Remaining gate or next action |
+| --- | --- | --- |
+| A1 lookup libraries | Committed as `f45ff49f`; locally qualified | Publish when requested |
+| A1 external dependencies | Locally qualified, uncommitted on `codex/scoped-dependencies`; full build, 192 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Commit/publish when requested; hosted/platform qualification remains |
+| A1 scientific libraries | Basis boundary analyzed; no extraction started | Prove compatible compile variants and measure a clean baseline |
+| Earlier A4/B5/B4/B6/B3 milestones | Published in five open PRs; locally qualified | Review/merge and outstanding hosted qualification |
+
+External dependency ownership removes directory-wide links, scopes Eigen policy
+to consumers, and makes imported libmsym/libxc targets own their headers,
+archives, and build ordering. ECP include consumers fall from 92 to 42; D3/D4
+consumers fall from 92 to four. These are configured dependency counts, not
+whole-build or runtime performance claims.
+
+### Completed lookup milestone
 
 Lookup compilation falls from 459 configured actions to eight; handwritten
 production compilation falls from 1,715 to 1,264 actions for the same 118 files.
@@ -15,7 +30,10 @@ at one and four threads. Both thirteen-test unlicensed serial/OpenMP gates, elev
 generated-CC cases, and two MPI smoke cases passed. **This completes the local
 lookup-library milestone, not all of A1.**
 [Implementation, evidence, and coverage limits](BUILD_SHARED_OBJECTS_SCOPE.md).
-Next are target-scoped external dependencies and the next scientific library boundary.
+These results belong to `f45ff49f`. The external-dependency slice has its own
+[qualification record](BUILD_SHARED_OBJECTS_SCOPE.md#qualification-of-external-dependency-ownership).
+
+### Published stack and remaining scope
 
 Five milestones are implemented and published: A4 checked tensor boundaries,
 B5 early unlicensed CI, B4 build/resource isolation, B6 supported generator modes,
@@ -331,15 +349,24 @@ Hosted Linux and actual CMake 3.24 execution remain unqualified.
 
 ## What remains
 
-**A1's lookup-library slice is locally qualified.** Next remove legacy global
-external dependencies and establish the next scientific library
-boundary. Keep each extraction independently reviewable and preserve compile
+**A1's lookup-library slice is committed and locally qualified.** External
+dependency ownership has passed its build, structural, native, molecular, and MPI
+gates locally, but remains uncommitted. Scientific library boundaries
+follow it. Keep each extraction independently reviewable and preserve compile
 variants and B3's evaluated build contracts. Build, scientific-state, driver, and
 output migrations remain separate steps.
 
+The [next-slice analysis](BUILD_SHARED_OBJECTS_SCOPE.md#next-slice-analysis-basis-implementation-ownership)
+recommends basis ownership first: six files account for 306 compilations across
+60 consumers. Six definition/option groups include three threading combinations,
+including compiler OpenMP without `USE_OPENMP`. Preprocessing must establish
+which groups can share objects. Existing symbols support a basis/Eigen/element
+boundary; coupled integral engines remain a later extraction. This is analysis,
+not an implemented or qualified library change.
+
 | Work | Sequence and completion requirement | Blast radius |
 | --- | --- | --- |
-| A1 — Build dependency ownership | Lookup ownership implemented and locally qualified; not yet published. Next: scoped external dependencies and scientific libraries, with fresh measurements and variant gates. | Repository-wide compilation and linking |
+| A1 — Build dependency ownership | Lookup ownership committed and locally qualified. External ownership locally qualified but uncommitted. Basis extraction is analyzed; preprocessing, measurements, implementation, and variant gates follow. | Repository-wide compilation and linking |
 | A2 — Calculation state ownership | Foundation work in stages. Establish ownership/invalidation boundaries, full cache identities, frame-aware density reuse, and result synchronization. | All calculation workflows |
 | B3 — Driver/source-policy tests | Before or alongside A3. Replace callback/order text checks with executable selection, correction, restoration, and failure-path tests; prove mutation sensitivity. | Workflow tests and interfaces |
 | A3 — Driver boundaries | After initial A1/A2 and behavioral seams. Extract one service at a time with numerical and memory/performance gates. | HF/DFT workflows and module consumers |
@@ -360,7 +387,7 @@ order, not evidence that an otherwise valid calculation is currently incorrect.
 
 #### A1 Manual per-executable dependency graphs
 
-**Status.** First slice implemented and locally qualified; not yet published. Two static
+**Status.** First slice committed as `f45ff49f` and locally qualified; not published. Two static
 libraries now own the eight lookup sources, with an interface target for combined
 consumers. Fifty-seven former full-source consumers plus two narrower consumers
 use explicit links. Scientific target flags are unchanged; four ownership fixtures
@@ -370,26 +397,31 @@ from 27 jobs/14.58 s to eight jobs/4.36 s; this is not a whole-build speedup.
 inventory, measurement method, blast radius, completed local gates, and remaining
 platform qualification.
 
-Global OpenSSL/BLAS/LAPACK/ecpint/dispersion settings and most scientific source
-lists remain. The lookup libraries declare their own dependencies before those
-settings; removing the legacy global settings is the next slice. Do not mark A1
-complete because this first reusable boundary is implemented.
+The current slice removes global OpenSSL/BLAS/LAPACK/ecpint/dispersion links and
+introduces explicit Eigen, symmetry, XC, and dispersion usage requirements. Graph
+inspection shows ECP include consumers falling from 92 to 42 and D3/D4 consumers
+from 92 to four. The full rebuild, 192 strict Python tests, both native subsets,
+and 102 CTests at one/four threads passed. All 297 core cases passed at both thread
+counts, along with eleven generated-CC cases and two MPI smoke cases. This slice
+is locally qualified; changes remain uncommitted and unpublished.
+Most scientific implementation lists and workflow cycles remain. Do not mark A1
+complete because these first reusable boundaries are implemented.
 
-**Problem.** Executables repeat the handwritten source files, include directories,
-compile definitions, and dependencies needed by scientific modules. A module
-gaining a dependency requires updates to consumers that should not need to know
-its implementation. Directory-wide `link_libraries` calls (`OpenSSL::Crypto`,
-`BLAS::BLAS`/`LAPACK::LAPACK`, `ecpint`, `dftd3`, `dftd4`) push unrelated link
-requirements into all executables (90 declarations at the audit baseline), while
-cross-module include cycles (`scf` ↔
-`post_hf`, `gradient` → `post_hf`, `freq` → `dft`/`post_hf`, `io` → `dft`)
+**Problem at the audit baseline.** Executables repeated handwritten source files,
+include directories, compile definitions, and dependencies needed by scientific
+modules. A module gaining a dependency required updates to consumers that should
+not need to know its implementation. Directory-wide `link_libraries` calls (`OpenSSL::Crypto`,
+`BLAS::BLAS`/`LAPACK::LAPACK`, `ecpint`, `dftd3`, `dftd4`) pushed unrelated link
+requirements into all executables (90 declarations at the audit baseline).
+Cross-module include cycles remain (`scf` ↔
+`post_hf`, `gradient` → `post_hf`, `freq` → `dft`/`post_hf`, `io` → `dft`) and
 force targets like `planck-dft` to maintain a fragile curated source list
 (`POSTHF_DFT_SRC`) just to stay decoupled from full CASSCF and generated CC.
 Repeated compilation increases feedback cost.
 
 **How it was found.** Inspection of [CMakeLists.txt](../CMakeLists.txt), especially
 the production executable declarations, test declarations, `POSTHF_DFT_SRC`,
-directory-wide `link_libraries`, and repeated OpenMP setup, shows dependency
+directory-wide `link_libraries`, and repeated OpenMP setup, showed dependency
 ownership spread throughout the file. Cross-module `#include` tracing confirms
 bidirectional coupling across `src/scf/scf.cpp`, `src/gradient/gradient.cpp`,
 `src/freq/analytic_hessian.cpp`, and `src/io/io.cpp` (under `USING_Libxc`).
@@ -400,13 +432,15 @@ fix at the audit baseline illustrates why transitive static library dependencies
 must be represented explicitly; that fix itself is already present and should be
 retained.
 
-**Solution.** Inventory active targets and their compile requirements, then put
+**Solution and remaining implementation.** Lookup ownership and target-scoped
+external requirements are implemented as described above. For each scientific
+boundary, inventory active targets and their compile requirements, then put
 handwritten implementation sources behind reusable static-library targets.
 Start from the actual cycle-free boundaries rather than assuming directory lines
 are clean: separate or break the `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles
 (or isolate the shared `POSTHF_DFT_SRC` subset explicitly so `planck-dft` does
-not unexpectedly absorb `planck_cc_generated` and CASSCF). Replace global
-`link_libraries` with imported targets and target-scoped dependencies. Add a
+not unexpectedly absorb `planck_cc_generated` and CASSCF). Retain the new imported
+targets and target-scoped requirements when extracting implementation libraries. Add a
 small helper for genuinely repeated test-target setup. The completed B3
 CMake-contract milestone permits deleting per-executable source lists; preserve
 its evaluated boundary checks and numerical oracle gates.
