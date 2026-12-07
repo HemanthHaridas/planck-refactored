@@ -286,7 +286,7 @@ Why this order:
 ## 3. Build and test
 
 - **Infrastructure/design remediation**
-  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), 2026-12-05): the A4
+  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), reviewed 2026-12-07): the A4
   checked-tensor-boundary milestone is implemented and locally qualified; see
   [the API and evidence](../../docs/CC_TENSOR_VALIDATION.md). B5's early unlicensed
   Python, generator-compiler, and serial/OpenMP native jobs are implemented and
@@ -303,8 +303,13 @@ Why this order:
   milestone is now implemented and locally qualified
   ([contract and evidence](../../docs/BUILD_CONTRACTS.md)); driver/source-policy
   migration remains open.
-  Next is A1 target consolidation. A2 state ownership, A3 driver
-  extraction, and the remaining
+  A1 lookup-library ownership is implemented and locally qualified locally: 459 lookup compile actions become eight. All 186 strict
+  Python checks, 48 preprocessing comparisons, the full build, 102 CTests and 297
+  core cases at each of one/four threads, both thirteen-test unlicensed native
+  gates, eleven generated-CC cases, and two MPI smoke cases passed.
+  Next are scoped external dependencies and scientific library
+  ownership ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
+  A2 state ownership, A3 driver extraction, and the remaining
   interface/provisioning/output work remain open. Teaching value does not constrain
   the remediation. Public tensor fields and raw-pointer view lifetimes still
   require caller discipline; checked APIs do not make invalid unchecked access safe.
@@ -320,13 +325,13 @@ Why this order:
   - Measured values move only at roundoff, except HSE06 (1.5–2.7e-10 Eh,
     from the `EGscut` fix).
   - Avoid 7.1.0.
-- **Every executable recompiles the shared sources**
-  (`docs/BUILD_SHARED_OBJECTS_SCOPE.md`): 860 compile jobs for 82 files.
-  - The hand-written per-test source lists break without warning; it
-    happened again on 2026-11-29 (`planck-cc-arbitrary-solver`).
-  - This is no longer a CI disk problem; the costs are build time and the
-    source-list hazard.
-  - Plan: one static `planck_core` library plus a small `planck_dft`.
+- **Shared scientific source ownership remains A1 work**
+  ([active design](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)). Lookup ownership
+  now removes 451 repeated compile actions in the primary configuration and is
+  locally qualified. The current graph still compiles 118 handwritten
+  production files 1,264 times. Global dependency settings, basis/integral variants,
+  and workflow cycles remain to be consolidated. The old one-universal-core-library
+  proposal and 860/82 counts are historical, not the current implementation plan.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still
   disabled.
 
