@@ -15,6 +15,8 @@ The basis-ownership slice is committed on `codex/basis-libraries` and locally
 qualified: its 98-target build, 202 strict Python tests including ten dedicated
 fixtures, both native subsets, 102 CTests and 297 core cases at one/four threads,
 eleven generated-CC cases, and two MPI cases passed. Results are in the same scope.
+Integral ownership is committed on top of it and locally qualified with the same
+gate set (209 strict Python tests); its policy checks are described below.
 
 ## Problem and how it was found
 
@@ -124,7 +126,26 @@ Intel, and MSVC flag spellings; local runtime qualification remains macOS/GCC 15
 It is a policy guard, not proof that future C++ changes remain variant-independent.
 The initial migration separately compared 65 old command variants and all 18
 actual library commands by preprocessed output and preserved every non-basis
-command. See [the basis scope](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--current-slice).
+command. See [the basis scope](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed).
+
+## A1 integral, ECP, and Rys-roots ownership
+
+The basis check is generalized into `check_policy_ownership`, one mechanism over
+four modules: basis, integral (OS, HGP, Rys, screening, shell pairs), ECP, and Rys
+roots. Each module names its sources, its libraries and their policies, whether
+`USE_MPI` is a distinct policy for it, and the external builds it may not reach.
+`check_basis_ownership` remains as the basis-only entry used by its fixtures, and
+the basis error messages are unchanged.
+
+Only the engines treat MPI as distinct: `USE_MPI` is allowed only on
+`planck_integrals_mpi`, and an MPI consumer linked to any other engine library
+fails. Basis and ECP serve MPI consumers from their OpenMP libraries. libecpint is
+allowed only below the ECP libraries and the Boys loader only below the engines.
+`planck_rys_roots` is one policy-free copy whose consumers are not policy-checked,
+and it joins the isolated targets. Seven fixtures in
+`test_integral_build_ownership.py` configure the real module, build and run serial
+consumers with OpenMP on and off, and exercise the rejections. The strict Python
+selection grows to 209.
 
 ## Removed assertion to replacement coverage
 

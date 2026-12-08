@@ -4,24 +4,26 @@
 
 **As of 2026-12-08, A1 is partially complete.** Lookup and external-dependency
 ownership are published and locally qualified. Basis ownership is committed on
-`codex/basis-libraries` and locally qualified; it is not yet published.
+`codex/basis-libraries` and locally qualified; it is not yet published. Integral
+ownership is committed on top of it and locally qualified.
 
 | Slice | Implementation and publication | Qualification |
 | --- | --- | --- |
 | Lookup libraries | `f45ff49f`, draft [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199), stacked on #198 | Completed locally, including molecular and MPI gates |
 | External dependency ownership | `6b02b9e6`, draft [PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200), stacked on #199 | Completed locally: full build, 192 Python tests, both 13-test native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases |
 | Basis implementation ownership | Committed on `codex/basis-libraries`, unpublished | Completed locally: preprocessing, all 98 targets, 202 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases |
-| Integral and other scientific ownership | Not implemented | Separate boundary/variant analysis and measurements required |
+| Integral implementation ownership | Committed on `codex/basis-libraries`, unpublished | Completed locally: variant and library preprocessing, command comparison, full build, 209 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases |
+| Symmetry and other scientific ownership | Not implemented | Symmetry is next; its variant analysis is done (below) |
 
 These are bounded slices of
 [the infrastructure/design scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
 The earlier proposal for one universal `planck_core` is superseded: actual
 source dependencies and compile variants determine which objects can be shared.
 No teaching-value constraint limits the resulting boundaries. The current step is
-integral-engine consolidation, which follows the basis extraction separately.
+the symmetry extraction, which follows the integral extraction.
 
 The lookup and external-dependency slices are pushed and published for review;
-neither is merged. Basis ownership is committed locally and not yet pushed.
+neither is merged. Basis and integral ownership are committed locally and not yet pushed.
 
 ## External dependency ownership — locally qualified and published
 
@@ -304,13 +306,142 @@ D3/D4. These native subsets test build/link and resource behavior, not a complet
 serial scientific regression suite. The primary licensed regression gate provides
 the molecular checks. The selected MPI cases compare serial and two-rank energies.
 
-## Basis implementation ownership — current slice
+## Integral implementation ownership — current slice
 
-**Status.** The bounded extraction is committed and locally qualified. All 60
+**Status.** Committed on `codex/basis-libraries` on top of the basis commit
+`b30039cb`, and locally qualified: every gate below passed.
+
+**Problem at this slice's baseline.** Seven integral implementations were compiled
+379 times across 57 targets: the five engine files (OS, HGP, Rys, screening, shell
+pairs) and `rys_roots.cpp` in 56–57 targets each, and `ecp.cpp` in 42. Forty-two
+consumers also linked `ecpint`, so every source they compiled received libecpint
+include paths although only `ecp.cpp` includes libecpint.
+
+**How it was found.** Read-only analysis of the existing build tree, with evidence
+under `build/a1-integral-analysis/`:
+
+- `integral-symmetry-analysis.json`: compile multiplicity and definition/OpenMP
+  groups per source; strong project-symbol definitions and references from the HF
+  objects (`nm`), giving the dependency graph and its strongly connected
+  components; and the conditional identifiers in each source's actual header
+  closure (`.o.d` files).
+- `preprocessing.json`: all 131 full command variants of the 16 integral and
+  symmetry sources preprocessed with GCC 15 and compared with a narrowed command
+  per policy.
+- `consumer-policies.json`: each of the 57 consumers' policy, ECP use, and engine
+  set, read from its pre-migration compile commands.
+
+The symbol graph has one cycle, HGP ↔ screening (`schwarz_table_hgp` and
+`HeadGordonPople::_contracted_eri_elem`). Rys calls OS, HGP, screening, and
+`rys_roots`; OS calls `rys_roots`. Outside the module, the engines reference only
+the Boys entry points (defined in `lookup/loader/orchestrator.cpp`, i.e.
+`planck_boys_loader`), and `ecp.cpp` only libecpint and element lookup. Symmetry
+depends on integrals (OS overlap, shell pairs, engine elements) but not the
+reverse, so it is a separate, later slice.
+
+Unlike basis, MPI is a real variant here. `base/mpi_env.h` is in the header
+closure of `os`, `hgp`, and `rys`, and `USE_MPI` changes their preprocessed
+output (rank striping and `allreduce` in the conventional ERI builds). Distinct
+preprocessed outputs per source:
+
+| Sources | Distinct outputs |
+| --- | --- |
+| `os.cpp`, `hgp.cpp`, `rys.cpp` | Three: serial (= compiler OpenMP only), OpenMP, MPI |
+| `ecp.cpp` | Two: serial, OpenMP (MPI identical to OpenMP) |
+| `screening.cpp`, `shellpair.cpp`, `rys_roots.cpp` | One under every policy |
+| `os_symm`, `hgp_symm`, `rys_symm` (symmetry slice) | Two: serial, OpenMP (MPI identical) |
+| Other six symmetry sources | One |
+
+All 131 variants matched their narrowed policy command; `USING_Libxc` and the
+`PLANCK_CC_*` definitions other than spin adaptation never reach these sources.
+
+**Solution.** `cmake/PlanckBasis.cmake` became
+[PlanckPolicyLibraries.cmake](../cmake/PlanckPolicyLibraries.cmake): one helper
+creates a static library per module and policy on first use, and each module is a
+`planck_link_<module>(consumer policy)` function on top of it.
+
+| Library | Policies | Notes |
+| --- | --- | --- |
+| `planck_integrals_<policy>` | serial, openmp, openmp_runtime, mpi | OS, HGP, Rys, screening, shell pairs in one archive (the HGP/screening cycle and Rys's callers); links `planck_boys_loader` privately |
+| `planck_ecp_<policy>` | serial, openmp, openmp_runtime | MPI consumers use the OpenMP library; libecpint is a private requirement |
+| `planck_rys_roots` | one copy | Identical under every policy; the Rys-roots test links it alone, without the Boys loader's OpenSSL link |
+
+The `mpi` policy adds `USE_MPI` and links `MPI::MPI_CXX`, plus the OpenMP policy
+when OpenMP is enabled. `planck_link_basis` is unchanged in behaviour. All 57
+consumers were rewritten from `consumer-policies.json`
+(`rewrite_consumers.py`); the `INT_SRC` glob and the 42 consumer `ecpint` links
+are gone, so only the three ECP libraries receive libecpint headers.
+
+`check_build_contracts.py` generalizes the basis check into
+`check_policy_ownership` over four modules (basis, integral, ECP, Rys roots),
+keeping the basis error messages. It requires one owner per source per policy;
+rejects unexpected, duplicated, or omitted sources and mixed variants through
+intermediate libraries; checks each library's policy and forbidden definitions
+(`USE_MPI` only on `planck_integrals_mpi`); requires consumers' compile groups to
+match their library's policy, with MPI distinct only where the module depends on
+it; and forbids unrelated external builds (libecpint only on ECP, the Boys loader
+only on the engines). `planck_rys_roots` joins the isolated targets. Seven fixtures
+in `tests/test_integral_build_ownership.py` build and run serial consumers with
+OpenMP on and off and reject an MPI consumer on OpenMP engines, a missing engine
+source, a duplicated Rys-roots copy, `USE_MPI` on an ECP library, and libecpint on
+the engines. The strict Python selection grows to 209.
+
+**Command comparison.** After reconfiguring, every pre-migration compile command
+is accounted for (`command-comparison.json`): 379 integral commands removed, 24
+library commands added, 657 identical, 491 in 41 targets that lose only the
+libecpint include paths, and 95 `planck-mpi` commands whose system includes are
+reordered (open-mpi before dftd3/dftd4, which share no header names). Nothing
+else differs. Handwritten production compilation falls from 976 to 621 actions.
+
+One unrelated difference is excluded from that comparison: every target now has
+`-arch arm64`. CMake 4.2 adds the host architecture when
+`sysctl -q hw.optional.arm64` succeeds at configure time
+(`Platform/Darwin-Initialize.cmake`). Earlier configures of this build tree ran
+where that query failed, so their commands lacked the flag. It is a no-op on this
+arm64 host but forces a full rebuild, and the tree changes back if it is
+reconfigured in such an environment. Setting `CMAKE_OSX_ARCHITECTURES` explicitly
+would make it stable; that is not part of this slice.
+
+| Clean affected-source replay | Before | After |
+| --- | ---: | ---: |
+| Compile actions (HF, DFT, MPI, RI CPHF, CASSCF-internal, Rys roots) | 36 | 24 |
+| Sequential elapsed compile time | 232.01 s | 167.74 s |
+| Maximum compiler resident memory | 1167.78 MiB | 1115.16 MiB |
+
+Single local replays excluding archives and links (the after commands carry
+`-arch arm64`); not a whole-build benchmark.
+
+**Blast radius.** Fifty-seven consumers, every integral engine path (SCF Fock
+builds, conventional ERIs, gradients, Hessians, RI), ECP integrals, MPI ERI
+striping, and their compile/link commands. The risks are the same as for basis,
+plus linking an MPI consumer to non-MPI engines, which would silently drop rank
+striping; the policy check rejects that. No public API, reference, tolerance, or
+algorithm changes.
+
+| Gate | Current result |
+| --- | --- |
+| Variant preprocessing (131 original commands) | All matched their narrowed policy command |
+| Configured contracts and ownership fixtures | Passed; 17 fixtures (10 basis, 7 integral) |
+| Clean affected-source replay | Before/after completed; results above |
+| Full build | All targets built with four jobs in 1,667.06 s; a full rebuild because of `-arch arm64` (above), not a measure of this slice |
+| Built contracts and library preprocessing | Passed; all 24 library commands preprocess identically to the original consumer variants of their policy, `-arch arm64` included |
+| Strict Python selection | 209 passed in 41.12 s, without skips or expected failures |
+| True-serial and OpenMP native subsets | All 13 passed in each (202.93 s, 207.02 s); runtime licenses absent during the gates and restored afterward where present |
+| Full CTests at one/four threads | All 102 passed (541.10 s, 505.95 s), without skips |
+| Core regressions at one/four threads | All 297 passed (959.52 s, 398.58 s), without skips |
+| Generated-CC and MPI molecular cases | Eleven generated-CC cases passed (24.64 s); RHF and DFT serial-versus-two-rank MPI cases passed (2.47 s) |
+
+All gates ran sequentially and unsandboxed (OpenMPI needs local sockets) from
+`build/a1-integral-analysis/qualify.py`. This completes local qualification of the
+integral slice. Hosted/platform qualification remains separate.
+
+## Basis implementation ownership — completed
+
+**Status.** The bounded extraction is committed (`b30039cb`) and locally qualified. All 60
 consumers select an explicit basis policy. Preprocessed-output comparisons, the
 full build, the strict Python gate, both native subsets, CTests and core
 regressions at one/four threads, generated-CC, and MPI gates passed.
-Integral engines and symmetry implementations remain separate work.
+Integral engines followed in the next slice (above).
 
 **Problem at this slice's baseline.** Six basis implementations were compiled 306
 times across 60 targets. Consumers repeated subsets of the same implementations,
@@ -370,7 +501,8 @@ preprocessed-code difference across policies is the OpenMP loops in
 `spherical.cpp`. This is local GCC 15 evidence, not a proof for arbitrary future
 headers or compilers.
 
-**Solution.** [PlanckBasis.cmake](../cmake/PlanckBasis.cmake) owns all six
+**Solution.** `PlanckBasis.cmake` (now part of
+[PlanckPolicyLibraries.cmake](../cmake/PlanckPolicyLibraries.cmake)) owns all six
 implementations in static libraries created when a consumer selects that policy:
 
 | Library | Compiler OpenMP | `USE_OPENMP` loops |
@@ -403,13 +535,12 @@ handwritten production compilation falls from 1,264 to 976 actions for the same
 (including third-party commands) are unchanged. These configured reductions are
 not whole-build timing measurements.
 
-**Why engines wait.** Existing symbols show an HGP/screening cycle:
+**Why engines waited.** Existing symbols show an HGP/screening cycle:
 `hgp.cpp` calls `schwarz_table_hgp`, while `screening.cpp` calls an HGP primitive.
 Rys calls both OS and HGP primitives, and OS calls Rys root generation.
 Symmetry's group-operation object calls OS overlap integrals and shell-pair
-construction as well as libmsym. These boundaries require separate treatment;
-directory names alone do not define independent archives. `rys_roots.cpp` is a
-smaller later candidate (57 copies), but is outside the proposed basis slice.
+construction as well as libmsym. The integral slice above resolves this by
+keeping the coupled engines in one archive; symmetry remains separate.
 
 **Blast radius.** Sixty executable consumers, basis loading/normalization,
 Cartesian/spherical transforms, RI auxiliary basis loading, downstream molecular
@@ -455,10 +586,13 @@ Hosted/platform qualification remains separate.
 
 ## What remains in A1
 
-1. **Scientific library boundaries.** The basis extraction above is locally
-   qualified. Consolidate integral and other
-   shared sources separately, including integrals ↔ symmetry dependencies.
-   Break or isolate `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles. Preserve the
+1. **Scientific library boundaries.** Basis and integrals are locally qualified.
+   Symmetry is next: nine sources compiled 76 times across 14
+   consumers, depending one way on integrals, basis (`spherical`) and libmsym.
+   Only `os_symm`, `hgp_symm` and `rys_symm` differ between serial and OpenMP
+   (MPI identical to OpenMP); the other six are policy-independent. After it,
+   `post_hf/ri/ri_eri.cpp` (21 copies) if its dependencies stay below the
+   workflow layer. Then break or isolate `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles. Preserve the
    deliberate `POSTHF_DFT_SRC` subset so DFT does not acquire full CASSCF or
    generated CC merely through a broad archive.
 2. **Compile variants.** Share objects only when definitions and source properties

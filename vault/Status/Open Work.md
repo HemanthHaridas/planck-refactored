@@ -319,7 +319,8 @@ Why this order:
   neither has merged.
   Basis ownership is committed on `codex/basis-libraries` and locally qualified;
   306 basis compile actions become 18 while retaining three threading policies.
-  Integral-engine ownership is next
+  Integral ownership is implemented on top (379 compile actions become 24; MPI is
+  a distinct engine policy), committed and locally qualified; symmetry is next
   ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
   A2 state ownership, A3 driver extraction, and the remaining
   interface/provisioning/output work remain open. Teaching value does not constrain
@@ -344,7 +345,7 @@ Why this order:
   production files 976 times after the uncommitted basis extraction. Global link removal is locally qualified, including
   molecular and MPI gates. Basis/integral variants and workflow
   cycles remain to be consolidated.
-  The [basis extraction](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--current-slice)
+  The [basis extraction](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)
   retains serial, OpenMP, and compiler-OpenMP/serial-loop policies. All 65 previous
   command variants and 18 actual library commands passed preprocessing comparisons.
   Its full build and Python gate passed; finish native and molecular gates before

@@ -84,7 +84,7 @@ class BasisOwnershipTests(unittest.TestCase):
         query.touch()
         result = subprocess.run([
             "cmake", "-S", str(source), "-B", str(build),
-            f"-DBASIS_MODULE={ROOT / 'cmake/PlanckBasis.cmake'}",
+            f"-DBASIS_MODULE={ROOT / 'cmake/PlanckPolicyLibraries.cmake'}",
             f"-DUSE_OPENMP={'ON' if openmp else 'OFF'}", f"-DMODE={mode}",
             f"-DOPENMP_FLAG={openmp_flag}"],
             capture_output=True, text=True)

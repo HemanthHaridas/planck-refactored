@@ -369,9 +369,19 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Hosted qualification and scientific source consolidation remain open. Basis
   ownership is the next slice, recorded below.
 
+- **Integral implementation ownership** (fourth A1 slice, locally qualified
+  2026-12-08; committed on `codex/basis-libraries`, not yet published,
+  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--current-slice)):
+  the OS/HGP/Rys engines, screening and shell pairs are one archive in four
+  policies (`USE_MPI` changes their ERI builds), ECP has three with libecpint
+  private, Rys roots one copy. 379 compile actions become 24; handwritten
+  production compilation falls from 976 to 621. The full build, 209 strict
+  Python tests, both native subsets, 102 CTests and 297 core cases at one/four
+  threads, eleven generated-CC cases, and two MPI cases passed.
+
 - **Basis implementation ownership** (third A1 slice, locally qualified
   2026-12-08; committed on `codex/basis-libraries`, not yet published,
-  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--current-slice)):
+  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)):
   six basis sources are owned by static libraries in three threading policies
   (serial, OpenMP loops, compiler OpenMP with serial loops); 306 compile actions
   become 18 and all handwritten production compilation falls from 1,264 to 976.

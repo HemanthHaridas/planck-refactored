@@ -11,7 +11,8 @@ slices are committed, pushed, and published as stacked draft PRs #199 and #200.
 | A1 lookup libraries | `f45ff49f`, draft [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199); locally qualified | Review/merge and hosted qualification |
 | A1 external dependencies | `6b02b9e6`, draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200); full build, 192 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Review/merge and hosted/platform qualification |
 | A1 basis libraries | Committed on `codex/basis-libraries`; preprocessing, 98 targets, 202 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Publish, review/merge, hosted qualification |
-| Other A1 scientific libraries | Not implemented | Separate integral/symmetry and workflow boundary analysis |
+| A1 integral libraries | Committed on `codex/basis-libraries`; full build, 209 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Publish, review/merge, hosted qualification |
+| Other A1 scientific libraries | Not implemented | Symmetry next (variant analysis done); then workflow-cycle analysis |
 | Earlier A4/B5/B4/B6/B3 milestones | Published in five open PRs; locally qualified | Review/merge and outstanding hosted qualification |
 
 External dependency ownership removes directory-wide links, scopes Eigen policy
@@ -362,7 +363,7 @@ follow it. Keep each extraction independently reviewable and preserve compile
 variants and B3's evaluated build contracts. Build, scientific-state, driver, and
 output migrations remain separate steps.
 
-The [basis extraction](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--current-slice)
+The [basis extraction](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)
 is implemented: six files previously compiled 306 times across 60 consumers now
 have 18 compile actions across three static-library policies. Compiler OpenMP
 without `USE_OPENMP` remains a distinct policy. All 65 original command variants
@@ -372,11 +373,17 @@ clean replay fell from 98.25 s to 58.18 s; measured peak compiler memory rose fr
 909.78 to 953.67 MiB. The full build, 202 strict Python tests, both native
 subsets, CTests and core regressions at one/four threads, generated-CC, and MPI
 gates passed; the slice is locally qualified.
-Coupled integral engines remain a later extraction.
+
+The [integral extraction](BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--current-slice)
+follows: seven files compiled 379 times across 57 consumers now have 24 compile
+actions. The coupled engines share one archive in four policies, because
+`USE_MPI` changes OS, HGP and Rys; ECP has three policies with libecpint private;
+Rys roots is one copy. Handwritten production compilation falls from 976 to 621.
+The slice is committed and locally qualified.
 
 | Work | Sequence and completion requirement | Blast radius |
 | --- | --- | --- |
-| A1 — Build dependency ownership | Lookup and external ownership locally qualified and published in drafts #199/#200. Basis extraction locally qualified and committed. Integral and other scientific ownership follow. | Repository-wide compilation and linking |
+| A1 — Build dependency ownership | Lookup and external ownership locally qualified and published in drafts #199/#200. Basis extraction locally qualified and committed. Integral extraction locally qualified and committed; symmetry next, then workflow cycles. | Repository-wide compilation and linking |
 | A2 — Calculation state ownership | Foundation work in stages. Establish ownership/invalidation boundaries, full cache identities, frame-aware density reuse, and result synchronization. | All calculation workflows |
 | B3 — Driver/source-policy tests | Before or alongside A3. Replace callback/order text checks with executable selection, correction, restoration, and failure-path tests; prove mutation sensitivity. | Workflow tests and interfaces |
 | A3 — Driver boundaries | After initial A1/A2 and behavioral seams. Extract one service at a time with numerical and memory/performance gates. | HF/DFT workflows and module consumers |
@@ -421,6 +428,11 @@ production actions from 1,264 to 976 while preserving existing target flags.
 The full build, preprocessing checks, 202-test Python gate, both native subsets,
 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and
 two MPI cases passed. This slice is committed and locally qualified.
+
+The fourth slice owns the integral engines (four policies, MPI distinct), ECP
+(three policies), and Rys roots (one copy): 379 compile actions become 24 and
+consumers no longer receive libecpint headers. It is committed and passed the
+same local gate set as basis, with 209 strict Python tests.
 
 Most scientific implementation lists and workflow cycles remain. Do not mark A1
 complete because these first reusable boundaries are implemented.
