@@ -383,7 +383,7 @@ The slice is committed and locally qualified.
 
 | Work | Sequence and completion requirement | Blast radius |
 | --- | --- | --- |
-| A1 — Build dependency ownership | Lookup and external ownership locally qualified and published in drafts #199/#200. Basis extraction locally qualified and committed. Integral extraction locally qualified and committed; symmetry next, then workflow cycles. | Repository-wide compilation and linking |
+| A1 — Build dependency ownership | Lookup and external ownership locally qualified and published in drafts #199/#200. Basis extraction locally qualified and committed. Integral extraction locally qualified and committed; symmetry next, then workflow cycles, including the DFT/post-HF boundary ([scope](POSTHF_DFT_BOUNDARY_SCOPE.md)). | Repository-wide compilation and linking |
 | A2 — Calculation state ownership | Foundation work in stages. Establish ownership/invalidation boundaries, full cache identities, frame-aware density reuse, and result synchronization. | All calculation workflows |
 | B3 — Driver/source-policy tests | Before or alongside A3. Replace callback/order text checks with executable selection, correction, restoration, and failure-path tests; prove mutation sensitivity. | Workflow tests and interfaces |
 | A3 — Driver boundaries | After initial A1/A2 and behavioral seams. Extract one service at a time with numerical and memory/performance gates. | HF/DFT workflows and module consumers |
@@ -467,9 +467,10 @@ external requirements are implemented as described above. For each scientific
 boundary, inventory active targets and their compile requirements, then put
 handwritten implementation sources behind reusable static-library targets.
 Start from the actual cycle-free boundaries rather than assuming directory lines
-are clean: separate or break the `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles
-(or isolate the shared `POSTHF_DFT_SRC` subset explicitly so `planck-dft` does
-not unexpectedly absorb `planck_cc_generated` and CASSCF). Retain the new imported
+are clean: separate or break the `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles.
+`planck-dft` must not absorb `planck_cc_generated`, CC, or CASSCF; the curated
+`POSTHF_DFT_SRC` list is to be replaced, not preserved, as scoped separately in
+[POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md). Retain the new imported
 targets and target-scoped requirements when extracting implementation libraries. Add a
 small helper for genuinely repeated test-target setup. The completed B3
 CMake-contract milestone permits deleting per-executable source lists; preserve
@@ -1139,7 +1140,8 @@ These decisions require dependency inspection or measurement; they do not block
 acceptance of this scope:
 
 - The initial static-library boundaries and cycle-breaking strategy across
-  `scf`, `gradient`, `freq`, `io`, `post_hf`, and `dft` (including `POSTHF_DFT_SRC`,
+  `scf`, `gradient`, `freq`, `io`, `post_hf`, and `dft` (including replacing
+  `POSTHF_DFT_SRC`; see [its scope](POSTHF_DFT_BOUNDARY_SCOPE.md),
   replacing global `link_libraries`, and explicit `USE_MPI`/`USE_OPENMP` variants).
 - The exact configuration, geometry, working-state, and result types, including
   ownership of large matrices, `set_scf_mode_auto()` sizing, full cache keys,

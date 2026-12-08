@@ -592,9 +592,12 @@ Hosted/platform qualification remains separate.
    Only `os_symm`, `hgp_symm` and `rys_symm` differ between serial and OpenMP
    (MPI identical to OpenMP); the other six are policy-independent. After it,
    `post_hf/ri/ri_eri.cpp` (21 copies) if its dependencies stay below the
-   workflow layer. Then break or isolate `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles. Preserve the
-   deliberate `POSTHF_DFT_SRC` subset so DFT does not acquire full CASSCF or
-   generated CC merely through a broad archive.
+   workflow layer. Then break or isolate `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles.
+   Keep the property that DFT targets do not build or link CASSCF, CC, or
+   generated CC, but not the curated `POSTHF_DFT_SRC` list that enforces it today:
+   [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md) scopes moving the
+   SCF solvers out of `post_hf/casscf/`, splitting `post_hf` into libraries, and
+   checking the property with an evaluated build contract.
 2. **Compile variants.** Share objects only when definitions and source properties
    agree. Preserve `USE_MPI`, `USE_OPENMP`, `USING_Libxc`, and the relevant
    `PLANCK_CC_*` variants. `_OPENMP` on generated kernels is distinct from
