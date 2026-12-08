@@ -11,6 +11,10 @@ full build, 192 strict Python tests, both native subsets, and all 102 CTests at
 one/four threads passed, as did all 297 core cases at both thread counts, eleven
 generated-CC cases, and two MPI smoke cases. See the linked scope for evidence
 and coverage limits; hosted qualification remains separate.
+The basis-ownership slice is committed on `codex/basis-libraries` and locally
+qualified: its 98-target build, 202 strict Python tests including ten dedicated
+fixtures, both native subsets, 102 CTests and 297 core cases at one/four threads,
+eleven generated-CC cases, and two MPI cases passed. Results are in the same scope.
 
 ## Problem and how it was found
 
@@ -74,7 +78,7 @@ module ownership policies; they do not reinstate per-executable source lists.
 Four CMake fixtures exercise the valid boundary and those failure cases. The
 lookup milestone passed 186 strict Python checks; the B3 qualification counts below
 remain the historical evidence for that earlier milestone. Six dependency-interface
-fixtures bring the current selection to 192; that strict gate passed on 2026-12-07.
+fixtures brought that slice's selection to 192; that strict gate passed on 2026-12-07.
 Both 13-test unlicensed native subsets and the full 102-test CTest suite at
 one/four threads also passed. The 297 core cases at both thread counts, eleven
 generated-CC cases, and two MPI smoke cases completed local qualification.
@@ -93,6 +97,34 @@ Eigen with/without BLAS, unrelated targets, imported headers/archives created on
 at build time, and optional dispersion. Mutations exercise a global link and a
 scientific build dependency hidden behind an interface library. This supplements
 the full native link and numerical gates; it does not replace them.
+
+## A1 basis ownership and compile policies
+
+Both CLI modes now require each basis implementation to have one static-library
+owner per active compile policy: serial, OpenMP loops, or compiler OpenMP with
+serial loops. They reject omitted sources, executable-owned duplicate copies,
+unexpected implementation files, and mixed policies reached through intermediate
+libraries. Executable compile groups must agree with the selected library's
+threading policy. Basis libraries cannot acquire MPI/libxc/CC definitions or
+unrelated Boys, generated-CC, ECP, symmetry, XC, or dispersion build dependencies.
+
+The library module selects only policies requested by consumers; disabling OpenMP
+maps requests to the serial library. Ten CMake fixture tests configure the actual
+module and exercise missing/duplicate ownership, wrong consumer/library policy,
+transitive mixed variants, and unrelated definitions/dependencies. Serial fixtures
+also build and execute consumers, including transitive element-library linkage.
+The compiler-flag fixture covers the spellings used by CMake for GCC/Clang,
+Intel, and MSVC. OpenMP fixture policies are metadata tests; actual OpenMP behavior is covered by
+the separate native and molecular gates. These fixtures bring the strict Python
+selection to 202 tests.
+
+The checker uses evaluated build dependencies, with the same opaque-archive
+limits as the existing contracts. Its thread-flag recognition covers GCC/Clang,
+Intel, and MSVC flag spellings; local runtime qualification remains macOS/GCC 15.
+It is a policy guard, not proof that future C++ changes remain variant-independent.
+The initial migration separately compared 65 old command variants and all 18
+actual library commands by preprocessed output and preserved every non-basis
+command. See [the basis scope](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--current-slice).
 
 ## Removed assertion to replacement coverage
 

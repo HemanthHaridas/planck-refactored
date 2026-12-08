@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -126,6 +127,87 @@ def check_lookup_ownership(build_dir: Path, config="", expected_source: Path = R
             raise ValueError(f"{path}: expected sole owner {owner}, got {owners[path]}")
 
 
+def basis_compile_policy(group):
+    definitions = {d["define"].split("=", 1)[0] for d in group.get("defines", [])}
+    flags = " ".join(f["fragment"] for f in group.get("compileCommandFragments", []))
+    compiler_openmp = bool(re.search(
+        r"(?:-fopenmp|-qopenmp|-fiopenmp|[/-]Q(?:i)?openmp|[/-]openmp)(?:[=: ]|$)", flags))
+    if "USE_OPENMP" in definitions:
+        if not compiler_openmp:
+            raise ValueError("Basis policy enables OpenMP loops without compiler OpenMP")
+        return "openmp"
+    return "openmp_runtime" if compiler_openmp else "serial"
+
+
+def check_basis_ownership(build_dir: Path, config="", expected_source: Path = ROOT):
+    """Each basis policy owns one copy; consumers must select one compatible policy."""
+    source_root, targets = read_configured_targets(build_dir, config, expected_source)
+    directory = source_root / "src/basis"
+    expected = {p.resolve() for p in directory.glob("*.cpp")}
+    if not expected:
+        raise ValueError("Basis source selection is empty")
+    by_name = {t["name"]: t for t in targets.values()}
+    policies = {"planck_basis_" + p: p for p in ("serial", "openmp", "openmp_runtime")}
+    libraries = set(policies) & set(by_name)
+    if not libraries:
+        raise ValueError("Missing basis implementation libraries")
+    owners = {p: [] for p in expected}
+    forbidden_definitions = {"USE_MPI", "USING_Libxc", "PLANCK_CC_MAXORDER", "PLANCK_CC_UCC",
+                             "PLANCK_CC_DRESS_OPERATORS", "PLANCK_CC_ARBITRARY_LOWER_RANKS"}
+    for target in targets.values():
+        name = target["name"]
+        for source in target.get("sources", []):
+            if "compileGroupIndex" not in source:
+                continue
+            path = (source_root / source["path"]).resolve()
+            if path in owners:
+                owners[path].append(name)
+            elif path.is_relative_to(directory) or name in libraries:
+                raise ValueError(f"{name}: unexpected basis implementation source {path}")
+        if name in libraries:
+            if target["type"] != "STATIC_LIBRARY":
+                raise ValueError(f"{name}: expected a static basis library")
+            for group in target.get("compileGroups", []):
+                definitions = {d["define"].split("=", 1)[0] for d in group.get("defines", [])}
+                if definitions & forbidden_definitions or "EIGEN_DONT_PARALLELIZE" not in definitions:
+                    raise ValueError(f"{name}: incompatible basis compile definitions")
+                if basis_compile_policy(group) != policies[name]:
+                    raise ValueError(f"{name}: incorrect basis compile policy")
+    for path, actual in owners.items():
+        if sorted(actual) != sorted(libraries):
+            raise ValueError(f"{path}: expected one basis owner per policy {sorted(libraries)}, got {actual}")
+
+    def dependencies(target):
+        pending = [d["id"] for d in target.get("dependencies", [])]
+        seen = set()
+        while pending:
+            target_id = pending.pop()
+            if target_id in seen:
+                continue
+            seen.add(target_id)
+            dependency = targets[target_id]
+            yield dependency
+            pending.extend(d["id"] for d in dependency.get("dependencies", []))
+
+    forbidden_dependencies = {"libmsym", "libxc", "libecpint_ep", "dftd3_ep", "dftd4_ep",
+                              "planck_boys_loader", "planck_cc_generated"}
+    for target in targets.values():
+        if target["type"] not in {"EXECUTABLE", "STATIC_LIBRARY", "OBJECT_LIBRARY"}:
+            continue
+        reached = {t["name"] for t in dependencies(target)}
+        if target["name"] in libraries:
+            forbidden = reached & forbidden_dependencies
+            if forbidden:
+                raise ValueError(f"{target['name']}: unrelated basis dependencies {sorted(forbidden)}")
+        selected = reached & libraries
+        if len(selected) > 1:
+            raise ValueError(f"{target['name']}: mixed basis variants {sorted(selected)}")
+        if selected and target["type"] == "EXECUTABLE":
+            library = next(iter(selected))
+            if any(basis_compile_policy(g) != policies[library] for g in target.get("compileGroups", [])):
+                raise ValueError(f"{target['name']}: incompatible basis library {library}")
+
+
 def check_contracts(build_dir: Path, *, config: str = "", configured_only=False,
                     oracles=ORACLES, forbidden_sources=("src/dft/driver.cpp",),
                     expected_source: Path = ROOT) -> None:
@@ -194,13 +276,14 @@ def main() -> int:
     args = parser.parse_args()
     try:
         check_lookup_ownership(args.build_dir, config=args.config)
+        check_basis_ownership(args.build_dir, config=args.config)
         check_dependency_isolation(args.build_dir, config=args.config)
         check_contracts(args.build_dir, config=args.config, configured_only=args.configured_only)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

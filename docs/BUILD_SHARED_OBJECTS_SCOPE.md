@@ -2,24 +2,26 @@
 
 ## Current status
 
-**As of 2026-12-07, A1 is partially complete.** Lookup ownership is committed;
-external dependency ownership is implemented and locally qualified. Basis
-ownership is the next analyzed slice; no scientific library extraction has started.
+**As of 2026-12-08, A1 is partially complete.** Lookup and external-dependency
+ownership are published and locally qualified. Basis ownership is committed on
+`codex/basis-libraries` and locally qualified; it is not yet published.
 
 | Slice | Implementation and publication | Qualification |
 | --- | --- | --- |
 | Lookup libraries | `f45ff49f`, draft [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199), stacked on #198 | Completed locally, including molecular and MPI gates |
 | External dependency ownership | `6b02b9e6`, draft [PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200), stacked on #199 | Completed locally: full build, 192 Python tests, both 13-test native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases |
-| Scientific source ownership | Basis boundary analyzed; no implementation started | Preprocessing equivalence, clean baseline, and extraction gates remain |
+| Basis implementation ownership | Committed on `codex/basis-libraries`, unpublished | Completed locally: preprocessing, all 98 targets, 202 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases |
+| Integral and other scientific ownership | Not implemented | Separate boundary/variant analysis and measurements required |
 
 These are bounded slices of
 [the infrastructure/design scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
 The earlier proposal for one universal `planck_core` is superseded: actual
 source dependencies and compile variants determine which objects can be shared.
-No teaching-value constraint limits the resulting boundaries. The next step is
-preprocessing equivalence and baseline measurement for the basis extraction.
+No teaching-value constraint limits the resulting boundaries. The current step is
+integral-engine consolidation, which follows the basis extraction separately.
 
-Both implementation slices are pushed and published for review; neither is merged.
+The lookup and external-dependency slices are pushed and published for review;
+neither is merged. Basis ownership is committed locally and not yet pushed.
 
 ## External dependency ownership — locally qualified and published
 
@@ -302,18 +304,19 @@ D3/D4. These native subsets test build/link and resource behavior, not a complet
 serial scientific regression suite. The primary licensed regression gate provides
 the molecular checks. The selected MPI cases compare serial and two-rank energies.
 
-## Next slice analysis: basis implementation ownership
+## Basis implementation ownership — current slice
 
-**Status.** Initial source/object analysis completed on 2026-12-07 while the
-external-dependency gates ran; those gates have now passed. No new build or
-extraction has started for this next slice.
-The recommended next implementation is a bounded basis-library extraction;
-integral engines and symmetry implementations follow separately.
+**Status.** The bounded extraction is committed and locally qualified. All 60
+consumers select an explicit basis policy. Preprocessed-output comparisons, the
+full build, the strict Python gate, both native subsets, CTests and core
+regressions at one/four threads, generated-CC, and MPI gates passed.
+Integral engines and symmetry implementations remain separate work.
 
-**Problem.** Six basis implementations are compiled 306 times across 60 targets.
-Consumers repeat subsets of the same implementations, so adding or moving a
-basis function requires updating executable source lists. Sharing all these
-objects indiscriminately would change threading behavior in existing serial tests.
+**Problem at this slice's baseline.** Six basis implementations were compiled 306
+times across 60 targets. Consumers repeated subsets of the same implementations,
+so adding or moving a basis function required updating executable source lists.
+Sharing all these objects indiscriminately would change threading behavior in
+existing serial tests.
 
 **How it was found.** The current primary build's exported compile commands were
 grouped by source, target, definitions, and compiler options. Existing object
@@ -323,7 +326,7 @@ inspected without recompiling. Evidence is under `build/a1-scientific-analysis/`
 `basis-full-variants.json`, `basis-header-symbol-closure.json`, and
 `undefined-project-symbols.json`.
 
-| Candidate area | Implementation files | Current compile actions | Consumers |
+| Candidate area | Implementation files | Baseline compile actions | Consumers |
 | --- | ---: | ---: | ---: |
 | Basis | 6 | 306 | 60 |
 | Integrals | 7 | 379 | 57 |
@@ -359,27 +362,46 @@ in the source order above), after removing output/dependency-file arguments.
 These variants form the preprocessing comparison inventory.
 
 The last row is a real third threading configuration. It cannot silently be
-assigned to the OpenMP-loop variant. Absence of project macro uses alone does not
-prove equivalence: Eigen/system headers, include resolution, and compiler built-in
-macros also matter. Preprocessing comparisons across all six groups are still
-required before dropping irrelevant definitions or merging variants.
+assigned to the OpenMP-loop variant. All 65 original command variants matched
+narrowed basis requirements, and all 18 actual library commands matched their
+previous consumer variants. Serial and compiler-OpenMP/serial-loop preprocessing
+is identical; the compiler policy is nevertheless preserved separately. The only
+preprocessed-code difference across policies is the OpenMP loops in
+`spherical.cpp`. This is local GCC 15 evidence, not a proof for arbitrary future
+headers or compilers.
 
-**Proposed solution.** Own all six implementation files in a small basis CMake
-module, with explicit static-library variants selected by each consumer's existing
-compile policy. Begin conservatively with separate serial, OpenMP-loop, and
-compiler-OpenMP-with-serial-loop policies; reduce that set only with evidence.
-Do not derive selection solely from the build-wide `USE_OPENMP` option, since
-this build intentionally contains serial tests alongside OpenMP production code.
-Link Eigen and element lookup explicitly. Preserve public headers and numerical
-entry points. Remove basis implementations from executable lists only after their
-replacement library is linked; extend evaluated ownership checks to reject mixed
-or duplicate variants within one executable's transitive graph.
+**Solution.** [PlanckBasis.cmake](../cmake/PlanckBasis.cmake) owns all six
+implementations in static libraries created when a consumer selects that policy:
 
-If preprocessing permits three policies for all six files, the straightforward
-design would request 18 basis compilations instead of 306; two policies would
-request 12. These are conditional design counts, not achieved reductions or
-measured speedups. Sharing individual invariant files further is optional and
-must justify the extra library structure.
+| Library | Compiler OpenMP | `USE_OPENMP` loops |
+| --- | --- | --- |
+| `planck_basis_serial` | Off | Off |
+| `planck_basis_openmp` | On | On |
+| `planck_basis_openmp_runtime` | On | Off |
+
+`planck_link_basis` records each consumer's existing policy next to its link
+requirements. When OpenMP is disabled or unavailable, every requested policy maps
+to the serial library. A build with only OpenMP production consumers need not
+create the unused serial variants. Eigen and element lookup are explicit
+dependencies; compiler OpenMP reaches consumers as a link-only requirement and
+does not change their compile definitions or flags. Public APIs and numerical
+entry points are unchanged. Static archive extraction selects needed objects for
+narrow consumers, such as the spherical-transform tests.
+
+The repeated basis source lists and `BASIS_SRC` glob are removed. Evaluated
+contracts require one owner per source per active policy, reject mixed variants
+through intermediate libraries, require compatible executable/library policies,
+and forbid unrelated scientific dependencies or compile definitions on basis
+libraries. Ten CMake fixture tests exercise those rules, including actual serial
+link/execution, OpenMP-disabled policy collapse, and CMake's GCC/Clang/Intel/MSVC
+OpenMP flag spellings. The flag-spelling case was added during review after the
+initial nine passed; the expanded 202-test strict gate then passed.
+
+The primary graph now requests 18 basis compilations instead of 306. All
+handwritten production compilation falls from 1,264 to 976 actions for the same
+118 files. All existing target flag files and all 1,673 non-basis compile commands
+(including third-party commands) are unchanged. These configured reductions are
+not whole-build timing measurements.
 
 **Why engines wait.** Existing symbols show an HGP/screening cycle:
 `hgp.cpp` calls `schwarz_table_hgp`, while `screening.cpp` calls an HGP primitive.
@@ -389,7 +411,7 @@ construction as well as libmsym. These boundaries require separate treatment;
 directory names alone do not define independent archives. `rys_roots.cpp` is a
 smaller later candidate (57 copies), but is outside the proposed basis slice.
 
-**Blast radius.** Up to 60 executable consumers, basis loading/normalization,
+**Blast radius.** Sixty executable consumers, basis loading/normalization,
 Cartesian/spherical transforms, RI auxiliary basis loading, downstream molecular
 calculations, and their compile/link commands. The primary risks are changing
 serial/OpenMP behavior, mixing incompatible inline definitions, and hiding a
@@ -397,19 +419,44 @@ missing transitive link through old executable-owned objects. No public API,
 reference, tolerance, runtime provisioning, integral algorithm, or workflow change
 is needed for this extraction.
 
-**Required implementation evidence.** Capture a clean affected-source timing/memory
-baseline and compare
-preprocessed output across definition/include variants. Verify one compatible
-owner per source per policy and no mixed variants per consumer. Build every enabled
-target; run basis/spherical/RI tests, the full affected numerical and core gates at
-one/four threads, true serial and OpenMP configurations, generated-CC cases, and
-MPI smoke checks. Compare compile multiplicity and actual measurements afterward.
-This analysis does not qualify the proposed extraction.
+**Qualification.** Evidence is under `build/a1-basis-validation/`. The baseline
+replayed 29 basis compilations from HF, DFT, MPI, RI CPHF, and RI 2-center targets
+into fresh isolated objects, sequentially. The after replay compiled the 18 library
+objects needed by those consumers. Resource measurement uses
+macOS `time` outside the sandbox because its resource-counter access is blocked
+inside; the initial measurement failure is retained. No concurrent build or test
+pipeline runs during these measurements.
+
+| Affected-source replay | Before | After |
+| --- | ---: | ---: |
+| Compile actions for the selected consumers | 29 | 18 |
+| Sequential elapsed compile time | 98.25 s | 58.18 s |
+| Maximum compiler resident memory | 909.78 MiB | 953.67 MiB |
+
+These are single local replays excluding archive creation and linking, not a
+whole-build benchmark. Peak compiler memory did not improve in this measurement;
+the benefit is fewer compile actions and lower total affected-source compile time.
+
+| Gate | Current result |
+| --- | --- |
+| Preprocessing equivalence | All 65 baseline variants and 18 actual library commands matched |
+| Evaluated graph and basis fixtures | All ten passed, including the added flag-spelling fixture; final build contracts passed |
+| Clean affected-source replay | Before/after completed; results above |
+| Full primary build and strict Python selection | All 98 targets built in 49.54 s; only 18 basis objects compiled; initial 201 Python tests passed in 37.56 s; final 202 passed in 40.60 s, without skips or expected failures |
+| True-serial and OpenMP native subsets | All 13 passed in each; runtime licenses absent during the gates and restored afterward where present |
+| Full CTests and core regressions at one/four threads | All 102 CTests passed at one thread (555.35 s) and four threads (544.32 s); all 297 core cases passed at one thread (961.54 s) and four threads (416.98 s); no skips |
+| Generated-CC and MPI molecular cases | Eleven generated-CC cases passed (24.62 s); RHF and DFT serial-versus-two-rank MPI cases passed (2.63 s, outside the sandbox) |
+
+The first one-thread core attempt stopped after its header line with no case
+result (the pipeline process exited between sessions); it is retained as
+`core-omp1-interrupted.log` and the stage was rerun from the start with the
+unchanged binaries. This completes local qualification of the basis slice.
+Hosted/platform qualification remains separate.
 
 ## What remains in A1
 
-1. **Scientific library boundaries.** Start with the basis boundary analyzed above,
-   after preprocessing and baseline measurements. Consolidate integral and other
+1. **Scientific library boundaries.** The basis extraction above is locally
+   qualified. Consolidate integral and other
    shared sources separately, including integrals ↔ symmetry dependencies.
    Break or isolate `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles. Preserve the
    deliberate `POSTHF_DFT_SRC` subset so DFT does not acquire full CASSCF or
