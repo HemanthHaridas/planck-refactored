@@ -286,53 +286,25 @@ Why this order:
 ## 3. Build and test
 
 - **Infrastructure/design remediation**
-  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), reviewed 2026-12-07): the A4
-  checked-tensor-boundary milestone is implemented and locally qualified; see
-  [the API and evidence](../../docs/CC_TENSOR_VALIDATION.md). B5's early unlicensed
-  Python, generator-compiler, and serial/OpenMP native jobs are implemented and
-  locally qualified ([coverage and evidence](../../docs/CI.md)); hosted Linux/fork
-  execution, required-check settings, alternate compiler/platform coverage, and
-  MPI coverage remain open. B4 build-directory/source-cache isolation and runtime
-  resource discovery are implemented and locally qualified
-  ([contract and evidence](../../docs/BUILD_ISOLATION.md)): two 13-test native gates,
-  offline dependencies, licensed regressions, and full installation/relocation passed.
-  B6 generator configuration cleanup is implemented and locally qualified
-  ([contract and evidence](../../docs/CC_GENERATOR_MODES.md)): early rejection,
-  explicit historical reproduction, cache/manifest migration, identical supported
-  output, and eleven molecular regressions passed. B3's CMake-contract
-  milestone is now implemented and locally qualified
-  ([contract and evidence](../../docs/BUILD_CONTRACTS.md)); driver/source-policy
-  migration remains open.
-  A1 lookup-library ownership is committed as `f45ff49f`, published in draft
-  [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199), and locally qualified:
-  459 lookup compile actions become eight. All 186 strict
-  Python checks, 48 preprocessing comparisons, the full build, 102 CTests and 297
-  core cases at each of one/four threads, both thirteen-test unlicensed native
-  gates, eleven generated-CC cases, and two MPI smoke cases passed.
-  Scoped external dependencies are committed as `6b02b9e6` on
-  `codex/scoped-dependencies`, with draft
-  [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) stacked on #199.
-  Their full 95-target rebuild, 192 strict Python
-  tests, both 13-test native subsets, and 102 CTests at one/four threads passed.
-  All 297 core cases passed at both thread counts, along with eleven generated-CC
-  cases and two MPI smoke cases. Both slices are locally qualified and published;
-  neither has merged.
-  Basis ownership is published in #201 and locally qualified;
-  306 basis compile actions become 18 while retaining three threading policies.
-  Integral ownership is implemented on top (379 compile actions become 24; MPI is
-  a distinct engine policy), committed and locally qualified. Symmetry ownership
-  (76 compile actions become 24; libmsym includes no longer resolve to a stale
-  `src/external` copy) is locally qualified and published in draft #202,
-  stacked on #201 (basis and integrals). Replacing the
-  curated `POSTHF_DFT_SRC` list (move SCF's orbital-rotation and augmented-Hessian
-  solvers out of `post_hf/casscf/`, split `post_hf`, enforce "DFT links no CC or
-  CASSCF" by contract) is scoped separately in
-  [POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)
-  ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
-  A2 state ownership, A3 driver extraction, and the remaining
-  interface/provisioning/output work remain open. Teaching value does not constrain
-  the remediation. Public tensor fields and raw-pointer view lifetimes still
-  require caller discipline; checked APIs do not make invalid unchecked access safe.
+  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), the order of work and
+  each finding's gates). Merged into `devel` on 2026-12-09 (#193–#202): A4 checked
+  tensor boundaries, B5 early unlicensed CI, B4 build isolation, B6 generator
+  modes, B3 CMake contracts, and the A1 lookup, external-dependency, basis,
+  integral and symmetry slices. All were qualified locally only; the first hosted
+  `devel` run (48341943202) was queued at the merge. Open, in order:
+  - A1: RI ERI ownership (`ri_eri.cpp`, 21 compile actions become 4 in four
+    policies, MPI distinct) is locally qualified and awaits its PR; then replacing
+    `POSTHF_DFT_SRC` and breaking the workflow cycles
+    ([POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)),
+    consumer cleanup, and the `-arch arm64` decision
+    ([evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
+  - A2 state ownership, B3 driver/source-policy tests, A3 driver extraction, B1
+    tensor/spin types, B2 capability representation.
+  - B5 hosted qualification and required checks; B7 provisioning; B8 structured
+    results.
+  - A4 follow-up: public tensor fields and raw-pointer view lifetimes still
+    require caller discipline; checked APIs do not make invalid unchecked access
+    safe.
 - **The libxc pin uses an API that upstream removed.** Planck pins `4bd0e1e3`
   (Feb 2023). Its multi-term hybrid API and every double-hybrid definition
   were removed upstream and only return in libxc 8.0.0.

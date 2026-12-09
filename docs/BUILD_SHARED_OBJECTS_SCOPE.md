@@ -8,40 +8,31 @@ evaluated build contract checks ownership, policies, and forbidden dependencies
 on every configure. This is A1 of
 [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
 
-## Current status (2026-12-08)
+## Current status (2026-12-09)
 
 Lookup, external dependencies, basis, integrals and symmetry are owned by
-libraries and locally qualified. Handwritten
-production compilation has fallen from 1,715 to 569 configured actions for the
-same 118 files.
+libraries and locally qualified; RI ERI is locally qualified and unpublished.
+Handwritten production compilation has fallen from 1,715 to 552 configured
+actions for the same 118 files.
 
 | Module | Libraries | Compile actions | State |
 | --- | --- | ---: | --- |
-| Lookup | `planck_elements`, `planck_boys_loader` (+ interface `planck_lookup`) | 459 → 8 | `f45ff49f`, draft [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199); qualified |
-| External dependencies | `planck_eigen`, `planck_msym`, `planck_xc`, `planck_dispersion` (usage requirements, no global links) | n/a | `6b02b9e6`, draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200); qualified |
-| Basis | `planck_basis_{serial,openmp,openmp_runtime}` | 306 → 18 | `b30039cb`, [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
-| Integrals | `planck_integrals_{serial,openmp,openmp_runtime,mpi}`, `planck_ecp_{serial,openmp,openmp_runtime}`, `planck_rys_roots` | 379 → 24 | `404a7a97`, [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
-| Symmetry | `planck_symmetry`, `planck_symmetry_integrals_{serial,openmp,openmp_runtime,mpi}` | 76 → 24 | `2ed5691c`, draft [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202); qualified |
+| Lookup | `planck_elements`, `planck_boys_loader` (+ interface `planck_lookup`) | 459 → 8 | `f45ff49f`, merged in [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199); qualified |
+| External dependencies | `planck_eigen`, `planck_msym`, `planck_xc`, `planck_dispersion` (usage requirements, no global links) | n/a | `6b02b9e6`, merged in [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200); qualified |
+| Basis | `planck_basis_{serial,openmp,openmp_runtime}` | 306 → 18 | `b30039cb`, merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
+| Integrals | `planck_integrals_{serial,openmp,openmp_runtime,mpi}`, `planck_ecp_{serial,openmp,openmp_runtime}`, `planck_rys_roots` | 379 → 24 | `404a7a97`, merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
+| Symmetry | `planck_symmetry`, `planck_symmetry_integrals_{serial,openmp,openmp_runtime,mpi}` | 76 → 24 | `2ed5691c`, merged in [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202); qualified |
+| RI ERI | `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` | 21 → 4 | On `codex/ri-eri-libraries`, unpublished; qualified |
 
-"Qualified" means the full local gate set below passed on macOS/GCC 15. None of
-it is merged, and no slice has hosted CI qualification. The PR stack is
-[#193](https://github.com/HemanthHaridas/planck-refactored/pull/193) →
-[#194](https://github.com/HemanthHaridas/planck-refactored/pull/194) →
-[#196](https://github.com/HemanthHaridas/planck-refactored/pull/196) →
-[#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) →
-[#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) →
-#199 → #200 → [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) (basis and integrals) →
-[#202](https://github.com/HemanthHaridas/planck-refactored/pull/202) (symmetry).
+"Qualified" means the full local gate set below passed on macOS/GCC 15. Every
+qualified slice is merged into `devel` (#199 through #202, 2026-12-09); none has
+hosted CI qualification yet. The first hosted run on the merged `devel` is
+[48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202).
 
 ## Remaining work
 
-1. **Review and merge** the stack through #202. Hosted qualification belongs to B5.
-2. **`post_hf/ri/ri_eri.cpp`** (21 copies). Its symbol graph reaches only basis
-   and the Boys loader, so it sits below the workflow layer. `USE_MPI` changes its
-   preprocessed output; compiler OpenMP changes its object (unguarded
-   `#pragma omp`, invisible to `-E`); `USE_OPENMP` is unread. Planned:
-   `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` (21 → 4), the
-   `openmp_runtime` object equal to `openmp` but linked to its own basis variant.
+1. **Read the first hosted `devel` run** after the merge. Hosted qualification belongs to B5.
+2. **Publish the RI ERI slice** as a PR against `devel`.
 3. **Replace `POSTHF_DFT_SRC`** and break the `scf`/`gradient`/`freq` ↔
    `post_hf`/`dft` cycles. Scoped separately in
    [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md): move SCF's two
@@ -101,6 +92,7 @@ lookup libraries and the external usage requirements.
 | Rys roots | one copy | Eigen | Identical under every policy; the Rys-roots test links it without the Boys loader's OpenSSL link |
 | Symmetry: detection, vibrational, ERI-orbit tables, Fock symmetrization | one copy | libmsym (public) | No engine calls; identical under every policy; `symmetry.h` and `wrapper.h` expose libmsym types |
 | Symmetry: group operations, MO symmetry, `os_symm`/`rys_symm`/`hgp_symm` | yes | engines and basis of the same policy, libmsym | They call the engines. A library shared by MPI and OpenMP consumers would give `planck-mpi` both engine variants, and the linker could take non-MPI ERI objects |
+| RI ERI (`post_hf/ri/ri_eri.cpp`) | yes | basis of the same policy (public), `planck_boys_loader` | Its symbol graph reaches only basis and the Boys loader, so it sits below the workflow layer. `base/mpi_env.h` splits its builds across ranks under `USE_MPI`. Its loops are unguarded `#pragma omp`: compiler OpenMP changes the object although `USE_OPENMP` is unread. `openmp_runtime` gives the same object as `openmp` but keeps its own library, so the RI CPHF oracle reaches one basis variant |
 
 ### The check
 
@@ -170,9 +162,11 @@ Commands are in [Reproducing the gates](#reproducing-the-gates). Each slice's
 | Basis | 6 | 60 | 306 | 18 | 65 command variants + 18 library commands |
 | Integrals | 7 | 57 | 379 | 24 | 131 variants (integral and symmetry) + 24 library commands |
 | Symmetry | 9 | 14 | 76 | 24 | (covered by the 131) + library commands in its gates |
+| RI ERI | 1 | 21 | 21 | 4 | 21 consumer commands (7 variants) + 4 library commands |
 
 Handwritten production compilation: 1,715 → 1,264 (lookup) → 976 (basis) → 621
-(integrals) → 569 (symmetry). These are configured actions, not build timings.
+(integrals) → 569 (symmetry) → 552 (RI ERI). These are configured actions, not
+build timings.
 
 Distinct preprocessed outputs per policy, which decide the library shapes:
 
@@ -185,6 +179,12 @@ Distinct preprocessed outputs per policy, which decide the library shapes:
 | `screening.cpp`, `shellpair.cpp`, `rys_roots.cpp` | one |
 | `os_symm`, `hgp_symm`, `rys_symm` | serial, OpenMP (MPI = OpenMP) |
 | other symmetry sources | one |
+| `ri_eri.cpp` | one non-MPI, MPI; but the serial object differs from the OpenMP ones |
+
+Preprocessing cannot separate serial from OpenMP when a source's OpenMP is
+unguarded `#pragma omp`: the pragmas pass through `-E` unchanged and only code
+generation reads `-fopenmp`. `ri_eri.cpp` therefore needed an object check
+(OpenMP runtime references in its `nm -u` output) as well as preprocessing.
 
 ### Clean compile replays
 
@@ -198,27 +198,29 @@ whole-build benchmarks.
 | Basis | HF, DFT, MPI, RI CPHF, RI 2-center | 29 → 18 | 98.25 → 58.18 s | 909.78 → 953.67 MiB |
 | Integrals | HF, DFT, MPI, RI CPHF, CASSCF-internal, Rys roots | 36 → 24 | 232.01 → 167.74 s | 1167.78 → 1115.16 MiB |
 | Symmetry | HF, MPI, RI CPHF, CASSCF-internal | 36 → 24 | 130.85 → 94.79 s | 1011.92 → 1005.44 MiB |
+| RI ERI | all 21 consumers | 21 → 4 | 378.58 → 76.26 s | 1780.08 → 1664.16 MiB |
 
 Peak memory did not improve for basis; the gain is fewer compiles and less total
 compile time. The integral and symmetry "after" commands carry `-arch arm64`.
 
 ### Gate results
 
-| Gate | Lookup | External deps | Basis | Integrals | Symmetry |
-| --- | --- | --- | --- | --- | --- |
-| Full build | 749.01 s, 2 jobs | 5,246.45 s, 2 jobs | 49.54 s, 2 jobs | 1,667.06 s, 4 jobs | 114.71 s, 4 jobs |
-| Strict Python | 186 | 192 (31.70 s) | 202 (40.60 s) | 209 (41.12 s) | 215 (49.47 s) |
-| Native subsets, 13 each | passed | passed | passed | passed (202.93 s, 207.02 s) | passed (121.60 s, 129.19 s) |
-| CTests 1 / 4 threads (102) | 568.49 s / passed | 519.28 / 508.53 s | 555.35 / 544.32 s | 541.10 / 505.95 s | 516.85 / 506.73 s |
-| Core 1 / 4 threads (297) | 1,000.35 / 436.51 s | 1,011.02 / 420.53 s | 961.54 / 416.98 s | 959.52 / 398.58 s | 973.89 / 409.88 s |
-| Generated CC (11) | 26.32 s | 24.31 s | 24.62 s | 24.64 s | 24.16 s |
-| MPI (2) | 3.16 s | 2.62 s | 2.63 s | 2.47 s | 2.35 s |
+| Gate | Lookup | External deps | Basis | Integrals | Symmetry | RI ERI |
+| --- | --- | --- | --- | --- | --- | --- |
+| Full build | 749.01 s, 2 jobs | 5,246.45 s, 2 jobs | 49.54 s, 2 jobs | 1,667.06 s, 4 jobs | 114.71 s, 4 jobs | 41.58 s, 4 jobs |
+| Strict Python | 186 | 192 (31.70 s) | 202 (40.60 s) | 209 (41.12 s) | 215 (49.47 s) | 221 (51.01 s) |
+| Native subsets, 13 each | passed | passed | passed | passed (202.93 s, 207.02 s) | passed (121.60 s, 129.19 s) | passed (122.19 s, 129.18 s) |
+| CTests 1 / 4 threads (102) | 568.49 s / passed | 519.28 / 508.53 s | 555.35 / 544.32 s | 541.10 / 505.95 s | 516.85 / 506.73 s | 517.44 / 508.91 s |
+| Core 1 / 4 threads (297) | 1,000.35 / 436.51 s | 1,011.02 / 420.53 s | 961.54 / 416.98 s | 959.52 / 398.58 s | 973.89 / 409.88 s | 978.83 / 421.11 s |
+| Generated CC (11) | 26.32 s | 24.31 s | 24.62 s | 24.64 s | 24.16 s | 24.62 s |
+| MPI (2) | 3.16 s | 2.62 s | 2.63 s | 2.47 s | 2.35 s | 2.58 s |
 
 The full-build times are not comparable: the external-dependency and integral
-builds were full rebuilds (changed command lines; `-arch arm64`), the basis and
-symmetry builds recompiled only what changed. Evidence is under `build/a1-validation/`,
+builds were full rebuilds (changed command lines; `-arch arm64`), the basis,
+symmetry and RI ERI builds recompiled only what changed. Evidence is under `build/a1-validation/`,
 `build/a1-dependencies-validation/`, `build/a1-basis-validation/`,
-`build/a1-integral-analysis/`, and `build/a1-symmetry-analysis/`.
+`build/a1-integral-analysis/`, `build/a1-symmetry-analysis/`, and
+`build/a1-ri-eri-analysis/`.
 
 ### Command comparisons
 
@@ -248,6 +250,13 @@ symmetry builds recompiled only what changed. Evidence is under `build/a1-valida
   - 76 removed and 24 added; 1,187 identical.
   - 4 commands (`planck-eri-class-share`, `planck-fock-accumulate`) gain libmsym's
     include directory through `planck_symmetry`.
+- **RI ERI:**
+  - 21 removed and 4 added; 1,263 identical, none changed. No existing
+    `flags.make` changed; the 21 consumers' `link.txt` files did.
+  - Each library command preprocesses to its policy's original output: serial,
+    `openmp` and `openmp_runtime` to one digest, `mpi` to another. The serial
+    object has no OpenMP runtime references; the other three do, and only the
+    `mpi` object references MPI.
 
 ### Findings the analysis turned up
 

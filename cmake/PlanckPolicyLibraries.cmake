@@ -116,6 +116,20 @@ function(planck_link_ecp consumer policy)
     target_link_libraries(${consumer} planck_ecp_${policy})
 endfunction()
 
+# RI 3c/2c integrals, fits and derivatives. USE_MPI splits their builds across
+# ranks (base/mpi_env.h), so mpi is distinct. The loops are unguarded
+# #pragma omp: compiler OpenMP changes the object although USE_OPENMP is unread,
+# so openmp_runtime keeps its own library and its consumer one basis variant.
+function(planck_link_ri_eri consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_ri_eri_${policy} ${policy}
+        SOURCES ${SRC_DIR}/post_hf/ri/ri_eri.cpp
+        PUBLIC ${basis}
+        PRIVATE planck_boys_loader)
+    target_link_libraries(${consumer} planck_ri_eri_${policy})
+endfunction()
+
 # Point-group detection, vibrational symmetry, ERI-orbit tables and Fock
 # symmetrization: no engine calls and identical under every policy, so one copy.
 # libmsym is public because symmetry.h and wrapper.h expose its types.

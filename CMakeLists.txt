@@ -542,8 +542,6 @@ file(GLOB POSTHF_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/post_hf/casscf/*.cpp
     ${SRC_DIR}/post_hf/ci/*.h
     ${SRC_DIR}/post_hf/ci/*.cpp
-    ${SRC_DIR}/post_hf/ri/*.h
-    ${SRC_DIR}/post_hf/ri/*.cpp
 )
 list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
 
@@ -566,8 +564,8 @@ list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
 #                          helpers even though it never calls run_rhf/run_uhf
 #                          itself). Their own includes are limited to
 #                          integrals/os.h, post_hf/integrals.h, and
-#                          post_hf/ri/ri_eri.h, all already listed above, so
-#                          this pulls in no other CASSCF machinery.
+#                          post_hf/ri/ri_eri.h (planck_ri_eri), all already
+#                          linked, so this pulls in no other CASSCF machinery.
 # The rest of CASSCF, RASSCF, and coupled-cluster sources are intentionally
 # still excluded.
 set(POSTHF_DFT_SRC
@@ -582,8 +580,6 @@ set(POSTHF_DFT_SRC
     ${SRC_DIR}/post_hf/mp2_ump2.cpp
     ${SRC_DIR}/post_hf/mp2_gradient.h
     ${SRC_DIR}/post_hf/mp2_gradient.cpp
-    ${SRC_DIR}/post_hf/ri/ri_eri.h
-    ${SRC_DIR}/post_hf/ri/ri_eri.cpp
     ${SRC_DIR}/post_hf/cc/diis.h
     ${SRC_DIR}/post_hf/cc/diis.cpp
     ${SRC_DIR}/post_hf/rhf_response.h
@@ -695,6 +691,7 @@ add_executable(hartree-fock
     ${FREQ_SRC}
 )
 planck_link_basis(hartree-fock openmp)
+planck_link_ri_eri(hartree-fock openmp)
 planck_link_integrals(hartree-fock openmp)
 planck_link_ecp(hartree-fock openmp)
 planck_link_symmetry(hartree-fock)
@@ -758,6 +755,7 @@ add_executable(planck-dft
     ${FREQ_SRC}
 )
 planck_link_basis(planck-dft openmp)
+planck_link_ri_eri(planck-dft openmp)
 planck_link_integrals(planck-dft openmp)
 planck_link_ecp(planck-dft openmp)
 planck_link_symmetry(planck-dft)
@@ -1166,6 +1164,7 @@ if(BUILD_MPI)
         ${FREQ_SRC}
     )
     planck_link_basis(planck-mpi openmp)
+    planck_link_ri_eri(planck-mpi mpi)
     planck_link_integrals(planck-mpi mpi)
     planck_link_ecp(planck-mpi mpi)
     planck_link_symmetry(planck-mpi)
@@ -1245,6 +1244,7 @@ if(BUILD_TESTING)
         ${IO_SRC} ${SCF_SRC} ${SOLVATION_SRC} ${POPULATIONS_SRC}
         ${POSTHF_DFT_SRC} ${GRADIENT_SRC} ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
     planck_link_basis(planck-udh-validation openmp)
+    planck_link_ri_eri(planck-udh-validation openmp)
     planck_link_integrals(planck-udh-validation openmp)
     planck_link_ecp(planck-udh-validation openmp)
     planck_link_symmetry(planck-udh-validation)
@@ -1380,12 +1380,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/casscf/response.cpp
         ${SRC_DIR}/post_hf/ci/strings.cpp
         ${SRC_DIR}/post_hf/integrals.cpp
-        # integrals.cpp now references the RI transform (transform_eri_ri), which
-        # lives in ri_eri.cpp — link it plus its rifit/basis deps even though this
-        # test only exercises the dense path.
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
     )
     planck_link_basis(planck-casscf-internal serial)
+    planck_link_ri_eri(planck-casscf-internal serial)
     planck_link_integrals(planck-casscf-internal serial)
     planck_link_ecp(planck-casscf-internal serial)
     planck_link_symmetry(planck-casscf-internal)
@@ -2038,9 +2035,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
         ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
         ${SRC_DIR}/post_hf/integrals.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
     )
     planck_link_basis(planck-cc-ucc-spin-blocks serial)
+    planck_link_ri_eri(planck-cc-ucc-spin-blocks serial)
     planck_link_integrals(planck-cc-ucc-spin-blocks serial)
     planck_link_ecp(planck-cc-ucc-spin-blocks serial)
     target_link_libraries(planck-cc-ucc-spin-blocks planck_eigen planck_lookup)
@@ -2057,9 +2054,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
         ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
         ${SRC_DIR}/post_hf/integrals.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
     )
     planck_link_basis(planck-cc-all-sectors-bundle serial)
+    planck_link_ri_eri(planck-cc-all-sectors-bundle serial)
     planck_link_integrals(planck-cc-all-sectors-bundle serial)
     planck_link_ecp(planck-cc-all-sectors-bundle serial)
     target_link_libraries(planck-cc-all-sectors-bundle planck_eigen planck_lookup)
@@ -2080,9 +2077,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
         ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
         ${SRC_DIR}/post_hf/integrals.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
     )
     planck_link_basis(planck-cc-amplitude-sector-seed serial)
+    planck_link_ri_eri(planck-cc-amplitude-sector-seed serial)
     planck_link_integrals(planck-cc-amplitude-sector-seed serial)
     planck_link_ecp(planck-cc-amplitude-sector-seed serial)
     target_link_libraries(planck-cc-amplitude-sector-seed planck_eigen planck_lookup)
@@ -2128,10 +2125,9 @@ if(BUILD_TESTING)
     add_executable(planck-transform-eri
         ${CMAKE_SOURCE_DIR}/tests/transform_eri_unit.cpp
         ${SRC_DIR}/post_hf/integrals.cpp
-        # integrals.cpp references transform_eri_ri (ri_eri.cpp) since Step 2.
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
     )
     planck_link_basis(planck-transform-eri openmp)
+    planck_link_ri_eri(planck-transform-eri openmp)
     planck_link_integrals(planck-transform-eri openmp)
     planck_link_ecp(planck-transform-eri openmp)
     target_link_libraries(planck-transform-eri planck_eigen planck_lookup)
@@ -2151,22 +2147,20 @@ if(BUILD_TESTING)
     # positive-definiteness on the shipped cc-pVDZ-RIFIT aux basis.
     add_executable(planck-ri-2c-eri
         ${CMAKE_SOURCE_DIR}/tests/ri_2c_eri.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
-        # ri_eri.cpp builds the spherical aux map (cart_to_sph_block; L = 6 via
-        # the recurrence), docs/RI_SPHERICAL_AUX.md.
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-2c-eri serial)
+    planck_link_ri_eri(planck-ri-2c-eri serial)
     planck_link_integrals(planck-ri-2c-eri serial)
     target_link_libraries(planck-ri-2c-eri planck_eigen planck_lookup)
 
     # Native RI 3-center (mu nu | P) gate, validated against local PySCF.
     add_executable(planck-ri-3c-eri
         ${CMAKE_SOURCE_DIR}/tests/ri_3c_eri.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-3c-eri serial)
+    planck_link_ri_eri(planck-ri-3c-eri serial)
     planck_link_integrals(planck-ri-3c-eri serial)
     target_link_libraries(planck-ri-3c-eri planck_eigen planck_lookup)
 
@@ -2175,10 +2169,10 @@ if(BUILD_TESTING)
     add_executable(planck-ri-transform-equivalence
         ${CMAKE_SOURCE_DIR}/tests/ri_transform_equivalence.cpp
         ${SRC_DIR}/post_hf/integrals.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-transform-equivalence serial)
+    planck_link_ri_eri(planck-ri-transform-equivalence serial)
     planck_link_integrals(planck-ri-transform-equivalence serial)
     target_link_libraries(planck-ri-transform-equivalence planck_eigen planck_lookup)
 
@@ -2186,20 +2180,20 @@ if(BUILD_TESTING)
     add_executable(planck-ri-gamma3
         ${CMAKE_SOURCE_DIR}/tests/ri_gamma3.cpp
         ${SRC_DIR}/post_hf/integrals.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-gamma3 serial)
+    planck_link_ri_eri(planck-ri-gamma3 serial)
     planck_link_integrals(planck-ri-gamma3 serial)
     target_link_libraries(planck-ri-gamma3 planck_eigen planck_lookup)
 
     # RG3.3: RI Lagrangian imat vs dense imat.
     add_executable(planck-ri-imat
         ${CMAKE_SOURCE_DIR}/tests/ri_imat.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-imat serial)
+    planck_link_ri_eri(planck-ri-imat serial)
     planck_link_integrals(planck-ri-imat serial)
     target_link_libraries(planck-ri-imat planck_eigen planck_lookup)
 
@@ -2212,6 +2206,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_ri_eri(planck-ri-cphf-matrix openmp_runtime)
     planck_link_integrals(planck-ri-cphf-matrix openmp_runtime)
     planck_link_ecp(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry(planck-ri-cphf-matrix)
@@ -2221,10 +2216,10 @@ if(BUILD_TESTING)
     # RG2.2: RI-MP2 gradient two-electron term vs dense two_e_terms.
     add_executable(planck-ri-two-electron-gradient
         ${CMAKE_SOURCE_DIR}/tests/ri_two_electron_gradient.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-two-electron-gradient serial)
+    planck_link_ri_eri(planck-ri-two-electron-gradient serial)
     planck_link_integrals(planck-ri-two-electron-gradient serial)
     target_link_libraries(planck-ri-two-electron-gradient planck_eigen planck_lookup)
 
@@ -2232,20 +2227,20 @@ if(BUILD_TESTING)
     # equivalence assertions land in J1/J3.
     add_executable(planck-ri-jk-equivalence
         ${CMAKE_SOURCE_DIR}/tests/ri_jk_equivalence.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-jk-equivalence serial)
+    planck_link_ri_eri(planck-ri-jk-equivalence serial)
     planck_link_integrals(planck-ri-jk-equivalence serial)
     target_link_libraries(planck-ri-jk-equivalence planck_eigen planck_lookup)
 
     # G0/G1: RI caches must rebuild when the geometry moves.
     add_executable(planck-ri-cache-invalidation
         ${CMAKE_SOURCE_DIR}/tests/ri_cache_invalidation.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-cache-invalidation serial)
+    planck_link_ri_eri(planck-ri-cache-invalidation serial)
     planck_link_integrals(planck-ri-cache-invalidation serial)
     target_link_libraries(planck-ri-cache-invalidation planck_eigen planck_lookup)
 
@@ -2253,30 +2248,30 @@ if(BUILD_TESTING)
     # the reference the analytic RI-MP2-gradient derivative (RG1) is gated on.
     add_executable(planck-ri-3c-derivative-fd
         ${CMAKE_SOURCE_DIR}/tests/ri_3c_derivative_fd.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-3c-derivative-fd serial)
+    planck_link_ri_eri(planck-ri-3c-derivative-fd serial)
     planck_link_integrals(planck-ri-3c-derivative-fd serial)
     target_link_libraries(planck-ri-3c-derivative-fd planck_eigen planck_lookup)
 
     # RI 3c/2c second derivatives against FD (docs/RI_JK_HESSIAN.md, second-derivative loops).
     add_executable(planck-ri-derivative2-fd
         ${CMAKE_SOURCE_DIR}/tests/ri_derivative2_fd.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-derivative2-fd serial)
+    planck_link_ri_eri(planck-ri-derivative2-fd serial)
     planck_link_integrals(planck-ri-derivative2-fd serial)
     target_link_libraries(planck-ri-derivative2-fd planck_eigen planck_lookup)
 
     # Explicit RI-JK Hessian against FD of the RI-JK gradient (docs/RI_JK_HESSIAN.md, explicit RI Hessian).
     add_executable(planck-ri-jk-hessian-fd
         ${CMAKE_SOURCE_DIR}/tests/ri_jk_hessian_fd.cpp
-        ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-jk-hessian-fd serial)
+    planck_link_ri_eri(planck-ri-jk-hessian-fd serial)
     planck_link_integrals(planck-ri-jk-hessian-fd serial)
     target_link_libraries(planck-ri-jk-hessian-fd planck_eigen planck_lookup)
 

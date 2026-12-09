@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: `ri_eri.cpp`, then the workflow cycles and `POSTHF_DFT_SRC` | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: `ri_eri.cpp` (qualified, to publish), then the workflow cycles and `POSTHF_DFT_SRC` | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -39,18 +39,13 @@ calculation is wrong.
 
 ## Delivered
 
-Delivered means implemented, committed and locally qualified on macOS/GCC 15.
-**Nothing below is merged into `devel`, and no item has hosted CI qualification.**
-The PR stack is
-[#193](https://github.com/HemanthHaridas/planck-refactored/pull/193) →
-[#194](https://github.com/HemanthHaridas/planck-refactored/pull/194) →
-[#196](https://github.com/HemanthHaridas/planck-refactored/pull/196) →
-[#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) →
-[#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) →
-[#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) →
-[#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) →
-[#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) (basis and integrals) →
-[#202](https://github.com/HemanthHaridas/planck-refactored/pull/202) (symmetry).
+Delivered means implemented, locally qualified on macOS/GCC 15, and merged into
+`devel`: the stack #193 → #202 merged on 2026-12-09 (merge commits `82a7b4c0`
+through `4e328744`). #197 needed one conflict resolved against #195, which had
+merged separately: both added entries to the strict Python selection, and both
+were kept. **No item has hosted CI qualification yet**; the first hosted run on
+the merged `devel` ([48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202)) was queued at the time of
+writing.
 
 | Milestone | Commit, PR | What changed | Design and evidence |
 | --- | --- | --- | --- |
@@ -78,8 +73,8 @@ variants, numerical outputs, resource use and clean build costs.
 ### A1 Manual per-executable dependency graphs
 
 **State.** Lookup, external dependencies, basis, integrals and symmetry are owned
-and locally qualified. Handwritten production
-compilation has fallen from 1,715 to 569 configured actions for the same 118
+and locally qualified. RI ERI is locally qualified, not yet merged. Handwritten
+production compilation has fallen from 1,715 to 552 configured actions for the same 118
 files. The method, policies, contract checker and per-slice evidence are in
 [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md). **A1 is not
 complete** until the workflow cycles are broken and the curated lists removed.
@@ -100,14 +95,11 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
 
 **Remaining work, in order.**
 
-1. `post_hf/ri/ri_eri.cpp`, compiled 21 times. Its symbol graph reaches only
-   basis (`_cartesian_shell_order`, `cart_to_sph_block`, `read_ri_basis`) and the
-   Boys loader, so it sits below the workflow layer. `USE_MPI` changes its
-   preprocessed output, and compiler OpenMP changes its object (unguarded
-   `#pragma omp`) although `-E` cannot show it; `USE_OPENMP` is never read. It
-   becomes `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` (21 → 4): the
-   `openmp_runtime` object equals `openmp`, but it must link the matching basis
-   variant, or `planck-ri-cphf-matrix` would reach two basis variants.
+1. Publish `post_hf/ri/ri_eri.cpp` (21 → 4 compiles in
+   `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`, locally qualified) as a PR
+   against `devel`. Why it has four libraries, and the object check that preprocessing
+   alone could not replace, are in
+   [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#modules).
 2. Replace `POSTHF_DFT_SRC` and break the `scf`/`gradient`/`freq` ↔
    `post_hf`/`dft` cycles, as scoped in
    [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md). `planck-dft` must
@@ -317,10 +309,12 @@ file extraction must not break the new tests.
 ### B5 Hosted qualification and broader CI coverage
 
 **State.** Early jobs and the strict runner are delivered (#194) and locally
-qualified.
+qualified, and the whole stack is now merged into `devel`, so the normal `devel`
+workflow runs them for the first time ([48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202), queued at the
+time of writing).
 
-**Problem.** PR triggers target `devel`, while the remediation PRs target their
-parents in the stack, so no hosted run has executed them. Local results do not
+**Problem.** While stacked, the remediation PRs targeted their parents rather than
+`devel`, so no hosted run executed them before the merge. Local results do not
 show that Ubuntu/fork jobs run, that licensed gates stay enforced, or that branch
 protection requires the intended checks. The matrix covers no alternate platform
 or MPI; `callgraph.yml` is disabled.
@@ -329,8 +323,8 @@ or MPI; `callgraph.yml` is disabled.
 
 - Qualify hosted Ubuntu/Python 3.12 and an unlicensed fork PR: early jobs run
   without secrets, licensed gates run in authorized contexts.
-- Verify required checks through manual dispatch or the normal `devel` flow after
-  parent merges. A stacked PR with no reported checks has not passed.
+- Read the first hosted `devel` run after the merge, then verify required checks.
+  A stacked PR with no reported checks never counted as passed.
 - Add alternate compiler/platform and MPI configurations according to support
   commitments; decide which slow suites run periodically or manually.
 - Keep `USE_OPENMP=OFF` validation alongside threaded configurations through A1.

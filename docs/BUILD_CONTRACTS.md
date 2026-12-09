@@ -8,20 +8,21 @@ and that targets do not reach external builds they should not. Positive
 implementation requirements come from linking and running the native oracles,
 not from source-file lists.
 
-## Current status (2026-12-08)
+## Current status (2026-12-09)
 
 | Contract family | Introduced by | State |
 | --- | --- | --- |
 | Oracle registration, binding, and driver isolation (11 oracles) | B3, `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) | Qualified locally |
-| Lookup ownership | A1, `f45ff49f`, draft #199 | Qualified locally |
-| External-build isolation and no root link settings | A1, `6b02b9e6`, draft #200 | Qualified locally |
-| Policy ownership: basis | A1, `b30039cb`, #201 | Qualified locally |
-| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 | Qualified locally |
-| Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 | Qualified locally |
+| Lookup ownership | A1, `f45ff49f`, #199 | Qualified locally, merged |
+| External-build isolation and no root link settings | A1, `6b02b9e6`, #200 | Qualified locally, merged |
+| Policy ownership: basis | A1, `b30039cb`, #201 | Qualified locally, merged |
+| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 | Qualified locally, merged |
+| Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 | Qualified locally, merged |
+| Policy ownership: RI ERI | A1, `codex/ri-eri-libraries` | Qualified locally, unpublished |
 
-The strict Python selection holds 215 tests; 41 of them are build-contract
+The strict Python selection holds 221 tests; 47 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
-seven integral, six symmetry). No contract has hosted CI qualification yet.
+seven integral, six symmetry, six RI ERI). No contract has hosted CI qualification yet.
 
 ## Remaining work
 

@@ -355,8 +355,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 ## Build, tests and CI
 
 - **External dependency ownership** (second A1 slice, locally qualified
-  2026-12-07; committed as `6b02b9e6` on `codex/scoped-dependencies`, published in
-  draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) above #199,
+  2026-12-07; `6b02b9e6`, merged in [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) on 2026-12-09,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): explicit
   Eigen, symmetry, XC, ECP, and dispersion requirements replace directory-wide
   links and repeated raw archive setup. ECP include consumers fall from 92 to 42,
@@ -369,8 +368,19 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Hosted qualification and scientific source consolidation remain open. Basis
   ownership is the next slice, recorded below.
 
+- **RI ERI implementation ownership** (sixth A1 slice, locally qualified
+  2026-12-09; on `codex/ri-eri-libraries`, not yet merged,
+  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)):
+  `post_hf/ri/ri_eri.cpp` is owned by `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`.
+  `USE_MPI` changes its source and compiler OpenMP its object, so all four
+  policies stay distinct; each links the basis library of its own policy. 21
+  compile actions become 4 (clean replay 378.58 → 76.26 s); handwritten
+  production compilation falls from 569 to 552. The full build, 221 strict
+  Python tests, both native subsets, 102 CTests and 297 core cases at one/four
+  threads, eleven generated-CC cases, and two MPI cases passed.
+
 - **Symmetry implementation ownership** (fifth A1 slice, locally qualified
-  2026-12-09; `2ed5691c`, draft [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202),
+  2026-12-09; `2ed5691c`, merged in [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202),
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): detection,
   vibrational symmetry, ERI-orbit tables and Fock symmetrization are one
   policy-free library; group operations, MO symmetry and the symmetry-adapted
@@ -382,7 +392,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   generated-CC cases, and two MPI cases passed.
 
 - **Integral implementation ownership** (fourth A1 slice, locally qualified
-  2026-12-08; published in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201),
+  2026-12-08; merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) on 2026-12-09,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--completed)):
   the OS/HGP/Rys engines, screening and shell pairs are one archive in four
   policies (`USE_MPI` changes their ERI builds), ECP has three with libecpint
@@ -392,7 +402,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   threads, eleven generated-CC cases, and two MPI cases passed.
 
 - **Basis implementation ownership** (third A1 slice, locally qualified
-  2026-12-08; published in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201),
+  2026-12-08; merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) on 2026-12-09,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)):
   six basis sources are owned by static libraries in three threading policies
   (serial, OpenMP loops, compiler OpenMP with serial loops); 306 compile actions
@@ -402,8 +412,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   one/four threads, eleven generated-CC cases, and two MPI cases passed.
 
 - **Lookup implementation ownership** (first A1 slice, locally qualified
-  2026-12-07; committed as `f45ff49f`, published in draft
-  [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) above #198,
+  2026-12-07; `f45ff49f`, merged in [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) on 2026-12-09,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): two static
   libraries own eight lookup implementations; 459 compile actions become eight
   without changing scientific target flags. Four evaluated ownership fixtures
