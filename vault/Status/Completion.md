@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-12-05
+Last updated: 2026-12-07
 
 What Planck can do today and how each piece is validated. What remains is in
 `vault/Status/Open Work.md`. How each piece landed (the dated log, with its
@@ -354,6 +354,19 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 ## Build, tests and CI
 
+- **Lookup implementation ownership** (first A1 slice, locally qualified
+  2026-12-07; local and unpublished,
+  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): two static
+  libraries own eight lookup implementations; 459 compile actions become eight
+  without changing scientific target flags. Four evaluated ownership fixtures
+  reject omitted/duplicate sources and scientific compile variants. Qualification
+  passed 186 strict Python checks, 48 preprocessing comparisons, the full enabled
+  build, 102 CTests and 297 core regressions at each of one/four threads, both
+  thirteen-test unlicensed serial/OpenMP gates, eleven selected generated-CC cases,
+  and two serial-versus-two-rank MPI cases. The four-thread CTest gate completed
+  in two segments after interruption. A1's global dependency and scientific
+  source-ownership work remains open; hosted CI is not qualified by these results.
+
 - **Evaluated CMake contracts before target consolidation** (B3 milestone,
   2026-12-05, [mapping and evidence](../../docs/BUILD_CONTRACTS.md)): twelve
   modules' CMake-text assertions now use eleven evaluated target boundaries,
@@ -361,8 +374,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   static/object library extraction pass; missing links, wrong test routing, and
   direct/transitive driver dependencies fail. Local gates passed 182 strict
   Python checks, 23 affected CTests, and both thirteen-test serial/OpenMP runners.
-  Production binaries and compile/link commands are unchanged. A1 is next;
-  driver/workflow source-policy migration remains open under B3.
+  At that milestone, production binaries and compile/link commands were unchanged.
+  A1's first lookup-ownership slice is now locally qualified; driver/workflow
+  source-policy migration remains open under B3.
 
 - **Supported generator configurations** (B6, 2026-12-05,
   [contract and evidence](../../docs/CC_GENERATOR_MODES.md)): spatial RCC is

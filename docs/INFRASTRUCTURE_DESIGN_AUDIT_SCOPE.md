@@ -1,193 +1,387 @@
 # Planck infrastructure and design remediation scope
 
-Scope date: 2026-12-05. Source baseline: `a37ad27a`.
-Progress reviewed: 2026-12-05, through the B3 CMake-contract milestone and local qualification described below.
+## Current status
 
-Planck's largest architectural liabilities are the manually maintained build
-dependency graph, calculation state whose validity depends on caller discipline,
-and workflow drivers that own too many algorithms. The numerical implementation
-also contains useful boundaries worth preserving: contraction primitives,
-independent reference calculations, a backend-neutral generator IR, and explicit
-interfaces for displaced-geometry evaluation.
+**Reviewed 2026-12-07. A1's first slice is implemented and locally qualified on
+`codex/lookup-libraries`, based on `20dc3de5` (B3 CMake contracts).** It gives lookup
+implementation sources shared static-library owners. The milestone has not been published.
 
-This scope converts the repository-wide architecture audit into bounded work.
-Every finding records the problem, how it was found, the proposed solution, the
-blast radius, and the evidence required to accept the change. The three buckets
-are:
+Lookup compilation falls from 459 configured actions to eight; handwritten
+production compilation falls from 1,715 to 1,264 actions for the same 118 files.
+All 186 strict Python checks and 48 source/definition preprocessing comparisons
+passed. The full enabled-target build also passed, including the refresh of older
+generated CC objects. All 102 non-regression CTests and 297 core regressions passed
+at one and four threads. Both thirteen-test unlicensed serial/OpenMP gates, eleven
+generated-CC cases, and two MPI smoke cases passed. **This completes the local
+lookup-library milestone, not all of A1.**
+[Implementation, evidence, and coverage limits](BUILD_SHARED_OBJECTS_SCOPE.md).
+Next are target-scoped external dependencies and the next scientific library boundary.
 
-- **A — Unmaintainable:** structural liabilities that require replacement or
-  explicit containment as development continues. This does not mean every
-  current calculation is broken.
-- **B — Difficult to extend:** designs that work today but multiply the cost or
-  risk of adding capabilities.
-- **C — Good:** existing designs to preserve and use as patterns during the
-  remediation. For these entries, “problem” describes the problem already solved
-  and the risk of losing that property.
+Five milestones are implemented and published: A4 checked tensor boundaries,
+B5 early unlicensed CI, B4 build/resource isolation, B6 supported generator modes,
+and the CMake-contract portion of B3. **All five remediation PRs are still open;
+these changes have not merged into `devel`.** The stack is
+[#193](https://github.com/HemanthHaridas/planck-refactored/pull/193) →
+[#194](https://github.com/HemanthHaridas/planck-refactored/pull/194) →
+[#196](https://github.com/HemanthHaridas/planck-refactored/pull/196) →
+[#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) →
+[#198](https://github.com/HemanthHaridas/planck-refactored/pull/198).
 
-This document marks completed milestones alongside the remaining scope.
+The completed B3 local gate passed 182 strict Python checks, 23 affected CTests, and
+thirteen native tests in each serial/OpenMP variant without a runtime license.
+Hosted qualification and required-check configuration remain open under B5.
+Completed local checks do not establish hosted CI success or merge status.
+
+A1–A3, B1–B2, B3's driver/source-policy migration, B5's remaining qualification,
+and B7–B8 are unfinished. C1–C6 remain preservation requirements. Teaching value
+is not a design constraint.
+
+Use [delivered work](#what-has-been-delivered) for implementation and evidence,
+[remaining work](#what-remains) for the next steps and acceptance gates, and
+[good designs](#c--good-designs-to-preserve) for invariants to preserve.
 [Open Work](../vault/Status/Open%20Work.md) and
 [Completion](../vault/Status/Completion.md) remain the canonical status records.
-“Complete” below means the named implementation milestone and its recorded local
-checks are complete; it does not assert merge status or hosted CI success.
-Completed designs have separate architecture answers linked from their sections.
+The original static audit used source baseline `a37ad27a` on 2026-12-05; its
+measurements are retained later as historical evidence.
 
-## Completed milestones and remaining work
+## What has been delivered
 
-- [x] **A4 — Checked tensor boundaries:** implemented in `8986675c`
-  ([PR #193](https://github.com/HemanthHaridas/planck-refactored/pull/193)).
-  Release failure checks, five focused CTests, nine molecular cases, and selected
-  rank-3/rank-4 timing comparisons passed. Public storage mutation and borrowed
-  pointer lifetimes still require caller discipline; see [the contract](CC_TENSOR_VALIDATION.md).
-- [x] **B5 — Early unlicensed CI implementation:** implemented in `b9801b37`
-  ([PR #194](https://github.com/HemanthHaridas/planck-refactored/pull/194), stacked
-  on #193). Python, generator-compiler, and serial/OpenMP native subsets passed
-  locally; see [coverage and evidence](CI.md).
-- [ ] **B5 — Hosted qualification and broader coverage:** verify Ubuntu and fork
-  runs, required-check settings, and the retained licensed gate; add alternate
-  compiler/platform and MPI coverage according to support commitments.
-- [x] **B4 — Build isolation and resource discovery:** implemented and locally
-  qualified. Both 13-test native gates, offline dependencies,
-  licensed regressions, and full installation/relocation passed; see
-  [BUILD_ISOLATION.md](BUILD_ISOLATION.md).
-- [x] **B6 — Supported generator configurations:** normal build/API/CLI paths reject
-  defective modes; historical tests use an explicit reproduction API. Cache and
-  regression migrations passed, with unchanged supported generated output; see
-  [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md).
-- [x] **B3 — CMake-contract milestone before A1:** replaced twelve modules'
-  CMake-text assertions with evaluated target boundaries, executable bindings,
-  and existing linked numerical oracles; see [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md).
-- [ ] **Next implementation milestone — A1:** consolidate target dependency
-  ownership incrementally, preserving each compile variant.
-- [ ] **Remaining remediation:** A1–A3, B1–B2, the driver/source-policy portion of B3,
-  and B7–B8 remain open. C1–C6 are
-  preservation requirements throughout the work, rather than completed refactors.
+“Delivered” means implemented, committed, published in the PR stack, and locally
+qualified. It does not mean merged. B3 and B5 are only partially complete overall.
 
-## Architecture objectives and boundaries
+| Milestone | Commit and PR | Result and evidence |
+| --- | --- | --- |
+| A4 — Checked tensor boundaries | `8986675c`, [#193](https://github.com/HemanthHaridas/planck-refactored/pull/193) | Explicit invalid-input failures and boundary validation; five focused CTests, nine molecular cases, and selected rank-3/rank-4 timings passed. [Contract](CC_TENSOR_VALIDATION.md). |
+| B5 — Early unlicensed CI | `b9801b37`, [#194](https://github.com/HemanthHaridas/planck-refactored/pull/194) | Independent Python, compiler, and serial/OpenMP native jobs with strict coverage checks. Local gates passed; hosted qualification remains open. [Coverage](CI.md). |
+| B4 — Build/resource isolation | `a16b3644`, [#196](https://github.com/HemanthHaridas/planck-refactored/pull/196) | Private mutable build artifacts, shared pinned source archives, and build/installed runtime discovery. Offline dependencies, thirteen-test native gates, licensed regressions, installation, and relocation passed. [Contract](BUILD_ISOLATION.md). |
+| B6 — Supported generator modes | `6c72f1e5`, [#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) | Defective modes rejected; explicit historical reproduction and cache/manifest migrations preserve supported output and numerical coverage. [Contract](CC_GENERATOR_MODES.md). |
+| B3 — CMake-contract migration | `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) | Twelve modules' source-list assertions replaced by evaluated target boundaries and executable bindings, backed by eleven numerical oracles. A1's test prerequisite is complete. [Mapping and evidence](BUILD_CONTRACTS.md). |
 
-The governing objectives are maintainability, explicit ownership, testability,
-correct failure behavior, reproducibility, and extensibility. **Preserving the
-source code's teaching value is not a constraint.** The code has grown beyond
-the point where a flat, directly traceable structure justifies unclear ownership
-or implicit state transitions. Necessary abstractions, encapsulation, and module
-boundaries should be introduced when they enforce a useful contract.
+### A4 Checked tensor boundaries — completed milestone
 
-The teaching rationale in the earlier
-[Calculator architecture note](CALCULATOR_REFACTOR_SCOPE.md) is superseded for
-this remediation. Its observations about shared state lifetimes remain useful.
-Broad input, working-state, and result boundaries are eligible changes; they
-should be sequenced by dependency and validated behavior, not ruled out to
-preserve the old aggregate's shape.
+**Status.** Implemented in `8986675c`; local acceptance checks passed on
+2026-12-05. [CC tensor validation](CC_TENSOR_VALIDATION.md) describes the current
+API, integration boundaries, measurements, and remaining caller obligations.
 
-The existing [shared-build scope](BUILD_SHARED_OBJECTS_SCOPE.md) remains useful
-for compile-definition differences and static-library tradeoffs. Its historical
-target counts and timings are dated measurements, not current baselines. This
-scope does not assume that one library per directory is the right end state:
-actual dependency cycles and compile variants must determine the initial target
-boundaries.
+**Problem at the audit baseline.** Constructors and vector indexers in
+[common.cpp](../src/post_hf/cc/common.cpp) asserted and returned empty tensors or
+shared dummy references on invalid input. Inline `noexcept` accessors in
+[common.h](../src/post_hf/cc/common.h) became unchecked memory access under
+`NDEBUG`. Public dimensions/storage could invalidate constructor-time checks.
 
-### In scope
+**How it was found.** Tracing `checked_product`, `flatten_index`, constructors,
+and indexing exposed the fallback branches and unchecked fast paths. CMake
+applied `-UNDEBUG` to ordinary test sources, so those tests did not establish
+Release behavior for inline checked access. The historical 13.5× rank-3 slowdown
+from out-of-line indexing also established why checks must stay out of inner loops.
 
-- Build dependency ownership, configuration isolation, and CI feedback.
-- Calculation configuration, geometry, caches, working state, and result lifetimes.
-- Driver decomposition and interfaces between scientific modules.
-- Tensor validation, index layouts, spin representations, and capability checks.
-- Generator configuration, behavioral tests, structured results, and provisioning.
-- Preservation of numerical oracles and reproducibility mechanisms.
+**Implemented solution.** Checked construction, access, view binding, and solver
+boundaries now establish storage invariants before numerical kernels:
 
-### Outside this scope
+- [x] Added `std::expected` factories, checked `.at(...)`/`.set(...)`, and checked
+  owning/fixed-rank view binding.
+- [x] Replaced silent constructor/vector-index failures with standard exceptions
+  and removed both shared dummy slots.
+- [x] Added storage validation at amplitude/denominator access, residual updates,
+  generated-kernel entry, and residual publication. Rejection preserves amplitudes
+  and DIIS history.
+- [x] Preserved valid construction/layout and all 12 unchecked hot accessor bodies.
+  Public storage writers remain compatible and are checked at integration boundaries.
 
-- Changing scientific equations, convergence thresholds, default grids, or
-  supported physical models as part of a structural change.
-- Replacing Eigen, rewriting integral engines, or introducing a general plugin
-  framework without a demonstrated requirement.
-- Changing licensing or authorization policy.
-- Claiming performance improvements before measuring them, or claiming numerical
-  equivalence solely because compilation succeeds.
+**Blast radius.** Tensor construction, checked access and views, amplitude/residual
+handling, and generated solver boundaries. Invalid checked operations now report
+errors. Valid layouts and unchecked inner-loop interfaces are unchanged. These
+checks do not establish spin/orbital meaning, allocation lifetime, or the safety
+of arbitrary unchecked access.
 
-Public inputs, successful calculation results, checkpoint compatibility, and
-supported executable names should remain stable during structural migrations.
-Exceptions require a documented migration: invalid checked tensor operations now
-report explicit failures, historical defective generator modes will leave the supported
-configuration surface, and structured output may gain additive schema metadata.
+**Completed acceptance evidence.**
 
-## How the audit was performed
+- [x] Dedicated `NDEBUG` fixture covers invalid dimensions, overflow, size mismatch,
+  storage mutation, wrong index counts, invalid indices/views, and empty/scalar cases.
+- [x] Five focused CTests, including indexing, GEMM, solver, and denominator checks,
+  passed against Release production objects.
+- [x] Nine representative molecular CC cases passed across rank-3/rank-4 builds.
+- [x] Alternating before/after residual measurements showed no material regression
+  on the selected fixtures: rank-3 median 0.142 → 0.141 s; rank-4 0.631 → 0.632 s,
+  with unchanged energies and iteration counts. This is bounded local evidence,
+  not a universal zero-overhead guarantee.
 
-The audit inspected tracked source layout, CMake declarations, the GitHub Actions
-workflow, public and internal headers, representative implementations, test
-registration, and existing architecture scopes. It traced geometry preparation,
-response packing, tensor error paths, generated-kernel configuration, runtime
-library loading, and result consumption across module boundaries.
+**Remaining boundary.** Public fields can still be mutated after validation;
+callers must revalidate and keep owners alive while views are borrowed. Full writer
+encapsulation and lifetime-aware views are separate follow-up work. Invalid
+unchecked access remains undefined behavior in Release.
 
-Concrete baseline observations include:
+### B5 Early CI implementation — completed milestone
 
-| Observation | Evidence and interpretation |
-| --- | --- |
-| `CMakeLists.txt` has 4,011 lines, 90 `add_executable`, 6 `add_library`, and 85 `link_libraries`/`target_link_libraries` declarations | Counted in the tracked baseline. Declarations include conditional targets (`BUILD_MPI`, `BUILD_TOOLS`, `BUILD_TESTING`); global `link_libraries` applies `OpenSSL::Crypto`, BLAS/LAPACK, `ecpint`, `dftd3`, and `dftd4` directory-wide. |
-| Handwritten source lists recur across executables | Inspected production and test target definitions. Generated CC code already has `planck_cc_generated`, and `planck-dft` uses a curated `POSTHF_DFT_SRC` subset to avoid pulling full CASSCF/CC sources. |
-| `Calculator` combines configuration, caches, and outputs | Inspected `src/base/types.h` (1,714 lines) and geometry-preparation callers (`prepare_current_geometry`, `run_scf_gradient`, `ri_invalidate_if_geometry_moved`). `MP2Result` already groups some outputs. |
-| The DFT driver is 6,099 lines | Inspected `src/dft/driver.cpp` responsibilities and exposed helpers. Size alone is not the classification criterion. |
-| Checked tensor paths assert and fall back or hit Release UB | Out-of-line constructors and vector accessors in `src/post_hf/cc/common.cpp` assert and reset/return shared dummy slots; inlined `noexcept` hot-path `operator()` in `src/post_hf/cc/common.h` has no fallback under `NDEBUG`. |
-| Main CI runs Ubuntu/GCC with CC maximum orders 3 and 4 | Inspected `.github/workflows/cmake-multi-platform.yml` (`cc_maxorder: [3, 4]`), plus `callgraph.yml` and `main.yml`. Fork PRs skip the build job; `tests/run_regressions.py` relies on `CMakeCache.txt` `BOOL` flags. |
+**Status.** Early unlicensed jobs and the strict runner are implemented in
+`b9801b37`, with local qualification complete. B5 remains **partially complete**:
+hosted execution, required-check settings, and broader configuration coverage
+remain open. [CI.md](CI.md) records exact selections, commands, and evidence.
 
-The original audit was static. It did not rerun the numerical suites, benchmark a new
-architecture, or establish that a currently valid calculation yields an incorrect
-answer. In particular, A4 identifies behavior on invalid tensor inputs; its
-Release-mode regression test on checked interfaces was a required implementation
-gate and has since passed. Subsequent A4/B5 validation is recorded separately below;
-the baseline observations above are not a description of every current code path.
+**Problem at the audit baseline.** Independent checks waited for a full native
+build, the matrix covered only Ubuntu/GCC rank 3/4, and fork PRs skipped the
+licensed build without receiving native coverage elsewhere.
 
-Reproducible starting points for a follow-up audit are:
+**How it was found.** Workflow inspection showed the fork guard and CTest running
+only after every target built. The generator tests mixed fast structural checks,
+compiler checks, PySCF dependencies, long rank-4 work, and historical expected
+failures. Compilation tests silently skipped when configured Eigen headers were
+missing. This required explicit selection and dependencies rather than whole-suite
+discovery that could report skipped checks as coverage.
 
-```sh
-git rev-parse HEAD
-git status --short
-git ls-files src python tests docs .github
-wc -l CMakeLists.txt src/dft/driver.cpp src/base/types.h
-git grep -n -E 'add_executable\(|add_library\(|link_libraries\(' CMakeLists.txt
-git grep -n -E 'configure_file|PREFIX|ExternalProject' CMakeLists.txt
-git grep -n -E 'tensor_error_slot|assert\(false' src/post_hf/cc/common.cpp
-git grep -n -E 'NDEBUG|UNDEBUG' CMakeLists.txt
-git grep -n -E 'unittest|pytest|ccgen/tests' CMakeLists.txt .github/workflows
-git grep -n 'read_text' tests/*.py python/ccgen/tests/*.py
-```
+**Implemented solution.**
 
-For build-cost measurements, use a clean configured build and its active compile
-commands. Old `DependInfo.cmake` directories can survive target removal and must
-not be treated as a reliable current build inventory.
+- [x] Added independent Python/contracts, generated rank-2/rank-3 compiler, and
+  unlicensed C++ jobs without secrets or dependence on the licensed job. Checkout
+  credentials are not persisted in the new jobs.
+- [x] Added Release native variants with `USE_OPENMP=ON` and `OFF`, building and
+  running the same explicit subset without a license file: originally 11 tests,
+  expanded to 13 by B4. The current Python selection contains 182 checks after B3.
+- [x] Installed dependencies explicitly; compiler checks require `CXX` and
+  `EIGEN_INCLUDE_DIR`. The runner rejects missing prerequisites, empty selections,
+  skips, expected failures, missing native registrations, and incomplete reports.
+- [x] Added manual opt-in rank-4 compiler and PySCF reference checks.
+- [x] Retained the licensed rank-3/rank-4 numerical gate, starting after the early
+  Python job passes. Hosted verification of that gate remains outstanding.
 
-## Scope register
+**Blast radius.** The main CMake workflow, generator compiler-test configuration,
+new test selection/runner, dependency installation, CI consumption, fork feedback,
+and required-check expectations. Scientific implementation and licensing policy
+are unchanged. `callgraph.yml` remains disabled; broader workflow work is open.
 
-Priority expresses remediation order, not a claim of an observed incident.
-“Immediate” applies to the invalid-input failure contract; “foundation” work
-reduces the cost and risk of later changes. Blast radius includes indirect
-behavioral effects, not just the number of files edited.
+**Original B5 local acceptance evidence (before B4/B6/B3).**
 
-| ID | Bucket | Work | Status | Priority | Change blast radius |
-| --- | --- | --- | --- | --- | --- |
-| A1 | Unmaintainable | Build dependency ownership | Open | Foundation (B3 CMake gate complete) | Repository-wide builds and linking |
-| A2 | Unmaintainable | Calculation state ownership | Open | Foundation, staged | All calculation workflows |
-| A3 | Unmaintainable | Driver responsibility boundaries | Open | After initial A1/A2 and B3 boundaries | HF/DFT workflows and module consumers |
-| A4 | Unmaintainable | Tensor validation failure behavior | Checked-boundary milestone complete; local gates passed | Immediate milestone delivered | Checked/unchecked CC tensor construction and access |
-| B1 | Difficult to extend | Explicit tensor and spin conventions | Open | With affected module extraction | CC and response interfaces |
-| B2 | Difficult to extend | Capability representation | Open | After initial driver extraction | Input acceptance and method dispatch |
-| B3 | Difficult to extend | Behavioral workflow tests | Partial; CMake milestone complete locally | Driver tests before A3 remain open | Test contracts and refactor confidence |
-| B4 | Difficult to extend | Isolated build artifacts | Complete; local gates passed | Early, separate from A1 | Configure, packaging, dependency builds |
-| B5 | Difficult to extend | CI coverage and feedback order | Partial: early jobs complete locally; hosted qualification and broader coverage open | Early, staged | Contributor and release feedback |
-| B6 | Difficult to extend | Historical generator configurations | Complete; local gates passed | Early milestone delivered | Generator API, CLI, CMake, tests |
-| B7 | Difficult to extend | Runtime provisioning boundary | Open | Separate deployment work | Startup, cache, offline and MPI use |
-| B8 | Difficult to extend | Structured result contract | Open | Incremental | Frontend, regression tooling, consumers |
-| C1–C6 | Good | Preserve proven boundaries | Ongoing preservation | Throughout | Validation constraints on other work |
+- [x] 150 Python tests, 16 compiler checks, and three extended checks passed without
+  skips on macOS/GCC 15/Python 3.14.
+- [x] All 11 native tests passed in each Release variant with no license file;
+  compile flags and exact JUnit coverage were verified. Serial test time was
+  119.48 s; OpenMP test time was 127.87 s.
+- [x] Actionlint 1.7.12 and whitespace checks passed. ShellCheck was not installed.
 
-## A — Unmaintainable
+The current gate has 182 strict Python checks and thirteen native tests per
+serial/OpenMP variant; the B3 milestone below records that later evidence. The
+original B5 qualification ran variants sequentially because the old build rewrote
+source-tree headers. B4 now isolates build artifacts, and hosted matrix jobs use
+separate runner workspaces. Historical timings do not measure clean hosted builds.
 
-### A1 Manual per-executable dependency graphs
+### B4 Build artifact and resource isolation — completed milestone
+
+**Status.** Implemented and locally qualified on 2026-12-05.
+[Build isolation](BUILD_ISOLATION.md) describes the current ownership/resource contract, migration, and qualification.
+
+**Problem at the audit baseline.** Configured headers and dependency artifacts
+lived under `src`, allowing independent builds to overwrite one another. License
+and encrypted-cache paths were compiled from the install prefix, so CI set that
+prefix to the checkout just to run uninstalled tests.
+
+**How it was found.** CMake configured `base/basis.h`, `license_path.h`, and
+`cache_path.h` into the source tree and placed five ExternalProject prefixes under
+`src/external`. The libecpint notice installation hardcoded that layout. During
+implementation, `types.h`'s quoted local include was also found to prefer an old
+source header over a generated include directory; moving output files alone would
+not have established isolation. Fresh offline dependency builds additionally
+exposed upstream TOML-F test targets trying to use an unprovisioned test dependency.
+
+**Implemented solution.**
+
+- [x] Configured headers live under each build's `generated/include/planck/config`;
+  consumers use that unique namespace so ignored old headers cannot shadow them.
+- [x] Each build owns extracted upstream sources and all five dependencies' mutable
+  configure/build/install/stamp trees. In-source Planck builds are rejected, and
+  dependency package-registry export is disabled.
+- [x] Pinned source archives can be shared through `PLANCK_DEPENDENCY_CACHE`, with
+  locked publication and integrity checks. Offline builds use that cache or
+  committed local seeds without network fallback. D3/D4's nested dependencies are
+  provisioned explicitly; their upstream test targets stay disabled.
+- [x] Uninstalled binaries use a separately configured runtime directory, default
+  `<build>/runtime`; installations resolve resources relative to the real executable.
+  `BASIS_PATH` still overrides basis discovery. License verification is unchanged.
+- [x] CI provisions the build runtime directly, the libecpint notice installs from
+  the private source tree, and existing developer artifacts are preserved.
+
+**Blast radius.** Configure/build/install, source-download timing, CMake minimum
+version (now 3.24), dependency disk usage, generated-header includes, CI paths, and
+runtime resource discovery. Compiled dependency libraries are not shared between
+configurations; only source archives are shared. Existing scientific sources change
+only their configured-header includes. Developers must provision the new runtime
+location or configure `PLANCK_BUILD_RUNTIME_DIR` to an existing licensed directory.
+
+**Completed acceptance evidence.**
+
+- [x] Two independent Release configurations built concurrently with distinct
+  prefixes, serial/OpenMP settings, and dispersion off/on. Original source headers
+  and cached archives remained unchanged; mutable dependencies stayed private.
+- [x] All five dependencies built from local pinned snapshots, including nested
+  D3/D4 dependencies. Cache-only offline reconfiguration passed after seed removal.
+- [x] Both 13-test native subsets passed without a license at their configured
+  runtime paths. The resource and cache tests cover relocation, signature rejection,
+  concurrent publication, corruption, missing sources, and private extraction.
+- [x] Both scientific executables built; six selected HF/DFT regressions and the
+  licensed Boys-vector CTest passed using the build-runtime contract.
+- [x] Full installation passed, with the exact libecpint notice and no private
+  license installed. Relocated HF/MP2 and DFT/D4 runs passed current numerical
+  references without `BASIS_PATH`.
+
+**Qualification limits.** Evidence and commands are in
+[BUILD_ISOLATION.md](BUILD_ISOLATION.md). Hosted Linux, Windows, MPI,
+custom runtime-output directories, and cross-machine binary redistribution are
+not claimed by this local qualification. Boys network/cache freshness policy is
+unchanged and remains B7 work.
+
+### B6 Supported generator configurations — completed milestone
+
+**Status.** Implemented and locally qualified on 2026-12-05. The supported
+configuration and migration contract is [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md).
+Hosted CI qualification remains separate under B5.
+
+**Problem at the audit baseline.** Normal configuration surfaces retained modes documented as producing
+incorrect historical kernels. Generator tests and molecular regression gates still
+actively depended on those switches, making removal liable to disable coverage.
+
+**How it was found.** At the audit baseline, [CMakeLists.txt](../CMakeLists.txt)
+exposed `PLANCK_CC_SPIN_ADAPT=OFF` and `PLANCK_CC_DRESSING=recognized`.
+[generate.py](../python/ccgen/generate.py) and both generation CLIs accepted the
+recognized route; Planck's Python emitter even defaulted to unadapted RCC.
+`requires_build_option` in [regression_cases.json](../tests/regression_cases.json)
+gated four generated CC cases on `PLANCK_CC_SPIN_ADAPT`. Removing that cache entry
+alone would silently skip them. Historical dressing, tau, byte-pin, layout, and
+co-inclusion tests also called these modes directly.
+
+**Implemented solution.**
+
+- Normal Planck generation defaults to spatial RCC, or spin-blocked UCC when
+  explicitly selected. A shared validator rejects unadapted RCC, recognized
+  dressing, and its legacy boolean alias before equation generation.
+- CMake rejects retired values before compiler detection or dependency work.
+  Valid old `ON`/`derived` cache entries migrate automatically and are removed;
+  spatial RCC is mandatory, and the existing dressing toggle selects derived
+  dressing. The native spin-adaptation definition remains constant at `1`.
+- Historical research uses `ccgen.reproduction.print_historical_cpp_planck`;
+  dependent tests explicitly import that unsupported entry point. Independent
+  Wick/diagram and numerical reference paths remain active.
+- The four obsolete manifest gates are removed atomically with the cache options.
+  The runner rejects any future gate on the removed option, while retaining real
+  opt-in gates such as UCC and arbitrary lower ranks.
+- Early unlicensed CI includes the new API/CLI/cache/manifest contracts. Broader
+  validation repaired stale hash, sharded-output, registry-header, and expected-
+  failure fixtures after checking baseline behavior; numerical references and
+  tolerances are unchanged.
+
+**Blast radius.** CMake cache users, generator API/CLI callers, generator test
+fixtures, regression-manifest authors, and installation/generator documentation.
+Supported CMake output is unchanged. Python callers relying on the defective
+implicit RCC default now receive spatial kernels; explicit defective settings
+receive migration errors. No scientific input, checkpoint, or license policy changes.
+
+**Completed acceptance evidence.**
+
+- 165 strict Python checks and 16 generated-C++ compiler checks passed without skips.
+- The affected 248-test selection passed with four documented historical expected
+  failures and no skips; those expected failures are excluded from the strict gate.
+- Primary CMake migration and the complete kernel-generation target passed.
+  All 106 generated files and eight native compile/link command files matched
+  their saved baselines exactly; the existing binaries were therefore reused.
+- Eleven molecular cases passed without skips, including all four formerly gated
+  cases, spatial CCSD/CCSD(T), restricted rank-3/rank-4 CC, UCC ranks 2/3/4, and
+  restricted/unrestricted lambda solves. Existing rank-4/UCC/MPI/OpenMP settings
+  were preserved. No numerical tolerance or reference value changed.
+
+### B3 CMake contracts — completed milestone
+
+**Status.** Implemented in `20dc3de5`; local gates passed on 2026-12-05.
+[BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) maps every removed assertion to its
+replacement coverage and records compatibility instructions and limitations.
+The driver/workflow portion of B3 remains open below.
+
+**Problem at the audit baseline.** Literal source lists and formatting were treated
+as evidence that detached numerical oracles linked the required primitives and
+excluded the DFT workflow driver. Correct helper/library extraction could fail
+these assertions, while an ineffective matching string could pass.
+
+**How it was found.** Ten UDH contract modules (U1–U9) split `CMakeLists.txt` at
+`add_executable(...)` markers and checked source filenames. DH O4/O5 modules
+checked that filenames occurred anywhere in that file. Existing native oracles
+already called the required primitives and checked numerical results.
+
+**Implemented solution.** CMake File API and CTest metadata now check eleven
+executable targets, enabled same-name tests, and exclusion of `src/dft/driver.cpp`
+from the transitive build dependency graph. The early unlicensed runner checks
+configured boundaries; the full `planck-build-contracts` CTest requires built
+artifacts and verifies their executable bindings. Actual linking and the separate
+numerical CTests retain the positive implementation requirement. CI initializes
+queries for CMake 3.24–3.26; CMake 3.27+ can request them during the first configure.
+
+**Blast radius.** CMake test metadata, twelve Python modules, the strict CI runner,
+query initialization, and documentation. Production code, source ownership,
+compile/link options, numerical references, and tolerances are unchanged.
+Configured-only coverage does not establish executable binding when a binary is
+absent, and neither metadata mode executes the numerical oracle. The graph policy
+is stricter than direct-link exclusion; opaque imported libraries are not inspected.
+Renaming the workflow driver requires updating its explicit exclusion policy.
+
+**Completed acceptance evidence.** Eight disposable CMake fixtures accept helpers,
+formatting, renamed internals, and static/object library extraction; missing links,
+wrong executable routing, disabled registrations, and direct/transitive driver
+dependencies fail. All 182 strict Python checks and 23 affected CTests passed,
+including the eleven numerical oracles and built-binding gate. Serial/OpenMP
+runners passed graph checks and all thirteen native tests; both runtime subsets
+passed without a license. All 33 baseline hashes of oracle binaries and their
+compile/link command files matched. Actionlint passed with ShellCheck disabled.
+Hosted Linux and actual CMake 3.24 execution remain unqualified.
+
+## What remains
+
+**A1's lookup-library slice is locally qualified.** Next remove legacy global
+external dependencies and establish the next scientific library
+boundary. Keep each extraction independently reviewable and preserve compile
+variants and B3's evaluated build contracts. Build, scientific-state, driver, and
+output migrations remain separate steps.
+
+| Work | Sequence and completion requirement | Blast radius |
+| --- | --- | --- |
+| A1 — Build dependency ownership | Lookup ownership implemented and locally qualified; not yet published. Next: scoped external dependencies and scientific libraries, with fresh measurements and variant gates. | Repository-wide compilation and linking |
+| A2 — Calculation state ownership | Foundation work in stages. Establish ownership/invalidation boundaries, full cache identities, frame-aware density reuse, and result synchronization. | All calculation workflows |
+| B3 — Driver/source-policy tests | Before or alongside A3. Replace callback/order text checks with executable selection, correction, restoration, and failure-path tests; prove mutation sensitivity. | Workflow tests and interfaces |
+| A3 — Driver boundaries | After initial A1/A2 and behavioral seams. Extract one service at a time with numerical and memory/performance gates. | HF/DFT workflows and module consumers |
+| B1 — Tensor/spin conventions | With affected interface extraction; encode layout and spin distinctions. | CC and response interfaces |
+| B2 — Capability representation | After initial driver extraction; retain supported combinations and error behavior. | Input acceptance and method dispatch |
+| B5 — Hosted CI and broader coverage | Qualify Ubuntu/fork execution and required checks; choose alternate compiler/platform, MPI, and slow-suite coverage. | Contributor/release feedback |
+| B7 — Runtime provisioning | Separate deployment work: offline freshness, download deadlines, and serial/MPI startup alignment. | Startup, caches, offline and MPI use |
+| B8 — Structured results | Incremental schema/versioning and JSON-check migration, including non-finite and convergence policy. | Frontends, regression tooling, consumers |
+| A4 — Remaining caller obligations | Checked-boundary milestone is complete; public-field encapsulation and borrowed-view lifetimes remain separate follow-up work. | Tensor writers and view consumers |
+| C1–C6 — Preservation | Apply throughout; these are existing strengths, not unfinished refactors. | Numerical and architectural validation |
+
+The original baseline inventory is complete, but measurements continue per change.
+Capture affected compile variants, numerical outputs, resource use, and clean
+build costs before implementing each remaining item. Priority reflects remediation
+order, not evidence that an otherwise valid calculation is currently incorrect.
+
+### A — Unmaintainable: remaining findings
+
+#### A1 Manual per-executable dependency graphs
+
+**Status.** First slice implemented and locally qualified; not yet published. Two static
+libraries now own the eight lookup sources, with an interface target for combined
+consumers. Fifty-seven former full-source consumers plus two narrower consumers
+use explicit links. Scientific target flags are unchanged; four ownership fixtures
+and the strict Python gate pass. The representative clean compile replay fell
+from 27 jobs/14.58 s to eight jobs/4.36 s; this is not a whole-build speedup.
+[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md) records the active
+inventory, measurement method, blast radius, completed local gates, and remaining
+platform qualification.
+
+Global OpenSSL/BLAS/LAPACK/ecpint/dispersion settings and most scientific source
+lists remain. The lookup libraries declare their own dependencies before those
+settings; removing the legacy global settings is the next slice. Do not mark A1
+complete because this first reusable boundary is implemented.
 
 **Problem.** Executables repeat the handwritten source files, include directories,
 compile definitions, and dependencies needed by scientific modules. A module
 gaining a dependency requires updates to consumers that should not need to know
 its implementation. Directory-wide `link_libraries` calls (`OpenSSL::Crypto`,
 `BLAS::BLAS`/`LAPACK::LAPACK`, `ecpint`, `dftd3`, `dftd4`) push unrelated link
-requirements into all 90 executables, while cross-module include cycles (`scf` ↔
+requirements into all executables (90 declarations at the audit baseline), while
+cross-module include cycles (`scf` ↔
 `post_hf`, `gradient` → `post_hf`, `freq` → `dft`/`post_hf`, `io` → `dft`)
 force targets like `planck-dft` to maintain a fragile curated source list
 (`POSTHF_DFT_SRC`) just to stay decoupled from full CASSCF and generated CC.
@@ -213,8 +407,9 @@ are clean: separate or break the `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cyc
 (or isolate the shared `POSTHF_DFT_SRC` subset explicitly so `planck-dft` does
 not unexpectedly absorb `planck_cc_generated` and CASSCF). Replace global
 `link_libraries` with imported targets and target-scoped dependencies. Add a
-small helper for genuinely repeated test-target setup. The B3 CMake-contract milestone now permits deleting per-executable source
-lists; preserve its evaluated boundary checks and numerical oracle gates.
+small helper for genuinely repeated test-target setup. The completed B3
+CMake-contract milestone permits deleting per-executable source lists; preserve
+its evaluated boundary checks and numerical oracle gates.
 
 Objects may be shared only when their compile settings agree. Explicitly account
 for `USE_MPI`, `USE_OPENMP` (versus `planck_cc_generated`'s `_OPENMP`),
@@ -224,7 +419,7 @@ options (including `PLANCK_CC_UCC` omission on `planck-dft`,
 One object library injected into every test is not an adequate substitute: it
 can force unrelated dependencies into every executable.
 
-**Blast radius.** Every executable and test target, CMake-scraping contract tests,
+**Blast radius.** Every executable and test target, evaluated build contracts,
 generated CC integration, third-party archive ordering, Linux and macOS linking,
 MPI variants, serial engine compile coverage, and incremental rebuild behavior.
 Accidentally sharing incompatible objects can change runtime behavior or violate
@@ -234,15 +429,15 @@ build configuration is explicitly tested.
 
 **Acceptance gates.** Record a clean baseline of compile commands, definitions,
 target inventory, build time, peak resource use, and source compile multiplicity.
-Update or replace CMake-scraping UDH contract tests before removing their targets'
-handwritten lists. Build every enabled target after migration. Run affected
+Retain the completed B3 graph/binding checks and numerical oracles while removing
+handwritten source lists. Build every enabled target after migration. Run affected
 CTests and core regressions with `OMP_NUM_THREADS=1` and multi-thread settings,
 plus a `-DUSE_OPENMP=OFF` build to preserve serial code-path validation. Validate
 D3/D4 enabled and disabled configurations and available MPI variants. Preserve
 generated CC rank-3/rank-4 coverage. Report measured build improvement; do not
 require every source to compile exactly once across intentionally different variants.
 
-### A2 Implicit calculation state lifetimes
+#### A2 Implicit calculation state lifetimes
 
 **Problem.** [Calculator](../src/base/types.h) combines parsed options, molecule
 and basis data, working matrices, geometry-dependent caches, convergence state,
@@ -311,7 +506,7 @@ non-DH workflows. Verify preservation of explicit SCF limits, compatible density
 reuse, checkpoint restarts, optimization and frequency behavior. Measure
 memory/copy costs on representative systems.
 
-### A3 Workflow drivers own numerical services
+#### A3 Workflow drivers own numerical services
 
 **Problem.** Large drivers combine orchestration with algorithms and presentation.
 The DFT driver contains SCF iteration, Davidson/response machinery, support
@@ -347,63 +542,9 @@ its actual dependencies permit. Compare representative energy, gradient,
 optimization, frequency, response, and failure paths. Preserve existing numerical
 tolerances and result ordering unless a separately justified change requires it.
 
-### A4 Checked tensor boundaries — completed milestone
+### B — Difficult to extend: remaining findings
 
-**Status.** Implemented in `8986675c`; local acceptance checks passed on
-2026-12-05. [CC tensor validation](CC_TENSOR_VALIDATION.md) describes the current
-API, integration boundaries, measurements, and remaining caller obligations.
-
-**Problem at the audit baseline.** Constructors and vector indexers in
-[common.cpp](../src/post_hf/cc/common.cpp) asserted and returned empty tensors or
-shared dummy references on invalid input. Inline `noexcept` accessors in
-[common.h](../src/post_hf/cc/common.h) became unchecked memory access under
-`NDEBUG`. Public dimensions/storage could invalidate constructor-time checks.
-
-**How it was found.** Tracing `checked_product`, `flatten_index`, constructors,
-and indexing exposed the fallback branches and unchecked fast paths. CMake
-applied `-UNDEBUG` to ordinary test sources, so those tests did not establish
-Release behavior for inline checked access. The historical 13.5× rank-3 slowdown
-from out-of-line indexing also established why checks must stay out of inner loops.
-
-**Implemented solution.** Checked construction, access, view binding, and solver
-boundaries now establish storage invariants before numerical kernels:
-
-- [x] Added `std::expected` factories, checked `.at(...)`/`.set(...)`, and checked
-  owning/fixed-rank view binding.
-- [x] Replaced silent constructor/vector-index failures with standard exceptions
-  and removed both shared dummy slots.
-- [x] Added storage validation at amplitude/denominator access, residual updates,
-  generated-kernel entry, and residual publication. Rejection preserves amplitudes
-  and DIIS history.
-- [x] Preserved valid construction/layout and all 12 unchecked hot accessor bodies.
-  Public storage writers remain compatible and are checked at integration boundaries.
-
-**Blast radius.** Tensor construction, checked access and views, amplitude/residual
-handling, and generated solver boundaries. Invalid checked operations now report
-errors. Valid layouts and unchecked inner-loop interfaces are unchanged. These
-checks do not establish spin/orbital meaning, allocation lifetime, or the safety
-of arbitrary unchecked access.
-
-**Completed acceptance evidence.**
-
-- [x] Dedicated `NDEBUG` fixture covers invalid dimensions, overflow, size mismatch,
-  storage mutation, wrong index counts, invalid indices/views, and empty/scalar cases.
-- [x] Five focused CTests, including indexing, GEMM, solver, and denominator checks,
-  passed against Release production objects.
-- [x] Nine representative molecular CC cases passed across rank-3/rank-4 builds.
-- [x] Alternating before/after residual measurements showed no material regression
-  on the selected fixtures: rank-3 median 0.142 → 0.141 s; rank-4 0.631 → 0.632 s,
-  with unchanged energies and iteration counts. This is bounded local evidence,
-  not a universal zero-overhead guarantee.
-
-**Remaining boundary.** Public fields can still be mutated after validation;
-callers must revalidate and keep owners alive while views are borrowed. Full writer
-encapsulation and lifetime-aware views are separate follow-up work. Invalid
-unchecked access remains undefined behavior in Release.
-
-## B — Difficult to extend
-
-### B1 Informal index layouts and spin representations
+#### B1 Informal index layouts and spin representations
 
 **Problem.** Ordinary Eigen matrices and strings carry scientifically distinct
 meanings. Identical dimensions do not imply identical occupied/virtual ordering
@@ -432,7 +573,7 @@ beta populations. Check round-trip conversions and numerical operators against
 independent layouts. Reject incompatible views before contraction. Preserve
 generated-kernel storage contracts until their adapters are migrated explicitly.
 
-### B2 Procedural capability checks scale poorly
+#### B2 Procedural capability checks scale poorly
 
 **Problem.** Support depends on combinations of method, reference/spin, basis
 representation, functional, RI, solvation, and requested properties. Rules spread
@@ -461,241 +602,71 @@ before migration. Add table-driven positive and negative tests, including
 interactions between axes. Confirm the numerical implementation for each advertised
 capability. Avoid multiplying the entire Cartesian product into expensive CI jobs.
 
-### B3 Source-layout assertions substitute for behavioral contracts
+#### B3 Source-layout assertions substitute for behavioral contracts
 
-**Problem.** Many tests inspect literal C++ source and `CMakeLists.txt` text
-instead of invoking the behavior they are intended to protect. Formatting changes,
-renames, target consolidation (A1), or driver extractions (A3) break those tests
-without changing behavior, while matching strings do not prove that the right
-callback or build configuration executes.
+**Status.** The CMake portion is complete above. Driver/workflow and other C++
+source-policy migrations remain open; they are the prerequisite for A3.
 
-**Status.** CMake-contract milestone implemented and locally qualified on
-2026-12-05. [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) maps every removed CMake
-assertion to replacement coverage, mutation checks, and the remaining limits.
-Driver/workflow and other C++ source-policy migrations remain open.
+**Problem.** Literal C++ callback names, ordering markers, and file/function
+boundaries substitute for executable workflow contracts. Refactoring can break a
+correct test, while matching source text does not prove the correct callback or
+correction executes or that state is restored on failure.
 
-**How it was found.** At the audit baseline, ten UDH contract modules (U1–U9)
-split `CMakeLists.txt` at literal `add_executable(...)` markers and asserted source
-filenames; two DH O4/O5 modules checked filenames anywhere in that file. These
-checks could reject a correct library extraction and accept ineffective source
-text. They now use evaluated build boundaries and linked numerical oracles.
-Separately, [test_dh_workflow_audit.py](../tests/test_dh_workflow_audit.py) reads
-DFT, frequency, and geometry drivers and checks callback strings/orderings; it
-also contains valuable behavioral Python checks that must be retained.
-[test_ucc_eri_symmetry.py](../python/ccgen/tests/test_ucc_eri_symmetry.py) inspects
-C++ and symbolic source, but does not scrape CMake. Its migration remains separate.
+**How it was found.** [test_dh_workflow_audit.py](../tests/test_dh_workflow_audit.py)
+reads DFT, frequency, and geometry drivers and checks callback strings/orderings.
+It also contains valuable behavioral Python tests that must be retained. UDH
+contract modules still inspect C++ source for driver non-enablement and oracle
+policies. [test_ucc_eri_symmetry.py](../python/ccgen/tests/test_ucc_eri_symmetry.py)
+inspects C++ and symbolic source; it does not scrape CMake and was not part of the
+completed build-contract migration.
 
-**Solution.** Split the migration into two gates:
-1. **Complete locally:** before A1, replaced CMake-scraping UDH and DH O4/O5
-   assertions with File API dependency/CTest identity checks and existing linked
-   numerical oracles. Fixtures prove helpers, formatting, renamed internals, and
-   static/object library extraction survive; missing links, wrong test routing,
-   and direct/transitive driver dependencies fail. No positive `.cpp` list remains.
-2. Before or alongside A3 driver extraction, extract testable workflow seams and
-   exercise callback selection, correction application, state restoration, and
-   failure propagation with controlled evaluators. Retain numerical molecular checks
-   for end-to-end correctness, and keep source-text assertions only for genuine
-   static source policies.
+**Solution.** Before or alongside A3, expose testable workflow seams and exercise
+callback selection, correction application, state restoration, and failure
+propagation with controlled evaluators. Keep numerical molecular checks for
+end-to-end correctness. Retain source-text assertions only for genuine static
+source policies, and identify those policies explicitly.
 
-**Blast radius.** Workflow tests, U1–U9 and DH O4/O5 contract tests, `ccgen` symmetry parity
-checks, and interfaces exposed to support them. Deleting an implicit requirement
-before a behavioral test covers it is the primary migration risk; failing to
-migrate CMake-scraping UDH tests before A1 will stall CTest during build-target
-work.
+**Blast radius.** Workflow tests, retained U1–U9 and DH O4/O5 source assertions,
+`ccgen` symmetry parity checks, and interfaces exposed to support behavioral tests.
+Deleting an implicit requirement before replacement coverage exists is the primary
+migration risk. Preserve the completed CMake graph and native-oracle gates.
 
-**Acceptance gates.** Map each removed textual assertion (both workflow markers
-and `CMakeLists.txt` checks) to a behavioral or target-boundary requirement and
-replacement test. Deliberately misroute a callback, omit a correction, or skip
-restoration in a temporary local mutation and confirm the relevant test fails;
-remove the mutation before committing. Confirm the replaced tests survive
-A1 target extraction, formatting, function renaming, and file extraction.
+**Acceptance gates.** Map each removed workflow/source assertion to a requirement
+and replacement test. Deliberately misroute a callback, omit a correction, or skip
+restoration in disposable mutations and verify failure; remove mutations before
+committing. Prove that function renaming, formatting, and file extraction do not
+break the new behavioral tests. The CMake mutation/extraction evidence is already
+recorded in the delivered milestone and need not be reimplemented.
 
-### B4 Build artifact and resource isolation — completed milestone
+#### B5 Hosted qualification and broader CI coverage
 
-**Status.** Implemented and locally qualified on 2026-12-05.
-[Build isolation](BUILD_ISOLATION.md) describes the current ownership/resource contract, migration, and qualification.
+**Status.** Early CI implementation and local qualification are complete above.
+Hosted execution, required checks, and broader coverage remain open.
 
-**Problem at the audit baseline.** Configured headers and dependency artifacts
-lived under `src`, allowing independent builds to overwrite one another. License
-and encrypted-cache paths were compiled from the install prefix, so CI set that
-prefix to the checkout just to run uninstalled tests.
+**Problem and how it was found.** Workflow inspection still shows ordinary PR
+triggers targeting `devel`, while the later remediation PRs target parent branches
+in the stack. Local test results do not prove that Ubuntu/fork jobs execute,
+that authorized licensed gates remain enforced, or that branch protection requires
+the intended checks. The default matrix does not establish alternate-platform or
+MPI support; `callgraph.yml` remains disabled.
 
-**How it was found.** CMake configured `base/basis.h`, `license_path.h`, and
-`cache_path.h` into the source tree and placed five ExternalProject prefixes under
-`src/external`. The libecpint notice installation hardcoded that layout. During
-implementation, `types.h`'s quoted local include was also found to prefer an old
-source header over a generated include directory; moving output files alone would
-not have established isolation. Fresh offline dependency builds additionally
-exposed upstream TOML-F test targets trying to use an unprovisioned test dependency.
+**Solution and acceptance gates.**
 
-**Implemented solution.**
+- Qualify hosted Ubuntu/Python 3.12 and an unlicensed fork PR context. Confirm that
+  early jobs run without secrets and licensed gates run in authorized contexts.
+- Verify required-check settings and hosted execution through manual dispatch or
+  the normal `devel` flow after parent merges. A stacked PR with no reported checks
+  is not a passed hosted gate.
+- Add alternate compiler/platform and MPI configurations according to support
+  commitments; choose which additional slow suites run periodically or manually.
+- Preserve serial engine coverage through A1, with explicit `USE_OPENMP=OFF`
+  validation alongside threaded configurations.
 
-- [x] Configured headers live under each build's `generated/include/planck/config`;
-  consumers use that unique namespace so ignored old headers cannot shadow them.
-- [x] Each build owns extracted upstream sources and all five dependencies' mutable
-  configure/build/install/stamp trees. In-source Planck builds are rejected, and
-  dependency package-registry export is disabled.
-- [x] Pinned source archives can be shared through `PLANCK_DEPENDENCY_CACHE`, with
-  locked publication and integrity checks. Offline builds use that cache or
-  committed local seeds without network fallback. D3/D4's nested dependencies are
-  provisioned explicitly; their upstream test targets stay disabled.
-- [x] Uninstalled binaries use a separately configured runtime directory, default
-  `<build>/runtime`; installations resolve resources relative to the real executable.
-  `BASIS_PATH` still overrides basis discovery. License verification is unchanged.
-- [x] CI provisions the build runtime directly, the libecpint notice installs from
-  the private source tree, and existing developer artifacts are preserved.
+**Blast radius.** Workflow triggers/matrices, dependencies, branch protection,
+fork feedback, CI cost, and contributor/release expectations. Preserve scientific
+implementation and licensing policy; do not count skips as coverage.
 
-**Blast radius.** Configure/build/install, source-download timing, CMake minimum
-version (now 3.24), dependency disk usage, generated-header includes, CI paths, and
-runtime resource discovery. Compiled dependency libraries are not shared between
-configurations; only source archives are shared. Existing scientific sources change
-only their configured-header includes. Developers must provision the new runtime
-location or configure `PLANCK_BUILD_RUNTIME_DIR` to an existing licensed directory.
-
-**Completed acceptance evidence.**
-
-- [x] Two independent Release configurations built concurrently with distinct
-  prefixes, serial/OpenMP settings, and dispersion off/on. Original source headers
-  and cached archives remained unchanged; mutable dependencies stayed private.
-- [x] All five dependencies built from local pinned snapshots, including nested
-  D3/D4 dependencies. Cache-only offline reconfiguration passed after seed removal.
-- [x] Both 13-test native subsets passed without a license at their configured
-  runtime paths. The resource and cache tests cover relocation, signature rejection,
-  concurrent publication, corruption, missing sources, and private extraction.
-- [x] Both scientific executables built; six selected HF/DFT regressions and the
-  licensed Boys-vector CTest passed using the build-runtime contract.
-- [x] Full installation passed, with the exact libecpint notice and no private
-  license installed. Relocated HF/MP2 and DFT/D4 runs passed current numerical
-  references without `BASIS_PATH`.
-
-**Qualification limits.** Evidence and commands are in
-[BUILD_ISOLATION.md](BUILD_ISOLATION.md). Hosted Linux, Windows, MPI,
-custom runtime-output directories, and cross-machine binary redistribution are
-not claimed by this local qualification. Boys network/cache freshness policy is
-unchanged and remains B7 work.
-
-### B5 CI feedback — early implementation complete, qualification open
-
-**Status.** Early unlicensed jobs and the strict runner are implemented in
-`b9801b37`, with local qualification complete. B5 remains **partially complete**:
-hosted execution, required-check settings, and broader configuration coverage
-remain open. [CI.md](CI.md) records exact selections, commands, and evidence.
-
-**Problem at the audit baseline.** Independent checks waited for a full native
-build, the matrix covered only Ubuntu/GCC rank 3/4, and fork PRs skipped the
-licensed build without receiving native coverage elsewhere.
-
-**How it was found.** Workflow inspection showed the fork guard and CTest running
-only after every target built. The generator tests mixed fast structural checks,
-compiler checks, PySCF dependencies, long rank-4 work, and historical expected
-failures. Compilation tests silently skipped when configured Eigen headers were
-missing. This required explicit selection and dependencies rather than whole-suite
-discovery that could report skipped checks as coverage.
-
-**Implemented solution.**
-
-- [x] Added independent Python/contracts, generated rank-2/rank-3 compiler, and
-  unlicensed C++ jobs without secrets or dependence on the licensed job. Checkout
-  credentials are not persisted in the new jobs.
-- [x] Added Release native variants with `USE_OPENMP=ON` and `OFF`, building and
-  running the same explicit 11-test subset without a license file.
-- [x] Installed dependencies explicitly; compiler checks require `CXX` and
-  `EIGEN_INCLUDE_DIR`. The runner rejects missing prerequisites, empty selections,
-  skips, expected failures, missing native registrations, and incomplete reports.
-- [x] Added manual opt-in rank-4 compiler and PySCF reference checks.
-- [x] Retained the licensed rank-3/rank-4 numerical gate, starting after the early
-  Python job passes. Hosted verification of that gate remains outstanding.
-
-**Blast radius.** The main CMake workflow, generator compiler-test configuration,
-new test selection/runner, dependency installation, CI consumption, fork feedback,
-and required-check expectations. Scientific implementation and licensing policy
-are unchanged. `callgraph.yml` remains disabled; broader workflow work is open.
-
-**Completed local acceptance evidence.**
-
-- [x] 150 Python tests, 16 compiler checks, and three extended checks passed without
-  skips on macOS/GCC 15/Python 3.14.
-- [x] All 11 native tests passed in each Release variant with no license file;
-  compile flags and exact JUnit coverage were verified. Serial test time was
-  119.48 s; OpenMP test time was 127.87 s.
-- [x] Actionlint 1.7.12 and whitespace checks passed. ShellCheck was not installed.
-
-**Remaining acceptance gates and coverage.**
-
-- [ ] Qualify hosted Ubuntu/Python 3.12 and an unlicensed fork PR context; confirm
-  that all early jobs run without secrets and that licensed gates remain enforced
-  in authorized contexts. Local runs do not satisfy this hosted gate.
-- [ ] Verify required-check settings. The PR is stacked on #193, while automatic
-  PR triggers target `devel`; hosted execution requires manual dispatch or
-  retargeting after the parent merges.
-- [ ] Add alternate compiler/platform and MPI coverage according to support
-  commitments, and decide which additional slow suites run periodically/manually.
-- [ ] Preserve serial engine coverage through the later A1 target migration.
-
-The original B5 qualification ran variants sequentially because the old build
-rewrote source-tree headers. B4 now provides independent build artifacts; hosted
-matrix jobs also use separate runner workspaces. The historical B5 timings do not
-measure clean hosted builds.
-
-### B6 Supported generator configurations — completed milestone
-
-**Status.** Implemented and locally qualified on 2026-12-05. The supported
-configuration and migration contract is [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md).
-Hosted CI qualification remains separate under B5.
-
-**Problem.** Normal configuration surfaces retained modes documented as producing
-incorrect historical kernels. Generator tests and molecular regression gates still
-actively depended on those switches, making removal liable to disable coverage.
-
-**How it was found.** At the audit baseline, [CMakeLists.txt](../CMakeLists.txt)
-exposed `PLANCK_CC_SPIN_ADAPT=OFF` and `PLANCK_CC_DRESSING=recognized`.
-[generate.py](../python/ccgen/generate.py) and both generation CLIs accepted the
-recognized route; Planck's Python emitter even defaulted to unadapted RCC.
-`requires_build_option` in [regression_cases.json](../tests/regression_cases.json)
-gated four generated CC cases on `PLANCK_CC_SPIN_ADAPT`. Removing that cache entry
-alone would silently skip them. Historical dressing, tau, byte-pin, layout, and
-co-inclusion tests also called these modes directly.
-
-**Implemented solution.**
-
-- Normal Planck generation defaults to spatial RCC, or spin-blocked UCC when
-  explicitly selected. A shared validator rejects unadapted RCC, recognized
-  dressing, and its legacy boolean alias before equation generation.
-- CMake rejects retired values before compiler detection or dependency work.
-  Valid old `ON`/`derived` cache entries migrate automatically and are removed;
-  spatial RCC is mandatory, and the existing dressing toggle selects derived
-  dressing. The native spin-adaptation definition remains constant at `1`.
-- Historical research uses `ccgen.reproduction.print_historical_cpp_planck`;
-  dependent tests explicitly import that unsupported entry point. Independent
-  Wick/diagram and numerical reference paths remain active.
-- The four obsolete manifest gates are removed atomically with the cache options.
-  The runner rejects any future gate on the removed option, while retaining real
-  opt-in gates such as UCC and arbitrary lower ranks.
-- Early unlicensed CI includes the new API/CLI/cache/manifest contracts. Broader
-  validation repaired stale hash, sharded-output, registry-header, and expected-
-  failure fixtures after checking baseline behavior; numerical references and
-  tolerances are unchanged.
-
-**Blast radius.** CMake cache users, generator API/CLI callers, generator test
-fixtures, regression-manifest authors, and installation/generator documentation.
-Supported CMake output is unchanged. Python callers relying on the defective
-implicit RCC default now receive spatial kernels; explicit defective settings
-receive migration errors. No scientific input, checkpoint, or license policy changes.
-
-**Completed acceptance evidence.**
-
-- 165 strict Python checks and 16 generated-C++ compiler checks passed without skips.
-- The affected 248-test selection passed with four documented historical expected
-  failures and no skips; those expected failures are excluded from the strict gate.
-- Primary CMake migration and the complete kernel-generation target passed.
-  All 106 generated files and eight native compile/link command files matched
-  their saved baselines exactly; the existing binaries were therefore reused.
-- Eleven molecular cases passed without skips, including all four formerly gated
-  cases, spatial CCSD/CCSD(T), restricted rank-3/rank-4 CC, UCC ranks 2/3/4, and
-  restricted/unrestricted lambda solves. Existing rank-4/UCC/MPI/OpenMP settings
-  were preserved. No numerical tolerance or reference value changed.
-
-### B7 Provisioning and numerical startup are intertwined
+#### B7 Provisioning and numerical startup are intertwined
 
 **Problem.** Scientific startup couples license validation, cache freshness,
 HTTP retrieval, decryption, dynamic loading, and process-global symbol
@@ -735,7 +706,7 @@ corrupt cache, failed decryption, missing symbols, and repeated initialization.
 Verify authorization checks remain mandatory. Confirm MPI initialization/broadcast
 behavior and loaded handle ownership.
 
-### B8 Regression automation depends on presentation text
+#### B8 Regression automation depends on presentation text
 
 **Problem.** The vast majority of regression checks still parse human-readable
 logs rather than structured output, while the current JSON output omits key
@@ -923,25 +894,114 @@ affected methods, fixed-seed FCIQMC fixtures, and local-versus-distributed
 equivalence tests. Check compile-definition consistency during A1 and avoid mixing
 serial/MPI inline definitions in the same executable.
 
-## Delivery sequence and dependency gates
+## Architecture objectives and boundaries
 
-Each stage should produce independently reviewable changes. Documentation creation
-does not authorize treating all implementation work as completed or validated.
+This scope retains the audit's three buckets:
 
-| Stage | Deliverable | Status | Entry and exit conditions |
-| --- | --- | --- | --- |
-| 0 | Baseline and contract inventory | Audit complete; measurements continue per change | Static baseline captured; A4/B5 have local evidence. Capture affected compile variants, numerical outputs, and resource measurements before each remaining implementation. |
-| 1 | Explicit invalid-tensor failures | Complete: A4 checked-boundary milestone | Checked factories/accessors, boundary validation, and dummy-slot removal delivered. Release negative-path, numerical, and selected performance gates passed; public-field and borrowed-view obligations remain explicit. |
-| 2 | Early feedback, build isolation, and retired modes | Partial: B4, B6, and early B5 complete locally | B4 isolation and B6 supported-mode/cache/manifest gates passed. Finish B5 hosted qualification and broader coverage; B3 CMake-contract migration is complete locally; next implementation is A1. |
-| 3 | CMake test migration and build target ownership | Partial: B3 CMake gate complete locally; A1 open | Implement A1 incrementally, breaking/isolating cross-directory cycles, replacing global `link_libraries`, retaining compile variants (`USE_MPI`, `USE_OPENMP`, `USING_Libxc`, `PLANCK_CC_*`), and running serial + threaded gates. |
-| 4 | State and behavioral boundaries | Open | Implement A2 ownership/invalidation boundaries (reconciling `set_scf_mode_auto`, `_eri`/`_symm_skeleton_eri`/RI keys, frame-aware density reuse, and `Result` synchronization) and replace driver-text B3 assertions (`test_dh_workflow_audit.py`). Apply B1 where interfaces expose layout/spin ambiguity. |
-| 5 | Driver extraction | Open | Implement A3 service by service. Migrate B2 policy checks without changing supported combinations. Preserve C1–C6 and measure memory/performance where ownership changes affect them. |
-| 6 | Deployment and output contracts | Open | Complete B7 (offline cache freshness, `curl` deadlines, serial/MPI startup alignment) and B8 (schema versioning, convergence/non-finite JSON policy, incremental `json_checks` migration) through compatible adapters and explicit migrations. |
+- **A — Unmaintainable:** structural liabilities requiring replacement or explicit
+  containment; this does not mean every current calculation is broken.
+- **B — Difficult to extend:** working designs that multiply the cost or risk of
+  adding capabilities.
+- **C — Good:** existing designs to preserve. Their “problem” describes what the
+  design already solves and the risk of losing that property.
 
-A single large refactor spanning CMake, state, algorithms, and outputs is outside
-the intended delivery shape. Build changes, scientific behavior changes, and
-compatibility changes need separate explanations and gates even when they belong
-to the same overall objective.
+Each finding retains its problem, discovery evidence, solution, blast radius, and
+acceptance gates. The major remaining liabilities are manual build dependencies,
+implicit calculation-state validity, and drivers that own too many algorithms.
+The existing contraction primitives, independent references, backend-neutral
+compiler IR, and explicit geometry evaluators provide useful patterns.
+
+The governing objectives are maintainability, explicit ownership, testability,
+correct failure behavior, reproducibility, and extensibility. **Preserving the
+source code's teaching value is not a constraint.** The code has grown beyond
+the point where a flat, directly traceable structure justifies unclear ownership
+or implicit state transitions. Necessary abstractions, encapsulation, and module
+boundaries should be introduced when they enforce a useful contract.
+
+The teaching rationale in the earlier
+[Calculator architecture note](CALCULATOR_REFACTOR_SCOPE.md) is superseded for
+this remediation. Its observations about shared state lifetimes remain useful.
+Broad input, working-state, and result boundaries are eligible changes; they
+should be sequenced by dependency and validated behavior, not ruled out to
+preserve the old aggregate's shape.
+
+The existing [shared-build scope](BUILD_SHARED_OBJECTS_SCOPE.md) remains useful
+for compile-definition differences and static-library tradeoffs. Its historical
+target counts and timings are dated measurements, not current baselines. This
+scope does not assume that one library per directory is the right end state:
+actual dependency cycles and compile variants must determine the initial target
+boundaries.
+
+### In scope
+
+- Build dependency ownership, configuration isolation, and CI feedback.
+- Calculation configuration, geometry, caches, working state, and result lifetimes.
+- Driver decomposition and interfaces between scientific modules.
+- Tensor validation, index layouts, spin representations, and capability checks.
+- Generator configuration, behavioral tests, structured results, and provisioning.
+- Preservation of numerical oracles and reproducibility mechanisms.
+
+### Outside this scope
+
+- Changing scientific equations, convergence thresholds, default grids, or
+  supported physical models as part of a structural change.
+- Replacing Eigen, rewriting integral engines, or introducing a general plugin
+  framework without a demonstrated requirement.
+- Changing licensing or authorization policy.
+- Claiming performance improvements before measuring them, or claiming numerical
+  equivalence solely because compilation succeeds.
+
+Public inputs, successful calculation results, checkpoint compatibility, and
+supported executable names should remain stable during structural migrations.
+Exceptions require a documented migration: invalid checked tensor operations now
+report explicit failures, historical defective generator modes have left the
+supported configuration surface, and structured output may gain additive schema metadata.
+
+## Original audit evidence
+
+The audit inspected tracked source layout, CMake declarations, the GitHub Actions
+workflow, public and internal headers, representative implementations, test
+registration, and existing architecture scopes. It traced geometry preparation,
+response packing, tensor error paths, generated-kernel configuration, runtime
+library loading, and result consumption across module boundaries.
+
+The following observations describe `a37ad27a`, not the current branch:
+
+| Observation | Evidence and interpretation |
+| --- | --- |
+| `CMakeLists.txt` has 4,011 lines, 90 `add_executable`, 6 `add_library`, and 85 `link_libraries`/`target_link_libraries` declarations | Counted in the tracked baseline. Declarations include conditional targets (`BUILD_MPI`, `BUILD_TOOLS`, `BUILD_TESTING`); global `link_libraries` applies `OpenSSL::Crypto`, BLAS/LAPACK, `ecpint`, `dftd3`, and `dftd4` directory-wide. |
+| Handwritten source lists recur across executables | Inspected production and test target definitions. Generated CC code already has `planck_cc_generated`, and `planck-dft` uses a curated `POSTHF_DFT_SRC` subset to avoid pulling full CASSCF/CC sources. |
+| `Calculator` combines configuration, caches, and outputs | Inspected `src/base/types.h` (1,714 lines) and geometry-preparation callers (`prepare_current_geometry`, `run_scf_gradient`, `ri_invalidate_if_geometry_moved`). `MP2Result` already groups some outputs. |
+| The DFT driver is 6,099 lines | Inspected `src/dft/driver.cpp` responsibilities and exposed helpers. Size alone is not the classification criterion. |
+| Checked tensor paths assert and fall back or hit Release UB | Out-of-line constructors and vector accessors in `src/post_hf/cc/common.cpp` assert and reset/return shared dummy slots; inlined `noexcept` hot-path `operator()` in `src/post_hf/cc/common.h` has no fallback under `NDEBUG`. |
+| Main CI runs Ubuntu/GCC with CC maximum orders 3 and 4 | Inspected `.github/workflows/cmake-multi-platform.yml` (`cc_maxorder: [3, 4]`), plus `callgraph.yml` and `main.yml`. Fork PRs skip the build job; `tests/run_regressions.py` relies on `CMakeCache.txt` `BOOL` flags. |
+
+The original audit was static. It did not rerun the numerical suites, benchmark a new
+architecture, or establish that a currently valid calculation yields an incorrect
+answer. In particular, A4 identifies behavior on invalid tensor inputs; its
+Release-mode regression test on checked interfaces was a required implementation
+gate and has since passed. Subsequent milestone validation is recorded in the
+delivered-work sections above; the baseline observations are not a description
+of every current code path.
+
+Reproducible starting points for a follow-up audit are:
+
+```sh
+git rev-parse HEAD
+git status --short
+git ls-files src python tests docs .github
+wc -l CMakeLists.txt src/dft/driver.cpp src/base/types.h
+git grep -n -E 'add_executable\(|add_library\(|link_libraries\(' CMakeLists.txt
+git grep -n -E 'configure_file|PREFIX|ExternalProject' CMakeLists.txt
+git grep -n -E 'tensor_error_slot|assert\(false' src/post_hf/cc/common.cpp
+git grep -n -E 'NDEBUG|UNDEBUG' CMakeLists.txt
+git grep -n -E 'unittest|pytest|ccgen/tests' CMakeLists.txt .github/workflows
+git grep -n 'read_text' tests/*.py python/ccgen/tests/*.py
+```
+
+For build-cost measurements, use a clean configured build and its active compile
+commands. Old `DependInfo.cmake` directories can survive target removal and must
+not be treated as a reliable current build inventory.
 
 ## Validation and acceptance policy
 
@@ -985,6 +1045,10 @@ disabling scientific checks. Checkpoint and result-schema compatibility must be
 handled through explicit readers/adapters, not assumptions about internal layout.
 
 ## Resolved decisions
+
+- **B3 build contracts:** use evaluated target/CTest boundaries and linked numerical
+  oracles instead of positive source-file lists. The early gate checks configured
+  structure; the full gate additionally requires built executable bindings.
 
 - **B6 supported generator modes:** spatial RCC is mandatory; UCC remains opt-in.
   Dressing is undressed or derived. Valid legacy caches migrate, defective values

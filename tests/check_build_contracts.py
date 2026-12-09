@@ -30,9 +30,7 @@ ORACLES = (
 )
 
 
-def check_contracts(build_dir: Path, *, config: str = "", configured_only=False,
-                    oracles=ORACLES, forbidden_sources=("src/dft/driver.cpp",),
-                    expected_source: Path = ROOT) -> None:
+def read_configured_targets(build_dir: Path, config="", expected_source: Path = ROOT):
     build_dir = build_dir.resolve()
     reply = build_dir / ".cmake/api/v1/reply"
     indexes = sorted(reply.glob("index-*.json"))
@@ -53,14 +51,57 @@ def check_contracts(build_dir: Path, *, config: str = "", configured_only=False,
         matches = configurations
     if len(matches) != 1:
         raise ValueError(f"Select an available CMake configuration, got {config!r}")
-    references = {t["id"]: t for t in matches[0]["targets"]}
-    by_name = {t["name"]: t["id"] for t in references.values()}
-    loaded = {}
+    targets = {}
+    for reference in matches[0]["targets"]:
+        targets[reference["id"]] = json.loads((reply / reference["jsonFile"]).read_text())
+    return source_root, targets
+
+
+def check_lookup_ownership(build_dir: Path, config="", expected_source: Path = ROOT):
+    """Lookup implementation belongs to two variant-independent static libraries."""
+    source_root, targets = read_configured_targets(build_dir, config, expected_source)
+    libraries = {"planck_elements": source_root / "src/lookup",
+                 "planck_boys_loader": source_root / "src/lookup/loader"}
+    expected = {path.resolve(): name for name, directory in libraries.items()
+                for path in directory.glob("*.cpp")}
+    by_name = {target["name"]: target for target in targets.values()}
+    for name in libraries:
+        if name not in by_name or by_name[name]["type"] != "STATIC_LIBRARY":
+            raise ValueError(f"{name}: expected a static lookup library")
+        if name not in expected.values():
+            raise ValueError(f"{name}: lookup source selection is empty")
+        for group in by_name[name].get("compileGroups", []):
+            definitions = {d["define"].split("=", 1)[0] for d in group.get("defines", [])}
+            forbidden = {"USE_MPI", "USE_OPENMP", "USING_Libxc",
+                         "PLANCK_CC_MAXORDER", "PLANCK_CC_UCC",
+                         "PLANCK_CC_DRESS_OPERATORS", "PLANCK_CC_ARBITRARY_LOWER_RANKS"}
+            flags = " ".join(f["fragment"] for f in group.get("compileCommandFragments", []))
+            if definitions & forbidden or "-fopenmp" in flags or "/openmp" in flags:
+                raise ValueError(f"{name}: lookup library acquired scientific compile variants")
+    owners = {path: [] for path in expected}
+    for target in targets.values():
+        for source in target.get("sources", []):
+            if "compileGroupIndex" not in source:
+                continue
+            path = (source_root / source["path"]).resolve()
+            if path in owners:
+                owners[path].append(target["name"])
+            elif path.is_relative_to(source_root / "src/lookup"):
+                raise ValueError(f"Unexpected lookup implementation source: {path}")
+    for path, owner in expected.items():
+        if owners[path] != [owner]:
+            raise ValueError(f"{path}: expected sole owner {owner}, got {owners[path]}")
+
+
+def check_contracts(build_dir: Path, *, config: str = "", configured_only=False,
+                    oracles=ORACLES, forbidden_sources=("src/dft/driver.cpp",),
+                    expected_source: Path = ROOT) -> None:
+    build_dir = build_dir.resolve()
+    source_root, targets = read_configured_targets(build_dir, config, expected_source)
+    by_name = {target["name"]: target_id for target_id, target in targets.items()}
 
     def target(target_id):
-        if target_id not in loaded:
-            loaded[target_id] = json.loads((reply / references[target_id]["jsonFile"]).read_text())
-        return loaded[target_id]
+        return targets[target_id]
 
     def dependency_sources(target_id):
         # This is the build dependency graph, not a reconstructed linker command.
@@ -119,12 +160,13 @@ def main() -> int:
     parser.add_argument("--configured-only", action="store_true")
     args = parser.parse_args()
     try:
+        check_lookup_ownership(args.build_dir, config=args.config)
         check_contracts(args.build_dir, config=args.config, configured_only=args.configured_only)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup source ownership and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

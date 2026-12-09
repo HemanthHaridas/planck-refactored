@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 PYTHON_TESTS = (
     "test_unlicensed_ci_runner",
     "test_build_contracts",
+    "test_lookup_build_ownership",
     "test_dh_o4_contractions",
     "test_udh_stationary_transfer_contract",
     "ccgen.tests.test_supported_configuration",

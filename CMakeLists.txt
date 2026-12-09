@@ -176,17 +176,15 @@ endforeach()
 include_directories(BEFORE "${PLANCK_CONFIG_INCLUDE_DIR}")
 include(cmake/PlanckDependencySources.cmake)
 
-# Boys-function license-gate loader (src/lookup/loader/) needs OpenSSL EVP for
-# Ed25519 signature verification and AES-256-GCM decryption. Linked globally
-# rather than per-target, since LOOKUP_SRC already reaches 37 targets and this
-# avoids per-target target_link_libraries surgery.
+# The lookup libraries own element data and the Boys license/cache loader.
+# Define them before scientific directory-wide links during the staged A1 work.
 find_package(OpenSSL REQUIRED)
+include(cmake/PlanckLookup.cmake)
 if(BUILD_TESTING)
     # Resource discovery and signature verification need no scientific dependencies.
-    add_executable(planck-resource-paths tests/resource_paths.cpp
-        ${SRC_DIR}/lookup/loader/license.cpp ${SRC_DIR}/lookup/loader/signing_key.cpp)
+    add_executable(planck-resource-paths tests/resource_paths.cpp)
     target_include_directories(planck-resource-paths PRIVATE ${SRC_DIR})
-    target_link_libraries(planck-resource-paths PRIVATE OpenSSL::Crypto)
+    target_link_libraries(planck-resource-paths PRIVATE planck_boys_loader)
     install(TARGETS planck-resource-paths RUNTIME DESTINATION bin
         COMPONENT BuildIsolationTests EXCLUDE_FROM_ALL)
     if(Python3_Interpreter_FOUND)
@@ -200,6 +198,9 @@ if(BUILD_TESTING)
                 --source-dir ${CMAKE_SOURCE_DIR})
     endif()
 endif()
+# Legacy consumers still inherit this include/link setting. Remove it with the
+# remaining directory-wide dependencies in the next A1 slice; lookup libraries
+# already declare their own dependency and do not inherit scientific archives.
 link_libraries(OpenSSL::Crypto)
 
 # BLAS and LAPACK are required, as in ORCA: Accelerate on macOS, a system
@@ -544,24 +545,6 @@ file(GLOB IO_SRC CONFIGURE_DEPENDS
 )
 
 # Collect sources automatically
-file(GLOB LOOKUP_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/lookup/*.h
-    ${SRC_DIR}/lookup/*.cpp
-)
-
-# Boys-function license-gate loader: not a recursive glob (no precedent for
-# that in this file, and it would silently pull in src/lookup/keys/, which
-# must never be compiled). orchestrator.cpp defines
-# HartreeFock::Lookup::boys()/boys_vec(), dispatching through the
-# license-gated dlopen'd library; boys.h (declarations only) stays in the
-# plain LOOKUP_SRC glob above.
-file(GLOB LOOKUP_LOADER_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/lookup/loader/*.h
-    ${SRC_DIR}/lookup/loader/*.cpp
-)
-list(APPEND LOOKUP_SRC ${LOOKUP_LOADER_SRC})
-
-# Collect sources automatically
 file(GLOB SYMM_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/symmetry/*.h
     ${SRC_DIR}/symmetry/*.cpp
@@ -742,7 +725,6 @@ set(DFT_SRC
 add_executable(hartree-fock
     ${BASE_SRC}
     ${HF_MAIN_SRC}
-    ${LOOKUP_SRC}
     ${SYMM_SRC}
     ${BASIS_SRC}
     ${INT_SRC}
@@ -756,6 +738,7 @@ add_executable(hartree-fock
     ${OPT_SRC}
     ${FREQ_SRC}
 )
+target_link_libraries(hartree-fock planck_lookup)
 
 target_include_directories(hartree-fock PUBLIC
     ${SRC_DIR}
@@ -807,7 +790,6 @@ target_compile_definitions(hartree-fock PRIVATE ${_planck_posthf_cc_defs})
 add_executable(planck-dft
     ${BASE_SRC}
     ${DFT_SRC}
-    ${LOOKUP_SRC}
     ${SYMM_SRC}
     ${BASIS_SRC}
     ${INT_SRC}
@@ -821,6 +803,7 @@ add_executable(planck-dft
     ${OPT_SRC}
     ${FREQ_SRC}
 )
+target_link_libraries(planck-dft planck_lookup)
 
 # Generated CC TUs are compiled in shards into planck_cc_generated (below):
 # <stem>.h plus <stem>_s0.cpp ... _s<N-1>.cpp (python/ccgen/emit/shard.py).
@@ -1216,7 +1199,6 @@ if(BUILD_MPI)
         ${HF_DRIVER_SRC}
         ${DFT_LIB_SRC}
         ${BASE_SRC}
-        ${LOOKUP_SRC}
         ${SYMM_SRC}
         ${BASIS_SRC}
         ${INT_SRC}
@@ -1230,6 +1212,7 @@ if(BUILD_MPI)
         ${OPT_SRC}
         ${FREQ_SRC}
     )
+    target_link_libraries(planck-mpi planck_lookup)
 
     target_include_directories(planck-mpi PUBLIC
         ${SRC_DIR}
@@ -1306,7 +1289,7 @@ if(BUILD_TESTING)
     # ledger. Not installed; normal CLI/MPI guards remain unchanged.
     add_executable(planck-udh-validation
         ${CMAKE_SOURCE_DIR}/tests/udh_gradient_main.cpp
-        ${BASE_SRC} ${DFT_LIB_SRC} ${LOOKUP_SRC} ${SYMM_SRC} ${BASIS_SRC}
+        ${BASE_SRC} ${DFT_LIB_SRC} ${SYMM_SRC} ${BASIS_SRC}
         ${INT_SRC} ${IO_SRC} ${SCF_SRC} ${SOLVATION_SRC} ${POPULATIONS_SRC}
         ${POSTHF_DFT_SRC} ${GRADIENT_SRC} ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
@@ -1324,6 +1307,7 @@ if(BUILD_TESTING)
         target_link_libraries(planck-udh-validation OpenMP::OpenMP_CXX)
         target_compile_definitions(planck-udh-validation PRIVATE USE_OPENMP)
     endif()
+    target_link_libraries(planck-udh-validation planck_lookup)
 
     if(Python3_Interpreter_FOUND)
         add_test(NAME planck-dh-workflow-runner
@@ -1424,8 +1408,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-dh-pt2-amplitude-density planck_lookup)
     target_include_directories(planck-dh-pt2-amplitude-density PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR}
     )
@@ -1446,7 +1430,6 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/gaussian.cpp
         ${SRC_DIR}/basis/gbs_parser.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
         ${SYMM_SRC}
         # SYMM_SRC (mo_symmetry.cpp) now calls BasisFunctions::cart_to_sph_block,
         # defined in src/basis/spherical.cpp — link it (Eigen-only, no msym/xc dep).
@@ -1455,6 +1438,7 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
     )
+    target_link_libraries(planck-casscf-internal planck_lookup)
 
     add_executable(planck-dft-grid-invariants
         ${CMAKE_SOURCE_DIR}/tests/dft_grid_invariants.cpp
@@ -1544,8 +1528,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-dh-eq41-xc-response planck_lookup)
 
     # D3.0 (docs/SOSCF_UHF_DFT_SCOPE.md): the polarized (UKS) sibling of the
     # above -- verifies compute_analytic_xc_hessian_vector_product_polarized
@@ -1581,19 +1565,19 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-eri-derivative-kernels planck_lookup)
 
     # Keep this unit test independent of polarizability's SCF response dependencies.
     add_executable(planck-multipole-integrals
         ${CMAKE_SOURCE_DIR}/tests/multipole_integrals.cpp
         ${INT_SRC}
         ${SRC_DIR}/populations/multipole.cpp
-        ${LOOKUP_SRC}
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
     )
+    target_link_libraries(planck-multipole-integrals planck_lookup)
 
     # Rys rules against independent quadrature moments (n = 1..11, T to 2000).
     add_executable(planck-rys-roots
@@ -1606,8 +1590,8 @@ if(BUILD_TESTING)
     add_executable(planck-boys-vec
         ${CMAKE_SOURCE_DIR}/tests/boys_vec.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-boys-vec planck_lookup)
     target_include_directories(planck-boys-vec PRIVATE ${SRC_DIR})
 
     add_executable(planck-hgp-engine-smoke
@@ -1619,8 +1603,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-hgp-engine-smoke planck_lookup)
 
     # Characterization test for the one-shot full ERI tensor build
     # (ObaraSaika::_compute_2e), ahead of flattening its triangular parallel
@@ -1634,8 +1618,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-compute-2e planck_lookup)
 
     # E0 gate for the fused electronic-ESP sweep. Needs only the integral and
     # basis machinery (no SCF, no DFT) -- same source list as
@@ -1651,8 +1635,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-esp-points planck_lookup)
 
     add_executable(planck-fock-accumulate
         ${CMAKE_SOURCE_DIR}/tests/fock_accumulate.cpp
@@ -1664,8 +1648,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-fock-accumulate planck_lookup)
 
     # D2.2.1 (docs/SOSCF_UHF_DFT_SCOPE.md): the Coulomb-response piece of the
     # RKS SOSCF h_op. No new production function -- J is linear in the
@@ -1691,8 +1675,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-dft-coulomb-response planck_lookup)
 
     # Detached U2 physical two-spin AO response. No UKS gradient driver.
     add_executable(planck-udh-ks-response
@@ -1708,8 +1692,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-ks-response planck_lookup)
     target_include_directories(planck-udh-ks-response PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-ks-response ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1734,8 +1718,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-pt2-orbital planck_lookup)
     target_include_directories(planck-udh-pt2-orbital PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-pt2-orbital ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1764,8 +1748,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-zvector planck_lookup)
     target_include_directories(planck-udh-zvector PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-zvector ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1794,8 +1778,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-relaxed-density planck_lookup)
     target_include_directories(planck-udh-relaxed-density PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-relaxed-density ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1825,8 +1809,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-overlap-density planck_lookup)
     target_include_directories(planck-udh-overlap-density PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-overlap-density ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1854,8 +1838,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-two-particle-density planck_lookup)
     target_include_directories(planck-udh-two-particle-density PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-two-particle-density ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1882,8 +1866,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-xc-ii-lda planck_lookup)
     target_include_directories(planck-udh-xc-ii-lda PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-xc-ii-lda ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1907,8 +1891,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-dft-xc-gradient-threads planck_lookup)
     target_include_directories(planck-dft-xc-gradient-threads PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-dft-xc-gradient-threads ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1935,8 +1919,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-xc-ii-gga planck_lookup)
     target_include_directories(planck-udh-xc-ii-gga PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-xc-ii-gga ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1968,8 +1952,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-udh-stationary-transfer planck_lookup)
     target_include_directories(planck-udh-stationary-transfer PRIVATE
         ${SRC_DIR} ${LIBXC_INSTALL_DIR}/include ${eigen_SOURCE_DIR})
     target_link_libraries(planck-udh-stationary-transfer ${LIBXC_INSTALL_DIR}/lib/libxc.a)
@@ -1989,8 +1973,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-hgp-quartet-validation planck_lookup)
 
     add_executable(planck-os-block-kernel
         ${CMAKE_SOURCE_DIR}/tests/os_block_kernel.cpp
@@ -2001,8 +1985,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-os-block-kernel planck_lookup)
 
     add_executable(planck-hgp-triangular-contract
         ${CMAKE_SOURCE_DIR}/tests/hgp_triangular_contract.cpp
@@ -2013,8 +1997,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-hgp-triangular-contract planck_lookup)
 
     add_executable(planck-rys-box-invariance
         ${CMAKE_SOURCE_DIR}/tests/rys_box_invariance.cpp
@@ -2024,8 +2008,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-rys-box-invariance planck_lookup)
 
     add_executable(planck-hgp-benchmark
         ${CMAKE_SOURCE_DIR}/tests/hgp_benchmark.cpp
@@ -2035,8 +2019,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-hgp-benchmark planck_lookup)
 
     add_executable(planck-auto-dispatch-benchmark
         ${CMAKE_SOURCE_DIR}/tests/auto_dispatch_benchmark.cpp
@@ -2047,8 +2031,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-auto-dispatch-benchmark planck_lookup)
 
     # Per-angular-momentum-class share of the direct Fock build (C0 of
     # docs/ERI_SHELL_QUARTET_FOCK_BUILD.md). A measurement, not a ctest.
@@ -2061,9 +2045,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-eri-class-share planck_lookup)
 
     # Compile only the population analyses exercised here; the populations glob
     # also includes ESP and polarizability with unrelated integral/SCF dependencies.
@@ -2171,8 +2155,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-cc-ucc-spin-blocks planck_lookup)
 
     add_executable(planck-cc-all-sectors-bundle
         ${CMAKE_SOURCE_DIR}/tests/cc_all_sectors_bundle.cpp
@@ -2194,8 +2178,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-cc-all-sectors-bundle planck_lookup)
 
     # C0: seed_arbitrary_order_amplitudes must apply a seed's higher Sz
     # sectors, not just by_rank -- same dependency list as
@@ -2221,8 +2205,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-cc-amplitude-sector-seed planck_lookup)
 
     add_executable(planck-cc-amplitude-checkpoint
         ${CMAKE_SOURCE_DIR}/tests/cc_amplitude_checkpoint.cpp
@@ -2272,8 +2256,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-transform-eri planck_lookup)
 
     # Structural test for the RI auxiliary basis loader (no PySCF reference
     # values — this is the file-I/O and shell-construction gate, not a
@@ -2283,8 +2267,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/rifit.cpp
         ${SRC_DIR}/basis/gbs_parser.cpp
         ${SRC_DIR}/basis/basis.cpp
-        ${SRC_DIR}/lookup/elements.cpp
     )
+    target_link_libraries(planck-aux-basis-load planck_elements)
 
     # Analytical + structural test for the RI 2-center Coulomb metric (P|Q).
     # Validates against closed-form s-Gaussian integrals plus symmetry /
@@ -2305,9 +2289,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-2c-eri planck_lookup)
 
     # Native RI 3-center (mu nu | P) gate, validated against local PySCF.
     add_executable(planck-ri-3c-eri
@@ -2325,9 +2309,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-3c-eri planck_lookup)
 
     # Step 2 seam: transform_eri_ri must reproduce the dense transform_eri.
     # Self-contained (no PySCF), so it is registered as a ctest below.
@@ -2347,9 +2331,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-transform-equivalence planck_lookup)
 
     # RG2.1: RI-MP2 gradient fitted 3-index density (Γ3) re-gram check.
     add_executable(planck-ri-gamma3
@@ -2368,9 +2352,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-gamma3 planck_lookup)
 
     # RG3.3: RI Lagrangian imat vs dense imat.
     add_executable(planck-ri-imat
@@ -2388,18 +2372,19 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-imat planck_lookup)
 
     # RG3.1: RI-fitted RHF CPHF orbital Hessian vs dense A.
     add_executable(planck-ri-cphf-matrix
         ${CMAKE_SOURCE_DIR}/tests/ri_cphf_matrix.cpp
-        ${BASE_SRC} ${DFT_LIB_SRC} ${LOOKUP_SRC} ${SYMM_SRC} ${BASIS_SRC}
+        ${BASE_SRC} ${DFT_LIB_SRC} ${SYMM_SRC} ${BASIS_SRC}
         ${INT_SRC} ${IO_SRC} ${SCF_SRC} ${SOLVATION_SRC} ${POPULATIONS_SRC} ${BSSE_SRC}
         ${POSTHF_DFT_SRC} ${GRADIENT_SRC} ${OPT_SRC} ${FREQ_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-cphf-matrix planck_lookup)
 
     # RG2.2: RI-MP2 gradient two-electron term vs dense two_e_terms.
     add_executable(planck-ri-two-electron-gradient
@@ -2417,9 +2402,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-two-electron-gradient planck_lookup)
 
     # Step J0: RI-JK builder harness. Same self-contained fixture; the RI J/K
     # equivalence assertions land in J1/J3.
@@ -2438,9 +2423,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-jk-equivalence planck_lookup)
 
     # G0/G1: RI caches must rebuild when the geometry moves.
     add_executable(planck-ri-cache-invalidation
@@ -2458,9 +2443,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-cache-invalidation planck_lookup)
 
     # RG0: finite-difference oracle for the 3-center derivative d/dR (μν|Q),
     # the reference the analytic RI-MP2-gradient derivative (RG1) is gated on.
@@ -2479,9 +2464,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-3c-derivative-fd planck_lookup)
 
     # RI 3c/2c second derivatives against FD (docs/RI_JK_HESSIAN.md, second-derivative loops).
     add_executable(planck-ri-derivative2-fd
@@ -2499,9 +2484,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-derivative2-fd planck_lookup)
 
     # Explicit RI-JK Hessian against FD of the RI-JK gradient (docs/RI_JK_HESSIAN.md, explicit RI Hessian).
     add_executable(planck-ri-jk-hessian-fd
@@ -2519,9 +2504,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-ri-jk-hessian-fd planck_lookup)
 
     # Contract test for the working-state rebuild helper that will drive
     # spherical geomopt and freq in Phase 3. Currently the helper has no live
@@ -2546,9 +2531,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-working-state-rebuild planck_lookup)
 
     add_executable(planck-group-operations
         ${CMAKE_SOURCE_DIR}/tests/group_operations.cpp
@@ -2568,9 +2553,9 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-group-operations planck_lookup)
 
     add_executable(planck-fock-symmetrization
         ${CMAKE_SOURCE_DIR}/tests/fock_symmetrization.cpp
@@ -2590,15 +2575,14 @@ if(BUILD_TESTING)
         ${SRC_DIR}/integrals/rys_roots.cpp
         ${SRC_DIR}/integrals/screening.cpp
         ${SRC_DIR}/integrals/shellpair.cpp
-        ${LOOKUP_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
+    target_link_libraries(planck-fock-symmetrization planck_lookup)
 
     add_executable(planck-symm-fock-benchmark
         ${CMAKE_SOURCE_DIR}/tests/symm_fock_benchmark.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
         ${SRC_DIR}/symmetry/hgp_symm.cpp
         ${SRC_DIR}/symmetry/os_symm.cpp
         ${SRC_DIR}/symmetry/rys_symm.cpp
@@ -2612,12 +2596,12 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
     )
+    target_link_libraries(planck-symm-fock-benchmark planck_lookup)
 
     add_executable(planck-symm-fock-equivalence
         ${CMAKE_SOURCE_DIR}/tests/symm_fock_equivalence.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
         ${SRC_DIR}/symmetry/os_symm.cpp
         ${SRC_DIR}/symmetry/rys_symm.cpp
         ${SRC_DIR}/symmetry/fock_symmetrization.cpp
@@ -2629,6 +2613,7 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
     )
+    target_link_libraries(planck-symm-fock-equivalence planck_lookup)
 
     target_include_directories(planck-casscf-internal PRIVATE
         ${SRC_DIR}
@@ -3580,8 +3565,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-ecp-gradient-fd planck_lookup)
     target_include_directories(planck-ecp-gradient-fd PRIVATE ${SRC_DIR} ${eigen_SOURCE_DIR})
     set_target_properties(planck-ecp-gradient-fd PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -3602,8 +3587,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-hessian-terms planck_lookup)
     target_include_directories(planck-hessian-terms PRIVATE ${SRC_DIR} ${eigen_SOURCE_DIR})
     set_target_properties(planck-hessian-terms PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -3624,8 +3609,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-pcm-cavity-gradient-fd planck_lookup)
     target_include_directories(planck-pcm-cavity-gradient-fd PRIVATE ${SRC_DIR} ${eigen_SOURCE_DIR})
     set_target_properties(planck-pcm-cavity-gradient-fd PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -3647,8 +3632,8 @@ if(BUILD_TESTING)
         ${SRC_DIR}/basis/spherical.cpp
         ${SRC_DIR}/basis/spherical_recurrence.cpp
         ${INT_SRC}
-        ${LOOKUP_SRC}
     )
+    target_link_libraries(planck-pcm-qv-gradient-fd planck_lookup)
     target_include_directories(planck-pcm-qv-gradient-fd PRIVATE ${SRC_DIR} ${eigen_SOURCE_DIR})
     set_target_properties(planck-pcm-qv-gradient-fd PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

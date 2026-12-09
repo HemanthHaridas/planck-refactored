@@ -1,7 +1,9 @@
 # Evaluated build contracts before target consolidation
 
 B3 CMake-contract milestone, implemented locally on 2026-12-05. The remaining
-B3 workflow/source-policy migration is separate. A1 target consolidation is next.
+B3 workflow/source-policy migration is separate. A1's first slice,
+[lookup-library ownership](BUILD_SHARED_OBJECTS_SCOPE.md), is implemented and
+locally qualified as of 2026-12-07; the rest of A1 remains open.
 
 ## Problem and how it was found
 
@@ -53,6 +55,17 @@ registration, wrong executable binding, or forbidden dependency fails explicitly
 Full mode never counts an absent executable as coverage. Like other build tools,
 the checker assumes configuration reflects the current sources; reconfigure after
 changing CMake. CTest metadata alone cannot prove that an old binary is up to date.
+
+## A1 lookup ownership guard
+
+Both CLI modes additionally check the first A1 library boundary: every compiled
+lookup implementation must have exactly one expected static-library owner,
+`planck_elements` or `planck_boys_loader`. Omitted sources, duplicate compilation,
+and scientific MPI/OpenMP/libxc/CC variants on those libraries fail. These are
+module ownership policies; they do not reinstate per-executable source lists.
+Four CMake fixtures exercise the valid boundary and those failure cases. The
+current strict Python selection has 186 checks; the B3 qualification counts below
+remain the historical evidence for that earlier milestone.
 
 ## Removed assertion to replacement coverage
 

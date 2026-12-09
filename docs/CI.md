@@ -17,7 +17,7 @@ numerical-validation evidence. No `pull_request_target` execution is introduced.
 | --- | --- | --- |
 | Python contracts and generator oracles | Python 3.12, CMake 3.24+, a C++ compiler, `python[test]` extras (NumPy and opt_einsum) | Explicit workflow/runner and supported-generator contracts (including early CMake rejection), algebra and IR checks, ERI symmetry, and independent Wick/diagram residual and emitted-kernel comparisons. Small isolated CMake/link fixtures; no Planck native build or PySCF. |
 | Generated UCC compiler checks | Python 3.12, C++23 g++, system Eigen headers | Spin bounds/shapes and actual syntax compilation of generated rank-2/rank-3 UCC translation units. No CMake configure, license, NumPy, or PySCF. |
-| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake 3.24+, git, Python, g++, OpenSSL, BLAS/LAPACK, cached dependency sources | Configured graph/registration checks for 11 detached oracles, then the same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
+| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake 3.24+, git, Python, g++, OpenSSL, BLAS/LAPACK, cached dependency sources | Lookup source-ownership checks and configured graph/registration checks for 11 detached oracles, then the same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
 | Extended generator checks | Compiler/Eigen plus NumPy, opt_einsum and PySCF | Manual opt-in: rank-4 spin-adapted translation-unit compilation and two PySCF-backed CCSD residual checks. |
 | Licensed build matrix (`CC_MAXORDER=3` and `4`) | Full native dependencies and `PLANCK_LICENSE` | Builds every enabled target and runs existing unit/numerical gates plus built oracle/CTest binding checks. Starts after the early Python job passes. |
 
@@ -40,6 +40,10 @@ jobs check configured boundaries before building their selected targets; the ful
 `planck-build-contracts` CTest requires all 11 oracle executables to exist. Their
 separate numerical CTests remain mandatory in the licensed matrix. CI pre-creates
 the query for CMake 3.24–3.26; local first-configure instructions are in that document.
+Both modes also enforce [A1 lookup ownership](BUILD_SHARED_OBJECTS_SCOPE.md):
+lookup sources belong to their two static libraries, with no duplicate compilation
+or scientific compile variants. Four additional CMake fixtures bring the strict
+Python selection to 186 tests.
 
 Compiler checks require explicit `CXX` and `EIGEN_INCLUDE_DIR`. The workflow
 installs `libeigen3-dev` and uses `/usr/include/eigen3`; it does not rely on a
@@ -106,6 +110,22 @@ paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with
 ```sh
 gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
 ```
+
+## A1 lookup-library qualification (2026-12-07)
+
+The first A1 slice is implemented and locally qualified locally; it has not been published. All 186 strict
+Python checks, configured ownership/oracle boundaries, and 48 preprocessing
+comparisons passed. The full enabled-target build passed in 749.01 s with two
+compiler jobs. All 102 non-regression CTests passed at both one and four threads;
+the four-thread run completed in two segments after a session interruption.
+All 297 core regressions passed at both thread counts, with no skips. Both
+thirteen-test serial/OpenMP native subsets passed without a runtime license;
+eleven selected generated-CC cases and two serial-versus-two-rank MPI smoke cases
+also passed. MPI required execution outside the sandbox to permit local sockets.
+
+The library design, clean compile measurements, coverage limits, and remaining A1
+work are recorded in [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md).
+This local macOS/GCC 15 qualification does not establish hosted Linux CI success.
 
 ## B3 CMake-contract qualification (2026-12-05)
 
