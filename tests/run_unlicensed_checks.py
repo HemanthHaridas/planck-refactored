@@ -33,6 +33,7 @@ PYTHON_TESTS = (
     "test_udh_stationary_transfer_contract",
     "ccgen.tests.test_supported_configuration",
     "ccgen.tests.test_dressing_flag",
+    "test_regression_metrics",
     "test_udh_molecular_audit",
     "test_dh_workflow_audit",
     "test_dh_grid_sigma_hoist",
