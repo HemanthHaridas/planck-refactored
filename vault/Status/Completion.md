@@ -376,7 +376,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   policies stay distinct; each links the basis library of its own policy. 21
   compile actions become 4 (clean replay 378.58 → 76.26 s); handwritten
   production compilation falls from 569 to 552. The full build, 221 strict
-  Python tests, both native subsets, 102 CTests and 297 core cases at one/four
+  Python tests (225 after merging `devel`), both native subsets, 102 CTests and 297 core cases at one/four
   threads, eleven generated-CC cases, and two MPI cases passed.
 
 - **Symmetry implementation ownership** (fifth A1 slice, locally qualified

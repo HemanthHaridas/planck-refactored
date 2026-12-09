@@ -20,7 +20,7 @@ not from source-file lists.
 | Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 | Qualified locally, merged |
 | Policy ownership: RI ERI | A1, `codex/ri-eri-libraries` | Qualified locally, unpublished |
 
-The strict Python selection holds 221 tests; 47 of them are build-contract
+The strict Python selection holds 225 tests; 47 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
 seven integral, six symmetry, six RI ERI). No contract has hosted CI qualification yet.
 

@@ -208,7 +208,7 @@ compile time. The integral and symmetry "after" commands carry `-arch arm64`.
 | Gate | Lookup | External deps | Basis | Integrals | Symmetry | RI ERI |
 | --- | --- | --- | --- | --- | --- | --- |
 | Full build | 749.01 s, 2 jobs | 5,246.45 s, 2 jobs | 49.54 s, 2 jobs | 1,667.06 s, 4 jobs | 114.71 s, 4 jobs | 41.58 s, 4 jobs |
-| Strict Python | 186 | 192 (31.70 s) | 202 (40.60 s) | 209 (41.12 s) | 215 (49.47 s) | 221 (51.01 s) |
+| Strict Python | 186 | 192 (31.70 s) | 202 (40.60 s) | 209 (41.12 s) | 215 (49.47 s) | 221 (51.01 s); 225 after merging `devel` (52.21 s) |
 | Native subsets, 13 each | passed | passed | passed | passed (202.93 s, 207.02 s) | passed (121.60 s, 129.19 s) | passed (122.19 s, 129.18 s) |
 | CTests 1 / 4 threads (102) | 568.49 s / passed | 519.28 / 508.53 s | 555.35 / 544.32 s | 541.10 / 505.95 s | 516.85 / 506.73 s | 517.44 / 508.91 s |
 | Core 1 / 4 threads (297) | 1,000.35 / 436.51 s | 1,011.02 / 420.53 s | 961.54 / 416.98 s | 959.52 / 398.58 s | 973.89 / 409.88 s | 978.83 / 421.11 s |
