@@ -4,9 +4,9 @@
 #   openmp_runtime  compiler OpenMP with serial loops (the RI CPHF oracle)
 #   mpi             USE_MPI striping, plus the openmp policy when OpenMP is on
 # Each consumer names the policy its own sources already compile with. A module
-# whose sources do not depend on USE_MPI folds mpi into openmp. Without OpenMP,
-# every non-MPI policy collapses to serial. Libraries are created on first use, so
-# a build only compiles the variants its consumers request.
+# whose sources and dependencies ignore USE_MPI folds mpi into openmp. Without
+# OpenMP, every non-MPI policy collapses to serial. Libraries are created on first
+# use, so a build only compiles the variants its consumers request.
 include_guard(GLOBAL)
 
 function(_planck_policy_library library policy)
@@ -49,7 +49,7 @@ function(_planck_resolve_policy out policy mpi_distinct)
 endfunction()
 
 # Basis loading, normalization and spherical transforms (independent of USE_MPI).
-function(planck_link_basis consumer policy)
+function(_planck_basis_library out policy)
     _planck_resolve_policy(policy ${policy} FALSE)
     _planck_policy_library(planck_basis_${policy} ${policy}
         SOURCES
@@ -60,7 +60,12 @@ function(planck_link_basis consumer policy)
             ${SRC_DIR}/basis/spherical.cpp
             ${SRC_DIR}/basis/spherical_recurrence.cpp
         PRIVATE planck_elements)
-    target_link_libraries(${consumer} planck_basis_${policy})
+    set(${out} planck_basis_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_basis consumer policy)
+    _planck_basis_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # Rys roots and weights preprocess identically under every policy: one copy.
@@ -81,7 +86,7 @@ endfunction()
 # OS, HGP and Rys engines with shell pairs and screening. HGP and screening call
 # each other and Rys calls OS and HGP, so the engines share one archive. USE_MPI
 # stripes their conventional ERI builds, so mpi is a distinct policy here.
-function(planck_link_integrals consumer policy)
+function(_planck_integrals_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_rys_roots_library()
     _planck_policy_library(planck_integrals_${policy} ${policy}
@@ -93,7 +98,12 @@ function(planck_link_integrals consumer policy)
             ${SRC_DIR}/integrals/shellpair.cpp
         PUBLIC planck_rys_roots
         PRIVATE planck_boys_loader)
-    target_link_libraries(${consumer} planck_integrals_${policy})
+    set(${out} planck_integrals_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_integrals consumer policy)
+    _planck_integrals_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # ECP integrals (independent of USE_MPI). Only ecp.cpp includes libecpint, so
@@ -104,4 +114,44 @@ function(planck_link_ecp consumer policy)
         SOURCES ${SRC_DIR}/integrals/ecp.cpp
         PRIVATE ecpint planck_elements)
     target_link_libraries(${consumer} planck_ecp_${policy})
+endfunction()
+
+# Point-group detection, vibrational symmetry, ERI-orbit tables and Fock
+# symmetrization: no engine calls and identical under every policy, so one copy.
+# libmsym is public because symmetry.h and wrapper.h expose its types.
+function(_planck_symmetry_library)
+    if(NOT TARGET planck_symmetry)
+        add_library(planck_symmetry STATIC
+            ${SRC_DIR}/symmetry/fock_symmetrization.cpp
+            ${SRC_DIR}/symmetry/integral_symmetry.cpp
+            ${SRC_DIR}/symmetry/symmetry.cpp
+            ${SRC_DIR}/symmetry/vibrational_symmetry.cpp)
+        target_include_directories(planck_symmetry PUBLIC ${SRC_DIR})
+        target_compile_features(planck_symmetry PUBLIC cxx_std_23)
+        target_link_libraries(planck_symmetry PUBLIC planck_eigen planck_msym)
+    endif()
+endfunction()
+
+function(planck_link_symmetry consumer)
+    _planck_symmetry_library()
+    target_link_libraries(${consumer} planck_symmetry)
+endfunction()
+
+# Group operations, MO symmetry and the symmetry-adapted Fock builds call the
+# engines, so they follow the consumer's engine policy: an MPI consumer must reach
+# only the MPI engines, although these sources themselves ignore USE_MPI.
+function(planck_link_symmetry_integrals consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_symmetry_library()
+    _planck_integrals_library(integrals ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_symmetry_integrals_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/symmetry/group_operations.cpp
+            ${SRC_DIR}/symmetry/hgp_symm.cpp
+            ${SRC_DIR}/symmetry/mo_symmetry.cpp
+            ${SRC_DIR}/symmetry/os_symm.cpp
+            ${SRC_DIR}/symmetry/rys_symm.cpp
+        PUBLIC planck_symmetry ${integrals} ${basis} planck_msym)
+    target_link_libraries(${consumer} planck_symmetry_integrals_${policy})
 endfunction()

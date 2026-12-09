@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "external/libmsym/install/include/libmsym/msym.h"
+#include <libmsym/msym.h>
 
 namespace HartreeFock
 {

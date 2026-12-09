@@ -5,9 +5,9 @@
 #include <expected>
 
 #include "base/types.h"
-#include "external/libmsym/install/include/libmsym/msym.h"
-#include "external/libmsym/install/include/libmsym/msym_EXPORTS.h"
-#include "external/libmsym/install/include/libmsym/msym_error.h"
+#include <libmsym/msym.h>
+#include <libmsym/msym_EXPORTS.h>
+#include <libmsym/msym_error.h>
 
 namespace HartreeFock
 {

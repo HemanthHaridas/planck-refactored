@@ -8,7 +8,7 @@
 
 #include <Eigen/LU> // dense inverse for the spherical-overlap correction
 
-#include "external/libmsym/install/include/libmsym/msym.h"
+#include <libmsym/msym.h>
 #include "integrals/os.h"
 #include "integrals/shellpair.h"
 #include "wrapper.h"
