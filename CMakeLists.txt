@@ -522,12 +522,6 @@ file(GLOB IO_SRC CONFIGURE_DEPENDS
 )
 
 # Collect sources automatically
-file(GLOB SYMM_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/symmetry/*.h
-    ${SRC_DIR}/symmetry/*.cpp
-)
-
-# Collect sources automatically
 file(GLOB SCF_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/scf/*.h
     ${SRC_DIR}/scf/*.cpp
@@ -690,7 +684,6 @@ set(DFT_SRC
 add_executable(hartree-fock
     ${BASE_SRC}
     ${HF_MAIN_SRC}
-    ${SYMM_SRC}
     ${IO_SRC}
     ${SCF_SRC}
     ${SOLVATION_SRC}
@@ -704,6 +697,8 @@ add_executable(hartree-fock
 planck_link_basis(hartree-fock openmp)
 planck_link_integrals(hartree-fock openmp)
 planck_link_ecp(hartree-fock openmp)
+planck_link_symmetry(hartree-fock)
+planck_link_symmetry_integrals(hartree-fock openmp)
 target_link_libraries(hartree-fock planck_eigen planck_lookup)
 
 target_include_directories(hartree-fock PUBLIC
@@ -752,7 +747,6 @@ target_compile_definitions(hartree-fock PRIVATE ${_planck_posthf_cc_defs})
 add_executable(planck-dft
     ${BASE_SRC}
     ${DFT_SRC}
-    ${SYMM_SRC}
     ${IO_SRC}
     ${SCF_SRC}
     ${SOLVATION_SRC}
@@ -766,6 +760,8 @@ add_executable(planck-dft
 planck_link_basis(planck-dft openmp)
 planck_link_integrals(planck-dft openmp)
 planck_link_ecp(planck-dft openmp)
+planck_link_symmetry(planck-dft)
+planck_link_symmetry_integrals(planck-dft openmp)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
 # Generated CC TUs are compiled in shards into planck_cc_generated (below):
@@ -1159,7 +1155,6 @@ if(BUILD_MPI)
         ${HF_DRIVER_SRC}
         ${DFT_LIB_SRC}
         ${BASE_SRC}
-        ${SYMM_SRC}
         ${IO_SRC}
         ${SCF_SRC}
         ${SOLVATION_SRC}
@@ -1173,6 +1168,8 @@ if(BUILD_MPI)
     planck_link_basis(planck-mpi openmp)
     planck_link_integrals(planck-mpi mpi)
     planck_link_ecp(planck-mpi mpi)
+    planck_link_symmetry(planck-mpi)
+    planck_link_symmetry_integrals(planck-mpi mpi)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
 
     target_include_directories(planck-mpi PUBLIC
@@ -1244,12 +1241,14 @@ if(BUILD_TESTING)
     # ledger. Not installed; normal CLI/MPI guards remain unchanged.
     add_executable(planck-udh-validation
         ${CMAKE_SOURCE_DIR}/tests/udh_gradient_main.cpp
-        ${BASE_SRC} ${DFT_LIB_SRC} ${SYMM_SRC}
+        ${BASE_SRC} ${DFT_LIB_SRC}
         ${IO_SRC} ${SCF_SRC} ${SOLVATION_SRC} ${POPULATIONS_SRC}
         ${POSTHF_DFT_SRC} ${GRADIENT_SRC} ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
     planck_link_basis(planck-udh-validation openmp)
     planck_link_integrals(planck-udh-validation openmp)
     planck_link_ecp(planck-udh-validation openmp)
+    planck_link_symmetry(planck-udh-validation)
+    planck_link_symmetry_integrals(planck-udh-validation openmp)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
          )
@@ -1385,11 +1384,12 @@ if(BUILD_TESTING)
         # lives in ri_eri.cpp — link it plus its rifit/basis deps even though this
         # test only exercises the dense path.
         ${SRC_DIR}/post_hf/ri/ri_eri.cpp
-        ${SYMM_SRC}
     )
     planck_link_basis(planck-casscf-internal serial)
     planck_link_integrals(planck-casscf-internal serial)
     planck_link_ecp(planck-casscf-internal serial)
+    planck_link_symmetry(planck-casscf-internal)
+    planck_link_symmetry_integrals(planck-casscf-internal serial)
     target_link_libraries(planck-casscf-internal planck_eigen planck_lookup)
 
     add_executable(planck-dft-grid-invariants
@@ -1578,11 +1578,11 @@ if(BUILD_TESTING)
     add_executable(planck-fock-accumulate
         ${CMAKE_SOURCE_DIR}/tests/fock_accumulate.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/symmetry/integral_symmetry.cpp
     )
     planck_link_basis(planck-fock-accumulate openmp)
     planck_link_integrals(planck-fock-accumulate openmp)
     planck_link_ecp(planck-fock-accumulate openmp)
+    planck_link_symmetry(planck-fock-accumulate)
     target_link_libraries(planck-fock-accumulate planck_eigen planck_lookup)
 
     # D2.2.1 (docs/SOSCF_UHF_DFT_SCOPE.md): the Coulomb-response piece of the
@@ -1921,12 +1921,12 @@ if(BUILD_TESTING)
     # docs/ERI_SHELL_QUARTET_FOCK_BUILD.md). A measurement, not a ctest.
     add_executable(planck-eri-class-share
         ${CMAKE_SOURCE_DIR}/tests/eri_class_share_benchmark.cpp
-        ${SRC_DIR}/symmetry/integral_symmetry.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-eri-class-share openmp)
     planck_link_integrals(planck-eri-class-share openmp)
     planck_link_ecp(planck-eri-class-share openmp)
+    planck_link_symmetry(planck-eri-class-share)
     target_link_libraries(planck-eri-class-share planck_eigen planck_lookup)
 
     # Compile only the population analyses exercised here; the populations glob
@@ -1941,8 +1941,8 @@ if(BUILD_TESTING)
 
     add_executable(planck-symmetry-units
         ${CMAKE_SOURCE_DIR}/tests/symmetry_units.cpp
-        ${SRC_DIR}/symmetry/symmetry.cpp
     )
+    planck_link_symmetry(planck-symmetry-units)
     target_link_libraries(planck-symmetry-units planck_eigen)
 
     add_executable(planck-diis-conditioning
@@ -2206,7 +2206,7 @@ if(BUILD_TESTING)
     # RG3.1: RI-fitted RHF CPHF orbital Hessian vs dense A.
     add_executable(planck-ri-cphf-matrix
         ${CMAKE_SOURCE_DIR}/tests/ri_cphf_matrix.cpp
-        ${BASE_SRC} ${DFT_LIB_SRC} ${SYMM_SRC}
+        ${BASE_SRC} ${DFT_LIB_SRC}
         ${IO_SRC} ${SCF_SRC} ${SOLVATION_SRC} ${POPULATIONS_SRC} ${BSSE_SRC}
         ${POSTHF_DFT_SRC} ${GRADIENT_SRC} ${OPT_SRC} ${FREQ_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
@@ -2214,6 +2214,8 @@ if(BUILD_TESTING)
     planck_link_basis(planck-ri-cphf-matrix openmp_runtime)
     planck_link_integrals(planck-ri-cphf-matrix openmp_runtime)
     planck_link_ecp(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_symmetry(planck-ri-cphf-matrix)
+    planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 
     # RG2.2: RI-MP2 gradient two-electron term vs dense two_e_terms.
@@ -2287,19 +2289,16 @@ if(BUILD_TESTING)
         ${SRC_DIR}/scf/working_state.cpp
         # _compute_potential includes the electric-field dipole contribution.
         ${SRC_DIR}/populations/multipole.cpp
-        ${SRC_DIR}/symmetry/symmetry.cpp
-        ${SRC_DIR}/symmetry/integral_symmetry.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-working-state-rebuild serial)
     planck_link_integrals(planck-working-state-rebuild serial)
     planck_link_ecp(planck-working-state-rebuild serial)
+    planck_link_symmetry(planck-working-state-rebuild)
     target_link_libraries(planck-working-state-rebuild planck_eigen planck_lookup)
 
     add_executable(planck-group-operations
         ${CMAKE_SOURCE_DIR}/tests/group_operations.cpp
-        ${SRC_DIR}/symmetry/group_operations.cpp
-        ${SRC_DIR}/symmetry/symmetry.cpp
         # group_operations.cpp now computes the Cartesian overlap to correct O_R into
         # the spherical AO basis (Step 1', spherical full-symmetry), so it needs the
         # integral engine.
@@ -2307,49 +2306,42 @@ if(BUILD_TESTING)
     )
     planck_link_basis(planck-group-operations serial)
     planck_link_integrals(planck-group-operations serial)
+    planck_link_symmetry(planck-group-operations)
+    planck_link_symmetry_integrals(planck-group-operations serial)
     target_link_libraries(planck-group-operations planck_eigen planck_lookup)
 
     add_executable(planck-fock-symmetrization
         ${CMAKE_SOURCE_DIR}/tests/fock_symmetrization.cpp
-        ${SRC_DIR}/symmetry/fock_symmetrization.cpp
-        ${SRC_DIR}/symmetry/group_operations.cpp
-        ${SRC_DIR}/symmetry/symmetry.cpp
         # group_operations.cpp needs the integral engine (Cartesian overlap) for the
         # spherical O_R correction (Step 1').
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-fock-symmetrization serial)
     planck_link_integrals(planck-fock-symmetrization serial)
+    planck_link_symmetry(planck-fock-symmetrization)
+    planck_link_symmetry_integrals(planck-fock-symmetrization serial)
     target_link_libraries(planck-fock-symmetrization planck_eigen planck_lookup)
 
     add_executable(planck-symm-fock-benchmark
         ${CMAKE_SOURCE_DIR}/tests/symm_fock_benchmark.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/symmetry/hgp_symm.cpp
-        ${SRC_DIR}/symmetry/os_symm.cpp
-        ${SRC_DIR}/symmetry/rys_symm.cpp
-        ${SRC_DIR}/symmetry/fock_symmetrization.cpp
-        ${SRC_DIR}/symmetry/group_operations.cpp
-        ${SRC_DIR}/symmetry/integral_symmetry.cpp
-        ${SRC_DIR}/symmetry/symmetry.cpp
     )
     planck_link_basis(planck-symm-fock-benchmark openmp)
     planck_link_integrals(planck-symm-fock-benchmark openmp)
     planck_link_ecp(planck-symm-fock-benchmark openmp)
+    planck_link_symmetry(planck-symm-fock-benchmark)
+    planck_link_symmetry_integrals(planck-symm-fock-benchmark openmp)
     target_link_libraries(planck-symm-fock-benchmark planck_eigen planck_lookup)
 
     add_executable(planck-symm-fock-equivalence
         ${CMAKE_SOURCE_DIR}/tests/symm_fock_equivalence.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/symmetry/os_symm.cpp
-        ${SRC_DIR}/symmetry/rys_symm.cpp
-        ${SRC_DIR}/symmetry/fock_symmetrization.cpp
-        ${SRC_DIR}/symmetry/group_operations.cpp
-        ${SRC_DIR}/symmetry/symmetry.cpp
     )
     planck_link_basis(planck-symm-fock-equivalence openmp)
     planck_link_integrals(planck-symm-fock-equivalence openmp)
     planck_link_ecp(planck-symm-fock-equivalence openmp)
+    planck_link_symmetry(planck-symm-fock-equivalence)
+    planck_link_symmetry_integrals(planck-symm-fock-equivalence openmp)
     target_link_libraries(planck-symm-fock-equivalence planck_eigen planck_lookup)
 
     target_include_directories(planck-casscf-internal PRIVATE

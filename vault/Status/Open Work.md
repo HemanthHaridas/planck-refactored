@@ -320,7 +320,9 @@ Why this order:
   Basis ownership is committed on `codex/basis-libraries` and locally qualified;
   306 basis compile actions become 18 while retaining three threading policies.
   Integral ownership is implemented on top (379 compile actions become 24; MPI is
-  a distinct engine policy), committed and locally qualified; symmetry is next. Replacing the
+  a distinct engine policy), committed and locally qualified. Symmetry ownership
+  (76 compile actions become 24; libmsym includes no longer resolve to a stale
+  `src/external` copy) is committed and locally qualified. Replacing the
   curated `POSTHF_DFT_SRC` list (move SCF's orbital-rotation and augmented-Hessian
   solvers out of `post_hf/casscf/`, split `post_hf`, enforce "DFT links no CC or
   CASSCF" by contract) is scoped separately in

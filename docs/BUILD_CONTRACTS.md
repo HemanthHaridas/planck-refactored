@@ -1,151 +1,95 @@
-# Evaluated build contracts before target consolidation
+# What do the evaluated build contracts check?
 
-B3 CMake-contract milestone, implemented locally on 2026-12-05. The remaining
-B3 workflow/source-policy migration is separate. A1's first slice,
-[lookup-library ownership](BUILD_SHARED_OBJECTS_SCOPE.md), is implemented and
-locally qualified as of 2026-12-07; the rest of A1 remains open.
-External-dependency isolation is implemented and locally qualified in `6b02b9e6`,
-published as draft [PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200)
-on top of lookup [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199). Its
-full build, 192 strict Python tests, both native subsets, and all 102 CTests at
-one/four threads passed, as did all 297 core cases at both thread counts, eleven
-generated-CC cases, and two MPI smoke cases. See the linked scope for evidence
-and coverage limits; hosted qualification remains separate.
-The basis-ownership slice is committed on `codex/basis-libraries` and locally
-qualified: its 98-target build, 202 strict Python tests including ten dedicated
-fixtures, both native subsets, 102 CTests and 297 core cases at one/four threads,
-eleven generated-CC cases, and two MPI cases passed. Results are in the same scope.
-Integral ownership is committed on top of it and locally qualified with the same
-gate set (209 strict Python tests); its policy checks are described below.
+`tests/check_build_contracts.py` reads CMake's evaluated File API codemodel and
+CTest's JSON inventory, never the text of `CMakeLists.txt`. It checks that
+numerical oracles stay registered and detached from the DFT workflow driver, that
+scientific implementations have exactly one library owner per compile policy,
+and that targets do not reach external builds they should not. Positive
+implementation requirements come from linking and running the native oracles,
+not from source-file lists.
 
-## Problem and how it was found
+## Current status (2026-12-08)
+
+| Contract family | Introduced by | State |
+| --- | --- | --- |
+| Oracle registration, binding, and driver isolation (11 oracles) | B3, `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) | Qualified locally |
+| Lookup ownership | A1, `f45ff49f`, draft #199 | Qualified locally |
+| External-build isolation and no root link settings | A1, `6b02b9e6`, draft #200 | Qualified locally |
+| Policy ownership: basis | A1, `b30039cb` | Qualified locally, unpublished |
+| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97` | Qualified locally, unpublished |
+| Policy ownership: symmetry, symmetry integral | A1, `codex/basis-libraries` | Qualified locally, unpublished |
+
+The strict Python selection holds 215 tests; 41 of them are build-contract
+fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
+seven integral, six symmetry). No contract has hosted CI qualification yet.
+
+## Remaining work
+
+1. **B3 workflow and source-policy migration** (prerequisite for A3). Replace the
+   callback/ordering text checks in `test_dh_workflow_audit.py` and the UDH C++
+   text assertions with behavioural tests through controlled evaluators. Prove
+   mutation sensitivity in disposable mutations. See
+   [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b3-source-layout-assertions-substitute-for-behavioral-contracts).
+2. **A DFT/post-HF boundary contract:** `planck-dft`, `planck-udh-validation`, and
+   `planck-ri-cphf-matrix` must not reach the CC, CASSCF, or generated-CC targets.
+   It replaces the curated `POSTHF_DFT_SRC` list
+   ([scope](POSTHF_DFT_BOUNDARY_SCOPE.md)).
+3. **A module entry for each further A1 library** (`ri_eri.cpp`, then the
+   `post_hf` split), using the same `POLICY_MODULES` mechanism.
+4. **Hosted qualification:** Linux, and real CMake 3.24 rather than the fixture's
+   legacy-query path.
+
+## What is checked
+
+| Contract | Rule | Fixtures |
+| --- | --- | --- |
+| Oracle boundaries | Each of eleven named oracles is an executable with exactly one enabled same-name CTest and no compiled `src/dft/driver.cpp` in its transitive build graph. In built mode the CTest command must resolve to that executable. | 8 CMake fixtures (helpers, formatting, renames, static/object extraction accepted; missing links, misrouting, disabled registration, direct/transitive driver, wrong metadata rejected) |
+| Lookup ownership | Every lookup source has exactly one owner, `planck_elements` or `planck_boys_loader`; no scientific MPI/OpenMP/libxc/CC variants and no Eigen policy on them. | 4 |
+| External-build isolation | Small lookup/CC targets, `planck_cc_generated`, and `planck_rys_roots` reach no libmsym, libxc, libecpint, or D3/D4 build. A directory-property guard rejects root `LINK_LIBRARIES`. | 6 (Eigen with/without BLAS, imported headers/archives created at build time, optional dispersion, global link and hidden scientific dependency rejected) |
+| Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry and symmetry integral: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. | 10 basis, 7 integral, 6 symmetry; each builds and runs serial consumers with OpenMP on and off |
+
+[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#how-ownership-works)
+describes the policies and why each module is shaped as it is. Thread-flag
+recognition covers the CMake spellings for GCC/Clang, Intel, and MSVC; OpenMP
+policies in fixtures are metadata tests, and real OpenMP behaviour is covered by
+the native and molecular gates.
+
+### Modes
+
+- **Configured-only** (`--configured-only`, used by the unlicensed native runner
+  before it builds its 13 lightweight targets): every structural rule, with
+  unbuilt oracles allowed. CTest may omit an unbuilt executable's command, so
+  binding is checked only when available. Structural coverage, not numerical.
+- **Built binding** (the `planck-build-contracts` CTest): additionally requires all
+  eleven oracle artifacts and their exact CTest bindings. The licensed matrix runs
+  it with the eleven numerical CTests, which remain required separately.
+
+### Limits
+
+- The graph is CMake's build dependency graph, not a reconstructed link line.
+  Excluding the driver from the whole graph is deliberately stricter than direct
+  exclusion. Static/object extraction cannot evade it. Opaque imported archives
+  are not inspected.
+- The forbidden driver path is an explicit source policy; moving or renaming the
+  workflow driver in A3 must update it.
+- The checker assumes configuration reflects current sources (reconfigure after
+  changing CMake) and cannot prove a binary is up to date.
+- Policy checks guard ownership and variants; they do not prove that a future C++
+  change stays variant-independent.
+- Absent File API replies, wrong source/build/configuration, and missing or
+  disabled registrations fail explicitly; built mode never counts an absent
+  executable as coverage.
+
+## Why these contracts replaced text assertions (B3)
 
 Ten UDH Python modules split `CMakeLists.txt` at literal `add_executable(...)`
-markers, then asserted that implementation filenames appeared before a particular
-closing parenthesis. DH O4/O5 tests checked their oracle filenames anywhere in
-that file. These assertions encoded formatting and ownership rather than the
-link requirement: helper functions, `target_sources`, or extraction into a
-library could fail a correct build, while an unused matching string could pass.
-This was identified by inspecting the contract tests while preparing A1.
-
-The existing native oracles already call the implementation and compare numerical
-results. Their compilation/linking and execution provide the positive requirement.
-The missing structural contract was whether those executable targets remained
-registered as the intended tests and isolated from the DFT workflow driver.
-
-## Solution and scope
-
-[check_build_contracts.py](../tests/check_build_contracts.py) reads CMake's evaluated
-File API codemodel and CTest's JSON inventory. For each of eleven named oracles it
-requires an executable target, exactly one enabled same-name CTest, and no compiled
-`src/dft/driver.cpp` in its transitive build dependency graph. Once built, the
-CTest command must resolve to that target's executable artifact. Target and test
-names are the stable interface; there is no positive implementation filename list.
-
-The graph is CMake's **build dependency graph**, not a reconstructed linker command.
-Excluding the driver from that whole graph is intentionally stricter than excluding
-it only from direct compilation. Static/object library extraction does not evade
-the check. Imported opaque libraries are not inspected internally. The forbidden
-driver path is an explicit source policy: moving/renaming that workflow source
-requires updating this boundary policy during A3. This is not a semantic detector
-of every possible implementation of a workflow driver.
-
-Two gates have different guarantees:
-
-- **Configured-only:** the unlicensed native runner checks all eleven graph
-  boundaries and registrations before building its existing thirteen lightweight
-  targets. Unbuilt numerical oracles are allowed. CTest may omit the command for
-  an unbuilt executable, so executable binding is checked only when available.
-  This is structural coverage, not numerical coverage.
-- **Built binding:** the `planck-build-contracts` CTest requires all eleven oracle
-  artifacts and their exact CTest bindings. The licensed matrix already builds all
-  targets and runs all non-regression CTests, so it includes this gate and the
-  eleven numerical tests. The checker does not build or execute the oracles itself;
-  numerical CTests remain required separately.
-
-An absent File API reply, wrong source/build/configuration, missing or disabled
-registration, wrong executable binding, or forbidden dependency fails explicitly.
-Full mode never counts an absent executable as coverage. Like other build tools,
-the checker assumes configuration reflects the current sources; reconfigure after
-changing CMake. CTest metadata alone cannot prove that an old binary is up to date.
-
-## A1 lookup ownership guard
-
-Both CLI modes additionally check the first A1 library boundary: every compiled
-lookup implementation must have exactly one expected static-library owner,
-`planck_elements` or `planck_boys_loader`. Omitted sources, duplicate compilation,
-and scientific MPI/OpenMP/libxc/CC variants on those libraries fail. The current
-dependency slice also rejects Eigen compile policy on lookup libraries. These are
-module ownership policies; they do not reinstate per-executable source lists.
-Four CMake fixtures exercise the valid boundary and those failure cases. The
-lookup milestone passed 186 strict Python checks; the B3 qualification counts below
-remain the historical evidence for that earlier milestone. Six dependency-interface
-fixtures brought that slice's selection to 192; that strict gate passed on 2026-12-07.
-Both 13-test unlicensed native subsets and the full 102-test CTest suite at
-one/four threads also passed. The 297 core cases at both thread counts, eleven
-generated-CC cases, and two MPI smoke cases completed local qualification.
-
-## A1 external-dependency isolation
-
-Both CLI modes also check that small lookup/CC targets do not acquire transitive
-build dependencies on libmsym, libxc, libecpint, or D3/D4. The generated CC library,
-when configured, obeys the same boundary. This is a negative module-dependency
-policy, not a per-executable implementation list. Prebuilt opaque archives are
-outside that build-graph check. A separate evaluated CMake directory-property
-guard rejects root `LINK_LIBRARIES` settings, including prebuilt-library leakage.
-
-The new fixture project builds consumers of the real dependency-interface module:
-Eigen with/without BLAS, unrelated targets, imported headers/archives created only
-at build time, and optional dispersion. Mutations exercise a global link and a
-scientific build dependency hidden behind an interface library. This supplements
-the full native link and numerical gates; it does not replace them.
-
-## A1 basis ownership and compile policies
-
-Both CLI modes now require each basis implementation to have one static-library
-owner per active compile policy: serial, OpenMP loops, or compiler OpenMP with
-serial loops. They reject omitted sources, executable-owned duplicate copies,
-unexpected implementation files, and mixed policies reached through intermediate
-libraries. Executable compile groups must agree with the selected library's
-threading policy. Basis libraries cannot acquire MPI/libxc/CC definitions or
-unrelated Boys, generated-CC, ECP, symmetry, XC, or dispersion build dependencies.
-
-The library module selects only policies requested by consumers; disabling OpenMP
-maps requests to the serial library. Ten CMake fixture tests configure the actual
-module and exercise missing/duplicate ownership, wrong consumer/library policy,
-transitive mixed variants, and unrelated definitions/dependencies. Serial fixtures
-also build and execute consumers, including transitive element-library linkage.
-The compiler-flag fixture covers the spellings used by CMake for GCC/Clang,
-Intel, and MSVC. OpenMP fixture policies are metadata tests; actual OpenMP behavior is covered by
-the separate native and molecular gates. These fixtures bring the strict Python
-selection to 202 tests.
-
-The checker uses evaluated build dependencies, with the same opaque-archive
-limits as the existing contracts. Its thread-flag recognition covers GCC/Clang,
-Intel, and MSVC flag spellings; local runtime qualification remains macOS/GCC 15.
-It is a policy guard, not proof that future C++ changes remain variant-independent.
-The initial migration separately compared 65 old command variants and all 18
-actual library commands by preprocessed output and preserved every non-basis
-command. See [the basis scope](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed).
-
-## A1 integral, ECP, and Rys-roots ownership
-
-The basis check is generalized into `check_policy_ownership`, one mechanism over
-four modules: basis, integral (OS, HGP, Rys, screening, shell pairs), ECP, and Rys
-roots. Each module names its sources, its libraries and their policies, whether
-`USE_MPI` is a distinct policy for it, and the external builds it may not reach.
-`check_basis_ownership` remains as the basis-only entry used by its fixtures, and
-the basis error messages are unchanged.
-
-Only the engines treat MPI as distinct: `USE_MPI` is allowed only on
-`planck_integrals_mpi`, and an MPI consumer linked to any other engine library
-fails. Basis and ECP serve MPI consumers from their OpenMP libraries. libecpint is
-allowed only below the ECP libraries and the Boys loader only below the engines.
-`planck_rys_roots` is one policy-free copy whose consumers are not policy-checked,
-and it joins the isolated targets. Seven fixtures in
-`test_integral_build_ownership.py` configure the real module, build and run serial
-consumers with OpenMP on and off, and exercise the rejections. The strict Python
-selection grows to 209.
+markers and asserted that implementation filenames appeared before a closing
+parenthesis; DH O4/O5 tests checked their oracle filenames anywhere in the file.
+Helper functions, `target_sources`, or library extraction could fail a correct
+build, while an unused matching string could pass. The native oracles already
+call the implementations and compare numerical results, so their linking and
+execution are the positive requirement; the missing contract was registration and
+isolation from the workflow driver. That migration was A1's test prerequisite.
 
 ## Removed assertion to replacement coverage
 
@@ -181,7 +125,7 @@ claimed as migrated behavioral coverage. `test_ucc_eri_symmetry.py` does not scr
 CMake and is unchanged. Driver callback/correction/restoration mutation checks
 remain part of the later B3 gate before A3.
 
-## Blast radius
+## Blast radius of the B3 migration
 
 Changes affect CMake test metadata, twelve Python contract modules, the unlicensed
 runner, and CI query initialization. Production source ownership, dependencies,
@@ -226,7 +170,7 @@ For multi-configuration generators, select the built configuration explicitly.
 The check does not start another build. Run the eleven numerical CTests too; the
 binding-only command above is not the full scientific gate.
 
-## Local qualification
+## B3 qualification evidence (2026-12-05)
 
 Evidence from macOS; hosted Linux and CMake 3.24 execution remain unqualified.
 The legacy on-disk query protocol is exercised by the fixture suite. No full

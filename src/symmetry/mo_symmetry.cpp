@@ -10,7 +10,7 @@
 #include <Eigen/LU> // dense inverse for the spherical-overlap-corrected D_R
 
 #include "basis/spherical.h"
-#include "external/libmsym/install/include/libmsym/msym.h"
+#include <libmsym/msym.h>
 #include "integrals/os.h"       // _compute_1e (Cartesian overlap for spherical D_R)
 #include "integrals/shellpair.h" // build_shellpairs
 #include "io/logging.h"

@@ -369,9 +369,21 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Hosted qualification and scientific source consolidation remain open. Basis
   ownership is the next slice, recorded below.
 
+- **Symmetry implementation ownership** (fifth A1 slice, locally qualified
+  2026-12-09; committed on `codex/basis-libraries`, not yet published,
+  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): detection,
+  vibrational symmetry, ERI-orbit tables and Fock symmetrization are one
+  policy-free library; group operations, MO symmetry and the symmetry-adapted
+  Fock builds follow their consumer's engines in four policies, MPI included.
+  libmsym is included through `planck_msym`, no longer from a stale
+  `src/external` copy. 76 compile actions become 24; handwritten production
+  compilation falls from 621 to 569. The full build, 215 strict Python tests,
+  both native subsets, 102 CTests and 297 core cases at one/four threads, eleven
+  generated-CC cases, and two MPI cases passed.
+
 - **Integral implementation ownership** (fourth A1 slice, locally qualified
   2026-12-08; committed on `codex/basis-libraries`, not yet published,
-  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--current-slice)):
+  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--completed)):
   the OS/HGP/Rys engines, screening and shell pairs are one archive in four
   policies (`USE_MPI` changes their ERI builds), ECP has three with libecpint
   private, Rys roots one copy. 379 compile actions become 24; handwritten

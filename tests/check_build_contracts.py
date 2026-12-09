@@ -150,6 +150,15 @@ POLICY_MODULES = {
     "Rys roots": dict(directory="src/integrals", sources=("rys_roots",),
                       libraries={"planck_rys_roots": "serial"}, mpi_distinct=False, any_consumer=True,
                       forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    "symmetry": dict(directory="src/symmetry",
+                     sources=("fock_symmetrization", "integral_symmetry", "symmetry", "vibrational_symmetry"),
+                     libraries={"planck_symmetry": "serial"}, mpi_distinct=False, any_consumer=True,
+                     forbidden=EXTERNAL_BUILDS - {"libmsym"} | {"planck_boys_loader"}),
+    # Policy follows the engines these sources call, so MPI is distinct.
+    "symmetry integral": dict(directory="src/symmetry",
+                              sources=("group_operations", "hgp_symm", "mo_symmetry", "os_symm", "rys_symm"),
+                              libraries={"planck_symmetry_integrals_" + p: p for p in (*THREADING, "mpi")},
+                              mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libmsym"}),
 }
 
 
@@ -338,7 +347,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 
