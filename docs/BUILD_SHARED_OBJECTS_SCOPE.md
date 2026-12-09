@@ -11,7 +11,7 @@ on every configure. This is A1 of
 ## Current status (2026-12-09)
 
 Lookup, external dependencies, basis, integrals and symmetry are owned by
-libraries and locally qualified; RI ERI is locally qualified and unpublished.
+libraries and locally qualified; RI ERI is locally qualified in [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203).
 Handwritten production compilation has fallen from 1,715 to 552 configured
 actions for the same 118 files.
 
@@ -22,7 +22,7 @@ actions for the same 118 files.
 | Basis | `planck_basis_{serial,openmp,openmp_runtime}` | 306 → 18 | `b30039cb`, merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
 | Integrals | `planck_integrals_{serial,openmp,openmp_runtime,mpi}`, `planck_ecp_{serial,openmp,openmp_runtime}`, `planck_rys_roots` | 379 → 24 | `404a7a97`, merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
 | Symmetry | `planck_symmetry`, `planck_symmetry_integrals_{serial,openmp,openmp_runtime,mpi}` | 76 → 24 | `2ed5691c`, merged in [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202); qualified |
-| RI ERI | `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` | 21 → 4 | On `codex/ri-eri-libraries`, unpublished; qualified |
+| RI ERI | `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` | 21 → 4 | `1d95963e`, [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203); qualified |
 
 "Qualified" means the full local gate set below passed on macOS/GCC 15. Every
 qualified slice is merged into `devel` (#199 through #202, 2026-12-09); none has
@@ -32,7 +32,7 @@ hosted CI qualification yet. The first hosted run on the merged `devel` is
 ## Remaining work
 
 1. **Read the first hosted `devel` run** after the merge. Hosted qualification belongs to B5.
-2. **Publish the RI ERI slice** as a PR against `devel`.
+2. **Review and merge #203** (RI ERI).
 3. **Replace `POSTHF_DFT_SRC`** and break the `scf`/`gradient`/`freq` ↔
    `post_hf`/`dft` cycles. Scoped separately in
    [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md): move SCF's two

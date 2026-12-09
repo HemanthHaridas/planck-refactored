@@ -369,7 +369,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   ownership is the next slice, recorded below.
 
 - **RI ERI implementation ownership** (sixth A1 slice, locally qualified
-  2026-12-09; on `codex/ri-eri-libraries`, not yet merged,
+  2026-12-09; `1d95963e`, [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203), not yet merged,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)):
   `post_hf/ri/ri_eri.cpp` is owned by `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`.
   `USE_MPI` changes its source and compiler OpenMP its object, so all four

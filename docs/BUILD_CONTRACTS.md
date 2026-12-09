@@ -18,7 +18,7 @@ not from source-file lists.
 | Policy ownership: basis | A1, `b30039cb`, #201 | Qualified locally, merged |
 | Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 | Qualified locally, merged |
 | Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 | Qualified locally, merged |
-| Policy ownership: RI ERI | A1, `codex/ri-eri-libraries` | Qualified locally, unpublished |
+| Policy ownership: RI ERI | A1, `1d95963e`, #203 | Qualified locally |
 
 The strict Python selection holds 225 tests; 47 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,

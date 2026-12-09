@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: `ri_eri.cpp` (qualified, to publish), then the workflow cycles and `POSTHF_DFT_SRC` | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: `ri_eri.cpp` (qualified, #203), then the workflow cycles and `POSTHF_DFT_SRC` | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -73,7 +73,7 @@ variants, numerical outputs, resource use and clean build costs.
 ### A1 Manual per-executable dependency graphs
 
 **State.** Lookup, external dependencies, basis, integrals and symmetry are owned
-and locally qualified. RI ERI is locally qualified, not yet merged. Handwritten
+and locally qualified. RI ERI is locally qualified in #203, not yet merged. Handwritten
 production compilation has fallen from 1,715 to 552 configured actions for the same 118
 files. The method, policies, contract checker and per-slice evidence are in
 [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md). **A1 is not
@@ -95,9 +95,8 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
 
 **Remaining work, in order.**
 
-1. Publish `post_hf/ri/ri_eri.cpp` (21 → 4 compiles in
-   `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`, locally qualified) as a PR
-   against `devel`. Why it has four libraries, and the object check that preprocessing
+1. Merge #203: `post_hf/ri/ri_eri.cpp` (21 → 4 compiles in
+   `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`, locally qualified). Why it has four libraries, and the object check that preprocessing
    alone could not replace, are in
    [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#modules).
 2. Replace `POSTHF_DFT_SRC` and break the `scf`/`gradient`/`freq` ↔

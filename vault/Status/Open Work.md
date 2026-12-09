@@ -293,7 +293,7 @@ Why this order:
   integral and symmetry slices. All were qualified locally only; the first hosted
   `devel` run (48341943202) was queued at the merge. Open, in order:
   - A1: RI ERI ownership (`ri_eri.cpp`, 21 compile actions become 4 in four
-    policies, MPI distinct) is locally qualified and awaits its PR; then replacing
+    policies, MPI distinct) is locally qualified in #203; then replacing
     `POSTHF_DFT_SRC` and breaking the workflow cycles
     ([POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)),
     consumer cleanup, and the `-arch arm64` decision
