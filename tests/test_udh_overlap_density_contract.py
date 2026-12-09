@@ -42,11 +42,6 @@ class U6OverlapTests(unittest.TestCase):
             self.assertIn(token, self.oracle)
 
     def test_no_driver_enablement(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-overlap-density", 1)[1].split("    )", 1)[0]
-        self.assertIn("dft/udh_overlap_density.cpp", target)
-        self.assertIn("tests/udh_overlap_density.cpp", target)
-        self.assertNotIn("dft/driver.cpp", target)
         self.assertNotIn("build_udh_overlap_density", (ROOT / "src/dft/driver.cpp").read_text())
 
 

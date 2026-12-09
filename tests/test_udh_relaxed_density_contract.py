@@ -37,13 +37,7 @@ class U5ContractTests(unittest.TestCase):
                       "fixture(0,0,0,0)", "fixture(2,1,2,2)", "1e-3,1e-4"):
             self.assertIn(check, self.oracle)
 
-    def test_detached_target_and_unchanged_driver_guard(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-relaxed-density", 1)[1].split("    )", 1)[0]
-        for source in ("tests/udh_relaxed_density.cpp", "dft/udh_relaxed_density.cpp",
-                       "dft/udh_zvector.cpp", "dft/dh_pt2_gradient.cpp"):
-            self.assertIn(source, target)
-        self.assertNotIn("dft/driver.cpp", target)
+    def test_unchanged_driver_guard(self):
         driver = (ROOT / "src/dft/driver.cpp").read_text()
         self.assertNotIn("build_udh_relaxed_difference_density", driver)
         self.assertNotIn("transform_udh_relaxed_density_to_ao", driver)

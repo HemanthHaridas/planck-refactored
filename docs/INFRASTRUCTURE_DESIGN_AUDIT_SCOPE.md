@@ -1,7 +1,7 @@
 # Planck infrastructure and design remediation scope
 
 Scope date: 2026-12-05. Source baseline: `a37ad27a`.
-Progress reviewed: 2026-12-05, through the B6 implementation and local qualification described below.
+Progress reviewed: 2026-12-05, through the B3 CMake-contract milestone and local qualification described below.
 
 Planck's largest architectural liabilities are the manually maintained build
 dependency graph, calculation state whose validity depends on caller discipline,
@@ -53,9 +53,13 @@ Completed designs have separate architecture answers linked from their sections.
   defective modes; historical tests use an explicit reproduction API. Cache and
   regression migrations passed, with unchanged supported generated output; see
   [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md).
-- [ ] **Next implementation milestone — B3 before A1:** migrate CMake-scraping
-  contract tests, then consolidate target dependency ownership.
-- [ ] **Remaining remediation:** A1–A3, B1–B3, and B7–B8 remain open. C1–C6 are
+- [x] **B3 — CMake-contract milestone before A1:** replaced twelve modules'
+  CMake-text assertions with evaluated target boundaries, executable bindings,
+  and existing linked numerical oracles; see [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md).
+- [ ] **Next implementation milestone — A1:** consolidate target dependency
+  ownership incrementally, preserving each compile variant.
+- [ ] **Remaining remediation:** A1–A3, B1–B2, the driver/source-policy portion of B3,
+  and B7–B8 remain open. C1–C6 are
   preservation requirements throughout the work, rather than completed refactors.
 
 ## Architecture objectives and boundaries
@@ -160,13 +164,13 @@ behavioral effects, not just the number of files edited.
 
 | ID | Bucket | Work | Status | Priority | Change blast radius |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Unmaintainable | Build dependency ownership | Open | Foundation (after CMake-scraping B3 tests) | Repository-wide builds and linking |
+| A1 | Unmaintainable | Build dependency ownership | Open | Foundation (B3 CMake gate complete) | Repository-wide builds and linking |
 | A2 | Unmaintainable | Calculation state ownership | Open | Foundation, staged | All calculation workflows |
 | A3 | Unmaintainable | Driver responsibility boundaries | Open | After initial A1/A2 and B3 boundaries | HF/DFT workflows and module consumers |
 | A4 | Unmaintainable | Tensor validation failure behavior | Checked-boundary milestone complete; local gates passed | Immediate milestone delivered | Checked/unchecked CC tensor construction and access |
 | B1 | Difficult to extend | Explicit tensor and spin conventions | Open | With affected module extraction | CC and response interfaces |
 | B2 | Difficult to extend | Capability representation | Open | After initial driver extraction | Input acceptance and method dispatch |
-| B3 | Difficult to extend | Behavioral workflow tests | Open | CMake-scraping tests before A1; driver tests before A3 | Test contracts and refactor confidence |
+| B3 | Difficult to extend | Behavioral workflow tests | Partial; CMake milestone complete locally | Driver tests before A3 remain open | Test contracts and refactor confidence |
 | B4 | Difficult to extend | Isolated build artifacts | Complete; local gates passed | Early, separate from A1 | Configure, packaging, dependency builds |
 | B5 | Difficult to extend | CI coverage and feedback order | Partial: early jobs complete locally; hosted qualification and broader coverage open | Early, staged | Contributor and release feedback |
 | B6 | Difficult to extend | Historical generator configurations | Complete; local gates passed | Early milestone delivered | Generator API, CLI, CMake, tests |
@@ -209,9 +213,8 @@ are clean: separate or break the `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cyc
 (or isolate the shared `POSTHF_DFT_SRC` subset explicitly so `planck-dft` does
 not unexpectedly absorb `planck_cc_generated` and CASSCF). Replace global
 `link_libraries` with imported targets and target-scoped dependencies. Add a
-small helper for genuinely repeated test-target setup. Migrate or retire
-CMake-scraping Python contract tests (B3, including `test_udh_*_contract.py`)
-before or alongside deleting per-executable source lists.
+small helper for genuinely repeated test-target setup. The B3 CMake-contract milestone now permits deleting per-executable source
+lists; preserve its evaluated boundary checks and numerical oracle gates.
 
 Objects may be shared only when their compile settings agree. Explicitly account
 for `USE_MPI`, `USE_OPENMP` (versus `planck_cc_generated`'s `_OPENMP`),
@@ -466,32 +469,35 @@ renames, target consolidation (A1), or driver extractions (A3) break those tests
 without changing behavior, while matching strings do not prove that the right
 callback or build configuration executes.
 
-**How it was found.** [test_dh_workflow_audit.py](../tests/test_dh_workflow_audit.py)
-reads [src/dft/driver.cpp](../src/dft/driver.cpp),
-[src/freq/hessian.cpp](../src/freq/hessian.cpp), and
-[src/opt/geomopt.cpp](../src/opt/geomopt.cpp), splits them at function markers,
-and checks exact callback strings and orderings. In addition, the registered
-`tests/test_udh_*_contract.py` suite (U1–U8b, such as
-[test_udh_zvector_contract.py](../tests/test_udh_zvector_contract.py) and
-[test_udh_relaxed_density_contract.py](../tests/test_udh_relaxed_density_contract.py))
-and [test_ucc_eri_symmetry.py](../python/ccgen/tests/test_ucc_eri_symmetry.py)
-assert literal substrings inside `CMakeLists.txt` `add_executable(...)` blocks,
-`src/dft/driver.cpp`, and `src/dft/udh_*.cpp` / `src/post_hf/cc/ucc_blocks.cpp`.
-`test_dh_workflow_audit.py` also contains valuable behavioral Python tests;
-replacement must be selective.
+**Status.** CMake-contract milestone implemented and locally qualified on
+2026-12-05. [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) maps every removed CMake
+assertion to replacement coverage, mutation checks, and the remaining limits.
+Driver/workflow and other C++ source-policy migrations remain open.
+
+**How it was found.** At the audit baseline, ten UDH contract modules (U1–U9)
+split `CMakeLists.txt` at literal `add_executable(...)` markers and asserted source
+filenames; two DH O4/O5 modules checked filenames anywhere in that file. These
+checks could reject a correct library extraction and accept ineffective source
+text. They now use evaluated build boundaries and linked numerical oracles.
+Separately, [test_dh_workflow_audit.py](../tests/test_dh_workflow_audit.py) reads
+DFT, frequency, and geometry drivers and checks callback strings/orderings; it
+also contains valuable behavioral Python checks that must be retained.
+[test_ucc_eri_symmetry.py](../python/ccgen/tests/test_ucc_eri_symmetry.py) inspects
+C++ and symbolic source, but does not scrape CMake. Its migration remains separate.
 
 **Solution.** Split the migration into two gates:
-1. Before or alongside A1 target consolidation, replace or update CMake-scraping
-   assertions in `tests/test_udh_*_contract.py` with link/target-boundary checks
-   (or genuine unit checks) that do not assert handwritten per-executable `.cpp`
-   lists.
+1. **Complete locally:** before A1, replaced CMake-scraping UDH and DH O4/O5
+   assertions with File API dependency/CTest identity checks and existing linked
+   numerical oracles. Fixtures prove helpers, formatting, renamed internals, and
+   static/object library extraction survive; missing links, wrong test routing,
+   and direct/transitive driver dependencies fail. No positive `.cpp` list remains.
 2. Before or alongside A3 driver extraction, extract testable workflow seams and
    exercise callback selection, correction application, state restoration, and
    failure propagation with controlled evaluators. Retain numerical molecular checks
    for end-to-end correctness, and keep source-text assertions only for genuine
    static source policies.
 
-**Blast radius.** Workflow tests, U1–U8b contract tests, `ccgen` symmetry parity
+**Blast radius.** Workflow tests, U1–U9 and DH O4/O5 contract tests, `ccgen` symmetry parity
 checks, and interfaces exposed to support them. Deleting an implicit requirement
 before a behavioral test covers it is the primary migration risk; failing to
 migrate CMake-scraping UDH tests before A1 will stall CTest during build-target
@@ -926,8 +932,8 @@ does not authorize treating all implementation work as completed or validated.
 | --- | --- | --- | --- |
 | 0 | Baseline and contract inventory | Audit complete; measurements continue per change | Static baseline captured; A4/B5 have local evidence. Capture affected compile variants, numerical outputs, and resource measurements before each remaining implementation. |
 | 1 | Explicit invalid-tensor failures | Complete: A4 checked-boundary milestone | Checked factories/accessors, boundary validation, and dummy-slot removal delivered. Release negative-path, numerical, and selected performance gates passed; public-field and borrowed-view obligations remain explicit. |
-| 2 | Early feedback, build isolation, and retired modes | Partial: B4, B6, and early B5 complete locally | B4 isolation and B6 supported-mode/cache/manifest gates passed. Finish B5 hosted qualification and broader coverage; next implementation is B3 CMake-contract migration before A1. |
-| 3 | CMake test migration and build target ownership | Open | First update/replace CMake-scraping B3 assertions (`test_udh_*_contract.py`), then implement A1 incrementally, breaking/isolating cross-directory cycles, replacing global `link_libraries`, retaining compile variants (`USE_MPI`, `USE_OPENMP`, `USING_Libxc`, `PLANCK_CC_*`), and running serial + threaded gates. |
+| 2 | Early feedback, build isolation, and retired modes | Partial: B4, B6, and early B5 complete locally | B4 isolation and B6 supported-mode/cache/manifest gates passed. Finish B5 hosted qualification and broader coverage; B3 CMake-contract migration is complete locally; next implementation is A1. |
+| 3 | CMake test migration and build target ownership | Partial: B3 CMake gate complete locally; A1 open | Implement A1 incrementally, breaking/isolating cross-directory cycles, replacing global `link_libraries`, retaining compile variants (`USE_MPI`, `USE_OPENMP`, `USING_Libxc`, `PLANCK_CC_*`), and running serial + threaded gates. |
 | 4 | State and behavioral boundaries | Open | Implement A2 ownership/invalidation boundaries (reconciling `set_scf_mode_auto`, `_eri`/`_symm_skeleton_eri`/RI keys, frame-aware density reuse, and `Result` synchronization) and replace driver-text B3 assertions (`test_dh_workflow_audit.py`). Apply B1 where interfaces expose layout/spin ambiguity. |
 | 5 | Driver extraction | Open | Implement A3 service by service. Migrate B2 policy checks without changing supported combinations. Preserve C1–C6 and measure memory/performance where ownership changes affect them. |
 | 6 | Deployment and output contracts | Open | Complete B7 (offline cache freshness, `curl` deadlines, serial/MPI startup alignment) and B8 (schema versioning, convergence/non-finite JSON policy, incremental `json_checks` migration) through compatible adapters and explicit migrations. |

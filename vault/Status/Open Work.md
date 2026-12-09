@@ -299,8 +299,11 @@ Why this order:
   B6 generator configuration cleanup is implemented and locally qualified
   ([contract and evidence](../../docs/CC_GENERATOR_MODES.md)): early rejection,
   explicit historical reproduction, cache/manifest migration, identical supported
-  output, and eleven molecular regressions passed. Next is B3's CMake-contract
-  migration before A1 target consolidation. A2 state ownership, A3 driver
+  output, and eleven molecular regressions passed. B3's CMake-contract
+  milestone is now implemented and locally qualified
+  ([contract and evidence](../../docs/BUILD_CONTRACTS.md)); driver/source-policy
+  migration remains open.
+  Next is A1 target consolidation. A2 state ownership, A3 driver
   extraction, and the remaining
   interface/provisioning/output work remain open. Teaching value does not constrain
   the remediation. Public tensor fields and raw-pointer view lifetimes still

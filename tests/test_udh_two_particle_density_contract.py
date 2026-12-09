@@ -46,12 +46,7 @@ class U7TwoParticleTests(unittest.TestCase):
                       "_compute_2e_j_direct", "_compute_2e_k_direct"):
             self.assertIn(token, self.oracle)
 
-    def test_no_driver_enablement_or_standalone_build(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-two-particle-density", 1)[1].split("    )", 1)[0]
-        self.assertIn("dft/udh_two_particle_density.cpp", target)
-        self.assertIn("tests/udh_two_particle_density.cpp", target)
-        self.assertNotIn("dft/driver.cpp", target)
+    def test_no_driver_enablement(self):
         self.assertNotIn("build_udh_two_particle_density", (ROOT / "src/dft/driver.cpp").read_text())
 
 

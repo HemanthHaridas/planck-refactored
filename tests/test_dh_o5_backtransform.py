@@ -45,10 +45,8 @@ class O5BacktransformTests(unittest.TestCase):
         self.assertNotIn("for (int mu", builder)
 
     def test_scalar_oracle_and_timing_ledger_are_test_only(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
         main = (ROOT / "tests/dh_pt2_amplitude_density.cpp").read_text()
         oracle = (ROOT / "tests/dh_o5_backtransform.cpp").read_text()
-        self.assertIn("tests/dh_o5_backtransform.cpp", cmake)
         self.assertIn('delegated_gate("DH O5 backtransform",test_dh_o5_backtransform())', main)
         self.assertIn("literal_terms=", oracle)
         self.assertIn("staged_macs=", oracle)

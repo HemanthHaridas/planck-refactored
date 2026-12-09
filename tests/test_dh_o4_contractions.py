@@ -59,9 +59,7 @@ class O4ContractionTests(unittest.TestCase):
         self.assertNotIn("t2_at(", density.split("Eq. (37)", 1)[1])
 
     def test_numerical_oracles_are_wired(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
         main = (ROOT / "tests/dh_pt2_amplitude_density.cpp").read_text()
-        self.assertIn("tests/dh_o4_contractions.cpp", cmake)
         self.assertRegex(main, r"ok &= .*test_dh_o4_contractions\(\)")
 
 

@@ -43,12 +43,7 @@ class U2ContractTests(unittest.TestCase):
         self.assertIn("all-active conventional unshifted PT2 with stored T2", driver)
         self.assertNotIn("make_udh_direct_ks_response_operator", driver)
 
-    def test_detached_target_links_actual_primitive(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-ks-response", 1)[1].split("    )", 1)[0]
-        for filename in ("tests/udh_ks_response.cpp", "dft/udh_ks_response.cpp",
-                         "dft/analytic_hessian.cpp", "dft/xc_grid.cpp", "dft/ks_matrix.cpp"):
-            self.assertIn(filename, target)
+    def test_oracle_uses_ordinary_xc_interface(self):
         oracle = (ROOT / "tests/udh_ks_response.cpp").read_text()
         self.assertIn('#include "dft/ks_matrix.h"', oracle)
 

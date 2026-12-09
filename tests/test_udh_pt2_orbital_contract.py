@@ -49,13 +49,7 @@ class U3ContractTests(unittest.TestCase):
         self.assertIn("mixed_want", self.test)
         self.assertIn("2c (2t-t_exchange):g", self.test)
 
-    def test_target_links_u1_and_u2_without_driver(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text()
-        target = cmake.split("add_executable(planck-udh-pt2-orbital", 1)[1].split("    )", 1)[0]
-        for source in ("tests/udh_pt2_orbital.cpp", "dft/udh_pt2_orbital.cpp",
-                       "dft/udh_pt2_gradient.cpp", "dft/udh_ks_response.cpp"):
-            self.assertIn(source, target)
-        self.assertNotIn("dft/driver.cpp", target)
+    def test_no_driver_enablement(self):
         driver = (ROOT / "src/dft/driver.cpp").read_text()
         self.assertNotIn("build_udh_orbital_rhs", driver)
 
