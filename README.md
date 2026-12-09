@@ -58,18 +58,19 @@ A quantum chemistry program implementing restricted, unrestricted, and restricte
 
 | Dependency | Version | Source |
 |---|---|---|
-| C++ compiler | C++23 (`std::expected`) | GCC ≥ 13 or Clang ≥ 17; AppleClang 21 verified |
-| CMake | ≥ 3.5 | System package manager |
+| C++ compiler and standard library | C++23 (`std::expected`, `std::format`) | GCC ≥ 13; the macOS instructions use locally qualified GCC 15. Clang also needs a sufficiently recent C++ standard library. |
+| CMake | ≥ 3.24 | System package manager |
 | Python 3 | ≥ 3.10 | Optional but recommended — see below |
 | BLAS and LAPACK | any | **Required.** Accelerate on macOS (found automatically); elsewhere a system OpenBLAS, preferably its OpenMP build (Debian/Ubuntu: `libopenblas-openmp-dev`), or reference LAPACK. Choose another with `-DBLA_VENDOR=...` |
 | OpenSSL | any | Required; system package manager (licensed Boys core) |
 | Eigen | 3.4.0 | Fetched automatically at configure time |
-| libmsym | latest | Fetched automatically |
-| libxc | latest | Fetched automatically (`planck-dft` only) |
+| libmsym | pinned 0.2.4 commit | Prepared at configure time |
+| libxc | pinned commit | Prepared at configure time; linked by DFT targets |
 | libecpint | pinned commit | Fetched automatically; ECP integrals (MIT, notice installed to `share/doc/planck`) |
 | simple-dftd3 | 1.7.0 | Fetched automatically; D3 dispersion (LGPL-3.0-or-later). Needs a Fortran compiler (e.g. gfortran); without one the build continues with `PLANCK_WITH_DFTD3=OFF`. It is linked statically, so anyone who redistributes a built binary must meet the LGPL's terms for it |
-| dftd4 | 4.3.1 | Fetched automatically; D4 dispersion (LGPL-3.0-or-later, same terms as simple-dftd3). Built on simple-dftd3's mctc-lib and Planck's BLAS/LAPACK; fetches multicharge (EEQ charges) itself. Off with `PLANCK_WITH_DFTD3` |
-| OpenMP | any | Optional; system package manager |
+| dftd4 | 4.3.1 | Fetched automatically; D4 dispersion (LGPL-3.0-or-later, same terms as simple-dftd3). Built on simple-dftd3's mctc-lib and Planck's BLAS/LAPACK; multicharge (EEQ charges) is prepared in the source cache. Off with `PLANCK_WITH_DFTD3` |
+| OpenMP | any | Optional; included with GCC. The recipes below require detection explicitly. |
+| Git | any recent version | Required to populate missing pinned dependency sources and to run cache tests. |
 
 <p align="justify">
 Python 3 is used at build time to run <code>ccgen</code>, which generates the
@@ -81,113 +82,256 @@ cross-code validation gates); those are for development, not for building.
 </p>
 
 <p align="justify">
-The first configure clones Eigen and libmsym over the network, so it is not
-offline-capable out of the box. See <em>Offline or air-gapped builds</em> below.
+The first configure prepares pinned dependency sources in a cache. Subsequent
+build directories can reuse that cache offline. See <em>Offline or air-gapped builds</em> below.
 </p>
 
 ### Installation
 
-### 1. Clone the repository
+These instructions build from source on Linux or macOS. You can compile Planck
+and run its unlicensed checks without a license. Scientific executables need an
+issued Boys-library license at runtime. Native Windows installation is not
+qualified; the resource-discovery implementation alone does not establish Windows
+support for the full application.
+
+Use separate build directories when changing compilers or toolchains. All commands
+below run from the repository root after cloning, unless stated otherwise.
+
+#### 1. Install system dependencies
+
+**Ubuntu 24.04 or a compatible Debian-based system:**
 
 ```bash
-git clone https://github.com/HemanthHaridas/planck-refactored.git
+sudo apt-get update
+sudo apt-get install -y \
+  build-essential gfortran cmake git python3 python3-venv \
+  libssl-dev libopenblas-openmp-dev ca-certificates curl
+
+g++ --version
+cmake --version
+python3 --version
+```
+
+Check for GCC 13 or newer, CMake 3.24 or newer, and Python 3.10 or newer before
+continuing. Older distributions may require a newer toolchain from their supported
+package sources. The OpenMP OpenBLAS package avoids the extra pthread worker pool
+inside Planck's own parallel regions. A Fortran compiler is needed for D3/D4.
+
+**macOS with Homebrew:**
+
+Install Apple's Command Line Tools first if they are not already available:
+
+```bash
+xcode-select --install
+```
+
+Then install the build tools and [Homebrew GCC 15](https://formulae.brew.sh/formula/gcc@15):
+
+```bash
+brew install gcc@15 cmake git python openssl@3
+"$(brew --prefix gcc@15)/bin/g++-15" --version
+cmake --version
+python3 --version
+```
+
+Use the explicit Homebrew compiler paths in the configure command below; macOS's
+`g++` command can select Apple Clang. BLAS/LAPACK come from the system Accelerate
+framework, so a separate OpenBLAS installation is unnecessary for this recipe.
+GCC supplies the C++, Fortran, and OpenMP tools used here.
+
+Eigen, libmsym, libxc, libecpint, and enabled D3/D4 dependencies are prepared at
+pinned revisions during configuration. They do not need separate system installs.
+The first configuration needs network access unless its source cache is already
+populated; see [offline builds](#offline-or-air-gapped-builds).
+
+#### 2. Clone the repository
+
+```bash
+git clone --branch devel https://github.com/HemanthHaridas/planck-refactored.git
 cd planck-refactored
 ```
 
-### 2. Configure
+#### 3. Configure a Release build
+
+Choose **one** of the platform commands below. Both enable tests and the checkpoint
+inspection tool, require OpenMP, and share downloaded source archives through a
+cache outside the build directory. Each build still owns its compiled libraries.
+
+**Linux / GCC:**
 
 ```bash
-cmake -B build .
+cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc \
+  -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_Fortran_COMPILER=gfortran \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local/planck" \
+  -DPLANCK_DEPENDENCY_CACHE="$HOME/.cache/planck/sources" \
+  -DPython3_EXECUTABLE="$(command -v python3)" \
+  -DBUILD_TESTING=ON -DBUILD_TOOLS=ON \
+  -DUSE_OPENMP=ON -DCMAKE_REQUIRE_FIND_PACKAGE_OpenMP=ON
 ```
 
-<p align="justify">
-A successful configure ends with a line reporting what ccgen will emit, for
-example:
-</p>
-
-```
--- ccgen     : emitting Planck CC kernels up to rank 3 [ccsd;ccsdt] via diagram engine
-```
-
-### 3. Build
+**macOS / Homebrew GCC 15:**
 
 ```bash
-cmake --build build -j4
+cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER="$(brew --prefix gcc@15)/bin/gcc-15" \
+  -DCMAKE_CXX_COMPILER="$(brew --prefix gcc@15)/bin/g++-15" \
+  -DCMAKE_Fortran_COMPILER="$(brew --prefix gcc@15)/bin/gfortran-15" \
+  -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local/planck" \
+  -DPLANCK_DEPENDENCY_CACHE="$HOME/.cache/planck/sources" \
+  -DPython3_EXECUTABLE="$(command -v python3)" \
+  -DBUILD_TESTING=ON -DBUILD_TOOLS=ON \
+  -DUSE_OPENMP=ON -DCMAKE_REQUIRE_FIND_PACKAGE_OpenMP=ON
 ```
 
-<p align="justify">
-The first build also compiles Eigen, libmsym, and libxc. Subsequent builds are
-incremental. Use a modest job count: the generated coupled-cluster translation
-units are large, and a full-width build can be disruptive on a workstation.
-</p>
+Read the configure summary: OpenMP should be found, D3/D4 should remain enabled,
+and `ccgen` should report the intended excitation ranks. The default
+`PLANCK_CC_MAXORDER=3` generates through triples. For a smaller initial build that
+only needs singles/doubles and CCSD(T), add `-DPLANCK_CC_MAXORDER=2`. Higher-rank
+methods require a matching build; choose the rank before investing in compilation.
 
-<p align="justify">
-A default build produces three executables in <code>build/</code>:
-</p>
+For an intentionally serial build, use a separate directory and replace the two
+OpenMP settings with `-DUSE_OPENMP=OFF -DCMAKE_REQUIRE_FIND_PACKAGE_OpenMP=OFF`.
+To omit dispersion and its Fortran dependencies, remove the explicit Fortran
+compiler argument and add `-DPLANCK_WITH_DFTD3=OFF -DPLANCK_WITH_DFTD4=OFF`.
+Without Fortran, configuration otherwise disables D3/D4 with a warning.
+
+In-source builds (`cmake .`) are rejected. Configured headers live under
+`build/generated/include`; dependencies build under `build/external`. Do not copy
+compiled dependency directories between builds with different compilers/options.
+
+#### 4. Build the applications
+
+```bash
+cmake --build build --target hartree-fock planck-dft chkdump --parallel 4
+```
+
+This builds the three application targets and their dependencies. The first build
+can take substantial time, especially with higher CC ranks. Reduce `--parallel`
+if compilation exhausts memory. Later builds in the same directory are incremental.
+To build every enabled target, including unit-test executables, use
+`cmake --build build --parallel 4`; the targeted command above does not build all
+the tests.
 
 | Binary | Purpose |
-|---|---|
-| `hartree-fock` | RHF/UHF/ROHF SCF, MP2, coupled cluster, CASSCF/RASSCF/FCI, gradients, geomopt, frequencies |
-| `planck-dft` | Kohn-Sham DFT (RKS/UKS), TDDFT, DFT gradients and frequencies |
-| `chkdump` | Checkpoint inspector (`BUILD_TOOLS=ON` by default) |
+| --- | --- |
+| `hartree-fock` | HF, post-HF correlation, gradients, geometry optimization, and frequencies |
+| `planck-dft` | Kohn-Sham DFT, TDDFT, DFT gradients, and frequencies |
+| `chkdump` | Checkpoint inspection; requires `BUILD_TOOLS=ON` |
+| `planck-mpi` | Optional unified MPI front end; requires `BUILD_MPI=ON` and an MPI toolchain for distributed execution |
 
-### 4. Install (optional)
+For MPI, use a separate configuration with `-DBUILD_MPI=ON` and
+`-DCMAKE_REQUIRE_FIND_PACKAGE_MPI=ON`, then build `planck-mpi`. Without the second
+setting, the project can produce a serial fallback when MPI is absent. Match the
+MPI installation to the compiler/runtime and follow [the MPI guide](docs/HPC_MPI.md).
+MPI was not requalified by the build-isolation change.
+
+#### 5. Provision the build-tree license
+
+Use your issued `license.json`; the build does not generate one. Replace the
+source path below with the location of that file:
+
+```bash
+mkdir -p build/runtime
+install -m 600 /path/to/issued/license.json build/runtime/license.json
+```
+
+The default uninstalled runtime is `build/runtime`, independent of the install
+prefix. Alternatively, configure an existing runtime directory explicitly:
+
+```bash
+cmake -S . -B build -DPLANCK_BUILD_RUNTIME_DIR=/path/to/existing/runtime
+cmake --build build --target hartree-fock planck-dft chkdump --parallel 4
+```
+
+That directory must contain `license.json`. The encrypted Boys library cache is
+stored alongside it in `boys_cache`; its directory must be writable when the
+loader needs to refresh the cache. Initial use can fetch the encrypted library,
+and an old cache can require a refresh. Source-dependency offline mode does not
+change this runtime freshness policy. Signature and expiry verification remain
+mandatory. There is no environment variable that redirects the license or cache.
+
+#### 6. Run from the build tree
+
+Run these tracked examples to exercise HF/MP2 and, with D4 enabled, DFT:
+
+```bash
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+  ./build/hartree-fock tests/inputs/regression/mp2_validation/val_h2.hfinp
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+  ./build/planck-dft tests/inputs/regression/dft/water_rks_b3lyp_d4_sto3g.hfinp
+```
+
+Build-tree executables locate `basis-sets/` in the source checkout automatically;
+`BASIS_PATH` is optional and overrides that location when explicitly set. Run a
+user calculation with `./build/hartree-fock molecule.hfinp` or
+`./build/planck-dft molecule.hfinp`. Choose the OpenMP thread count for the machine
+and workload. [Verification commands](#running-the-tests) below check results
+against the repository's references.
+
+#### 7. Install for use outside the checkout
+
+The configure recipes above select `$HOME/.local/planck`, so installation needs
+no administrator privileges:
 
 ```bash
 cmake --install build
+install -m 600 /path/to/issued/license.json "$HOME/.local/planck/license.json"
+export PATH="$HOME/.local/planck/bin:$PATH"
 ```
 
-<p align="justify">
-This installs the executables to <code>&lt;prefix&gt;/bin/</code> and the basis
-sets to <code>&lt;prefix&gt;/share/basis-sets/</code>. The default prefix is
-<code>/usr/local</code>; override it at configure time:
-</p>
+`cmake --install build --prefix /another/prefix` can override that destination.
+If no prefix was supplied at configuration, Planck defaults to `install/` under
+the source checkout. Always provision the license separately in the chosen prefix;
+CMake does not copy licenses or runtime caches from the build tree.
 
-```bash
-cmake -B build . -DCMAKE_INSTALL_PREFIX=/path/to/prefix
-```
+| Installed path | Contents |
+| --- | --- |
+| `<prefix>/bin/` | Scientific executables and enabled tools |
+| `<prefix>/share/basis-sets/` | Basis data used by installed executables |
+| `<prefix>/share/doc/planck/libecpint-LICENSE` | The statically linked libecpint notice |
+| `<prefix>/license.json` | Separately provisioned issued license |
+| `<prefix>/boys_cache/` | Encrypted library cache populated by the runtime |
 
-### 5. Run
+Installed executables locate resources relative to their real location in `bin`,
+including when invoked through a symlink or from another working directory. Keep
+this layout together when moving an installation. Do not move only the executable
+into an arbitrary directory. Relocation on the same machine is qualified; moving
+between machines also requires compatible system/compiler runtime libraries.
+`BASIS_PATH` remains available, but is unnecessary for the installed basis data.
 
-```bash
-export BASIS_PATH=$PWD/basis-sets          # see the note below
+#### 8. Migrate an existing checkout
 
-./build/hartree-fock molecule.hfinp        # HF / post-HF calculation
-./build/planck-dft   molecule.hfinp        # Kohn-Sham DFT calculation
-./build/chkdump      molecule.hfchk        # inspect a checkpoint
-```
+Use a fresh build directory for the first build with this layout, retaining the
+old one until the new installation is verified. Reuse source archives through
+`PLANCK_DEPENDENCY_CACHE` or seed them from existing Git checkouts as described in
+[BUILD_ISOLATION.md](docs/BUILD_ISOLATION.md). Old `src/external` build products and
+ignored source-tree generated headers are neither reused nor automatically deleted.
 
-<p align="justify">
-<strong>Set <code>BASIS_PATH</code> when running from the build tree.</strong>
-The compiled-in default basis directory is derived from the install prefix, so
-an uninstalled binary looks under the prefix and reports:
-</p>
+An existing license in the repository root or an old install prefix is no longer
+selected just because `CMAKE_INSTALL_PREFIX` points there. Provision
+`<build>/runtime/license.json`, or set `PLANCK_BUILD_RUNTIME_DIR` to the existing
+licensed directory. Installed binaries still use `<prefix>/license.json`.
 
-```
-[ERR] Basis Parsing Failed : Cannot open basis file: /usr/local/install/share/basis-sets/sto-3g
-```
+#### Installation troubleshooting
 
-<p align="justify">
-Setting <code>BASIS_PATH</code> to the in-tree <code>basis-sets/</code>
-directory overrides it, or simply <code>cmake --install</code> first and run
-the installed binary — the compiled-in default and the <code>install()</code>
-destination now agree (<code>&lt;prefix&gt;/share/basis-sets</code>).
-</p>
-
-<p align="justify">
-<strong>A valid license is required to run any binary.</strong> Every
-executable that touches the Boys function — <code>hartree-fock</code>,
-<code>planck-dft</code>, <code>planck-mpi</code>, and every test binary
-built from this tree — verifies a local license file before doing anything
-else and exits immediately if one isn't found or doesn't verify. The
-compiled-in default install prefix fixes where that file is expected:
-<code>&lt;prefix&gt;/license.json</code>, a sibling of <code>bin/</code> and
-<code>share/</code> — e.g. <code>install/license.json</code> for the default
-in-tree prefix, or <code>/path/to/prefix/license.json</code> for a custom one
-set via <code>-DCMAKE_INSTALL_PREFIX</code>. Unlike <code>BASIS_PATH</code>,
-this location is fixed and not overridable by an environment variable — a
-license is meant to be found where the software itself is installed.
-</p>
+| Symptom | Check or correction |
+| --- | --- |
+| CMake is too old | Install CMake 3.24+ and check which `cmake` executable your shell selects. |
+| `std::expected` or `std::format` is missing | Check both the compiler and C++ standard library; select the documented GCC toolchain in a fresh build directory. |
+| OpenSSL, BLAS, or LAPACK is missing | Install the system development packages; on macOS use `OPENSSL_ROOT_DIR` from Homebrew. A custom BLAS can be selected with `BLA_VENDOR`. |
+| OpenMP is missing or D3/D4 became disabled | Read the configure log; check the explicit C++/Fortran paths. Decide whether to install the missing compiler/runtime or intentionally disable those features. |
+| Dependency download fails | Check connectivity, or prepare and select a complete source cache before enabling offline mode. An Eigen-only override does not supply the other dependencies. |
+| Offline cache reports a missing or corrupt archive | Populate the named dependency online or from a pinned Git seed. Preserve archive/sidecar pairs; see the cache repair procedure in [BUILD_ISOLATION.md](docs/BUILD_ISOLATION.md). |
+| Compiler is killed during a build | Lower `--parallel`; generated high-rank CC translation units can use substantial memory. |
+| License cannot be found | Check `build/runtime/license.json`, the configured build runtime, or the installed prefix as appropriate. The working directory and `BASIS_PATH` do not select a license. |
+| License is rejected or encrypted-library fetch fails | Use the issued valid license and inspect the loader's diagnostic; dependency offline mode does not bypass verification or runtime cache refresh. |
+| Basis data cannot be found | Check for a stale `BASIS_PATH`; keep the checkout for build-tree use or the full `bin`/`share` installation layout for installed use. |
+| CTest says an executable is missing | Build that test target or all enabled targets before running CTest; application-only builds omit most tests. |
 
 ### Build options
 
@@ -207,6 +351,10 @@ compile time for higher excitation ranks.
 | `PLANCK_WITH_DFTD3` | `ON` | D3 dispersion through simple-dftd3. Switches itself off, with a configure warning, when no Fortran compiler is found; `dispersion` inputs then fail by name. |
 | `PLANCK_WITH_DFTD4` | `ON` | D4 dispersion through dftd4. Needs `PLANCK_WITH_DFTD3` (it shares its mctc-lib) and switches off with it; `dispersion d4` then fails by name. |
 | `PLANCK_EIGEN_BLAS` | `ON` | Route Eigen's matrix products through the required BLAS (`EIGEN_USE_BLAS`): RI-JK SCF and CC iterations run faster. `OFF` builds the pure-Eigen reference; results agree to roundoff, not bitwise. |
+| `PLANCK_DEPENDENCY_CACHE` | `<build>/_source-cache` | Shared pinned source archives; set the same absolute path for builds that should reuse downloads. |
+| `PLANCK_DEPENDENCIES_OFFLINE` | `OFF` | Require cached archives or local pinned seeds; never fetch missing dependency sources. |
+| `PLANCK_DEPENDENCY_SEEDS` | empty | Directory of named local Git repositories used to populate missing source archives. |
+| `PLANCK_BUILD_RUNTIME_DIR` | `<build>/runtime` | Uninstalled license/cache location; independent of the installation prefix. |
 | `CMAKE_BUILD_TYPE` | *(empty)* | **Set this explicitly to `Release` for any timing or production run.** An empty value drops `-DNDEBUG`, which re-enables the CC tensor bounds assertions and makes benchmarks meaningless. |
 
 #### Coupled-cluster kernel generation (ccgen)
@@ -263,48 +411,105 @@ without it. Full measurements and the determinism verification are in
 
 ### Offline or air-gapped builds
 
-<p align="justify">
-The first configure clones Eigen from GitLab and libmsym from GitHub. If the
-network is unavailable — or the remote is temporarily refusing connections,
-which does happen — the configure fails with
-<code>Failed to clone repository</code>. Point CMake at a local Eigen checkout
-instead:
-</p>
+Prepare the source cache on a connected machine using the platform-specific
+compiler arguments from the installation section. For a Linux/GCC example:
 
 ```bash
-cmake -B build . -DFETCHCONTENT_SOURCE_DIR_EIGEN=/path/to/eigen
+cmake -S . -B build-online \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=g++ -DCMAKE_Fortran_COMPILER=gfortran \
+  -DPLANCK_DEPENDENCY_CACHE="$HOME/.cache/planck/sources"
 ```
 
-<p align="justify">
-An Eigen tree from a previous build works, e.g.
-<code>-DFETCHCONTENT_SOURCE_DIR_EIGEN=$PWD/other-build/_deps/eigen-src</code>.
-</p>
+Configuration populates sources; a full application build is not needed just to
+prepare the cache. Leave D3/D4 enabled with a working Fortran compiler if the
+offline machine needs them. Copy the entire cache directory, including `.sha256`
+sidecars, to a writable cache location on that machine. Install its system
+compiler, CMake, Python, OpenSSL, and BLAS/LAPACK packages separately; the cache
+contains source archives, not those packages or precompiled Planck executables.
+
+On the offline machine, select the copied cache and an appropriate local toolchain:
+
+```bash
+cmake -S . -B build-offline \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=g++ -DCMAKE_Fortran_COMPILER=gfortran \
+  -DPLANCK_DEPENDENCY_CACHE=/path/to/copied/source-cache \
+  -DPLANCK_DEPENDENCIES_OFFLINE=ON
+cmake --build build-offline --target hartree-fock planck-dft chkdump --parallel 4
+```
+
+A missing or damaged archive fails with its dependency/path; offline mode never
+tries a network fallback. Extracted sources and compiled libraries remain private
+to each build. Independent configurations can share the archive cache and build
+concurrently. Existing Git checkouts can populate the cache through
+`PLANCK_DEPENDENCY_SEEDS`; [BUILD_ISOLATION.md](docs/BUILD_ISOLATION.md) lists the
+required repository names and pin rules. `FETCHCONTENT_SOURCE_DIR_EIGEN` remains an
+explicit developer override, but supplying only Eigen does not make the other
+dependencies available offline.
+
+Provision the scientific runtime separately. A valid license and a usable encrypted
+Boys cache are still required, and the loader's freshness policy can require a
+network refresh. `PLANCK_DEPENDENCIES_OFFLINE` applies only to dependency-source
+preparation; it is not a guarantee of permanently network-free scientific startup.
 
 ### Running the tests
 
-<p align="justify">
-The regression runner does not set <code>BASIS_PATH</code> itself, so export it
-first or every case fails at basis-set loading:
-</p>
+**Early checks without a license:** the native runner builds exactly its selected
+targets and rejects missing/skipped tests. Start from a configured build:
 
 ```bash
-export BASIS_PATH=$PWD/basis-sets
-
-python3 tests/run_regressions.py --build-dir build --suite smoke
-python3 tests/run_regressions.py --build-dir build --suite extended
-python3 tests/run_regressions.py --list                     # enumerate cases
-python3 tests/run_regressions.py --build-dir build --suite extended --case <id>
+python3 tests/run_unlicensed_checks.py native --build-dir build --jobs 4
 ```
 
-<p align="justify">
-Cases that need a non-default build option are skipped rather than failed, and
-the skip names the option. The ccgen Python suite is separate, and does not need
-a build:
-</p>
+For the Python contracts and generator oracles, install test extras in an isolated
+environment. These dependencies are not required to compile the applications:
 
 ```bash
-cd python && python3 -m pytest ccgen/tests/ -q
+python3 -m venv build/python-tests
+build/python-tests/bin/python -m pip install -e './python[test]'
+build/python-tests/bin/python tests/run_unlicensed_checks.py python
 ```
+
+Generated translation-unit checks also need a C++23 compiler and Eigen headers.
+This example uses the Eigen source tree created by the default configure; replace
+`g++` with the explicit Homebrew `g++-15` path on macOS:
+
+```bash
+CXX=g++ EIGEN_INCLUDE_DIR="$PWD/build/external/sources/eigen-3.4.0/eigen-3.4.0" \
+  python3 tests/run_unlicensed_checks.py compiler
+```
+
+Use the actual Eigen directory if you supplied a source override. The optional
+`extended` group additionally needs PySCF and the Python test extras; it runs the
+rank-4 compiler and PySCF-backed generator checks. [CI.md](docs/CI.md) documents the
+selection and why the entire historical generator suite is not one default gate.
+
+**Licensed unit and numerical checks:** provision the build runtime license first,
+then build all test executables before running CTest. Exclude the regression-suite
+wrappers from CTest so they are not run again as part of the separate core gate:
+
+```bash
+cmake --build build --parallel 4
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+  ctest --test-dir build --output-on-failure -E '^planck-regression-'
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+  python3 tests/run_regressions.py --build-dir build --suite core
+```
+
+For a smaller numerical check, run named cases and inspect their pass/fail/skip
+summary:
+
+```bash
+python3 tests/run_regressions.py --build-dir build --suite all \
+  --case h2_rmp2_sto3g --case water_spherical_ccsd_sto3g
+python3 tests/run_regressions.py --list
+```
+
+The regression runner selects the source basis directory unless `BASIS_PATH` is
+already set. Cases requiring unavailable build options can be skipped; a skip is
+not validation. `smoke` and `extended` suites are additional selections, not
+substitutes for checking that the intended cases actually ran.
 
 ### Input File Format
 

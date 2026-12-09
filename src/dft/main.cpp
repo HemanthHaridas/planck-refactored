@@ -10,7 +10,7 @@
 #include "io/io.h"
 #include "io/external_libraries.h"
 #include "io/logging.h"
-#include "lookup/loader/license_path.h"
+#include <planck/config/license_path.h>
 #include "lookup/loader/orchestrator.h"
 
 // Thin entry-point shell for the planck-dft binary: parse args and input, then

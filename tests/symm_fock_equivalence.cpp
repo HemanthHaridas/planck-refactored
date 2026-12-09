@@ -21,7 +21,7 @@
 #include "symmetry/skeleton_eri.h" // contract_symm_fock_* (C1 split-equivalence check)
 #include "symmetry/symmetry.h"
 #include "basis/basis.h"
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "base/types.h"
 #include "require_boys_library.h"
 

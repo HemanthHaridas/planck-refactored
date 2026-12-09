@@ -2,20 +2,21 @@
 #define HF_LOOKUP_LOADER_LICENSE_PATH_H
 
 #include <string>
+#include "base/resource_paths.h"
 
 namespace HartreeFock
 {
     namespace Loader
     {
-        // Fixed, install-prefix-relative location of the license file
-        // (<prefix>/license.json, sibling to bin/ and share/) — not
+        // Installed: executable-relative <prefix>/license.json. Uninstalled:
+        // <PLANCK_BUILD_RUNTIME_DIR>/license.json. Neither is
         // user-overridable via an environment variable, unlike
         // get_basis_path()'s BASIS_PATH. The license is meant to be found
-        // where the binary itself is installed, not wherever the caller's
-        // environment happens to point.
+        // in its provisioned runtime directory, not wherever the caller's
+        // environment or working directory happens to point.
         inline std::string get_license_path()
         {
-            return "@LICENSE_INSTALL_PATH@";
+            return (Planck::Resources::runtime_root() / "license.json").string();
         }
     } // namespace Loader
 } // namespace HartreeFock

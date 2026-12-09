@@ -23,7 +23,7 @@
 #include "integrals/os.h"
 #include "integrals/shellpair.h"
 #include "basis/basis.h"
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "base/types.h"
 
 #include <Eigen/Core>

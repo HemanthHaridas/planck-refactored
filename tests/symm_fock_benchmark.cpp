@@ -39,7 +39,7 @@
 #include "symmetry/group_operations.h"
 #include "symmetry/symmetry.h"
 #include "basis/basis.h"
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "base/types.h"
 #include "require_boys_library.h"
 

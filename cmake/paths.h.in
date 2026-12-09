@@ -1,0 +1,9 @@
+#ifndef PLANCK_CONFIG_PATHS_H
+#define PLANCK_CONFIG_PATHS_H
+namespace Planck::Resources
+{
+    inline constexpr char build_directory[] = R"planck(@CMAKE_BINARY_DIR@)planck";
+    inline constexpr char build_runtime_directory[] = R"planck(@PLANCK_BUILD_RUNTIME_DIR@)planck";
+    inline constexpr char source_basis_directory[] = R"planck(@CMAKE_SOURCE_DIR@/basis-sets)planck";
+}
+#endif

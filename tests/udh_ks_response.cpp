@@ -7,7 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "basis/basis.h"
 #include "dft/ks_matrix.h"
 #include "dft/udh_ks_response.h"

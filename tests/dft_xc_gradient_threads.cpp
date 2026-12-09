@@ -12,7 +12,7 @@
 // (separated water-cation dimer, so most blocks drop columns).
 #include "dft/dft_gradient.h"
 #include "dft/ks_matrix.h"
-#include "base/basis.h"
+#include <planck/config/basis.h>
 #include "basis/basis.h"
 #include "integrals/base.h"
 #include "integrals/shellpair.h"
