@@ -48,8 +48,9 @@ The PR stack is
 [#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) →
 [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) →
 [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) →
-[#200](https://github.com/HemanthHaridas/planck-refactored/pull/200); the basis,
-integral and symmetry slices are not yet published.
+[#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) →
+[#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) (basis and integrals) →
+[#202](https://github.com/HemanthHaridas/planck-refactored/pull/202) (symmetry).
 
 | Milestone | Commit, PR | What changed | Design and evidence |
 | --- | --- | --- | --- |
@@ -60,9 +61,9 @@ integral and symmetry slices are not yet published.
 | B3 CMake contracts | `20dc3de5`, #198 | Twelve modules' source-list assertions replaced by evaluated File API boundaries, CTest bindings and eleven linked numerical oracles | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) |
 | A1 lookup ownership | `f45ff49f`, #199 | Eight lookup sources owned by two libraries; 459 compile actions → 8 | [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md) |
 | A1 external dependencies | `6b02b9e6`, #200 | Target usage requirements replace global `link_libraries`; ECP include consumers 92 → 42, D3/D4 92 → 4 | same |
-| A1 basis | `b30039cb`, unpublished | Three policy libraries; 306 → 18 | same |
-| A1 integrals | `404a7a97`, unpublished | Engines in four policies (MPI distinct), ECP in three, Rys roots one copy; 379 → 24 | same |
-| A1 symmetry | unpublished | One policy-free library plus engine-dependent libraries in four policies; libmsym no longer read from a stale `src/external` copy; 76 → 24 | same |
+| A1 basis | `b30039cb`, #201 | Three policy libraries; 306 → 18 | same |
+| A1 integrals | `404a7a97`, #201 | Engines in four policies (MPI distinct), ECP in three, Rys roots one copy; 379 → 24 | same |
+| A1 symmetry | `2ed5691c`, #202 | One policy-free library plus engine-dependent libraries in four policies; libmsym no longer read from a stale `src/external` copy; 76 → 24 | same |
 
 A4 kept checks out of inner loops because out-of-line indexing had once cost a
 13.5× rank-3 slowdown. Its remaining caller obligations are listed under

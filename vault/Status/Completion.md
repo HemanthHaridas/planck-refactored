@@ -370,7 +370,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   ownership is the next slice, recorded below.
 
 - **Symmetry implementation ownership** (fifth A1 slice, locally qualified
-  2026-12-09; committed on `codex/basis-libraries`, not yet published,
+  2026-12-09; `2ed5691c`, draft [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202),
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): detection,
   vibrational symmetry, ERI-orbit tables and Fock symmetrization are one
   policy-free library; group operations, MO symmetry and the symmetry-adapted
@@ -382,7 +382,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   generated-CC cases, and two MPI cases passed.
 
 - **Integral implementation ownership** (fourth A1 slice, locally qualified
-  2026-12-08; committed on `codex/basis-libraries`, not yet published,
+  2026-12-08; published in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201),
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--completed)):
   the OS/HGP/Rys engines, screening and shell pairs are one archive in four
   policies (`USE_MPI` changes their ERI builds), ECP has three with libecpint
@@ -392,7 +392,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   threads, eleven generated-CC cases, and two MPI cases passed.
 
 - **Basis implementation ownership** (third A1 slice, locally qualified
-  2026-12-08; committed on `codex/basis-libraries`, not yet published,
+  2026-12-08; published in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201),
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)):
   six basis sources are owned by static libraries in three threading policies
   (serial, OpenMP loops, compiler OpenMP with serial loops); 306 compile actions

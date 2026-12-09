@@ -19,9 +19,9 @@ same 118 files.
 | --- | --- | ---: | --- |
 | Lookup | `planck_elements`, `planck_boys_loader` (+ interface `planck_lookup`) | 459 → 8 | `f45ff49f`, draft [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199); qualified |
 | External dependencies | `planck_eigen`, `planck_msym`, `planck_xc`, `planck_dispersion` (usage requirements, no global links) | n/a | `6b02b9e6`, draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200); qualified |
-| Basis | `planck_basis_{serial,openmp,openmp_runtime}` | 306 → 18 | `b30039cb` on `codex/basis-libraries`, unpublished; qualified |
-| Integrals | `planck_integrals_{serial,openmp,openmp_runtime,mpi}`, `planck_ecp_{serial,openmp,openmp_runtime}`, `planck_rys_roots` | 379 → 24 | `404a7a97`, unpublished; qualified |
-| Symmetry | `planck_symmetry`, `planck_symmetry_integrals_{serial,openmp,openmp_runtime,mpi}` | 76 → 24 | On `codex/basis-libraries`, unpublished; qualified |
+| Basis | `planck_basis_{serial,openmp,openmp_runtime}` | 306 → 18 | `b30039cb`, [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
+| Integrals | `planck_integrals_{serial,openmp,openmp_runtime,mpi}`, `planck_ecp_{serial,openmp,openmp_runtime}`, `planck_rys_roots` | 379 → 24 | `404a7a97`, [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
+| Symmetry | `planck_symmetry`, `planck_symmetry_integrals_{serial,openmp,openmp_runtime,mpi}` | 76 → 24 | `2ed5691c`, draft [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202); qualified |
 
 "Qualified" means the full local gate set below passed on macOS/GCC 15. None of
 it is merged, and no slice has hosted CI qualification. The PR stack is
@@ -30,12 +30,12 @@ it is merged, and no slice has hosted CI qualification. The PR stack is
 [#196](https://github.com/HemanthHaridas/planck-refactored/pull/196) →
 [#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) →
 [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) →
-#199 → #200; basis, integrals and symmetry would stack on #200.
+#199 → #200 → [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) (basis and integrals) →
+[#202](https://github.com/HemanthHaridas/planck-refactored/pull/202) (symmetry).
 
 ## Remaining work
 
-1. **Publish** basis, integrals and symmetry as draft PRs above #200, then review
-   and merge the stack. Hosted qualification belongs to B5.
+1. **Review and merge** the stack through #202. Hosted qualification belongs to B5.
 2. **`post_hf/ri/ri_eri.cpp`** (21 copies). Its symbol graph reaches only basis
    and the Boys loader, so it sits below the workflow layer. `USE_MPI` changes its
    preprocessed output; compiler OpenMP changes its object (unguarded

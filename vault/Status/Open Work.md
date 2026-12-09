@@ -317,12 +317,13 @@ Why this order:
   All 297 core cases passed at both thread counts, along with eleven generated-CC
   cases and two MPI smoke cases. Both slices are locally qualified and published;
   neither has merged.
-  Basis ownership is committed on `codex/basis-libraries` and locally qualified;
+  Basis ownership is published in #201 and locally qualified;
   306 basis compile actions become 18 while retaining three threading policies.
   Integral ownership is implemented on top (379 compile actions become 24; MPI is
   a distinct engine policy), committed and locally qualified. Symmetry ownership
   (76 compile actions become 24; libmsym includes no longer resolve to a stale
-  `src/external` copy) is committed and locally qualified. Replacing the
+  `src/external` copy) is locally qualified and published in draft #202,
+  stacked on #201 (basis and integrals). Replacing the
   curated `POSTHF_DFT_SRC` list (move SCF's orbital-rotation and augmented-Hessian
   solvers out of `post_hf/casscf/`, split `post_hf`, enforce "DFT links no CC or
   CASSCF" by contract) is scoped separately in

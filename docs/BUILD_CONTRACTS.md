@@ -15,9 +15,9 @@ not from source-file lists.
 | Oracle registration, binding, and driver isolation (11 oracles) | B3, `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) | Qualified locally |
 | Lookup ownership | A1, `f45ff49f`, draft #199 | Qualified locally |
 | External-build isolation and no root link settings | A1, `6b02b9e6`, draft #200 | Qualified locally |
-| Policy ownership: basis | A1, `b30039cb` | Qualified locally, unpublished |
-| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97` | Qualified locally, unpublished |
-| Policy ownership: symmetry, symmetry integral | A1, `codex/basis-libraries` | Qualified locally, unpublished |
+| Policy ownership: basis | A1, `b30039cb`, #201 | Qualified locally |
+| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 | Qualified locally |
+| Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 | Qualified locally |
 
 The strict Python selection holds 215 tests; 41 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
