@@ -1,7 +1,6 @@
 # Cycle-free lookup implementation shared by scientific front ends and tests.
 # These sources use neither Eigen nor the MPI/OpenMP/CC compile-time variants.
-# Keep this include before directory-wide scientific link settings so these
-# libraries own only their actual dependencies during the staged A1 migration.
+# Each library owns only its actual dependencies.
 include_guard(GLOBAL)
 
 add_library(planck_elements STATIC

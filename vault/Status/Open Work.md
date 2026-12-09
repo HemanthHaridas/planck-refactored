@@ -303,12 +303,22 @@ Why this order:
   milestone is now implemented and locally qualified
   ([contract and evidence](../../docs/BUILD_CONTRACTS.md)); driver/source-policy
   migration remains open.
-  A1 lookup-library ownership is implemented and locally qualified locally: 459 lookup compile actions become eight. All 186 strict
+  A1 lookup-library ownership is committed as `f45ff49f`, published in draft
+  [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199), and locally qualified:
+  459 lookup compile actions become eight. All 186 strict
   Python checks, 48 preprocessing comparisons, the full build, 102 CTests and 297
   core cases at each of one/four threads, both thirteen-test unlicensed native
   gates, eleven generated-CC cases, and two MPI smoke cases passed.
-  Next are scoped external dependencies and scientific library
-  ownership ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
+  Scoped external dependencies are committed as `6b02b9e6` on
+  `codex/scoped-dependencies`, with draft
+  [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) stacked on #199.
+  Their full 95-target rebuild, 192 strict Python
+  tests, both 13-test native subsets, and 102 CTests at one/four threads passed.
+  All 297 core cases passed at both thread counts, along with eleven generated-CC
+  cases and two MPI smoke cases. Both slices are locally qualified and published;
+  neither has merged.
+  Scientific library ownership follows
+  ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
   A2 state ownership, A3 driver extraction, and the remaining
   interface/provisioning/output work remain open. Teaching value does not constrain
   the remediation. Public tensor fields and raw-pointer view lifetimes still
@@ -329,8 +339,16 @@ Why this order:
   ([active design](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)). Lookup ownership
   now removes 451 repeated compile actions in the primary configuration and is
   locally qualified. The current graph still compiles 118 handwritten
-  production files 1,264 times. Global dependency settings, basis/integral variants,
-  and workflow cycles remain to be consolidated. The old one-universal-core-library
+  production files 1,264 times. Global link removal is locally qualified, including
+  molecular and MPI gates. Basis/integral variants and workflow
+  cycles remain to be consolidated.
+  Initial [basis-boundary analysis](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#next-slice-analysis-basis-implementation-ownership)
+  found six files compiled 306 times across 60 consumers. Start with basis
+  ownership; first prove equivalence across 65 full command variants within six
+  definition/option groups, including compiler OpenMP without `USE_OPENMP`.
+  No extraction or additional build has started. Integral-engine cycles follow
+  separately.
+  The old one-universal-core-library
   proposal and 860/82 counts are historical, not the current implementation plan.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still
   disabled.

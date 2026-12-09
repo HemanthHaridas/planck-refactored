@@ -42,8 +42,11 @@ separate numerical CTests remain mandatory in the licensed matrix. CI pre-create
 the query for CMake 3.24–3.26; local first-configure instructions are in that document.
 Both modes also enforce [A1 lookup ownership](BUILD_SHARED_OBJECTS_SCOPE.md):
 lookup sources belong to their two static libraries, with no duplicate compilation
-or scientific compile variants. Four additional CMake fixtures bring the strict
-Python selection to 186 tests.
+or scientific compile variants. The current strict Python selection contains 192
+tests, including four lookup-ownership and six external-dependency fixtures.
+Both contract modes also check transitive external-dependency isolation. All 192
+strict checks passed locally; the 186-test result below remains historical
+evidence for the committed lookup milestone.
 
 Compiler checks require explicit `CXX` and `EIGEN_INCLUDE_DIR`. The workflow
 installs `libeigen3-dev` and uses `/usr/include/eigen3`; it does not rely on a
@@ -111,9 +114,42 @@ paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with
 gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
 ```
 
-## A1 lookup-library qualification (2026-12-07)
+## A1 external-dependency qualification — current (2026-12-07)
 
-The first A1 slice is implemented and locally qualified locally; it has not been published. All 186 strict
+Implemented as `6b02b9e6`, locally qualified, and published in draft
+[PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200) on
+`codex/scoped-dependencies`, stacked on #199.
+The full primary build
+passed for all 95 Planck targets in 5,246.45 s with two compiler jobs. This broad
+rebuild followed compile/include/link command changes and is not a clean-build
+speedup measurement. All 192 strict Python checks, evaluated ownership/isolation
+and oracle-binding checks, and both thirteen-test unlicensed native subsets passed.
+The auxiliary trees cover true serial with D3/D4 off and OpenMP with D3/D4 on;
+only their selected native targets were rebuilt.
+
+All 102 non-regression CTests passed without skips at one thread (519.28 s) and
+four threads (508.53 s). All 297 core regressions passed at one thread
+(1,011.02 s) and four threads (420.53 s), without skips. Eleven selected
+generated-CC molecular cases passed in 24.31 s; the RHF and DFT serial-versus-two-rank
+MPI cases passed in 2.62 s. Tests and builds ran sequentially. The core runs inherit
+the selected thread count except for two CASSCF cases that explicitly pin their
+own one/four-thread comparison. MPI ran outside the sandbox for local socket binding.
+
+The first licensed CTest attempt failed when a required Boys cache fetch hit the
+sandbox's DNS restriction. Provisioning with network access passed, a cached
+sandbox retry passed, and both full CTest runs then passed. The failed attempt
+is retained alongside the successful results; cache policy, numerical references,
+and tolerances are unchanged. Evidence is under
+`build/a1-dependencies-validation/` and detailed in
+[the A1 scope](BUILD_SHARED_OBJECTS_SCOPE.md#qualification-of-external-dependency-ownership).
+Hosted Linux qualification remains separate. Full native configurations use
+Eigen's BLAS path; BLAS-off is covered by a compiled fixture only.
+
+## A1 lookup-library qualification — committed (2026-12-07)
+
+The first A1 slice is committed as `f45ff49f`, locally qualified, and published in
+draft [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199), stacked
+on #198. All 186 strict
 Python checks, configured ownership/oracle boundaries, and 48 preprocessing
 comparisons passed. The full enabled-target build passed in 749.01 s with two
 compiler jobs. All 102 non-regression CTests passed at both one and four threads;

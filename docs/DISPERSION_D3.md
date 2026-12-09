@@ -70,9 +70,10 @@ for a Fortran compiler. Without one the option is forced OFF with a warning,
 and `dispersion` inputs then fail with a message naming the option. CI
 installs gfortran and passes `-DCMAKE_Fortran_COMPILER=gfortran`, so a missing
 compiler fails there instead of silently dropping D3. The imported `dftd3`
-target is linked globally, like libecpint, because `src/dft/dispersion.cpp` is
-in `DFT_LIB_SRC`, which several test targets compile. Its
-`IMPORTED_LINK_INTERFACE_LANGUAGES Fortran` pulls in libgfortran. simple-dftd3
+target is carried by `planck_dispersion`, which only targets compiling
+`src/dft/dispersion.cpp` link. Its `IMPORTED_LINK_INTERFACE_LANGUAGES Fortran`
+pulls in libgfortran for those consumers. This replaces the original global
+link setting; qualification is tracked in [the A1 scope](BUILD_SHARED_OBJECTS_SCOPE.md). simple-dftd3
 enables C to install its header, so CMake passes `CMAKE_C_COMPILER` through
 when set (the system `cc` here does not link). Its own CMake fetches mctc-lib
 v0.7.0 and toml-f v0.5.1 at pinned tags, and `s-dftd3-dependency-method=fetch`

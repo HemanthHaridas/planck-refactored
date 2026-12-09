@@ -354,8 +354,24 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 ## Build, tests and CI
 
+- **External dependency ownership** (second A1 slice, locally qualified
+  2026-12-07; committed as `6b02b9e6` on `codex/scoped-dependencies`, published in
+  draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) above #199,
+  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): explicit
+  Eigen, symmetry, XC, ECP, and dispersion requirements replace directory-wide
+  links and repeated raw archive setup. ECP include consumers fall from 92 to 42,
+  dispersion consumers from 92 to four, and Fortran-runtime executable links from
+  91 to four. All 95 primary targets built; 192 strict Python tests, both 13-test
+  unlicensed native subsets, 102 CTests and 297 core cases at one/four threads,
+  eleven generated-CC cases, and two MPI smoke cases passed. A sandbox-blocked
+  Boys cache fetch was resolved through normal provisioning before the successful
+  licensed reruns; numerical sources, references, and tolerances are unchanged.
+  Hosted qualification and scientific source consolidation remain open. Initial
+  basis-boundary analysis is documented, but no basis extraction has started.
+
 - **Lookup implementation ownership** (first A1 slice, locally qualified
-  2026-12-07; local and unpublished,
+  2026-12-07; committed as `f45ff49f`, published in draft
+  [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) above #198,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): two static
   libraries own eight lookup implementations; 459 compile actions become eight
   without changing scientific target flags. Four evaluated ownership fixtures
@@ -364,8 +380,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   build, 102 CTests and 297 core regressions at each of one/four threads, both
   thirteen-test unlicensed serial/OpenMP gates, eleven selected generated-CC cases,
   and two serial-versus-two-rank MPI cases. The four-thread CTest gate completed
-  in two segments after interruption. A1's global dependency and scientific
-  source-ownership work remains open; hosted CI is not qualified by these results.
+  in two segments after interruption. The separately qualified external-dependency
+  slice is recorded above; scientific source ownership remains open. Hosted CI is
+  not qualified by these results.
 
 - **Evaluated CMake contracts before target consolidation** (B3 milestone,
   2026-12-05, [mapping and evidence](../../docs/BUILD_CONTRACTS.md)): twelve

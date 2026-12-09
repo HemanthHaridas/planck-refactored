@@ -163,16 +163,19 @@ OpenBLAS/MKL thread-count invariance is **unmeasured** on this machine; CI
 ### B1 — Eigen products through BLAS — landed 2026-12-04
 
 - **BLAS and LAPACK are required** by every Planck build
-  (`find_package(BLAS/LAPACK REQUIRED)`, linked globally, as ORCA requires
-  them; Accelerate on macOS, OpenBLAS in CI). That landed with D4
+  (`find_package(BLAS/LAPACK REQUIRED)`; Accelerate on macOS, OpenBLAS in CI).
+  Discovery remains required, while the current A1 dependency slice scopes
+  linking to Eigen and D4 consumers. The requirement landed with D4
   (`docs/DISPERSION_D4.md`), whose EEQ charges need LAPACK, and settled the
   hermeticity question.
-- `PLANCK_EIGEN_BLAS` (default **on**) adds `EIGEN_USE_BLAS` with
-  `add_compile_definitions`, next to `EIGEN_DONT_PARALLELIZE`, so every
-  translation unit, the generated CC library included, agrees on Eigen's
+- `PLANCK_EIGEN_BLAS` (default **on**) adds `EIGEN_USE_BLAS` through the
+  `planck_eigen` interface, alongside `EIGEN_DONT_PARALLELIZE`, so every
+  Eigen consumer, the generated CC library included, agrees on Eigen's
   product path (mixing them would break the one-definition rule). `OFF`
   builds the pure-Eigen reference. Eigen declares its own BLAS prototypes, so
   `Accelerate.h` (which does not compile under g++-15) is never included.
+  The interface replaces the original directory-wide definitions; its build
+  qualification is tracked in [the A1 scope](BUILD_SHARED_OBJECTS_SCOPE.md).
 - Every large Eigen product now goes to `dgemm`: RI-K, RI-MP2, the DFT
   AO-block products, and the CC GEMM helper (`cc_gemm_contract`), which is
   R3c in `docs/CCSD_T_SIZE_SCOPE.md`. No call site changed.
