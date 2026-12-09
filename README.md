@@ -359,13 +359,17 @@ compile time for higher excitation ranks.
 
 #### Coupled-cluster kernel generation (ccgen)
 
+RCC kernels are always spin-adapted. Dressed kernels use the derived route.
+Existing caches with `PLANCK_CC_SPIN_ADAPT=ON` and
+`PLANCK_CC_DRESSING=derived` migrate automatically; `OFF` and `recognized`
+respectively fail with migration instructions. These are no longer build options.
+See [supported generator modes](docs/CC_GENERATOR_MODES.md).
+
 | Option | Default | Effect |
 |---|---|---|
 | `PLANCK_CC_MAXORDER` | `3` | Highest excitation rank to emit, 2–6 (2 = CCSD, 3 = CCSDT, 4 = CCSDTQ). Higher ranks cost substantial generation and compile time. |
 | `PLANCK_CC_ENGINE` | `diagram` | Equation generator: `diagram` (default, ~200× faster at high rank) or `wick` (textbook). Residual-equal; gated by a wick-vs-diagram equality test. |
-| `PLANCK_CC_SPIN_ADAPT` | `ON` | Emit spatial (spin-adapted) RCC kernels. **Leave this on.** With it off the generated correlation energy is ~4× wrong — the option exists only to reproduce that historical emit. |
 | `PLANCK_CC_DRESS_OPERATORS` | `OFF` | Emit dressed CC kernels (W/τ intermediates) instead of the flat residual. Measured 3.1–3.6× faster solves; costs ~9 s of generation at rank 3, ~62 s at rank 4. |
-| `PLANCK_CC_DRESSING` | `derived` | Which dressed-operator route, when dressing is on. `derived` is the validated one; `recognized` is retired and produces wrong kernels. Ignored unless `PLANCK_CC_DRESS_OPERATORS=ON`. |
 | `PLANCK_CC_ARBITRARY_LOWER_RANKS` | `OFF` | Also emit rank < 4 methods in arbitrary-order form, for cross-rank amplitude restart and the generated rank-3 route. |
 | `PLANCK_CC_UCC` | `OFF` | Also emit unrestricted (spin-blocked) UCC kernels. Roughly triples generated-kernel compile time. |
 | `PLANCK_CC_INCLUDE_INTERMEDIATES` | `OFF` | Emit ccgen CSE intermediate builders. Mutually exclusive with dressing. |

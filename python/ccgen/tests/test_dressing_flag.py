@@ -1,15 +1,4 @@
-"""W3.1: the `--dressing {none,recognized,derived}` axis on the kernel emitter.
-
-The load-bearing property is that **nothing that exists today changes meaning**:
-`--dress-operators` must remain an exact alias for `--dressing recognized`, and
-the default must remain the undressed emit. Silently changing what an existing
-flag emits would make an old command line reproduce different kernels -- the
-failure this enum was chosen to avoid.
-
-All three values emit, and all three differ: `derived` was refused at W3.1 and
-wired at W3.2, so the assertion here is that it produces its own translation
-unit rather than silently falling back to another route.
-"""
+"""Supported CLI dressing modes and explicit migration errors."""
 import pathlib
 import subprocess
 import sys
@@ -20,7 +9,6 @@ _SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "generate_planck_cc_kern
 
 
 def _run(out_dir, *args):
-    out_dir.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
         [sys.executable, str(_SCRIPT), "--output-dir", str(out_dir),
          "--methods", "ccsd", "--engine", "diagram", *args],
@@ -41,10 +29,21 @@ class DressingFlagTests(unittest.TestCase):
         self.assertTrue(files, f"no TU emitted for {args}")
         return b"".join(f.read_bytes() for f in files)
 
-    def test_dress_operators_is_an_exact_alias(self):
-        """The deprecated spelling must emit byte-identical kernels."""
-        self.assertEqual(self._emit("a", "--dress-operators"),
-                         self._emit("b", "--dressing", "recognized"))
+    def test_retired_options_fail_before_writing(self):
+        for index, args in enumerate((
+            ("--dress-operators",), ("--dressing", "recognized"),
+            ("--no-spin-adapt",),
+            ("--ccsd-t", "--dressing", "recognized"),
+        )):
+            with self.subTest(args=args):
+                out = self.tmp / str(index)
+                proc = _run(out, *args)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("retired", proc.stderr)
+                self.assertFalse(out.exists())
+
+    def test_default_is_spatial(self):
+        self.assertEqual(self._emit("spatial"), self._emit("explicit", "--spin-adapt"))
 
     def test_default_is_undressed_and_explicit_none_matches(self):
         self.assertEqual(self._emit("c"), self._emit("d", "--dressing", "none"))
@@ -52,7 +51,7 @@ class DressingFlagTests(unittest.TestCase):
     def test_dressing_changes_the_output(self):
         """Guards against the enum being accepted and then ignored."""
         self.assertNotEqual(self._emit("e", "--dressing", "none"),
-                            self._emit("f", "--dressing", "recognized"))
+                            self._emit("f", "--dressing", "derived"))
 
     def test_derived_emits_its_own_translation_unit(self):
         """W3.2 wired `derived`; it was refused at W3.1.
@@ -68,10 +67,10 @@ class DressingFlagTests(unittest.TestCase):
     def test_both_spellings_together_is_an_error(self):
         proc = _run(self.tmp / "h", "--dressing", "recognized", "--dress-operators")
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("alias", proc.stderr)
+        self.assertIn("retired", proc.stderr)
 
     def test_factorize_tau_mutual_exclusion_survives(self):
-        proc = _run(self.tmp / "i", "--dressing", "recognized", "--factorize-tau")
+        proc = _run(self.tmp / "i", "--dressing", "derived", "--factorize-tau")
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("mutually exclusive", proc.stderr)
 

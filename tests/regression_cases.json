@@ -3933,9 +3933,6 @@
      "left": "rccsdtq_total_energy",
      "right": "rhf_total_energy"
     }
-   ],
-   "requires_build_option": [
-    "PLANCK_CC_SPIN_ADAPT"
    ]
   },
   {
@@ -4013,15 +4010,14 @@
    ],
    "timeout_s": 900,
    "requires_build_option": [
-    "PLANCK_CC_ARBITRARY_LOWER_RANKS",
-    "PLANCK_CC_SPIN_ADAPT"
+    "PLANCK_CC_ARBITRARY_LOWER_RANKS"
    ],
    "expected_exit_code": 0,
    "contains": [
     "Routing the ccgen-generated rank-3 CCSDT kernels through the arbitrary-order harness",
     "Running generated arbitrary-order RCC tensor kernels (rank=3"
    ],
-   "_note": "R1 gate, INVERTED 2026-08-26 per its own known_failure instruction. It formerly pinned the OBSERVED broken behaviour (exit 1, non-convergence, E_corr=-0.0565650696); that failure was caused by PLANCK_CC_SPIN_ADAPT=OFF -- the historical spin-orbital emit CMakeLists.txt:33-42 documents as ~4x wrong -- not by the rank-3 kernel. With SPIN_ADAPT=ON the generated kernel converges in 35 steps to E_corr=-0.0791116827 (hand-written -0.0791116825, 2e-10) and total -39.8058445098 vs the PySCF reference -39.8058445240 (1.4e-08). requires_build_option now lists BOTH flags so this can never again run under the defective emit. See docs/CCGEN_SPIN_ADAPT_DEFAULT.md.",
+   "_note": "R1 gate, INVERTED 2026-08-26 per its own known_failure instruction. It formerly pinned the OBSERVED broken behaviour (exit 1, non-convergence, E_corr=-0.0565650696); that failure was caused by PLANCK_CC_SPIN_ADAPT=OFF -- the historical spin-orbital emit CMakeLists.txt:33-42 documents as ~4x wrong -- not by the rank-3 kernel. With SPIN_ADAPT=ON the generated kernel converges in 35 steps to E_corr=-0.0791116827 (hand-written -0.0791116825, 2e-10) and total -39.8058445098 vs the PySCF reference -39.8058445240 (1.4e-08). B6 makes spatial adaptation mandatory; requires_build_option now gates only PLANCK_CC_ARBITRARY_LOWER_RANKS. See docs/CCGEN_SPIN_ADAPT_DEFAULT.md.",
    "checks": [
     {
      "type": "metric_close",
@@ -4040,8 +4036,7 @@
    ],
    "timeout_s": 300,
    "requires_build_option": [
-    "PLANCK_CC_ARBITRARY_LOWER_RANKS",
-    "PLANCK_CC_SPIN_ADAPT"
+    "PLANCK_CC_ARBITRARY_LOWER_RANKS"
    ],
    "contains": [
     "Routing the ccgen-generated rank-3 CCSDT kernels through the arbitrary-order harness",
@@ -4061,7 +4056,7 @@
      "atol": 1e-07
     }
    ],
-   "_note": "W4.5: the SECOND case exercising the ccgen-generated rank-3 route, so it no longer rests on ch4_rccsdt_generated_sto3g alone. Reaches the generated kernel despite nso=12/ndet=495 being far below choose_determinant_backstop's nso>16||ndet>10000 threshold, because rccsdt_backend optimized routes through rccgen.cpp to the arbitrary-order harness, which never consults the backstop -- that constraint binds the HAND-WRITTEN tensor path only. Matches the hand-written CCSDT (-7.8823242576) to all ten digits, and runs at 0.04 s/iter against CH4's ~7 min. Requires PLANCK_CC_SPIN_ADAPT: without it the generated emit is the ~4x-wrong historical one (docs/CCGEN_SPIN_ADAPT_DEFAULT.md). Distinct from lih_rccsdt_sto3g, which is 1.595 A with DIIS on and gates the hand-written path."
+   "_note": "W4.5: the SECOND case exercising the ccgen-generated rank-3 route, so it no longer rests on ch4_rccsdt_generated_sto3g alone. Reaches the generated kernel despite nso=12/ndet=495 being far below choose_determinant_backstop's nso>16||ndet>10000 threshold, because rccsdt_backend optimized routes through rccgen.cpp to the arbitrary-order harness, which never consults the backstop -- that constraint binds the HAND-WRITTEN tensor path only. Matches the hand-written CCSDT (-7.8823242576) to all ten digits, and runs at 0.04 s/iter against CH4's ~7 min. B6 makes spin adaptation mandatory and removes the obsolete cache gate (docs/CC_GENERATOR_MODES.md). Distinct from lih_rccsdt_sto3g, which is 1.595 A with DIIS on and gates the hand-written path."
   },
   {
    "id": "b_uccsd_sto3g",
@@ -6917,9 +6912,6 @@
    "timeout_s": 300,
    "expected_exit_code": 0,
    "skip_if_contains": "Generated rank-4 CC kernels are not available in this build",
-   "requires_build_option": [
-    "PLANCK_CC_SPIN_ADAPT"
-   ],
    "contains": [
     "Λ converged"
    ],

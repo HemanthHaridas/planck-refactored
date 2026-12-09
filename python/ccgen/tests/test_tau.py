@@ -349,12 +349,8 @@ class ValidateTauMatchTests(unittest.TestCase):
         )
         self.assertFalse(validate_tau_match(terms, match))
 
-    @unittest.expectedFailure  # OBSOLETE, not WIP: this pins the term-algebra
-    # tau-detection (A1.4 firewall over the flat term list). With diagrammatic
-    # generation (D4 landed), dressed-operator recognition is a topological
-    # subgraph match (D7), so this index-binding approach is superseded and will
-    # not be "flipped". Kept as the record of why the term-algebra route was
-    # abandoned. See CCGEN_DIAGRAM_REPRESENTATION.md (D7) + Open Work.
+    # The unchanged pre-B6 test passes on the baseline; its old expectedFailure
+    # marker was stale. Keep the actual algebra assertion as a normal test.
     def test_energy_and_singles_matches_validate(self) -> None:
         # A1.3 detection and the A1.4 exact firewall agree wherever the written
         # t1t1 representative carries TAU_SPEC.written_t1t1_weight.
@@ -520,7 +516,7 @@ class FactorizeTauEmitTests(unittest.TestCase):
 
     def test_default_is_off_and_unchanged(self) -> None:
         # The flag defaults off: generation is byte-identical to no flag.
-        from ccgen.generate import print_cpp_planck
+        from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck
 
         base = print_cpp_planck("ccsd", include_intermediates=True)
         explicit_off = print_cpp_planck(
@@ -530,7 +526,7 @@ class FactorizeTauEmitTests(unittest.TestCase):
         self.assertNotIn("build_tau_ccsd(", base)  # V1.3.2 suffixed symbol
 
     def test_flag_emits_tau_builder_and_reference(self) -> None:
-        from ccgen.generate import print_cpp_planck
+        from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck
 
         code = print_cpp_planck(
             "ccsd", include_intermediates=True, factorize_tau=True
@@ -568,11 +564,11 @@ class FactorizeTauEmitTests(unittest.TestCase):
             self.skipTest(f"{cxx} not available")
 
         repo = Path(__file__).resolve().parents[3]  # repo root (above python/)
-        eigen = repo / "build" / "_deps" / "eigen-src"
+        eigen = Path(os.environ.get("EIGEN_INCLUDE_DIR", repo / "build" / "external" / "sources" / "eigen-3.4.0" / "eigen-3.4.0"))
         if not eigen.is_dir():
             self.skipTest("Eigen fetch not present (configure the build first)")
 
-        from ccgen.generate import print_cpp_planck
+        from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck
 
         code = print_cpp_planck(
             "ccsd", include_intermediates=True, factorize_tau=True

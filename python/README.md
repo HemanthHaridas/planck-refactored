@@ -160,10 +160,17 @@ from ccgen.generate import print_cpp, print_cpp_optimized, print_cpp_blas, print
 print(print_cpp("ccsd"))                                          # naive loop nests
 print(print_cpp_optimized("ccsd", tile_occ=16, tile_vir=16, use_openmp=True))
 print(print_cpp_blas("ccsd", use_blas=True, use_openmp=True))     # cblas_dgemm where patterns match
-print(print_cpp_planck("ccsd", include_intermediates=True))       # Planck-native tensor kernels
+print(print_cpp_planck("ccsd", dressing="derived"))              # spatial Planck tensor kernels
 ```
 
 The Planck emitter targets the concrete tensor types in `src/post_hf/cc/` (`CanonicalRHFCCReference`, `MOBlockCache`, `DenominatorCache`, `RCCSDAmplitudes`/`RCCSDTAmplitudes`), mapping abstract names (F, V, T1, T2, …) to the right accessors and handling ERI block symmetry.
+
+RCC emission always resolves spin into spatial kernels; `ucc=True` instead emits
+spin-blocked unrestricted kernels. Dressing accepts `none` (default) or `derived`.
+`spin_adapt=False` for RCC, `dressing="recognized"`, and `dress_operators=True`
+raise migration errors before generation. Historical research uses the explicitly
+unsupported `ccgen.reproduction.print_historical_cpp_planck` API. See the
+[configuration contract and migration](../docs/CC_GENERATOR_MODES.md).
 
 ### Contraction IR and restricted lowering
 

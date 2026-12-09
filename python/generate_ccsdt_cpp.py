@@ -228,14 +228,9 @@ def main() -> None:
              "canonical Fock reference (f_ov=0 by construction), so these terms "
              "are runtime-inert; dropping them shrinks the emitted kernel.",
     )
-    parser.add_argument(
-        "--dress-operators",
-        action="store_true",
-        help="(planck emit only) Rewrite the residual to reference the recognized "
-             "CC intermediates (Wmnij/Wabef/Wmbej + tau/tau_c) and emit their "
-             "build_<name> functions, dependency-ordered. Generates against the "
-             "canonical-Fock residual and is exact vs the undressed residual.",
-    )
+    parser.add_argument("--dress-operators", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--dressing", metavar="{none,derived}", default="none",
+                        help="Planck dressing route (default: none).")
     parser.add_argument(
         "--opt-einsum",
         action="store_true",
@@ -256,6 +251,14 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    from ccgen.configuration import validate_planck_configuration
+    try:
+        validate_planck_configuration(dressing=args.dressing,
+                                     dress_operators=args.dress_operators)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.dressing != "none" and not args.planck:
+        parser.error("--dressing requires --planck")
 
     method = args.method.lower()
     use_openmp = not args.no_openmp
@@ -273,7 +276,7 @@ def main() -> None:
 
     if args.planck:
         result = print_cpp_planck(
-            method, dress_operators=args.dress_operators, **gen_kwargs)
+            method, dressing=args.dressing, **gen_kwargs)
     elif args.pretty:
         result = print_equations(method, **gen_kwargs)
     elif args.pretty_full:

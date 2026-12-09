@@ -15,7 +15,7 @@ numerical-validation evidence. No `pull_request_target` execution is introduced.
 
 | Job | Required dependencies | Coverage and cost boundary |
 | --- | --- | --- |
-| Python contracts and generator oracles | Python 3.12, `python[test]` extras (NumPy and opt_einsum) | Explicit workflow/runner contracts, algebra and IR checks, ERI symmetry, and independent Wick/diagram residual and emitted-kernel comparisons. No native build or PySCF. |
+| Python contracts and generator oracles | Python 3.12, CMake 3.24+, `python[test]` extras (NumPy and opt_einsum) | Explicit workflow/runner and supported-generator contracts (including early CMake rejection), algebra and IR checks, ERI symmetry, and independent Wick/diagram residual and emitted-kernel comparisons. No native build or PySCF. |
 | Generated UCC compiler checks | Python 3.12, C++23 g++, system Eigen headers | Spin bounds/shapes and actual syntax compilation of generated rank-2/rank-3 UCC translation units. No CMake configure, license, NumPy, or PySCF. |
 | Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake 3.24+, git, Python, g++, OpenSSL, BLAS/LAPACK, cached dependency sources | The same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
 | Extended generator checks | Compiler/Eigen plus NumPy, opt_einsum and PySCF | Manual opt-in: rank-4 spin-adapted translation-unit compilation and two PySCF-backed CCSD residual checks. |
@@ -99,6 +99,16 @@ paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with
 ```sh
 gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
 ```
+
+## B6 generator configuration qualification (2026-12-05)
+
+The strict Python selection now includes supported API/CLI settings, early CMake
+rejection/cache migration, and obsolete regression-gate detection: all 165 tests
+passed locally without skips or expected failures. All 16 compiler checks passed.
+The broader historical selection is separate from this strict gate; its four
+known expected failures remain explicitly confined to reproduction tests. Full
+local evidence and migration instructions are in [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md).
+Hosted qualification remains open.
 
 ## B5 local qualification before B4 (2026-12-05)
 

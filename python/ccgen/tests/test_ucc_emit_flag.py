@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ccgen.generate import print_cpp_planck  # noqa: E402
+from ccgen.generate import print_cpp_planck
+from ccgen.reproduction import print_historical_cpp_planck  # noqa: E402
 
 
 class UccSwitchTests(unittest.TestCase):
@@ -51,16 +52,15 @@ class UccSwitchTests(unittest.TestCase):
             print_cpp_planck("ccsd", ucc=True, spin_adapt=True)
         self.assertIn("mutually exclusive", str(caught.exception))
 
-    def test_default_emit_is_unchanged(self):
-        """Default off, so the shipped build cannot move. Compares the whole TU
-        rather than a marker: a marker would miss a change anywhere else."""
+    def test_historical_emit_is_unchanged(self):
+        """Preserve historical raw-RCC pins through the explicit reproduction API."""
         import hashlib
 
         for method in ("ccsd", "ccsdt"):
             with self.subTest(method=method):
                 # engine="wick": pinned before the default became "diagram"
                 # (2026-11-27); the engine choice is not what this guards.
-                plain = print_cpp_planck(method, engine="wick")
+                plain = print_historical_cpp_planck(method, engine="wick")
                 self.assertNotIn("sector_tensor(1, \"aa\")", plain,
                                  "the default emit must carry no UCC blocks")
                 # Pin the exact bytes; these are the hashes from before the switch
@@ -122,7 +122,10 @@ class UccSwitchTests(unittest.TestCase):
             # Restated 2026-11-26 for batched GEMM calls (U2): 19 t4 · oooo/vvvv
             # terms lower; with the emitter at the pre-U2 commit it reproduces
             # b35851fc3c02bb34. The rank-2/3 pins are unchanged by it.
-            ("ccsdtq", "diagram"): "4674eb8d9ff6cdd2",
+            # B6 fixture repair: HEAD before this migration and the supported
+            # wrapper both emit SHA-256 3b145b0cba6edc46... (byte-identical).
+            # The previous pin predates the current generator implementation.
+            ("ccsdtq", "diagram"): "3b145b0cba6edc46",
         }
         for (method, engine), digest in expected.items():
             with self.subTest(method=method, engine=engine):

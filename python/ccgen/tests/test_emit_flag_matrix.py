@@ -46,7 +46,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ccgen.generate import print_cpp_planck  # noqa: E402
+from ccgen.reproduction import print_historical_cpp_planck as print_cpp_planck  # noqa: E402
 
 METHOD = "ccsd"
 
@@ -291,7 +291,7 @@ class DressedTranslationUnitCompileTests(unittest.TestCase):
         if shutil.which(cxx) is None:
             self.skipTest(f"{cxx} not available")
         repo = Path(__file__).resolve().parents[3]
-        eigen = repo / "build" / "_deps" / "eigen-src"
+        eigen = Path(os.environ.get("EIGEN_INCLUDE_DIR", repo / "build" / "external" / "sources" / "eigen-3.4.0" / "eigen-3.4.0"))
         if not eigen.is_dir():
             self.skipTest("Eigen fetch not present (configure the build first)")
 
