@@ -2,15 +2,17 @@
 
 ## Current status
 
-**Reviewed 2026-12-07. A1's lookup and external-dependency slices are locally
-qualified; basis extraction is analyzed but not implemented.** Both implementation
+**Reviewed 2026-12-08. A1's lookup, external-dependency, and basis slices are
+locally qualified; basis is committed but not yet published.** Both published implementation
 slices are committed, pushed, and published as stacked draft PRs #199 and #200.
 
 | Work | Current state | Remaining gate or next action |
 | --- | --- | --- |
 | A1 lookup libraries | `f45ff49f`, draft [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199); locally qualified | Review/merge and hosted qualification |
 | A1 external dependencies | `6b02b9e6`, draft [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200); full build, 192 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Review/merge and hosted/platform qualification |
-| A1 scientific libraries | Basis boundary analyzed; no extraction started | Prove compatible compile variants and measure a clean baseline |
+| A1 basis libraries | Committed on `codex/basis-libraries`; preprocessing, 98 targets, 202 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Publish, review/merge, hosted qualification |
+| A1 integral libraries | Committed on `codex/basis-libraries`; full build, 209 Python tests, both native subsets, 102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and two MPI cases passed | Publish, review/merge, hosted qualification |
+| Other A1 scientific libraries | Not implemented | Symmetry next (variant analysis done); then workflow-cycle analysis |
 | Earlier A4/B5/B4/B6/B3 milestones | Published in five open PRs; locally qualified | Review/merge and outstanding hosted qualification |
 
 External dependency ownership removes directory-wide links, scopes Eigen policy
@@ -361,17 +363,27 @@ follow it. Keep each extraction independently reviewable and preserve compile
 variants and B3's evaluated build contracts. Build, scientific-state, driver, and
 output migrations remain separate steps.
 
-The [next-slice analysis](BUILD_SHARED_OBJECTS_SCOPE.md#next-slice-analysis-basis-implementation-ownership)
-recommends basis ownership first: six files account for 306 compilations across
-60 consumers. Six definition/option groups include three threading combinations,
-including compiler OpenMP without `USE_OPENMP`. Preprocessing must establish
-which groups can share objects. Existing symbols support a basis/Eigen/element
-boundary; coupled integral engines remain a later extraction. This is analysis,
-not an implemented or qualified library change.
+The [basis extraction](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)
+is implemented: six files previously compiled 306 times across 60 consumers now
+have 18 compile actions across three static-library policies. Compiler OpenMP
+without `USE_OPENMP` remains a distinct policy. All 65 original command variants
+and 18 actual library commands matched preprocessing, and nine ownership fixtures
+passed. Existing non-basis commands and target flags are unchanged. The selected
+clean replay fell from 98.25 s to 58.18 s; measured peak compiler memory rose from
+909.78 to 953.67 MiB. The full build, 202 strict Python tests, both native
+subsets, CTests and core regressions at one/four threads, generated-CC, and MPI
+gates passed; the slice is locally qualified.
+
+The [integral extraction](BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--current-slice)
+follows: seven files compiled 379 times across 57 consumers now have 24 compile
+actions. The coupled engines share one archive in four policies, because
+`USE_MPI` changes OS, HGP and Rys; ECP has three policies with libecpint private;
+Rys roots is one copy. Handwritten production compilation falls from 976 to 621.
+The slice is committed and locally qualified.
 
 | Work | Sequence and completion requirement | Blast radius |
 | --- | --- | --- |
-| A1 — Build dependency ownership | Lookup and external ownership locally qualified and published in drafts #199/#200. Basis extraction is analyzed; preprocessing, measurements, implementation, and variant gates follow. | Repository-wide compilation and linking |
+| A1 — Build dependency ownership | Lookup and external ownership locally qualified and published in drafts #199/#200. Basis extraction locally qualified and committed. Integral extraction locally qualified and committed; symmetry next, then workflow cycles, including the DFT/post-HF boundary ([scope](POSTHF_DFT_BOUNDARY_SCOPE.md)). | Repository-wide compilation and linking |
 | A2 — Calculation state ownership | Foundation work in stages. Establish ownership/invalidation boundaries, full cache identities, frame-aware density reuse, and result synchronization. | All calculation workflows |
 | B3 — Driver/source-policy tests | Before or alongside A3. Replace callback/order text checks with executable selection, correction, restoration, and failure-path tests; prove mutation sensitivity. | Workflow tests and interfaces |
 | A3 — Driver boundaries | After initial A1/A2 and behavioral seams. Extract one service at a time with numerical and memory/performance gates. | HF/DFT workflows and module consumers |
@@ -402,13 +414,26 @@ from 27 jobs/14.58 s to eight jobs/4.36 s; this is not a whole-build speedup.
 inventory, measurement method, blast radius, completed local gates, and remaining
 platform qualification.
 
-The current slice removes global OpenSSL/BLAS/LAPACK/ecpint/dispersion links and
+The second slice removes global OpenSSL/BLAS/LAPACK/ecpint/dispersion links and
 introduces explicit Eigen, symmetry, XC, and dispersion usage requirements. Graph
 inspection shows ECP include consumers falling from 92 to 42 and D3/D4 consumers
 from 92 to four. The full rebuild, 192 strict Python tests, both native subsets,
 and 102 CTests at one/four threads passed. All 297 core cases passed at both thread
 counts, along with eleven generated-CC cases and two MPI smoke cases. This slice
 is locally qualified and published as `6b02b9e6` in draft #200.
+
+The current third slice owns basis implementations in three explicit static-library
+policies. It reduces basis compile actions from 306 to 18 and all handwritten
+production actions from 1,264 to 976 while preserving existing target flags.
+The full build, preprocessing checks, 202-test Python gate, both native subsets,
+102 CTests and 297 core cases at one/four threads, eleven generated-CC cases, and
+two MPI cases passed. This slice is committed and locally qualified.
+
+The fourth slice owns the integral engines (four policies, MPI distinct), ECP
+(three policies), and Rys roots (one copy): 379 compile actions become 24 and
+consumers no longer receive libecpint headers. It is committed and passed the
+same local gate set as basis, with 209 strict Python tests.
+
 Most scientific implementation lists and workflow cycles remain. Do not mark A1
 complete because these first reusable boundaries are implemented.
 
@@ -442,9 +467,10 @@ external requirements are implemented as described above. For each scientific
 boundary, inventory active targets and their compile requirements, then put
 handwritten implementation sources behind reusable static-library targets.
 Start from the actual cycle-free boundaries rather than assuming directory lines
-are clean: separate or break the `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles
-(or isolate the shared `POSTHF_DFT_SRC` subset explicitly so `planck-dft` does
-not unexpectedly absorb `planck_cc_generated` and CASSCF). Retain the new imported
+are clean: separate or break the `scf`/`gradient`/`freq` ↔ `post_hf`/`dft` cycles.
+`planck-dft` must not absorb `planck_cc_generated`, CC, or CASSCF; the curated
+`POSTHF_DFT_SRC` list is to be replaced, not preserved, as scoped separately in
+[POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md). Retain the new imported
 targets and target-scoped requirements when extracting implementation libraries. Add a
 small helper for genuinely repeated test-target setup. The completed B3
 CMake-contract milestone permits deleting per-executable source lists; preserve
@@ -1114,7 +1140,8 @@ These decisions require dependency inspection or measurement; they do not block
 acceptance of this scope:
 
 - The initial static-library boundaries and cycle-breaking strategy across
-  `scf`, `gradient`, `freq`, `io`, `post_hf`, and `dft` (including `POSTHF_DFT_SRC`,
+  `scf`, `gradient`, `freq`, `io`, `post_hf`, and `dft` (including replacing
+  `POSTHF_DFT_SRC`; see [its scope](POSTHF_DFT_BOUNDARY_SCOPE.md),
   replacing global `link_libraries`, and explicit `USE_MPI`/`USE_OPENMP` variants).
 - The exact configuration, geometry, working-state, and result types, including
   ownership of large matrices, `set_scf_mode_auto()` sizing, full cache keys,

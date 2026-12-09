@@ -42,11 +42,14 @@ separate numerical CTests remain mandatory in the licensed matrix. CI pre-create
 the query for CMake 3.24–3.26; local first-configure instructions are in that document.
 Both modes also enforce [A1 lookup ownership](BUILD_SHARED_OBJECTS_SCOPE.md):
 lookup sources belong to their two static libraries, with no duplicate compilation
-or scientific compile variants. The current strict Python selection contains 192
-tests, including four lookup-ownership and six external-dependency fixtures.
+or scientific compile variants. The current strict Python selection contains 209
+tests, including four lookup-ownership, six external-dependency, ten basis and
+seven integral ownership/policy fixtures. Basis contracts reject missing/duplicate ownership,
+incompatible compile policies, and mixed variants through intermediate libraries.
 Both contract modes also check transitive external-dependency isolation. All 192
-strict checks passed locally; the 186-test result below remains historical
-evidence for the committed lookup milestone.
+strict checks passed for the published dependency slice, and all 202 passed for
+the basis slice. The 186-test result below remains historical evidence
+for the lookup milestone.
 
 Compiler checks require explicit `CXX` and `EIGEN_INCLUDE_DIR`. The workflow
 installs `libeigen3-dev` and uses `/usr/include/eigen3`; it does not rely on a
@@ -114,7 +117,36 @@ paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with
 gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
 ```
 
-## A1 external-dependency qualification — current (2026-12-07)
+## A1 integral-library qualification — committed (2026-12-08)
+
+Committed on `codex/basis-libraries`; not yet published. The pipeline in
+`build/a1-integral-analysis/qualify.py` passed every gate sequentially: full
+build, built contracts, library preprocessing, the 209-test strict Python gate,
+both thirteen-test native subsets, 102 CTests and 297 core cases at one/four
+threads, eleven generated-CC cases, and two MPI cases. Design and evidence:
+[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--current-slice).
+
+## A1 basis-library qualification — committed (2026-12-08)
+
+Committed on `codex/basis-libraries`; not yet published. The full build passed for
+all 98 Planck targets in 49.54 s with two compiler jobs, compiling only the 18 new
+basis objects and relinking consumers. All existing target flags and non-basis
+commands stayed unchanged; 106 generated CC files match their previous hashes.
+The 65 original command variants and 18 actual library commands passed
+preprocessing comparisons. All nine basis fixtures passed independently, and the
+initial expanded strict gate passed all 201 tests in 37.56 s. Both thirteen-test
+unlicensed serial/OpenMP subsets passed. All 102 CTests and 297 core cases passed
+at one and four threads, as did eleven generated-CC cases and two MPI cases. The
+202-test rerun, including the compiler-flag fixture added during review, passed.
+
+Basis compilation falls from 306 to 18 actions across three policies, retaining
+serial loops both with and without compiler OpenMP. The clean affected-source
+replay, its peak-memory results, blast radius, and coverage limits are in
+[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed).
+Evidence is retained under `build/a1-basis-validation/`. Hosted qualification is
+separate from these local checks.
+
+## A1 external-dependency qualification — published (2026-12-07)
 
 Implemented as `6b02b9e6`, locally qualified, and published in draft
 [PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200) on

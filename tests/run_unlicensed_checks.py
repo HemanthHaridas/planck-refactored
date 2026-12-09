@@ -24,6 +24,8 @@ PYTHON_TESTS = (
     "test_unlicensed_ci_runner",
     "test_build_contracts",
     "test_lookup_build_ownership",
+    "test_basis_build_ownership",
+    "test_integral_build_ownership",
     "test_target_dependencies",
     "test_dh_o4_contractions",
     "test_udh_stationary_transfer_contract",

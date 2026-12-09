@@ -317,7 +317,14 @@ Why this order:
   All 297 core cases passed at both thread counts, along with eleven generated-CC
   cases and two MPI smoke cases. Both slices are locally qualified and published;
   neither has merged.
-  Scientific library ownership follows
+  Basis ownership is committed on `codex/basis-libraries` and locally qualified;
+  306 basis compile actions become 18 while retaining three threading policies.
+  Integral ownership is implemented on top (379 compile actions become 24; MPI is
+  a distinct engine policy), committed and locally qualified; symmetry is next. Replacing the
+  curated `POSTHF_DFT_SRC` list (move SCF's orbital-rotation and augmented-Hessian
+  solvers out of `post_hf/casscf/`, split `post_hf`, enforce "DFT links no CC or
+  CASSCF" by contract) is scoped separately in
+  [POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)
   ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
   A2 state ownership, A3 driver extraction, and the remaining
   interface/provisioning/output work remain open. Teaching value does not constrain
@@ -338,16 +345,16 @@ Why this order:
 - **Shared scientific source ownership remains A1 work**
   ([active design](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)). Lookup ownership
   now removes 451 repeated compile actions in the primary configuration and is
-  locally qualified. The current graph still compiles 118 handwritten
-  production files 1,264 times. Global link removal is locally qualified, including
+  locally qualified. The current graph now compiles 118 handwritten
+  production files 976 times after the uncommitted basis extraction. Global link removal is locally qualified, including
   molecular and MPI gates. Basis/integral variants and workflow
   cycles remain to be consolidated.
-  Initial [basis-boundary analysis](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#next-slice-analysis-basis-implementation-ownership)
-  found six files compiled 306 times across 60 consumers. Start with basis
-  ownership; first prove equivalence across 65 full command variants within six
-  definition/option groups, including compiler OpenMP without `USE_OPENMP`.
-  No extraction or additional build has started. Integral-engine cycles follow
-  separately.
+  The [basis extraction](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)
+  retains serial, OpenMP, and compiler-OpenMP/serial-loop policies. All 65 previous
+  command variants and 18 actual library commands passed preprocessing comparisons.
+  Its full build and Python gate passed; finish native and molecular gates before
+  marking it locally qualified.
+  Integral-engine cycles follow separately.
   The old one-universal-core-library
   proposal and 860/82 counts are historical, not the current implementation plan.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still

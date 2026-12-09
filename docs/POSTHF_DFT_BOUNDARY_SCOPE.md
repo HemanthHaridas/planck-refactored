@@ -1,0 +1,168 @@
+# How should `planck-dft` stay independent of CC and CASSCF without a hand-maintained source list?
+
+Scoped 2026-12-08. Not started. Part of A1 in
+[the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), separate from the
+mechanical library slices in [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md)
+because it moves code and changes ownership, not only build targets.
+
+## Answer in brief
+
+Keep the **property**: the DFT binary does not build or link coupled cluster,
+CASSCF/RASSCF/CI, or `planck_cc_generated`. Drop the **mechanism**, the curated
+`POSTHF_DFT_SRC` list in `CMakeLists.txt`. Replace it with three things:
+
+1. Move the general solvers that SCF uses out of `post_hf/casscf/`.
+2. Split `post_hf` into static libraries along its actual call graph.
+3. Enforce the property with an evaluated build contract: `planck-dft` must not
+   reach the CC, CASSCF, or generated-CC targets.
+
+## Problem
+
+`POSTHF_DFT_SRC` lists 15 of the `post_hf` implementation files that
+`planck-dft`, `planck-udh-validation`, and `planck-ri-cphf-matrix` compile instead
+of the full `POSTHF_SRC`. A comment above it justifies the files by
+tracing call chains by hand. The list encodes a dependency graph that nothing
+checks:
+
+- A new call from DFT, SCF, gradient, or frequency code into a `post_hf` file
+  outside the list fails to link only in the DFT targets, with an undefined-symbol
+  error far from its cause.
+- A file that stops being needed stays in the list indefinitely. This has
+  already happened (below).
+- Three of the listed files exist only because SCF's SOSCF branch calls two
+  general solvers that live under `post_hf/casscf/`. The list hides a misplaced
+  module rather than expressing a real boundary.
+
+Replacing the list with one broad `post_hf` archive would not preserve the
+property. Static linking would extract only referenced objects, so the binary
+would be unchanged, but CMake would propagate the archive's target dependencies:
+`planck-dft` would wait for and link `planck_cc_generated`, the generated rank-3/4
+kernels that dominate the build.
+
+## How it was found
+
+Read-only inspection on 2026-12-08 of `CMakeLists.txt`, includes, and the existing
+`planck-dft` objects (`nm` strong definitions and undefined references, the same
+method as the integral slice).
+
+**Who references each subset object in `planck-dft`:**
+
+| Object | Referenced by |
+| --- | --- |
+| `post_hf/integrals.cpp` | DFT and UDH drivers, `scf/stability`, `io/fcidump`, MP2, `casscf/orbital` |
+| `mp2*.cpp`, `mp2_t2_storage.cpp` | DFT driver (double hybrids), `gradient`, `opt/geomopt`, DH gradients, each other |
+| `rhf_response.cpp`, `uhf_response.cpp` | MP2 gradient, DH relaxed density |
+| `orbital_hessian.cpp` | `scf/scf`, `freq/analytic_hessian`, `populations/polarizability`, the response solvers |
+| `ri/ri_eri.cpp` | DFT driver, KS orbital Hessian, gradients, analytic Hessian, SCF, MP2 |
+| `casscf/orbital.cpp` | `scf/scf`, DFT driver: **only `apply_orbital_rotation`**, 1 of its 94 defined symbols |
+| `casscf/aug-hessian.cpp` | `scf/scf`, DFT driver: **only `solve_augmented_hessian`**, 1 of 30 |
+| `casscf/aug-hessian-orbital.cpp` | **nothing in `planck-dft`** |
+| `cc/diis.cpp` | **nothing in `planck-dft`**; `cc/diis.h` has no includer outside `post_hf/cc/` |
+
+So two of the 15 listed implementations are dead weight in the DFT targets today,
+and two more are needed for one function each. `casscf/orbital.cpp` (992 lines)
+includes `integrals/os.h`, `post_hf/integrals.h`, and `post_hf/ri/ri_eri.h` to
+serve CASSCF orbital gradients and Hessian actions. SCF needs none of that, only
+the orbital rotation. `post_hf/fci.cpp` also includes `casscf/orbital.h`.
+
+Only `hartree-fock` and `planck-mpi` link `planck_cc_generated`; `planck-mpi`
+compiles the full `POSTHF_SRC`, since it serves both HF and DFT.
+
+## Proposed solution
+
+Three steps, each a separately reviewable change.
+
+### 1. Move the general solvers (pure moves)
+
+- `apply_orbital_rotation` and its helpers leave `casscf/orbital.cpp` for a small
+  orbital-rotation unit that SCF owns or that sits in a shared numerics location.
+  `CASSCF` keeps its gradient and Hessian machinery and calls the moved function.
+- `solve_augmented_hessian` (with `AugHessianOptions`/`AugHessianResult`) moves
+  out of `casscf/aug-hessian.cpp` the same way; `aug-hessian-orbital.cpp`, its
+  CASSCF-specific wrapper, stays with CASSCF.
+- `cc/diis.cpp` drops out of the DFT set; it is CC-only.
+
+Namespaces and call sites change (`Correlation::CASSCF::` → the new owner);
+algorithms do not. Function moves and algorithm changes stay in separate commits.
+After this step, SCF no longer includes anything under `post_hf/casscf/` or
+`post_hf/cc/`.
+
+### 2. Split `post_hf` along the call graph
+
+Measure the graph first. The table above covers only `planck-dft`; the HF and MPI
+objects and the include closures are needed too. A likely outcome, to be confirmed:
+
+| Library | Contents | May depend on |
+| --- | --- | --- |
+| integral transforms | `post_hf/integrals.cpp` | integrals, RI |
+| RI | `ri/ri_eri.cpp` | integrals, basis |
+| orbital response | `orbital_hessian`, `rhf_response`, `uhf_response` | transforms, RI |
+| MP2 | `mp2*.cpp`, MP2 gradient | response, transforms, RI |
+| CASSCF/CI | `casscf/`, `ci/`, `fci`, RASSCF | the above |
+| CC | `post_hf/cc/`, hand-written and generated adapters | `planck_cc_generated` and the above |
+
+Each library uses the threading and MPI policy mechanism from the integral slice
+(`cmake/PlanckPolicyLibraries.cmake`) where its sources differ by policy. That
+must be established per source by preprocessing, as for basis and integrals.
+`ri_eri.cpp` (21 copies today) may be extracted earlier on its own if its
+dependencies stay below the workflow layer.
+
+The `scf` ↔ `post_hf` cycle needs care. SCF calls `orbital_hessian` and RI, and
+`orbital_hessian.cpp`, `mp2_gradient.cpp` and `mp2_ump2.cpp` include `scf/` headers. Step 1 removes the CASSCF part of that cycle. The
+rest is resolved either by placing the shared pieces below both, or by one library
+for the mutually dependent core. Directory names do not decide this; the symbol
+graph does.
+
+### 3. Enforce the property
+
+Extend `tests/check_build_contracts.py` with a negative boundary, alongside the
+existing rule that detached oracles must not reach `src/dft/driver.cpp`:
+`planck-dft`, `planck-udh-validation`, and `planck-ri-cphf-matrix` must not reach
+the CC library, the CASSCF/CI library, or `planck_cc_generated` in their
+transitive build graph. A fixture project demonstrates that the rule rejects a
+direct link and one routed through an intermediate library. `POSTHF_DFT_SRC` and
+its justification comment are then deleted.
+
+## Blast radius
+
+- **Step 1:** SCF (RHF/UHF/RKS/UKS SOSCF), the DFT driver, CASSCF and FCI call
+  sites, and their headers. The risk is a behavioural change hidden in a move,
+  for example the trust-region cap comment in `scf.cpp` that refers to CASSCF
+  callers. Gate with the SOSCF and CASSCF regressions.
+- **Step 2:** every target that compiles `post_hf` sources, which includes the HF,
+  DFT and MPI front ends and the response, MP2, RI, CASSCF and CC tests. Mixed
+  compile variants and `USE_MPI` handling carry the same risks as in the integral
+  slice. Generated CC must keep its own `_OPENMP` policy.
+- **Step 3:** CMake metadata and the contract checker only.
+
+No public numerical result, reference value, or tolerance should change.
+
+## Acceptance gates
+
+- Before each step, capture a baseline: compile commands, the target inventory,
+  and the symbol graph.
+- **Step 1:** bitwise-identical SOSCF behaviour, checked on the SOSCF regression
+  cases (RHF, UHF, RKS, UKS) at one and four threads. All CASSCF PySCF gates and
+  both SA-2 SAD policies (`--suite all --case`), as the CASSCF rule in Open Work
+  requires. Plus the full core suite.
+- **Step 2:** the same gate set as the integral slice:
+  - preprocessing equivalence per policy
+  - command comparison against the baseline
+  - full build
+  - strict Python, both native subsets, CTests and core regressions at one and
+    four threads
+  - generated CC and MPI
+- **Step 3:** the new contract passes on the real build, and its fixtures reject
+  the violations.
+- **Overall:** `planck-dft` no longer depends on CC, CASSCF, or generated CC by
+  any route, and no hand-maintained subset list remains.
+
+## Open decisions
+
+- Where the moved solvers live: under `scf/`, or a new shared numerics directory.
+  Today their only callers outside `post_hf/casscf/` are `scf/scf.cpp` and
+  `dft/driver.cpp`, which favours `scf/`.
+- Whether the mutually dependent `scf`/`post_hf` core becomes one library, or is
+  split by moving shared helpers below both.
+- How this interacts with A3: the DFT driver currently calls the solvers directly.
+  If A3 extracts an SCF service first, its interface should take the moved solvers.

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -34,6 +35,7 @@ ISOLATED_TARGETS = (
     "planck_elements", "planck_boys_loader", "planck-resource-paths",
     "planck-boys-vec", "planck-cc-tensor-validation", "planck-cc-tensor-index",
     "planck-cc-gemm-contract", "planck-cc-ucc-denominator", "planck-cc-arbitrary-solver",
+    "planck_rys_roots",
 )
 
 
@@ -126,6 +128,141 @@ def check_lookup_ownership(build_dir: Path, config="", expected_source: Path = R
             raise ValueError(f"{path}: expected sole owner {owner}, got {owners[path]}")
 
 
+COMPILER_OPENMP = re.compile(r"(?:-fopenmp|-qopenmp|-fiopenmp|[/-]Q(?:i)?openmp|[/-]openmp)(?:[=: ]|$)")
+SCIENTIFIC_DEFINITIONS = {"USING_Libxc", "PLANCK_CC_MAXORDER", "PLANCK_CC_UCC",
+                          "PLANCK_CC_DRESS_OPERATORS", "PLANCK_CC_ARBITRARY_LOWER_RANKS"}
+EXTERNAL_BUILDS = {"libmsym", "libxc", "libecpint_ep", "dftd3_ep", "dftd4_ep", "planck_cc_generated"}
+THREADING = ("serial", "openmp", "openmp_runtime")
+
+# Implementation modules compiled once per threading policy (cmake/PlanckPolicyLibraries.cmake).
+# A module whose sources ignore USE_MPI serves MPI consumers from its openmp library.
+POLICY_MODULES = {
+    "basis": dict(directory="src/basis", sources=None,
+                  libraries={"planck_basis_" + p: p for p in THREADING}, mpi_distinct=False,
+                  forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    "integral": dict(directory="src/integrals", sources=("hgp", "os", "rys", "screening", "shellpair"),
+                     libraries={"planck_integrals_" + p: p for p in (*THREADING, "mpi")}, mpi_distinct=True,
+                     forbidden=EXTERNAL_BUILDS),
+    "ECP": dict(directory="src/integrals", sources=("ecp",),
+                libraries={"planck_ecp_" + p: p for p in THREADING}, mpi_distinct=False,
+                forbidden=EXTERNAL_BUILDS - {"libecpint_ep"} | {"planck_boys_loader"}),
+    # Identical under every policy: one serial copy for all consumers.
+    "Rys roots": dict(directory="src/integrals", sources=("rys_roots",),
+                      libraries={"planck_rys_roots": "serial"}, mpi_distinct=False, any_consumer=True,
+                      forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+}
+
+
+def compile_policy(group, mpi_distinct=False):
+    """Threading policy of a compile group; 'mpi' (or 'mpi/<threading>' without OpenMP
+    loops) only for modules whose sources depend on USE_MPI."""
+    definitions = {d["define"].split("=", 1)[0] for d in group.get("defines", [])}
+    flags = " ".join(f["fragment"] for f in group.get("compileCommandFragments", []))
+    compiler_openmp = bool(COMPILER_OPENMP.search(flags))
+    if "USE_OPENMP" in definitions:
+        if not compiler_openmp:
+            raise ValueError("Policy enables OpenMP loops without compiler OpenMP")
+        threading = "openmp"
+    else:
+        threading = "openmp_runtime" if compiler_openmp else "serial"
+    if mpi_distinct and "USE_MPI" in definitions:
+        return "mpi" if threading == "openmp" else "mpi/" + threading
+    return threading
+
+
+def check_policy_ownership(build_dir: Path, config="", expected_source: Path = ROOT, modules=None):
+    """Each policy library owns one copy of its module; consumers select one compatible policy."""
+    modules = {name: POLICY_MODULES[name] for name in (modules or POLICY_MODULES)}
+    source_root, targets = read_configured_targets(build_dir, config, expected_source)
+    by_name = {t["name"]: t for t in targets.values()}
+
+    def module_sources(spec):
+        directory = source_root / spec["directory"]
+        if spec["sources"] is None:
+            return {p.resolve() for p in directory.glob("*.cpp")}
+        return {(directory / (name + ".cpp")).resolve() for name in spec["sources"]}
+
+    def dependencies(target):
+        pending = [d["id"] for d in target.get("dependencies", [])]
+        seen = set()
+        while pending:
+            target_id = pending.pop()
+            if target_id in seen:
+                continue
+            seen.add(target_id)
+            dependency = targets[target_id]
+            yield dependency
+            pending.extend(d["id"] for d in dependency.get("dependencies", []))
+
+    directories = {(source_root / s["directory"]).resolve() for s in modules.values()}
+    known = set().union(*(module_sources(s) for s in modules.values()))
+    owners = {path: [] for path in known}
+    all_libraries = {}
+    for label, spec in modules.items():
+        if not module_sources(spec):
+            raise ValueError(f"{label} source selection is empty")
+        libraries = set(spec["libraries"]) & set(by_name)
+        if not libraries:
+            raise ValueError(f"Missing {label} implementation libraries")
+        all_libraries.update({name: label for name in libraries})
+
+    for target in targets.values():
+        name = target["name"]
+        for source in target.get("sources", []):
+            if "compileGroupIndex" not in source:
+                continue
+            path = (source_root / source["path"]).resolve()
+            if path in owners:
+                owners[path].append(name)
+            elif name in all_libraries or any(path.is_relative_to(d) for d in directories):
+                label = all_libraries.get(name) or next(
+                    l for l, s in modules.items() if path.is_relative_to(source_root / s["directory"]))
+                raise ValueError(f"{name}: unexpected {label} implementation source {path}")
+
+    for label, spec in modules.items():
+        libraries = set(spec["libraries"]) & set(by_name)
+        for name in libraries:
+            target = by_name[name]
+            if target["type"] != "STATIC_LIBRARY":
+                raise ValueError(f"{name}: expected a static {label} library")
+            expected = spec["libraries"][name]
+            for group in target.get("compileGroups", []):
+                definitions = {d["define"].split("=", 1)[0] for d in group.get("defines", [])}
+                allowed_mpi = spec["mpi_distinct"] and expected == "mpi"
+                if (definitions & SCIENTIFIC_DEFINITIONS or ("USE_MPI" in definitions and not allowed_mpi)
+                        or "EIGEN_DONT_PARALLELIZE" not in definitions):
+                    raise ValueError(f"{name}: incompatible {label} compile definitions")
+                actual = compile_policy(group, spec["mpi_distinct"])
+                if actual != expected and not (expected == "mpi" and actual.startswith("mpi")):
+                    raise ValueError(f"{name}: incorrect {label} compile policy")
+        for path in module_sources(spec):
+            actual = owners[path]
+            if sorted(actual) != sorted(libraries):
+                raise ValueError(f"{path}: expected one {label} owner per policy {sorted(libraries)}, got {actual}")
+
+        for target in targets.values():
+            if target["type"] not in {"EXECUTABLE", "STATIC_LIBRARY", "OBJECT_LIBRARY"}:
+                continue
+            reached = {t["name"]: t for t in dependencies(target)}
+            if target["name"] in libraries:
+                forbidden = set(reached) & spec["forbidden"]
+                if forbidden:
+                    raise ValueError(f"{target['name']}: unrelated {label} dependencies {sorted(forbidden)}")
+            selected = set(reached) & libraries
+            if len(selected) > 1:
+                raise ValueError(f"{target['name']}: mixed {label} variants {sorted(selected)}")
+            if selected and target["type"] == "EXECUTABLE" and not spec.get("any_consumer"):
+                library = by_name[next(iter(selected))]
+                expected = {compile_policy(g, spec["mpi_distinct"]) for g in library.get("compileGroups", [])}
+                if any(compile_policy(g, spec["mpi_distinct"]) not in expected
+                       for g in target.get("compileGroups", [])):
+                    raise ValueError(f"{target['name']}: incompatible {label} library {library['name']}")
+
+
+def check_basis_ownership(build_dir: Path, config="", expected_source: Path = ROOT):
+    check_policy_ownership(build_dir, config, expected_source, modules=("basis",))
+
+
 def check_contracts(build_dir: Path, *, config: str = "", configured_only=False,
                     oracles=ORACLES, forbidden_sources=("src/dft/driver.cpp",),
                     expected_source: Path = ROOT) -> None:
@@ -194,13 +331,14 @@ def main() -> int:
     args = parser.parse_args()
     try:
         check_lookup_ownership(args.build_dir, config=args.config)
+        check_policy_ownership(args.build_dir, config=args.config)
         check_dependency_isolation(args.build_dir, config=args.config)
         check_contracts(args.build_dir, config=args.config, configured_only=args.configured_only)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 
