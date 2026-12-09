@@ -288,9 +288,12 @@ Why this order:
 - **Infrastructure/design remediation**
   ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), 2026-12-05): the A4
   checked-tensor-boundary milestone is implemented and locally qualified; see
-  [the API and evidence](../../docs/CC_TENSOR_VALIDATION.md). Next stages are B5
-  early unlicensed CI, B4 build-directory isolation, and coordinated B6 generator
-  configuration cleanup. B3's CMake-contract migration precedes A1 target
+  [the API and evidence](../../docs/CC_TENSOR_VALIDATION.md). B5's early unlicensed
+  Python, generator-compiler, and serial/OpenMP native jobs are implemented and
+  locally qualified ([coverage and evidence](../../docs/CI.md)); hosted Linux/fork
+  execution, required-check settings, alternate compiler/platform coverage, and
+  MPI coverage remain open. Next implementation stages are B4 build-directory
+  isolation and coordinated B6 generator configuration cleanup. B3's CMake-contract migration precedes A1 target
   consolidation. A2 state ownership, A3 driver extraction, and the remaining
   interface/provisioning/output work remain open. Teaching value does not constrain
   the remediation. Public tensor fields and raw-pointer view lifetimes still
