@@ -6,7 +6,10 @@
 #include <cstddef>
 #include <expected>
 #include <initializer_list>
+#include <limits>
+#include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -93,10 +96,17 @@ namespace HartreeFock::Correlation::CC
         }
     } // namespace detail
 
-    // The CC module intentionally uses small explicit tensor wrappers rather than
-    // a heavily abstracted tensor library. Students can see the dimensions and
-    // indexing rules directly, while the underlying storage still remains
-    // contiguous and cache-friendly.
+    // Checked boundaries: create(), validate_storage(), at(), set(), and
+    // checked_tensor_view() return validation errors through std::expected.
+    // Constructors and vector-index operator() overloads throw invalid_argument,
+    // length_error, or out_of_range on invalid input. Allocation failures may
+    // still throw from factories, as they do from std::vector.
+    //
+    // Fixed-rank and initializer-list operator() remain unchecked, noexcept hot
+    // paths in Release. Validate shape/storage before entering kernels. Public
+    // shape/storage mutation requires revalidation and invalidates borrowed views;
+    // never resize an owner while a kernel holds a view. Raw-pointer views cannot
+    // verify allocation extent or lifetime: the caller owns those preconditions.
     struct Tensor2D
     {
         int dim1 = 0;
@@ -107,7 +117,15 @@ namespace HartreeFock::Correlation::CC
         Tensor2D(int d1, int d2, double value = 0.0);
         Tensor2D(int d1, int d2, std::vector<double> values);
 
+        [[nodiscard]] static std::expected<Tensor2D, std::string> create(
+            int d1, int d2, double value = 0.0);
+        [[nodiscard]] static std::expected<Tensor2D, std::string> create(
+            int d1, int d2, std::vector<double> values);
+
         [[nodiscard]] std::size_t size() const noexcept;
+        [[nodiscard]] std::expected<void, std::string> validate_storage() const;
+        [[nodiscard]] std::expected<double, std::string> at(int i, int j) const;
+        [[nodiscard]] std::expected<void, std::string> set(int i, int j, double value);
 
         double &operator()(int i, int j) noexcept
         {
@@ -138,7 +156,15 @@ namespace HartreeFock::Correlation::CC
         Tensor4D(int d1, int d2, int d3, int d4, double value = 0.0);
         Tensor4D(int d1, int d2, int d3, int d4, std::vector<double> values);
 
+        [[nodiscard]] static std::expected<Tensor4D, std::string> create(
+            int d1, int d2, int d3, int d4, double value = 0.0);
+        [[nodiscard]] static std::expected<Tensor4D, std::string> create(
+            int d1, int d2, int d3, int d4, std::vector<double> values);
+
         [[nodiscard]] std::size_t size() const noexcept;
+        [[nodiscard]] std::expected<void, std::string> validate_storage() const;
+        [[nodiscard]] std::expected<double, std::string> at(int i, int j, int k, int l) const;
+        [[nodiscard]] std::expected<void, std::string> set(int i, int j, int k, int l, double value);
 
         double &operator()(int i, int j, int k, int l) noexcept
         {
@@ -181,7 +207,17 @@ namespace HartreeFock::Correlation::CC
         Tensor6D(int d1, int d2, int d3, int d4, int d5, int d6, double value = 0.0);
         Tensor6D(int d1, int d2, int d3, int d4, int d5, int d6, std::vector<double> values);
 
+        [[nodiscard]] static std::expected<Tensor6D, std::string> create(
+            int d1, int d2, int d3, int d4, int d5, int d6, double value = 0.0);
+        [[nodiscard]] static std::expected<Tensor6D, std::string> create(
+            int d1, int d2, int d3, int d4, int d5, int d6, std::vector<double> values);
+
         [[nodiscard]] std::size_t size() const noexcept;
+        [[nodiscard]] std::expected<void, std::string> validate_storage() const;
+        [[nodiscard]] std::expected<double, std::string> at(
+            int i, int j, int k, int l, int m, int n) const;
+        [[nodiscard]] std::expected<void, std::string> set(
+            int i, int j, int k, int l, int m, int n, double value);
 
         double &operator()(int i, int j, int k, int l, int m, int n) noexcept
         {
@@ -226,8 +262,20 @@ namespace HartreeFock::Correlation::CC
         explicit TensorND(std::vector<int> dims, double value = 0.0);
         TensorND(std::vector<int> dims, std::vector<double> values);
 
+        [[nodiscard]] static std::expected<TensorND, std::string> create(
+            std::vector<int> dims, double value = 0.0);
+        [[nodiscard]] static std::expected<TensorND, std::string> create(
+            std::vector<int> dims, std::vector<double> values);
+
         [[nodiscard]] std::size_t size() const noexcept;
         [[nodiscard]] int order() const noexcept;
+        [[nodiscard]] std::expected<void, std::string> validate_storage() const;
+        [[nodiscard]] std::expected<double, std::string> at(std::initializer_list<int> indices) const;
+        [[nodiscard]] std::expected<double, std::string> at(std::span<const int> indices) const;
+        [[nodiscard]] std::expected<void, std::string> set(
+            std::initializer_list<int> indices, double value);
+        [[nodiscard]] std::expected<void, std::string> set(
+            std::span<const int> indices, double value);
 
         // The initializer_list overloads are inlined (hot path: the generated arbitrary-order
         // kernels index exclusively through braced lists). The vector<int> overloads stay
@@ -257,6 +305,13 @@ namespace HartreeFock::Correlation::CC
 
         [[nodiscard]] std::size_t size() const;
         [[nodiscard]] int order() const noexcept;
+        [[nodiscard]] std::expected<void, std::string> validate_storage() const;
+        [[nodiscard]] std::expected<double, std::string> at(std::initializer_list<int> indices) const;
+        [[nodiscard]] std::expected<double, std::string> at(std::span<const int> indices) const;
+        [[nodiscard]] std::expected<void, std::string> set(
+            std::initializer_list<int> indices, double value);
+        [[nodiscard]] std::expected<void, std::string> set(
+            std::span<const int> indices, double value);
 
         double &operator()(std::initializer_list<int> indices) noexcept
         {
@@ -283,6 +338,9 @@ namespace HartreeFock::Correlation::CC
 
         [[nodiscard]] std::size_t size() const;
         [[nodiscard]] int order() const noexcept;
+        [[nodiscard]] std::expected<void, std::string> validate_storage() const;
+        [[nodiscard]] std::expected<double, std::string> at(std::initializer_list<int> indices) const;
+        [[nodiscard]] std::expected<double, std::string> at(std::span<const int> indices) const;
 
         const double &operator()(std::initializer_list<int> indices) const noexcept
         {
@@ -316,6 +374,39 @@ namespace HartreeFock::Correlation::CC
             return data[offset(idx, std::make_integer_sequence<int, N>{})];
         }
 
+        // Checked element read active under NDEBUG; keeps operator() unchecked on hot loops.
+        template <class... I>
+        [[nodiscard]] std::expected<double, std::string> at(I... indices) const
+        {
+            static_assert(sizeof...(I) == N, "ConstFixedRankView: wrong number of indices");
+            static_assert((std::is_integral_v<I> && ...), "ConstFixedRankView: indices must be integral");
+            // Reject before narrowing: a large size_t must not wrap into an
+            // apparently valid int index at a checked boundary.
+            if (((indices < 0 || indices > std::numeric_limits<int>::max()) || ...))
+                return std::unexpected("ConstFixedRankView: tensor index out of bounds");
+            const int idx[N] = {static_cast<int>(indices)...};
+            std::size_t total = 1;
+            for (int p = 0; p < N; ++p)
+            {
+                if (dims[p] < 0)
+                    return std::unexpected("ConstFixedRankView: tensor dimension cannot be negative");
+                const std::size_t d = static_cast<std::size_t>(dims[p]);
+                if (d != 0 && total > std::numeric_limits<std::size_t>::max() / d)
+                    return std::unexpected("ConstFixedRankView: tensor size overflow");
+                total *= d;
+            }
+            if (total > 0 && data == nullptr)
+                return std::unexpected("ConstFixedRankView: null tensor view data pointer");
+            std::size_t off = 0;
+            for (int p = 0; p < N; ++p)
+            {
+                if (idx[p] < 0 || idx[p] >= dims[p])
+                    return std::unexpected("ConstFixedRankView: tensor index out of bounds");
+                off = off * static_cast<std::size_t>(dims[p]) + static_cast<std::size_t>(idx[p]);
+            }
+            return data[off];
+        }
+
     private:
         template <int... P>
         std::size_t offset(const int (&idx)[N], std::integer_sequence<int, P...>) const noexcept
@@ -340,6 +431,22 @@ namespace HartreeFock::Correlation::CC
         return out;
     }
 
+    // Checked binding active under NDEBUG: validates rank and underlying view storage.
+    template <int N>
+    [[nodiscard]] std::expected<ConstFixedRankView<N>, std::string> checked_fixed_rank_view(
+        const ConstDenseTensorView &view)
+    {
+        if (view.order() != N)
+            return std::unexpected("checked_fixed_rank_view: tensor rank does not match target rank");
+        if (auto valid = view.validate_storage(); !valid)
+            return std::unexpected(valid.error());
+        ConstFixedRankView<N> out;
+        out.data = view.data;
+        for (int p = 0; p < N; ++p)
+            out.dims[p] = view.dims[static_cast<std::size_t>(p)];
+        return out;
+    }
+
     [[nodiscard]] DenseTensorView make_tensor_view(Tensor2D &tensor);
     [[nodiscard]] DenseTensorView make_tensor_view(Tensor4D &tensor);
     [[nodiscard]] DenseTensorView make_tensor_view(Tensor6D &tensor);
@@ -349,6 +456,16 @@ namespace HartreeFock::Correlation::CC
     [[nodiscard]] ConstDenseTensorView make_tensor_view(const Tensor4D &tensor);
     [[nodiscard]] ConstDenseTensorView make_tensor_view(const Tensor6D &tensor);
     [[nodiscard]] ConstDenseTensorView make_tensor_view(const TensorND &tensor);
+
+    [[nodiscard]] std::expected<DenseTensorView, std::string> checked_tensor_view(Tensor2D &tensor);
+    [[nodiscard]] std::expected<DenseTensorView, std::string> checked_tensor_view(Tensor4D &tensor);
+    [[nodiscard]] std::expected<DenseTensorView, std::string> checked_tensor_view(Tensor6D &tensor);
+    [[nodiscard]] std::expected<DenseTensorView, std::string> checked_tensor_view(TensorND &tensor);
+
+    [[nodiscard]] std::expected<ConstDenseTensorView, std::string> checked_tensor_view(const Tensor2D &tensor);
+    [[nodiscard]] std::expected<ConstDenseTensorView, std::string> checked_tensor_view(const Tensor4D &tensor);
+    [[nodiscard]] std::expected<ConstDenseTensorView, std::string> checked_tensor_view(const Tensor6D &tensor);
+    [[nodiscard]] std::expected<ConstDenseTensorView, std::string> checked_tensor_view(const TensorND &tensor);
 
     struct RHFReference
     {

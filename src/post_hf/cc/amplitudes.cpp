@@ -16,12 +16,12 @@ namespace HartreeFock::Correlation::CC
             switch (excitation_rank)
             {
             case 1:
-                return make_tensor_view(t1);
+                return checked_tensor_view(t1);
             case 2:
-                return make_tensor_view(t2);
+                return checked_tensor_view(t2);
             case 3:
                 if (t3 != nullptr && t3->size() > 0)
-                    return make_tensor_view(*t3);
+                    return checked_tensor_view(*t3);
                 break;
             default:
                 break;
@@ -38,12 +38,12 @@ namespace HartreeFock::Correlation::CC
             switch (excitation_rank)
             {
             case 1:
-                return make_tensor_view(t1);
+                return checked_tensor_view(t1);
             case 2:
-                return make_tensor_view(t2);
+                return checked_tensor_view(t2);
             case 3:
                 if (t3 != nullptr && t3->size() > 0)
-                    return make_tensor_view(*t3);
+                    return checked_tensor_view(*t3);
                 break;
             default:
                 break;
@@ -139,14 +139,14 @@ namespace HartreeFock::Correlation::CC
     {
         if (!has_rank(excitation_rank))
             return std::unexpected("Requested denominator rank is not available");
-        return make_tensor_view(by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
+        return checked_tensor_view(by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
     }
 
     std::expected<ConstDenseTensorView, std::string> ArbitraryOrderDenominatorCache::tensor(int excitation_rank) const
     {
         if (!has_rank(excitation_rank))
             return std::unexpected("Requested denominator rank is not available");
-        return make_tensor_view(by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
+        return checked_tensor_view(by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
     }
 
     std::expected<ConstDenseTensorView, std::string>
@@ -155,7 +155,7 @@ namespace HartreeFock::Correlation::CC
     {
         for (const auto &entry : sectors)
             if (entry.first.first == excitation_rank && entry.first.second == tag)
-                return make_tensor_view(entry.second);
+                return checked_tensor_view(entry.second);
         // No per-block entry: an RHF reference, where alpha and beta orbital
         // energies coincide and every block of a rank shares one denominator.
         // Falling back keeps the RHF path byte-identical; see the header.
@@ -176,14 +176,14 @@ namespace HartreeFock::Correlation::CC
     {
         if (!has_rank(excitation_rank))
             return std::unexpected("Requested amplitude rank is not available");
-        return make_tensor_view(by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
+        return checked_tensor_view(by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
     }
 
     std::expected<ConstDenseTensorView, std::string> ArbitraryOrderRCCAmplitudes::tensor(int excitation_rank) const
     {
         if (!has_rank(excitation_rank))
             return std::unexpected("Requested amplitude rank is not available");
-        return make_tensor_view(by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
+        return checked_tensor_view(by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
     }
 
     // R3.1.3d: a higher Sz sector's dense view, looked up by (rank, tag). Errors
@@ -194,7 +194,7 @@ namespace HartreeFock::Correlation::CC
     {
         for (auto &entry : sectors)
             if (entry.first.first == excitation_rank && entry.first.second == tag)
-                return make_tensor_view(entry.second);
+                return checked_tensor_view(entry.second);
         return std::unexpected(
             "Requested amplitude Sz sector (" + std::to_string(excitation_rank) +
             ", " + tag + ") is not allocated");
@@ -205,7 +205,7 @@ namespace HartreeFock::Correlation::CC
     {
         for (const auto &entry : sectors)
             if (entry.first.first == excitation_rank && entry.first.second == tag)
-                return make_tensor_view(entry.second);
+                return checked_tensor_view(entry.second);
         return std::unexpected(
             "Requested amplitude Sz sector (" + std::to_string(excitation_rank) +
             ", " + tag + ") is not allocated");

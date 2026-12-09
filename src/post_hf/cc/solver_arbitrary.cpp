@@ -41,7 +41,7 @@ namespace HartreeFock::Correlation::CC
         {
             if (!residuals.has_rank(excitation_rank))
                 return std::unexpected("Requested residual rank is not available");
-            return make_tensor_view(residuals.by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
+            return checked_tensor_view(residuals.by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
         }
 
         std::expected<ConstDenseTensorView, std::string> checked_residual_tensor(
@@ -50,7 +50,7 @@ namespace HartreeFock::Correlation::CC
         {
             if (!residuals.has_rank(excitation_rank))
                 return std::unexpected("Requested residual rank is not available");
-            return make_tensor_view(residuals.by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
+            return checked_tensor_view(residuals.by_rank[static_cast<std::size_t>(excitation_rank - 1)]);
         }
 
         double rms_norm(const Eigen::VectorXd &vector)
@@ -276,6 +276,12 @@ namespace HartreeFock::Correlation::CC
         {
             const auto &[amp_key, amp_block] = amps.sectors[s];
             const auto &[res_key, res_block] = residuals.sectors[s];
+            // Shape equality alone does not protect the raw storage loop below:
+            // public data can have been resized independently of dims.
+            if (auto valid = amp_block.validate_storage(); !valid)
+                return std::unexpected("update_amplitudes_with_jacobi_diis: " + valid.error());
+            if (auto valid = res_block.validate_storage(); !valid)
+                return std::unexpected("update_amplitudes_with_jacobi_diis: " + valid.error());
             if (amp_key != res_key)
                 return std::unexpected(
                     "update_amplitudes_with_jacobi_diis: sector (rank, tag) order mismatch between amplitudes and residuals.");
