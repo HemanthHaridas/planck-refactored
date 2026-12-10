@@ -174,6 +174,33 @@ holds on this graph.
   and the MP2 gradient wrappers into `mp2_gradient.cpp`. Pure moves, no library
   for post-HF yet. Check: the module graph has no cycle apart from
   `scf` ⊃ `orbital_hessian`.
+
+  Locally qualified 2026-12-10 (`52fb8ae6`, `4e192997`, fixture fix
+  `1a0887c6`), sequential gates on one build:
+
+  | Gate | Result |
+  | --- | --- |
+  | Full build, `check_build_contracts.py` | pass |
+  | Symbol graph of `hartree-fock`, `planck-dft`, `planck-mpi` | one cycle each, `scf` ↔ `orbital_hessian` |
+  | `multipole.cpp` preprocessed (`-E -P`) with each of its 7 old consumer commands against the integrals library of that consumer's policy (`build/a1-posthf-analysis/preprocess_multipole.py`) | identical; code-generation flags identical too |
+  | Strict Python selection | 225 tests, after `1a0887c6` |
+  | The 90 SOSCF/CASSCF/RASSCF/FCI runs against the step 1 baseline logs | 90 of 90 identical |
+  | CTests | 102 of 102 at one and at four threads |
+  | Core regressions | 297 of 297 at one (954 s) and at four (415 s) threads |
+  | MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3 of 3 |
+  | Every non-refusal MP2 gradient, geomopt and frequency case (RMP2/UMP2, RI, spherical, FD; 30 cases, 4 threads) | 30 of 30 |
+
+  The first strict Python run failed 13 tests: the integral and symmetry
+  ownership fixtures run the real policy module against stub trees that lacked
+  `integrals/multipole.cpp` and the basis sources the integrals library now
+  links. `1a0887c6` adds them. One negative test then reached the basis-variant
+  check first, because an integral variant now carries its basis variant; it
+  now builds its mismatch with OpenMP off, where both sides share the serial
+  basis, so it still exercises the integral-variant check. The MP2 cases are
+  checked against their references, not bitwise: this build replaced the step 1
+  binaries. The build's 1,358 stale objects (153 MiB; copies from before the
+  library extractions, 63 without a source, and 15 generated-CC density shards
+  of an earlier sharding) were deleted, and a rebuild compiled nothing.
 - **2b: the transforms library.** Analysed 2026-12-10
   (`build/a1-posthf-analysis/variants.py`, which groups each source's compiles by
   consumer policy, preprocessed output and code-generation flags).
