@@ -556,17 +556,11 @@ list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
 #   mp2_gradient.cpp     — RMP2/UMP2 gradient intermediates, referenced from
 #                          gradient/gradient.cpp
 #   rhf_response.cpp     — solve_rhf_cphf, used by mp2_gradient.cpp
-#   casscf/orbital.cpp, casscf/aug-hessian-orbital.cpp — apply_orbital_rotation
-#                          (with scf/aug_hessian.cpp), called unconditionally
-#                          from run_rhf's/run_uhf's SOSCF branch (scf/scf.cpp,
-#                          which planck-dft links for its shared SAD/DIIS
-#                          helpers even though it never calls run_rhf/run_uhf
-#                          itself). Their own includes are limited to
-#                          integrals/os.h, post_hf/integrals.h, and
-#                          post_hf/ri/ri_eri.h (planck_ri_eri), all already
-#                          linked, so this pulls in no other CASSCF machinery.
-# The rest of CASSCF, RASSCF, and coupled-cluster sources are intentionally
-# still excluded.
+#   uhf_response.cpp, orbital_hessian.cpp — UHF CPHF and the orbital-Hessian
+#                          products behind SOSCF, stability and polarizability
+# No CASSCF, CI or coupled-cluster source belongs here: the SOSCF solvers live
+# in scf/ (aug_hessian, orbital_rotation). docs/POSTHF_DFT_BOUNDARY_SCOPE.md
+# replaces this list with libraries and a build contract.
 set(POSTHF_DFT_SRC
     ${SRC_DIR}/post_hf/integrals.h
     ${SRC_DIR}/post_hf/integrals.cpp
@@ -579,18 +573,12 @@ set(POSTHF_DFT_SRC
     ${SRC_DIR}/post_hf/mp2_ump2.cpp
     ${SRC_DIR}/post_hf/mp2_gradient.h
     ${SRC_DIR}/post_hf/mp2_gradient.cpp
-    ${SRC_DIR}/post_hf/cc/diis.h
-    ${SRC_DIR}/post_hf/cc/diis.cpp
     ${SRC_DIR}/post_hf/rhf_response.h
     ${SRC_DIR}/post_hf/rhf_response.cpp
     ${SRC_DIR}/post_hf/uhf_response.h
     ${SRC_DIR}/post_hf/uhf_response.cpp
     ${SRC_DIR}/post_hf/orbital_hessian.h
     ${SRC_DIR}/post_hf/orbital_hessian.cpp
-    ${SRC_DIR}/post_hf/casscf/orbital.h
-    ${SRC_DIR}/post_hf/casscf/orbital.cpp
-    ${SRC_DIR}/post_hf/casscf/aug-hessian-orbital.h
-    ${SRC_DIR}/post_hf/casscf/aug-hessian-orbital.cpp
 )
 
 file(GLOB GRADIENT_SRC CONFIGURE_DEPENDS
