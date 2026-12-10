@@ -4,7 +4,7 @@
 
 #include "base/types.h"
 #include "integrals/shellpair.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 
 namespace
 {

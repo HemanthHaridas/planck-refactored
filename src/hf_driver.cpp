@@ -28,7 +28,7 @@
 #include "lookup/elements.h"
 #include "opt/geomopt.h"
 #include "populations/esp.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "populations/polarizability.h"
 #include "populations/population.h"
 #include "post_hf/casscf.h"

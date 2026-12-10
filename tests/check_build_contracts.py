@@ -140,7 +140,7 @@ POLICY_MODULES = {
     "basis": dict(directory="src/basis", sources=None,
                   libraries={"planck_basis_" + p: p for p in THREADING}, mpi_distinct=False,
                   forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
-    "integral": dict(directory="src/integrals", sources=("hgp", "os", "rys", "screening", "shellpair"),
+    "integral": dict(directory="src/integrals", sources=("hgp", "multipole", "os", "rys", "screening", "shellpair"),
                      libraries={"planck_integrals_" + p: p for p in (*THREADING, "mpi")}, mpi_distinct=True,
                      forbidden=EXTERNAL_BUILDS),
     "ECP": dict(directory="src/integrals", sources=("ecp",),

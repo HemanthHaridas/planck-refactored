@@ -1500,7 +1500,6 @@ if(BUILD_TESTING)
     # Keep this unit test independent of polarizability's SCF response dependencies.
     add_executable(planck-multipole-integrals
         ${CMAKE_SOURCE_DIR}/tests/multipole_integrals.cpp
-        ${SRC_DIR}/populations/multipole.cpp
     )
     planck_link_basis(planck-multipole-integrals openmp)
     planck_link_integrals(planck-multipole-integrals openmp)
@@ -2268,8 +2267,6 @@ if(BUILD_TESTING)
     add_executable(planck-working-state-rebuild
         ${CMAKE_SOURCE_DIR}/tests/working_state_rebuild.cpp
         ${SRC_DIR}/scf/working_state.cpp
-        # _compute_potential includes the electric-field dipole contribution.
-        ${SRC_DIR}/populations/multipole.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-working-state-rebuild serial)

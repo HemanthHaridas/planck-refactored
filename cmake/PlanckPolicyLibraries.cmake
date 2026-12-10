@@ -86,18 +86,22 @@ endfunction()
 # OS, HGP and Rys engines with shell pairs and screening. HGP and screening call
 # each other and Rys calls OS and HGP, so the engines share one archive. USE_MPI
 # stripes their conventional ERI builds, so mpi is a distinct policy here.
+# Multipole integrals (dipole/quadrupole matrices, their nuclear derivatives and
+# moments) lift spherical densities through basis, which calls nothing here.
 function(_planck_integrals_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_rys_roots_library()
+    _planck_basis_library(basis ${policy})
     _planck_policy_library(planck_integrals_${policy} ${policy}
         SOURCES
             ${SRC_DIR}/integrals/hgp.cpp
+            ${SRC_DIR}/integrals/multipole.cpp
             ${SRC_DIR}/integrals/os.cpp
             ${SRC_DIR}/integrals/rys.cpp
             ${SRC_DIR}/integrals/screening.cpp
             ${SRC_DIR}/integrals/shellpair.cpp
         PUBLIC planck_rys_roots
-        PRIVATE planck_boys_loader)
+        PRIVATE planck_boys_loader ${basis})
     set(${out} planck_integrals_${policy} PARENT_SCOPE)
 endfunction()
 

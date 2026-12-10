@@ -42,7 +42,7 @@
 #include "io/results_json.h"
 #include "opt/geomopt.h"
 #include "populations/esp.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "populations/polarizability.h"
 #include "post_hf/integrals.h"
 #include "post_hf/mp2.h"
