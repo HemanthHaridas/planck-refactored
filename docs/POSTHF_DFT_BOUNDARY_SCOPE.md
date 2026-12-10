@@ -124,29 +124,59 @@ build. Step 1's own checker passed on the same build.
 
 ### 2. Split `post_hf` along the call graph
 
-Measure the graph first. The table above covers only `planck-dft`; the HF and MPI
-objects and the include closures are needed too. A likely outcome, to be confirmed:
+**Measured 2026-12-10** on the step 1 build (`aa188ac9`) with
+`build/a1-posthf-analysis/symbol_graph.py`. It reads `nm -P` of every object the
+target compiles now according to `compile_commands.json`: stale objects left in
+`CMakeFiles/*.dir` are excluded, which matters because basis, integral, symmetry
+and RI objects from before their extractions are still on disk. Library symbols
+resolve to their archive. Each undefined symbol is mapped to the one live object
+that strongly defines it; weak (inline and template) definitions are ignored.
+`hartree-fock`, `planck-dft` and `planck-mpi` give the same module graph.
 
-| Library | Contents | May depend on |
+Three edges make the only cycles:
+
+| Cycle | Edges and symbols | Resolution |
 | --- | --- | --- |
-| integral transforms | `post_hf/integrals.cpp` | integrals, RI |
-| RI | `ri/ri_eri.cpp` | integrals, basis |
-| orbital response | `orbital_hessian`, `rhf_response`, `uhf_response` | transforms, RI |
-| MP2 | `mp2*.cpp`, MP2 gradient | response, transforms, RI |
-| CASSCF/CI | `casscf/`, `ci/`, `fci`, RASSCF | the above |
-| CC | `post_hf/cc/`, hand-written and generated adapters | `planck_cc_generated` and the above |
+| `scf` → `populations` | `scf/sad.cpp`, `scf/working_state.cpp` → `ObaraSaika::_compute_multipole_matrices` in `populations/multipole.cpp` | `multipole.cpp` is integral code (`ObaraSaika::` multipole matrices, dipole derivatives and moments; `integrals/base.h` calls it too). Move it into the integrals library. That also removes the `bsse` and `cc` edges into `populations`, which are the same symbol |
+| `scf` ↔ `orbital_hessian` | SOSCF in `scf.cpp` calls `OrbitalHessian::{rhf,uhf,operator()}`; `orbital_hessian.cpp` calls `SCF::fock_batch` | The orbital Hessian is the SCF's own response operator (SOSCF, stability, polarizability, the analytic Hessian's CPHF). One library holds both: `scf/*` plus `post_hf/orbital_hessian.cpp` |
+| `gradient` ↔ `mp2` | `gradient.cpp`'s `compute_{r,u}mp2_gradient` call `rmp2_kernel`/`ump2_kernel` and `build_{r,u}mp2_gradient_intermediates`; `mp2_gradient.cpp` calls `Gradient::one_electron_gradient`, `compute_eri_deriv_dispatch` and `detail::build_{shell_atom_map,pair_schwarz_table}` | The two 15-line wrappers move to `post_hf/mp2_gradient.cpp`; callers are `hf_driver.cpp` and `opt/geomopt.cpp`. `gradient` is then derivative primitives below MP2 |
 
-Each library uses the threading and MPI policy mechanism from the integral slice
-(`cmake/PlanckPolicyLibraries.cmake`) where its sources differ by policy. That
-must be established per source by preprocessing, as for basis and integrals.
-`ri_eri.cpp` (21 copies today) may be extracted earlier on its own if its
-dependencies stay below the workflow layer.
+`rhf_response` and `uhf_response` depend on libraries only. The audit's
+`freq → dft` and `io → dft` do not appear at symbol level, so they need an
+include-level check. `io → post_hf/integrals.cpp` is `io/fcidump.cpp`.
 
-The `scf` ↔ `post_hf` cycle needs care. SCF calls `orbital_hessian` and RI, and
-`orbital_hessian.cpp`, `mp2_gradient.cpp` and `mp2_ump2.cpp` include `scf/` headers. Step 1 removes the CASSCF part of that cycle. The
-rest is resolved either by placing the shared pieces below both, or by one library
-for the mutually dependent core. Directory names do not decide this; the symbol
-graph does.
+With those three resolved, the layering is a DAG (lower rows may not call
+higher ones):
+
+| Layer | Library | Contents | Calls |
+| --- | --- | --- | --- |
+| 0 | existing | lookup, basis, integrals (+ `multipole`), ECP, symmetry, RI | — |
+| 1 | transforms | `post_hf/integrals.cpp` | layer 0 |
+| 1 | CPHF | `rhf_response`, `uhf_response` | layer 0 |
+| 1 | solvation, gradient primitives | `solvation/`, `gradient/` | layer 0 (gradient → solvation) |
+| 2 | io | `io/` | transforms |
+| 3 | scf | `scf/`, `post_hf/orbital_hessian.cpp` | io, solvation, transforms |
+| 4 | populations, bsse | `populations/`, `bsse/` | scf |
+| 4 | MP2 | `mp2*.cpp` | gradient, CPHF, scf, transforms |
+| 5 | opt, freq | `opt/`, `freq/` | gradient, MP2, scf, populations |
+| 5 | CASSCF/CI | `casscf/`, `ci/`, `fci`, `fciqmc_driver` | scf, transforms |
+| 6 | CC | `post_hf/cc/` | CASSCF/CI (`ci/strings`), transforms, `planck_cc_generated` |
+| top | front ends | `dft/`, `driver.cpp`, `hf_driver.cpp`, `mpi/` | anything below |
+
+`planck-dft` already reaches neither CASSCF/CI nor CC, so step 3's contract
+holds on this graph.
+
+**Slices.** Each is separately reviewable and qualified with the gate set below.
+
+- **2a: cycle-breaking moves.** `multipole.{h,cpp}` into `planck_integrals_*`,
+  and the MP2 gradient wrappers into `mp2_gradient.cpp`. Pure moves, no library
+  for post-HF yet. Check: the module graph has no cycle apart from
+  `scf` ⊃ `orbital_hessian`.
+- **2b onward: libraries, bottom up.** Transforms and CPHF, then the scf library,
+  MP2, CASSCF/CI, CC. Each library uses the threading and MPI policy mechanism
+  from the integral slice (`cmake/PlanckPolicyLibraries.cmake`) where its sources
+  differ by policy. That must be established per source by preprocessing, as for
+  basis and integrals. `POSTHF_DFT_SRC` empties as its files gain owners.
 
 ### 3. Enforce the property
 
@@ -198,7 +228,9 @@ No public numerical result, reference value, or tolerance should change.
   `HartreeFock::SCF`. Their only callers outside `post_hf/casscf/` are
   `scf/scf.cpp` and `dft/driver.cpp`, and CASSCF depending on `scf/` points the
   right way for step 2.
-- Whether the mutually dependent `scf`/`post_hf` core becomes one library, or is
-  split by moving shared helpers below both.
+- ~~Whether the mutually dependent `scf`/`post_hf` core becomes one library.~~
+  Measured 2026-12-10: the only mutual pair left is `scf` ↔ `orbital_hessian`, and
+  it becomes one library (the orbital Hessian is the SCF's own response
+  operator). Everything else is broken by the step 2a moves.
 - How this interacts with A3: the DFT driver currently calls the solvers directly.
   If A3 extracts an SCF service first, its interface should take the moved solvers.
