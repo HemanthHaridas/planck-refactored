@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: `ri_eri.cpp` (#203, hosted checks green, awaiting merge), then the workflow cycles and `POSTHF_DFT_SRC`, starting with the CASSCF solver move (implemented, qualifying) | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: `ri_eri.cpp` (#203, hosted checks green, awaiting merge), then the workflow cycles and `POSTHF_DFT_SRC`, starting with the CASSCF solver move (locally qualified on `a1/scf-solvers`) | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -110,8 +110,8 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
    not absorb `planck_cc_generated`, CC or CASSCF. The largest repeat counts are
    here: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 80 of 19. Its
    step 1, moving `solve_augmented_hessian` and `apply_orbital_rotation` out of
-   `post_hf/casscf/` into `scf/`, is implemented on `a1/scf-solvers`
-   (qualification running): `planck-dft` goes from 38 `Correlation::CASSCF`
+   `post_hf/casscf/` into `scf/`, is locally qualified on `a1/scf-solvers`
+   (SOSCF/CASSCF logs bitwise identical, core suite at one and four threads): `planck-dft` goes from 38 `Correlation::CASSCF`
    symbols to 0 and `POSTHF_DFT_SRC` from 15 files to 11.
 3. Remove the remaining per-executable implementation lists and repeated
    include/OpenMP setup; add a test-target helper only where repetition warrants it.

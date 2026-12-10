@@ -296,8 +296,8 @@ Why this order:
     policies, MPI distinct) is in #203, locally qualified and green on hosted CI,
     awaiting merge; then replacing `POSTHF_DFT_SRC` and breaking the workflow
     cycles ([POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md);
-    step 1, moving SCF's two CASSCF-hosted solvers into `scf/`, implemented on
-    `a1/scf-solvers` and qualifying: `planck-dft` defines 0 CASSCF symbols, down
+    step 1, moving SCF's two CASSCF-hosted solvers into `scf/`, locally
+    qualified on `a1/scf-solvers`: `planck-dft` defines 0 CASSCF symbols, down
     from 38),
     consumer cleanup, and the `-arch arm64` decision
     ([evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).

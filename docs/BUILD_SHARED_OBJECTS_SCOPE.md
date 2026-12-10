@@ -39,7 +39,7 @@ Ubuntu/GCC builds (CC max order 3 and 4). #203's hosted PR run,
 2. **Replace `POSTHF_DFT_SRC`** and break the `scf`/`gradient`/`freq` ↔
    `post_hf`/`dft` cycles. Scoped separately in
    [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md): move SCF's two
-   CASSCF-hosted solvers (step 1, implemented on `a1/scf-solvers`, qualifying), split `post_hf` along its call
+   CASSCF-hosted solvers (step 1, locally qualified on `a1/scf-solvers`), split `post_hf` along its call
    graph, and enforce "DFT reaches no CC, CASSCF or generated CC" by contract.
    The largest repeat counts are here: `src/dft` 172 compiles of 21 files,
    `src/post_hf/cc` 80 of 19, `src/post_hf` 63 of 12, `src/populations` 36 of 6,
