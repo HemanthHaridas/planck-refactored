@@ -141,7 +141,10 @@ Three edges make the only cycles:
 | `scf` ↔ `orbital_hessian` | SOSCF in `scf.cpp` calls `OrbitalHessian::{rhf,uhf,operator()}`; `orbital_hessian.cpp` calls `SCF::fock_batch` | The orbital Hessian is the SCF's own response operator (SOSCF, stability, polarizability, the analytic Hessian's CPHF). One library holds both: `scf/*` plus `post_hf/orbital_hessian.cpp` |
 | `gradient` ↔ `mp2` | `gradient.cpp`'s `compute_{r,u}mp2_gradient` call `rmp2_kernel`/`ump2_kernel` and `build_{r,u}mp2_gradient_intermediates`; `mp2_gradient.cpp` calls `Gradient::one_electron_gradient`, `compute_eri_deriv_dispatch` and `detail::build_{shell_atom_map,pair_schwarz_table}` | The two 15-line wrappers move to `post_hf/mp2_gradient.cpp`; callers are `hf_driver.cpp` and `opt/geomopt.cpp`. `gradient` is then derivative primitives below MP2 |
 
-`rhf_response` and `uhf_response` depend on libraries only. The audit's
+`rhf_response` and `uhf_response` call `orbital_hessian` (3 and 2 symbols), an
+edge inside the measured "response" module, so they sit above the scf library.
+Only `mp2_gradient.cpp` includes them, so they join the MP2 library (corrected
+2026-12-10; the first draft of this table had them at layer 1). The audit's
 `freq → dft` and `io → dft` do not appear at symbol level, so they need an
 include-level check. `io → post_hf/integrals.cpp` is `io/fcidump.cpp`.
 
@@ -152,12 +155,11 @@ higher ones):
 | --- | --- | --- | --- |
 | 0 | existing | lookup, basis, integrals (+ `multipole`), ECP, symmetry, RI | — |
 | 1 | transforms | `post_hf/integrals.cpp` | layer 0 |
-| 1 | CPHF | `rhf_response`, `uhf_response` | layer 0 |
 | 1 | solvation, gradient primitives | `solvation/`, `gradient/` | layer 0 (gradient → solvation) |
 | 2 | io | `io/` | transforms |
 | 3 | scf | `scf/`, `post_hf/orbital_hessian.cpp` | io, solvation, transforms |
 | 4 | populations, bsse | `populations/`, `bsse/` | scf |
-| 4 | MP2 | `mp2*.cpp` | gradient, CPHF, scf, transforms |
+| 4 | MP2 | `mp2*.cpp`, `rhf_response`, `uhf_response` | gradient, scf (the orbital Hessian), transforms |
 | 5 | opt, freq | `opt/`, `freq/` | gradient, MP2, scf, populations |
 | 5 | CASSCF/CI | `casscf/`, `ci/`, `fci`, `fciqmc_driver` | scf, transforms |
 | 6 | CC | `post_hf/cc/` | CASSCF/CI (`ci/strings`), transforms, `planck_cc_generated` |
@@ -172,11 +174,44 @@ holds on this graph.
   and the MP2 gradient wrappers into `mp2_gradient.cpp`. Pure moves, no library
   for post-HF yet. Check: the module graph has no cycle apart from
   `scf` ⊃ `orbital_hessian`.
-- **2b onward: libraries, bottom up.** Transforms and CPHF, then the scf library,
-  MP2, CASSCF/CI, CC. Each library uses the threading and MPI policy mechanism
-  from the integral slice (`cmake/PlanckPolicyLibraries.cmake`) where its sources
-  differ by policy. That must be established per source by preprocessing, as for
-  basis and integrals. `POSTHF_DFT_SRC` empties as its files gain owners.
+- **2b: the transforms library.** Analysed 2026-12-10
+  (`build/a1-posthf-analysis/variants.py`, which groups each source's compiles by
+  consumer policy, preprocessed output and code-generation flags).
+  `post_hf/integrals.cpp` has 12 compiles:
+
+  | Policy | Consumers | Object |
+  | --- | --- | --- |
+  | `serial` | `planck-casscf-internal`, `planck-cc-ucc-spin-blocks`, `planck-cc-all-sectors-bundle`, `planck-cc-amplitude-sector-seed`, `planck-ri-transform-equivalence`, `planck-ri-gamma3` | A |
+  | `openmp_runtime` | `planck-ri-cphf-matrix` | A preprocessed, but compiled with `-fopenmp` |
+  | `openmp` | `hartree-fock`, `planck-dft`, `planck-udh-validation`, `planck-transform-eri` | B |
+  | `mpi` | `planck-mpi` | B (the source never reads `USE_MPI`) |
+
+  Its four OpenMP loops are guarded by `USE_OPENMP`. It calls the integral engines
+  (8 symbols), RI (4) and basis (1), and every consumer already links those at
+  its own policy. Since the engines and RI are MPI-distinct, an MPI consumer must
+  reach only their MPI variants. So the library follows the engines, as the
+  symmetry-integral one does: `planck_transforms_{serial,openmp,openmp_runtime,mpi}`
+  linking `planck_integrals_*`, `planck_ri_eri_*` and the basis of its policy.
+  12 compiles become 4 (the `mpi` object duplicates `openmp`, the price of
+  following the engines). The file leaves `POSTHF_DFT_SRC`, the `POSTHF_SRC`
+  glob and six explicit test lists.
+- **Later slices, in order:** solvation and gradient primitives; io; the scf
+  library (`scf/`, `orbital_hessian`); populations and bsse; MP2 (with the CPHF
+  solvers); opt and freq; CASSCF/CI; CC. Each needs the same per-source analysis.
+  Found while analysing 2b, for those slices:
+  - `io/io.cpp` has two objects in the `openmp` policy: `hartree-fock` compiles
+    it without `USING_Libxc`, `planck-dft` and `planck-udh-validation` with it.
+    An io library needs a libxc axis, which `PlanckPolicyLibraries.cmake` does
+    not model yet.
+  - Lower layers include headers from `dft/`: `dft/response_gmres.h` (a
+    header-only GMRES) from `rhf_response`, `uhf_response`, `polarizability` and
+    `analytic_hessian`; `dft/base/angular.h` from `solvation/pcm.cpp`;
+    `dft/base/wrapper.h` from `io/io.cpp` under `USING_Libxc`. They add no link
+    edge, but they belong below `dft/`; move them with the slice that owns their
+    first includer.
+  - `rhf_response`, `uhf_response` and `orbital_hessian` each compile to one
+    object across `openmp`, `openmp_runtime` and `mpi`; their libraries still
+    follow the engines they reach through scf.
 
 ### 3. Enforce the property
 
