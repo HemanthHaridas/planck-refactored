@@ -124,14 +124,33 @@ endfunction()
 # ranks (base/mpi_env.h), so mpi is distinct. The loops are unguarded
 # #pragma omp: compiler OpenMP changes the object although USE_OPENMP is unread,
 # so openmp_runtime keeps its own library and its consumer one basis variant.
-function(planck_link_ri_eri consumer policy)
+function(_planck_ri_eri_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_basis_library(basis ${policy})
     _planck_policy_library(planck_ri_eri_${policy} ${policy}
         SOURCES ${SRC_DIR}/post_hf/ri/ri_eri.cpp
         PUBLIC ${basis}
         PRIVATE planck_boys_loader)
-    target_link_libraries(${consumer} planck_ri_eri_${policy})
+    set(${out} planck_ri_eri_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_ri_eri consumer policy)
+    _planck_ri_eri_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# AO->MO integral transforms (post_hf/integrals.cpp). The source ignores USE_MPI,
+# but it calls the engines and RI, whose MPI variants are distinct, so it follows
+# them: an MPI consumer must reach only the MPI engines and MPI RI.
+function(planck_link_transforms consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_integrals_library(integrals ${policy})
+    _planck_ri_eri_library(ri ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_transforms_${policy} ${policy}
+        SOURCES ${SRC_DIR}/post_hf/integrals.cpp
+        PUBLIC ${integrals} ${ri} ${basis})
+    target_link_libraries(${consumer} planck_transforms_${policy})
 endfunction()
 
 # Point-group detection, vibrational symmetry, ERI-orbit tables and Fock
