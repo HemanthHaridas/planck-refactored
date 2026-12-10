@@ -52,6 +52,10 @@ namespace HartreeFock
             HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
             double omega = 0.0);
 
+        // Nuclear-repulsion gradient dV_nn/dR (natoms×3, Ha/Bohr) on the
+        // _standard frame, with ECP-reduced nuclear charges.
+        Eigen::MatrixXd compute_nuclear_repulsion_gradient(const HartreeFock::Calculator &calc);
+
         // One-electron gradient terms, each natoms×3 in Ha/Bohr:
         //   kinetic = Σ_μν D_μν dT_μν/dR, nuc_a = Σ D dV_μν/dR from basis-function
         //   motion, nuc_c = Σ D dV_μν/dR from nucleus motion, overlap = Σ W dS_μν/dR.
@@ -122,22 +126,6 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const ExchangeGradientKernel &exchange_kernel,
             bool with_breakdown = false);
-
-        // Analytic RMP2 nuclear gradient from the relaxed MP2 density and
-        // Z-vector response.
-        // Returns natoms×3 matrix in Ha/Bohr.
-        // Requires a converged RHF reference and correlation = RMP2.
-        std::expected<Eigen::MatrixXd, std::string> compute_rmp2_gradient(
-            HartreeFock::Calculator &calc,
-            const std::vector<HartreeFock::ShellPair> &shell_pairs);
-
-        // Analytic UMP2 nuclear gradient from spin-resolved UMP2 density and
-        // pair-density intermediates.
-        // Returns natoms×3 matrix in Ha/Bohr.
-        // Requires a converged UHF reference and correlation = UMP2.
-        std::expected<Eigen::MatrixXd, std::string> compute_ump2_gradient(
-            HartreeFock::Calculator &calc,
-            const std::vector<HartreeFock::ShellPair> &shell_pairs);
 
         // ROHF energy-weighted (AO) density for the gradient Pulay term.
         //

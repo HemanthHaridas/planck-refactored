@@ -18,6 +18,7 @@
 #include "freq/analytic_hessian.h"
 #include "freq/hessian.h"
 #include "gradient/gradient.h"
+#include "post_hf/mp2_gradient.h"
 #include "integrals/base.h"
 #include "integrals/shellpair.h"
 #include "io/checkpoint.h"
