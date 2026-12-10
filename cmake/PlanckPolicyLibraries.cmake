@@ -112,12 +112,17 @@ endfunction()
 
 # ECP integrals (independent of USE_MPI). Only ecp.cpp includes libecpint, so
 # consumers no longer receive its headers.
-function(planck_link_ecp consumer policy)
+function(_planck_ecp_library out policy)
     _planck_resolve_policy(policy ${policy} FALSE)
     _planck_policy_library(planck_ecp_${policy} ${policy}
         SOURCES ${SRC_DIR}/integrals/ecp.cpp
         PRIVATE ecpint planck_elements)
-    target_link_libraries(${consumer} planck_ecp_${policy})
+    set(${out} planck_ecp_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_ecp consumer policy)
+    _planck_ecp_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # RI 3c/2c integrals, fits and derivatives. USE_MPI splits their builds across
@@ -151,6 +156,41 @@ function(planck_link_transforms consumer policy)
         SOURCES ${SRC_DIR}/post_hf/integrals.cpp
         PUBLIC ${integrals} ${ri} ${basis})
     target_link_libraries(${consumer} planck_transforms_${policy})
+endfunction()
+
+# C-PCM (solvation/pcm.cpp): cavity, reaction field and their gradients. It
+# ignores USE_MPI but calls the engines, so it follows them.
+function(_planck_solvation_library out policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_integrals_library(integrals ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_solvation_${policy} ${policy}
+        SOURCES ${SRC_DIR}/solvation/pcm.cpp
+        PUBLIC ${integrals} ${basis}
+        PRIVATE planck_elements)
+    set(${out} planck_solvation_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_solvation consumer policy)
+    _planck_solvation_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# Gradient primitives (gradient/gradient.cpp): one-electron, ERI-derivative and
+# PCM gradient terms and the SCF/KS gradients built from them. USE_MPI reaches
+# it through integrals/base.h, so mpi is distinct here in its own right.
+function(planck_link_gradient consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_solvation_library(solvation ${policy})
+    _planck_integrals_library(integrals ${policy})
+    _planck_ri_eri_library(ri ${policy})
+    _planck_ecp_library(ecp ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_gradient_${policy} ${policy}
+        SOURCES ${SRC_DIR}/gradient/gradient.cpp
+        PUBLIC ${solvation} ${integrals} ${ri} ${ecp} ${basis} planck_rys_roots
+        PRIVATE planck_boys_loader)
+    target_link_libraries(${consumer} planck_gradient_${policy})
 endfunction()
 
 # Point-group detection, vibrational symmetry, ERI-orbit tables and Fock
