@@ -8,7 +8,7 @@
 #include "response_gmres.h"
 #include "tddft_exchange.h"
 #include "uks_level_shift.h"
-#include "post_hf/casscf/aug-hessian.h"
+#include "scf/aug_hessian.h"
 #include "post_hf/casscf/orbital.h"
 
 #include <Eigen/QR>
@@ -2192,14 +2192,14 @@ namespace DFT::Driver
                         const auto g_op = [&g]() -> Eigen::VectorXd
                         { return g; };
 
-                        HartreeFock::Correlation::CASSCF::AugHessianOptions ah_opts;
+                        HartreeFock::SCF::AugHessianOptions ah_opts;
                         ah_opts.ah_start_tol = std::max(1e-8, 0.1 * g.norm());
                         Eigen::VectorXd x0 = -g;
                         const double x0_norm = x0.norm();
                         if (std::isfinite(x0_norm) && x0_norm > 0.0)
                             x0 /= x0_norm;
-                        const HartreeFock::Correlation::CASSCF::AugHessianResult ah =
-                            HartreeFock::Correlation::CASSCF::solve_augmented_hessian(
+                        const HartreeFock::SCF::AugHessianResult ah =
+                            HartreeFock::SCF::solve_augmented_hessian(
                                 h_op, g_op, nullptr, x0, ah_opts);
 
                         // Deadband: once the Newton step is at the density-tolerance
@@ -2746,14 +2746,14 @@ namespace DFT::Driver
                     const auto g_op = [&g]() -> Eigen::VectorXd
                     { return g; };
 
-                    HartreeFock::Correlation::CASSCF::AugHessianOptions ah_opts;
+                    HartreeFock::SCF::AugHessianOptions ah_opts;
                     ah_opts.ah_start_tol = std::max(1e-8, 0.1 * g.norm());
                     Eigen::VectorXd x0 = -g;
                     const double x0_norm = x0.norm();
                     if (std::isfinite(x0_norm) && x0_norm > 0.0)
                         x0 /= x0_norm;
-                    const HartreeFock::Correlation::CASSCF::AugHessianResult ah =
-                        HartreeFock::Correlation::CASSCF::solve_augmented_hessian(
+                    const HartreeFock::SCF::AugHessianResult ah =
+                        HartreeFock::SCF::solve_augmented_hessian(
                             h_op, g_op, nullptr, x0, ah_opts);
 
                     constexpr double kSoscfMaxRot = 0.20;

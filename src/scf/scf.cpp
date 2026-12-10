@@ -13,7 +13,7 @@
 #include "basis/spherical.h"
 #include "integrals/base.h"
 #include "io/logging.h"
-#include "post_hf/casscf/aug-hessian.h"
+#include "scf/aug_hessian.h"
 #include "post_hf/casscf/orbital.h"
 #include "post_hf/orbital_hessian.h"
 #include "post_hf/ri/ri_eri.h"
@@ -1060,7 +1060,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
             { return g; };
 
             // Step B of the linear-vs-quadratic-convergence investigation:
-            // aug-hessian.h's ah_start_tol default (2.5, PySCF's own CASSCF
+            // aug_hessian.h's ah_start_tol default (2.5, PySCF's own CASSCF
             // tuning) is a FIXED absolute residual threshold. CASSCF's own
             // orbital gradients run O(1-10), so 2.5 is a meaningful "not
             // converged enough yet" bar there; RHF SOSCF's |g| is typically
@@ -1075,14 +1075,14 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
             // the tolerance to |g| itself restores the expected rate --
             // measured, pure SOSCF now reaches DIIS's converged energy to
             // all 10 digits by iteration 8 instead of iteration ~290.
-            HartreeFock::Correlation::CASSCF::AugHessianOptions ah_opts;
+            HartreeFock::SCF::AugHessianOptions ah_opts;
             ah_opts.ah_start_tol = std::max(1e-8, 0.1 * g.norm());
             Eigen::VectorXd x0 = -g;
             const double x0_norm = x0.norm();
             if (std::isfinite(x0_norm) && x0_norm > 0.0)
                 x0 /= x0_norm;
-            const HartreeFock::Correlation::CASSCF::AugHessianResult ah =
-                HartreeFock::Correlation::CASSCF::solve_augmented_hessian(
+            const HartreeFock::SCF::AugHessianResult ah =
+                HartreeFock::SCF::solve_augmented_hessian(
                     h_op, g_op, nullptr, x0, ah_opts);
 
             // Trust-region cap: EVERY CASSCF caller of solve_augmented_hessian
@@ -1711,16 +1711,16 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
             { return g; };
 
             // Same fixed-scale-to-|g| start tolerance RHF's own S2/Step-B fix
-            // used (aug-hessian.h's default is CASSCF-tuned and satisfied
+            // used (aug_hessian.h's default is CASSCF-tuned and satisfied
             // after exactly one Krylov iteration on a gradient this small).
-            HartreeFock::Correlation::CASSCF::AugHessianOptions ah_opts;
+            HartreeFock::SCF::AugHessianOptions ah_opts;
             ah_opts.ah_start_tol = std::max(1e-8, 0.1 * g.norm());
             Eigen::VectorXd x0 = -g;
             const double x0_norm = x0.norm();
             if (std::isfinite(x0_norm) && x0_norm > 0.0)
                 x0 /= x0_norm;
-            const HartreeFock::Correlation::CASSCF::AugHessianResult ah =
-                HartreeFock::Correlation::CASSCF::solve_augmented_hessian(
+            const HartreeFock::SCF::AugHessianResult ah =
+                HartreeFock::SCF::solve_augmented_hessian(
                     h_op, g_op, nullptr, x0, ah_opts);
 
             // Same trust-region cap RHF's own SOSCF branch uses, applied

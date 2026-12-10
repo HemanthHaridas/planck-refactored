@@ -556,9 +556,8 @@ list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
 #   mp2_gradient.cpp     — RMP2/UMP2 gradient intermediates, referenced from
 #                          gradient/gradient.cpp
 #   rhf_response.cpp     — solve_rhf_cphf, used by mp2_gradient.cpp
-#   casscf/orbital.cpp, casscf/aug-hessian.cpp,
-#   casscf/aug-hessian-orbital.cpp — apply_orbital_rotation /
-#                          solve_augmented_hessian, called unconditionally
+#   casscf/orbital.cpp, casscf/aug-hessian-orbital.cpp — apply_orbital_rotation
+#                          (with scf/aug_hessian.cpp), called unconditionally
 #                          from run_rhf's/run_uhf's SOSCF branch (scf/scf.cpp,
 #                          which planck-dft links for its shared SAD/DIIS
 #                          helpers even though it never calls run_rhf/run_uhf
@@ -590,8 +589,6 @@ set(POSTHF_DFT_SRC
     ${SRC_DIR}/post_hf/orbital_hessian.cpp
     ${SRC_DIR}/post_hf/casscf/orbital.h
     ${SRC_DIR}/post_hf/casscf/orbital.cpp
-    ${SRC_DIR}/post_hf/casscf/aug-hessian.h
-    ${SRC_DIR}/post_hf/casscf/aug-hessian.cpp
     ${SRC_DIR}/post_hf/casscf/aug-hessian-orbital.h
     ${SRC_DIR}/post_hf/casscf/aug-hessian-orbital.cpp
 )

@@ -1,11 +1,11 @@
-#ifndef HF_POSTHF_CASSCF_AUG_HESSIAN_H
-#define HF_POSTHF_CASSCF_AUG_HESSIAN_H
+#ifndef HF_SCF_AUG_HESSIAN_H
+#define HF_SCF_AUG_HESSIAN_H
 
 #include <Eigen/Core>
 
 #include <functional>
 
-namespace HartreeFock::Correlation::CASSCF
+namespace HartreeFock::SCF
 {
     // Generic Co-Iterative Augmented Hessian (CIAH) solver, modeled after
     // pyscf/soscf/ciah.py:davidson_cc. The augmented system
@@ -84,6 +84,6 @@ namespace HartreeFock::Correlation::CASSCF
         const Eigen::VectorXd &x0,
         const AugHessianOptions &opts);
 
-} // namespace HartreeFock::Correlation::CASSCF
+} // namespace HartreeFock::SCF
 
-#endif // HF_POSTHF_CASSCF_AUG_HESSIAN_H
+#endif // HF_SCF_AUG_HESSIAN_H
