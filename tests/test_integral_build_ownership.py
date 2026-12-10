@@ -8,7 +8,8 @@ from check_build_contracts import CLIENT, ROOT, check_policy_ownership
 
 
 MODULES = ("integral", "ECP", "Rys roots")
-ENGINES = ("hgp", "os", "rys", "screening", "shellpair")
+ENGINES = ("hgp", "multipole", "os", "rys", "screening", "shellpair")
+BASIS = ("basis", "gaussian", "gbs_parser", "rifit", "spherical", "spherical_recurrence")
 
 PROJECT = r'''
 cmake_minimum_required(VERSION 3.24)
@@ -85,6 +86,14 @@ class IntegralOwnershipTests(unittest.TestCase):
             path = source / "src/integrals" / (name + ".cpp")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"int {name}_value() {{ return 1; }}\n")
+        # The integrals library links the basis library of its policy.
+        for name in BASIS:
+            path = source / "src/basis" / (name + ".cpp")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"int {name}_value() {{ return 1; }}\n")
+        # Multipole lifts spherical densities through basis.
+        (source / "src/integrals/multipole.cpp").write_text(
+            "int spherical_value();\nint multipole_value() { return spherical_value(); }\n")
         # Engines need Boys and Rys roots; ECP needs libecpint and elements.
         (source / "src/integrals/os.cpp").write_text(
             "int boys_value(); int rys_roots_value();\n"
