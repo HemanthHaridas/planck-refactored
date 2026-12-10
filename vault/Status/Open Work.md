@@ -290,18 +290,19 @@ Why this order:
   each finding's gates). Merged into `devel` on 2026-12-09 (#193–#202): A4 checked
   tensor boundaries, B5 early unlicensed CI, B4 build isolation, B6 generator
   modes, B3 CMake contracts, and the A1 lookup, external-dependency, basis,
-  integral and symmetry slices. All were qualified locally only; the first hosted
-  `devel` run (48341943202) was queued at the merge. Open, in order:
+  integral and symmetry slices. The first hosted `devel` run (48341943202,
+  `4e328744`) passed every job, both licensed builds included. Open, in order:
   - A1: RI ERI ownership (`ri_eri.cpp`, 21 compile actions become 4 in four
-    policies, MPI distinct) is locally qualified in #203; then replacing
-    `POSTHF_DFT_SRC` and breaking the workflow cycles
-    ([POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)),
+    policies, MPI distinct) is in #203, locally qualified and green on hosted CI,
+    awaiting merge; then replacing `POSTHF_DFT_SRC` and breaking the workflow
+    cycles ([POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md);
+    step 1, moving SCF's two CASSCF-hosted solvers into `scf/`, in progress),
     consumer cleanup, and the `-arch arm64` decision
     ([evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
   - A2 state ownership, B3 driver/source-policy tests, A3 driver extraction, B1
     tensor/spin types, B2 capability representation.
-  - B5 hosted qualification and required checks; B7 provisioning; B8 structured
-    results.
+  - B5: fork-PR qualification and required checks (`devel` has no branch
+    protection); B7 provisioning; B8 structured results.
   - A4 follow-up: public tensor fields and raw-pointer view lifetimes still
     require caller discipline; checked APIs do not make invalid unchecked access
     safe.

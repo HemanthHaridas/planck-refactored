@@ -8,10 +8,11 @@ evaluated build contract checks ownership, policies, and forbidden dependencies
 on every configure. This is A1 of
 [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
 
-## Current status (2026-12-09)
+## Current status (2026-12-10)
 
 Lookup, external dependencies, basis, integrals and symmetry are owned by
-libraries and locally qualified; RI ERI is locally qualified in [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203).
+libraries, qualified locally and on hosted Ubuntu; RI ERI is locally qualified in
+[#203](https://github.com/HemanthHaridas/planck-refactored/pull/203), whose hosted PR run passed.
 Handwritten production compilation has fallen from 1,715 to 552 configured
 actions for the same 118 files.
 
@@ -25,29 +26,32 @@ actions for the same 118 files.
 | RI ERI | `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` | 21 → 4 | `1d95963e`, [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203); qualified |
 
 "Qualified" means the full local gate set below passed on macOS/GCC 15. Every
-qualified slice is merged into `devel` (#199 through #202, 2026-12-09); none has
-hosted CI qualification yet. The first hosted run on the merged `devel` is
-[48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202).
+qualified slice is merged into `devel` (#199 through #202, 2026-12-09). The first
+hosted run on the merged `devel`,
+[48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202), passed every job: Python, the
+generated-UCC compiler, both unlicensed native subsets and both licensed
+Ubuntu/GCC builds (CC max order 3 and 4). #203's hosted PR run,
+[48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092), passed the same set.
 
 ## Remaining work
 
-1. **Read the first hosted `devel` run** after the merge. Hosted qualification belongs to B5.
-2. **Review and merge #203** (RI ERI).
-3. **Replace `POSTHF_DFT_SRC`** and break the `scf`/`gradient`/`freq` ↔
+1. **Review and merge #203** (RI ERI).
+2. **Replace `POSTHF_DFT_SRC`** and break the `scf`/`gradient`/`freq` ↔
    `post_hf`/`dft` cycles. Scoped separately in
    [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md): move SCF's two
-   CASSCF-hosted solvers, split `post_hf` along its call graph, and enforce "DFT
-   reaches no CC, CASSCF or generated CC" by contract. The largest repeat counts
-   are here: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 80 of 19,
-   `src/post_hf` 63 of 12, `src/populations` 36 of 6, `src/scf` 32 of 6.
-4. **Consumer cleanup.** Remove the remaining per-executable implementation lists
+   CASSCF-hosted solvers (step 1, in progress), split `post_hf` along its call
+   graph, and enforce "DFT reaches no CC, CASSCF or generated CC" by contract.
+   The largest repeat counts are here: `src/dft` 172 compiles of 21 files,
+   `src/post_hf/cc` 80 of 19, `src/post_hf` 63 of 12, `src/populations` 36 of 6,
+   `src/scf` 32 of 6.
+3. **Consumer cleanup.** Remove the remaining per-executable implementation lists
    and repeated include/OpenMP setup once their modules have owners; add a helper
    only where repetition warrants it.
-5. **Decide the `-arch arm64` question** (see [caveats](#environment-caveats)):
+4. **Decide the `-arch arm64` question** (see [caveats](#environment-caveats)):
    pin `CMAKE_OSX_ARCHITECTURES` or accept the flag changing with the configure
    environment.
-6. **Coverage gaps that remain after local qualification:**
-   - hosted Linux and other platforms
+5. **Coverage gaps that remain:**
+   - hosted platforms other than Ubuntu/GCC
    - a full molecular suite in a `USE_OPENMP=OFF` build (only the 13-test native
      subset runs serially)
    - MPI beyond the two smoke cases

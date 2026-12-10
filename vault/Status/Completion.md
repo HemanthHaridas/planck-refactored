@@ -33,7 +33,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
 | Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI; Eigen products on BLAS |
-| CI | Licensed Linux rank-3/rank-4 gate; early unlicensed Python, compiler, and serial/OpenMP jobs locally qualified; hosted qualification pending |
+| CI | Licensed Linux rank-3/rank-4 gate; early unlicensed Python, compiler, and serial/OpenMP jobs; all green on hosted Ubuntu since the 2026-12-09 merge; fork PRs and required checks not yet qualified |
 
 ## How things are validated
 
@@ -369,7 +369,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   ownership is the next slice, recorded below.
 
 - **RI ERI implementation ownership** (sixth A1 slice, locally qualified
-  2026-12-09; `1d95963e`, [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203), not yet merged,
+  2026-12-09; `1d95963e`, [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203), hosted PR run green, not yet merged,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)):
   `post_hf/ri/ri_eri.cpp` is owned by `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`.
   `USE_MPI` changes its source and compiler OpenMP its object, so all four
@@ -475,13 +475,14 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   skips, expected failures, missing prerequisites, and incomplete native reports.
   Local macOS qualification passed 150 Python tests, 16 compiler checks, three
   optional extended checks, and 11 native tests in each variant with no license.
-  Actionlint passed; hosted Linux/fork execution and branch protection remain
-  unverified.
+  Actionlint passed. Hosted Ubuntu ran them for the first time on the merged
+  `devel` (run 48341943202, `4e328744`, 2026-12-09) and every job passed; fork
+  execution is unverified and `devel` has no branch protection.
 - **Licensed CI** (`docs/CI.md`): both `PLANCK_CC_MAXORDER` jobs build every
   target on Linux and run unit tests; the rank-3 job also runs the core suite.
   Regression suites are excluded from CTest to avoid duplicate execution.
-  Historical run 46226099698 (`847b23c6`, 2026-11-29) passed 93 unit tests and
-  186 core cases in about 95 min end to end; this is not current-run evidence.
+  Run 48341943202 (`4e328744`, 2026-12-09, the merged remediation stack) passed
+  both jobs in about 98 min end to end.
 
 ## Deliberately not pursued
 
