@@ -279,6 +279,33 @@ holds on this graph.
   quadrature in namespace `DFT`, also included by `dft/base/grid.h` and one
   test. It adds no link edge, and moving it means renaming its namespace too,
   so it stays where it is for 2c and moves as its own change.
+
+  **Implemented 2026-12-10** (`a29be28d`, branch
+  `a1/solvation-gradient-libraries`); **not yet qualified.** `_planck_solvation_library`,
+  `planck_link_solvation` and `planck_link_gradient` build the libraries; the
+  ECP helper was split into `_planck_ecp_library` and `planck_link_ecp` so the
+  gradient links the ECP of its policy. The two single-file globs and their 10
+  references are gone, and the two PCM FD tests no longer list `pcm.cpp`. The
+  contract checker gains `solvation` and `gradient` modules (only the gradient
+  may reach libecpint). `tests/test_solvation_gradient_build_ownership.py`
+  (8 tests) covers both OpenMP configurations, an executable-owned copy of
+  each source, an MPI consumer on the OpenMP gradient (gradient module alone),
+  the gradient on another solvation variant (OpenMP off, solvation and
+  gradient modules), PCM on libecpint and a generated-CC dependency. A stale
+  CMake comment about `mp2_gradient.cpp`'s callers was corrected.
+
+  | Check so far | Result |
+  | --- | --- |
+  | Full build, `check_build_contracts.py` on the real tree | pass |
+  | Each old consumer compile vs the library of its policy (`preprocess_owned.py`) | `pcm.cpp` 7 of 7, `gradient.cpp` 5 of 5 identical; no other target compiles either |
+  | Symbol graph | one cycle, `scf` ↔ `orbital_hessian` |
+  | Strict Python selection | 240 tests (232 + 8) |
+  | Stale objects | 12 removed; a rebuild compiles nothing |
+
+  Still to run before calling it qualified: the 90 SOSCF/CASSCF/RASSCF/FCI
+  runs against the baseline, CTests and core at one and four threads, the
+  generated-CC, MP2 gradient and MPI cases. PCM is exercised by the core
+  suite's PCM energy, gradient, geomopt and frequency cases.
 - **Later slices, in order:** io; the scf
   library (`scf/`, `orbital_hessian`); populations and bsse; MP2 (with the CPHF
   solvers); opt and freq; CASSCF/CI; CC. Each needs the same per-source analysis.

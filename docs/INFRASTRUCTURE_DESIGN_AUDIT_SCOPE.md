@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: `ri_eri.cpp` (#203, hosted checks green, awaiting merge), then the workflow cycles and `POSTHF_DFT_SRC`, starting with the CASSCF solver move (#204), the cycle-breaking moves (#205) and the transforms library (`a1/transforms-library`), all locally qualified | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: `ri_eri.cpp` (#203, hosted checks green, awaiting merge), then the workflow cycles and `POSTHF_DFT_SRC`, starting with the CASSCF solver move (#204), the cycle-breaking moves (#205) and the transforms library (#207), all locally qualified; PCM and gradient libraries (2c) implemented | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -116,7 +116,8 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
    breaks the `scf` → `populations` and `gradient` ↔ `mp2` cycles, leaving
    `scf` ↔ `orbital_hessian`, which will be one library; step 2b owns the AO→MO
    transforms in four policy libraries (12 compiles → 4). Both are locally
-   qualified.
+   qualified. Step 2c owns PCM and the gradient primitives (12 compiles → 6);
+   it is implemented, with its gate set still to run.
 3. Remove the remaining per-executable implementation lists and repeated
    include/OpenMP setup; add a test-target helper only where repetition warrants it.
 

@@ -19,13 +19,16 @@ not from source-file lists.
 | Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 | Qualified locally, merged |
 | Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 | Qualified locally, merged |
 | Policy ownership: RI ERI | A1, `1d95963e`, #203 | Qualified locally |
-| Policy ownership: AO→MO transforms (claims its sources, not `post_hf/`) | A1, `56583c10`, `a1/transforms-library` | Qualified locally |
+| Policy ownership: AO→MO transforms (claims its sources, not `post_hf/`) | A1, `56583c10`, #207 | Qualified locally |
+| Policy ownership: solvation, gradient | A1, `a29be28d`, `a1/solvation-gradient-libraries` | Implemented; fixtures and real-tree contract pass, gates pending |
 
-The strict Python selection holds 232 tests; 54 of them are build-contract
+The strict Python selection holds 240 tests; 62 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
-seven integral, six symmetry, six RI ERI, seven transforms). The contracts merged
+seven integral, six symmetry, six RI ERI, seven transforms, eight
+solvation/gradient). The contracts merged
 through #202 passed hosted Ubuntu CI on `devel` (run 48341943202), and RI ERI on
-#203's PR run; the transforms contract has no hosted run yet.
+#203's PR run; the transforms, solvation and gradient contracts have no hosted
+run yet.
 
 ## Remaining work
 
@@ -52,7 +55,7 @@ through #202 passed hosted Ubuntu CI on `devel` (run 48341943202), and RI ERI on
 | Oracle boundaries | Each of eleven named oracles is an executable with exactly one enabled same-name CTest and no compiled `src/dft/driver.cpp` in its transitive build graph. In built mode the CTest command must resolve to that executable. | 8 CMake fixtures (helpers, formatting, renames, static/object extraction accepted; missing links, misrouting, disabled registration, direct/transitive driver, wrong metadata rejected) |
 | Lookup ownership | Every lookup source has exactly one owner, `planck_elements` or `planck_boys_loader`; no scientific MPI/OpenMP/libxc/CC variants and no Eigen policy on them. | 4 |
 | External-build isolation | Small lookup/CC targets, `planck_cc_generated`, and `planck_rys_roots` reach no libmsym, libxc, libecpint, or D3/D4 build. A directory-property guard rejects root `LINK_LIBRARIES`. | 6 (Eigen with/without BLAS, imported headers/archives created at build time, optional dispersion, global link and hidden scientific dependency rejected) |
-| Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry, symmetry integral, RI ERI and transforms: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. A module claims its whole directory, so any other compiled source there is rejected, except a `partial_directory` module (transforms), which claims only its listed sources while the rest of `post_hf/` has no owner. | 10 basis, 7 integral, 6 symmetry, 6 RI ERI, 7 transforms; each builds and runs serial consumers with OpenMP on and off |
+| Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry, symmetry integral, RI ERI, transforms, solvation and gradient: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. A module claims its whole directory, so any other compiled source there is rejected, except a `partial_directory` module (transforms), which claims only its listed sources while the rest of `post_hf/` has no owner. | 10 basis, 7 integral, 6 symmetry, 6 RI ERI, 7 transforms, 8 solvation/gradient; each builds and runs serial consumers with OpenMP on and off |
 
 [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#how-ownership-works)
 describes the policies and why each module is shaped as it is. Thread-flag
