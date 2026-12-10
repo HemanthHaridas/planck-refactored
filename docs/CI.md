@@ -42,9 +42,9 @@ separate numerical CTests remain mandatory in the licensed matrix. CI pre-create
 the query for CMake 3.24–3.26; local first-configure instructions are in that document.
 Both modes also enforce [A1 lookup ownership](BUILD_SHARED_OBJECTS_SCOPE.md):
 lookup sources belong to their two static libraries, with no duplicate compilation
-or scientific compile variants. The current strict Python selection contains 225
+or scientific compile variants. The current strict Python selection contains 232
 tests (four of them from #195's `test_regression_metrics`), including four lookup-ownership, six external-dependency, ten basis, seven
-integral, six symmetry and six RI ERI ownership/policy fixtures. Basis contracts reject missing/duplicate ownership,
+integral, six symmetry, six RI ERI and seven transforms ownership/policy fixtures. Basis contracts reject missing/duplicate ownership,
 incompatible compile policies, and mixed variants through intermediate libraries.
 Both contract modes also check transitive external-dependency isolation. All 192
 strict checks passed for the published dependency slice, and all 202 passed for
