@@ -14,7 +14,7 @@
 #include "integrals/base.h"
 #include "io/logging.h"
 #include "scf/aug_hessian.h"
-#include "post_hf/casscf/orbital.h"
+#include "scf/orbital_rotation.h"
 #include "post_hf/orbital_hessian.h"
 #include "post_hf/ri/ri_eri.h"
 #include "sad.h"
@@ -1118,7 +1118,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
                         kappa(i, n_occ_i + a) = -v;
                     }
             }
-            C = HartreeFock::Correlation::CASSCF::apply_orbital_rotation(
+            C = HartreeFock::SCF::apply_orbital_rotation(
                 C_soscf_prev, kappa, S);
             if (!C.allFinite())
                 return std::unexpected(std::format(
@@ -1756,8 +1756,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
                         kappa_b(i, n_beta + a) = -v;
                     }
             }
-            Ca = HartreeFock::Correlation::CASSCF::apply_orbital_rotation(Ca_prev, kappa_a, S);
-            Cb = HartreeFock::Correlation::CASSCF::apply_orbital_rotation(Cb_prev, kappa_b, S);
+            Ca = HartreeFock::SCF::apply_orbital_rotation(Ca_prev, kappa_a, S);
+            Cb = HartreeFock::SCF::apply_orbital_rotation(Cb_prev, kappa_b, S);
             if (!Ca.allFinite() || !Cb.allFinite())
                 return std::unexpected(std::format(
                     "SOSCF: orbital rotation produced non-finite coefficients at iteration {}", iter));

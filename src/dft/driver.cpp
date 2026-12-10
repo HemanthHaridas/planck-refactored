@@ -9,7 +9,7 @@
 #include "tddft_exchange.h"
 #include "uks_level_shift.h"
 #include "scf/aug_hessian.h"
-#include "post_hf/casscf/orbital.h"
+#include "scf/orbital_rotation.h"
 
 #include <Eigen/QR>
 #include <Eigen/Eigenvalues>
@@ -2245,7 +2245,7 @@ namespace DFT::Driver
                                     kappa(i, n_occ_i + a) = -v;
                                 }
                         }
-                        C_new = HartreeFock::Correlation::CASSCF::apply_orbital_rotation(
+                        C_new = HartreeFock::SCF::apply_orbital_rotation(
                             C_soscf_prev, kappa, calculator._overlap);
                         if (!C_new.allFinite())
                             return std::unexpected(std::format(
@@ -2784,9 +2784,9 @@ namespace DFT::Driver
                                 kappa_b(i, n_beta_i + a) = -v;
                             }
                     }
-                    Ca_new = HartreeFock::Correlation::CASSCF::apply_orbital_rotation(
+                    Ca_new = HartreeFock::SCF::apply_orbital_rotation(
                         Ca_soscf_prev, kappa_a, calculator._overlap);
-                    Cb_new = HartreeFock::Correlation::CASSCF::apply_orbital_rotation(
+                    Cb_new = HartreeFock::SCF::apply_orbital_rotation(
                         Cb_soscf_prev, kappa_b, calculator._overlap);
                     if (!Ca_new.allFinite() || !Cb_new.allFinite())
                         return std::unexpected(std::format(

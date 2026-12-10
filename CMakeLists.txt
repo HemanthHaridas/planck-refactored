@@ -1373,6 +1373,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/casscf_internal.cpp
         ${SRC_DIR}/post_hf/ci/ci.cpp
         ${SRC_DIR}/post_hf/casscf/orbital.cpp
+        ${SRC_DIR}/scf/orbital_rotation.cpp
         ${SRC_DIR}/post_hf/ci/rdm.cpp
         ${SRC_DIR}/post_hf/casscf/response.cpp
         ${SRC_DIR}/post_hf/ci/strings.cpp

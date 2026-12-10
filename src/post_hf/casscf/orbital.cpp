@@ -1,4 +1,5 @@
 #include "post_hf/casscf/orbital.h"
+#include "scf/orbital_rotation.h"
 
 #include "integrals/os.h"
 #include "post_hf/integrals.h"
@@ -624,9 +625,9 @@ namespace HartreeFock::Correlation::CASSCF
             return Eigen::MatrixXd::Zero(R.rows(), R.cols());
 
         const Eigen::MatrixXd C_plus =
-            apply_orbital_rotation(*context->C, fd_step * R, *context->S);
+            SCF::apply_orbital_rotation(*context->C, fd_step * R, *context->S);
         const Eigen::MatrixXd C_minus =
-            apply_orbital_rotation(*context->C, -fd_step * R, *context->S);
+            SCF::apply_orbital_rotation(*context->C, -fd_step * R, *context->S);
 
         const Eigen::MatrixXd g_plus = fixed_ci_orbital_gradient(
             C_plus,
@@ -968,25 +969,6 @@ namespace HartreeFock::Correlation::CASSCF
         if (max_k > max_rot)
             kappa *= max_rot / max_k;
         return kappa;
-    }
-
-    Eigen::MatrixXd apply_orbital_rotation(
-        const Eigen::MatrixXd &C_old,
-        const Eigen::MatrixXd &kappa,
-        const Eigen::MatrixXd &S)
-    {
-        const int nb = static_cast<int>(C_old.rows());
-        const Eigen::MatrixXd I = Eigen::MatrixXd::Identity(nb, nb);
-        // Apply the antisymmetric orbital step with a Cayley transform, then
-        // restore S-orthonormality with a symmetric Löwdin-like cleanup.
-        Eigen::MatrixXd rotated_coefficients =
-            C_old * (I - 0.5 * kappa).colPivHouseholderQr().solve(I + 0.5 * kappa);
-
-        Eigen::MatrixXd ovlp = rotated_coefficients.transpose() * S * rotated_coefficients;
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(ovlp);
-        Eigen::VectorXd inv_sqrt = eig.eigenvalues().array().max(1e-12).sqrt().inverse();
-        return rotated_coefficients *
-               (eig.eigenvectors() * inv_sqrt.asDiagonal() * eig.eigenvectors().transpose());
     }
 
 } // namespace HartreeFock::Correlation::CASSCF
