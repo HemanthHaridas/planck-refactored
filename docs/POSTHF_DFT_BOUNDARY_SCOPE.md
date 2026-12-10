@@ -254,7 +254,32 @@ holds on this graph.
 
   The 12 per-executable `integrals.cpp` objects left stale were deleted, and a
   rebuild compiled nothing.
-- **Later slices, in order:** solvation and gradient primitives; io; the scf
+- **2c: the solvation and gradient-primitive libraries.** Analysed 2026-12-10
+  on the 2b build (`variants.py`, `symbol_graph.py`, `nm` per object). After 2a
+  neither source reaches MP2 or SCF:
+
+  | Source | Compiles | Distinct objects | Calls |
+  | --- | ---: | --- | --- |
+  | `solvation/pcm.cpp` | 7: `hartree-fock`, `planck-dft`, `planck-udh-validation`, `planck-pcm-cavity-gradient-fd`, `planck-pcm-qv-gradient-fd` (`openmp`); `planck-mpi` (`mpi`); `planck-ri-cphf-matrix` (`openmp_runtime`) | 1 across all three policies; no serial consumer | engines (3 symbols), basis (2), elements (1) |
+  | `gradient/gradient.cpp` | 5: `hartree-fock`, `planck-dft`, `planck-udh-validation` (`openmp`); `planck-mpi`; `planck-ri-cphf-matrix` | 3, one per policy: `integrals/base.h` brings `base/mpi_env.h` (`USE_MPI`), and one `#pragma omp` is unguarded | engines (6), PCM (5), RI (2), basis, ECP, Rys roots, Boys loader (1 each) |
+
+  Both call the MPI-distinct engines, so both follow them:
+  `planck_solvation_*` (PUBLIC engines and basis of its policy, PRIVATE
+  `planck_elements`) and `planck_gradient_*` (PUBLIC solvation, engines, RI,
+  basis, ECP and Rys roots, PRIVATE the Boys loader). Only the policies
+  consumers ask for are built: `mpi`, `openmp` and `openmp_runtime`. 12
+  compiles become 6 (7 → 3, 5 → 3). Each directory holds one implementation
+  file, so both contract modules claim their whole directory, no
+  `partial_directory`. Consumers: the `SOLVATION_SRC` and `GRADIENT_SRC`
+  globs (`hartree-fock`, `planck-dft`, `planck-mpi`, `planck-udh-validation`,
+  `planck-ri-cphf-matrix`) and the two PCM FD tests' explicit lists. Each
+  already links the engines, RI and ECP at its own policy.
+
+  `pcm.cpp` includes `dft/base/angular.h`, a 5,030-line header-only Lebedev
+  quadrature in namespace `DFT`, also included by `dft/base/grid.h` and one
+  test. It adds no link edge, and moving it means renaming its namespace too,
+  so it stays where it is for 2c and moves as its own change.
+- **Later slices, in order:** io; the scf
   library (`scf/`, `orbital_hessian`); populations and bsse; MP2 (with the CPHF
   solvers); opt and freq; CASSCF/CI; CC. Each needs the same per-source analysis.
   Found while analysing 2b, for those slices:
@@ -266,8 +291,8 @@ holds on this graph.
     header-only GMRES) from `rhf_response`, `uhf_response`, `polarizability` and
     `analytic_hessian`; `dft/base/angular.h` from `solvation/pcm.cpp`;
     `dft/base/wrapper.h` from `io/io.cpp` under `USING_Libxc`. They add no link
-    edge, but they belong below `dft/`; move them with the slice that owns their
-    first includer.
+    edge, but they belong below `dft/`. Move each as its own change, not inside
+    a library slice: `angular.h` also needs its namespace renamed (see 2c).
   - `rhf_response`, `uhf_response` and `orbital_hessian` each compile to one
     object across `openmp`, `openmp_runtime` and `mpi`; their libraries still
     follow the engines they reach through scf.
