@@ -13,7 +13,7 @@ work are tracked in [Open Work](../vault/Status/Open%20Work.md).
 | 2a | `multipole` into the integrals libraries; MP2 gradient wrappers into MP2 | 7 → 4 | qualified, [#205](https://github.com/HemanthHaridas/planck-refactored/pull/205) |
 | 2b | `planck_transforms_*` | 12 → 4 | qualified, [#207](https://github.com/HemanthHaridas/planck-refactored/pull/207) |
 | 2c | `planck_solvation_*`, `planck_gradient_*` | 12 → 6 | qualified, `a1/solvation-gradient-libraries` |
-| **2d** | **`planck_io`** | **15 → 3** | **implemented on `a1/io-library`; gates running** |
+| 2d | `planck_io` | 15 → 3 | qualified, `a1/io-library` |
 | **2e** | **Fock builders out of `scf.cpp`, breaking `scf` ↔ `orbital_hessian`** | — | **analysed; proposed below** |
 | **2f** | **`planck_scf_*`, `planck_response_*`, `planck_scf_solvers`** | **48 → 31** | **analysed; depends on 2e** |
 | 2g onward | populations/bsse, MP2, opt/freq, CASSCF/CI, CC | — | open |
@@ -30,13 +30,9 @@ Where the property stands today:
 - The module graph has one cycle, `scf` ↔ `orbital_hessian`. Its whole back
   edge is `SCF::fock_batch`, and 2e moves that out of `scf.cpp`.
 
-**2d gates so far:** full build and real-tree contract pass; 15/15 old consumer
-compiles preprocess identically to `planck_io`; strict Python 246/246; all 77
-SOSCF/CASSCF/RASSCF/FCI logs match 2c's except for timing values; CTests 102/102
-at one and four threads; core 297/297 at one thread. Core at four threads,
-generated CC, MP2 and MPI were still running at the 2d commit. A smoke run of the 206 cases that write an FCIDUMP or name a
-libxc functional passed except the four `*_rccsdt_sto3g` cases, which fail on
-routing before 2d.
+2d passed every gate (table under [Gates](#gates)). A smoke run of the 206
+cases that write an FCIDUMP or name a libxc functional also passed, except the
+four `*_rccsdt_sto3g` cases, which fail on routing before 2d.
 
 **Decisions needed:** whether to break the last cycle (2e) before the SCF
 library slice, and the shape of that slice (2f). Both are proposed below.
@@ -255,10 +251,10 @@ rejects a direct link and one routed through an intermediate library. Then delet
 | Strict Python selection | 225 | 225 | 232 | 240 | 246 |
 | SOSCF/CASSCF/RASSCF/FCI logs against the baseline, timings ignored | 90/90 | 90/90 | 90/90 | baseline recorded | 77/77 |
 | CTests at one and four threads | 102 | 102 | 102 | 102 | 102 |
-| Core regressions at one and four threads | 297 | 297 | 297 | 297 | 297 at one; four running |
-| Generated CC (eleven cases) | — | — | 11/11 | 11/11 | running |
-| MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | 29/29 | running |
-| MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | 3/3 | running |
+| Core regressions at one and four threads | 297 | 297 | 297 | 297 | 297 |
+| Generated CC (eleven cases) | — | — | 11/11 | 11/11 | 11/11 |
+| MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | 29/29 | 29/29 |
+| MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 
 The log baseline is now 2c's 40 cases and 77 runs (inputs naming `soscf`,
 `casscf`, `rasscf` or `fci`; no FCIQMC or MPI), stored in
