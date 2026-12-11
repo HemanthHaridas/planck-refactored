@@ -54,7 +54,7 @@ Lower rows never call higher ones. Measured on `hartree-fock`, `planck-dft` and
 | 1 | transforms | `post_hf/integrals.cpp` | layer 0 | owned (2b) |
 | 1 | solvation | `solvation/pcm.cpp` | engines, basis | owned (2c) |
 | 1 | gradient primitives | `gradient/gradient.cpp` | solvation, engines, RI, ECP | owned (2c) |
-| 2 | io | `io/` | transforms | open |
+| 1 | io | `io/` | lookup (transforms until 2d moves the FCIDUMP transform to `hf_driver.cpp`) | analysed (2d) |
 | 3 | scf | `scf/`, `post_hf/orbital_hessian.cpp` | io, solvation, transforms | open |
 | 4 | populations, bsse | `populations/`, `bsse/` | scf | open |
 | 4 | MP2 | `mp2*.cpp`, `rhf_response`, `uhf_response` | gradient, scf, transforms | open |
@@ -106,11 +106,11 @@ layer.
 | 1 | SOSCF solvers moved from CASSCF to `scf/`; `POSTHF_DFT_SRC` 15 → 11 files | — | [#204](https://github.com/HemanthHaridas/planck-refactored/pull/204) |
 | 2a | `multipole` into the integrals libraries; MP2 gradient wrappers into MP2 | `multipole` 7 → 4 | [#205](https://github.com/HemanthHaridas/planck-refactored/pull/205) |
 | 2b | `planck_transforms_*` | 12 → 4 | [#207](https://github.com/HemanthHaridas/planck-refactored/pull/207) |
-| 2c | `planck_solvation_*`, `planck_gradient_*` | 12 → 6 | `a1/solvation-gradient-libraries`; gates still to run |
+| 2c | `planck_solvation_*`, `planck_gradient_*` | 12 → 6 | `a1/solvation-gradient-libraries` |
 | 2d onward | io, scf, populations/bsse, MP2, opt/freq, CASSCF/CI, CC | — | open |
 | 3 | DFT boundary contract; delete `POSTHF_DFT_SRC` | — | open |
 
-All are stacked on #203 and qualified locally on macOS/GCC 15 except where noted.
+All are stacked on #203 and qualified locally on macOS/GCC 15 (2c on 2026-12-11).
 
 ## Evidence
 
@@ -151,28 +151,70 @@ other target compiles it.
 | Full build, real-tree contract check | pass | pass | pass | pass |
 | Preprocessing vs the library of each policy | — | 7/7 | 12/12 | 7/7, 5/5 |
 | Strict Python selection | 225 | 225 | 232 | 240 |
-| Every non-MPI SOSCF/CASSCF/RASSCF/FCI case (48 cases, 90 runs), logs against the step 1 baseline with timings removed | 90/90 identical | 90/90 | 90/90 | pending |
-| CTests at one and four threads | 102 | 102 | 102 | pending |
-| Core regressions at one and four threads | 297 | 297 | 297 | pending |
-| Generated CC (eleven cases) | — | — | 11/11 | pending |
-| MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | pending |
-| MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | pending |
+| Every non-MPI SOSCF/CASSCF/RASSCF/FCI case (48 cases, 90 runs), logs against the step 1 baseline with timings removed | 90/90 identical | 90/90 | 90/90 | n/a (see below) |
+| CTests at one and four threads | 102 | 102 | 102 | 102 |
+| Core regressions at one and four threads | 297 | 297 | 297 | 297 |
+| Generated CC (eleven cases) | — | — | 11/11 | 11/11 |
+| MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | 29/29 (one case fewer matches the selection now) |
+| MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | 3/3 |
 
 The identical logs include every augmented-Hessian step line (`|g|`, `ah_iters`,
 `ah_residual`, `cap_fired`) and both SA-2 SAD policies. The MP2 cases are checked
 against their references, not bitwise: the step 1 binaries were rebuilt.
 
+2c moves no source, and its owned sources preprocess identically to the old
+consumer compiles, so the log comparison does not apply. The step 1 baseline
+logs were lost, and the 48-case selection cannot be rebuilt from the manifest.
+2c's logs are the new baseline for 2d: 40 cases, 77 runs, all exit 0, selected
+by `record_mcscf_logs.py` (inputs naming `soscf`, `casscf`, `rasscf` or `fci`,
+no FCIQMC or MPI) and stored in `build/a1-posthf-analysis/gates-2c/mcscf-logs/`.
+
 ## Remaining work
 
-**2c's gates,** then, in layer order: **io; the scf library** (`scf/` with
+In layer order: **io; the scf library** (`scf/` with
 `orbital_hessian`); **populations and bsse; MP2** with the CPHF solvers; **opt and
 freq; CASSCF/CI; CC.** Each needs the per-source analysis above before it is built.
 Known for those slices:
 
-- `io/io.cpp` compiles to two objects in the `openmp` policy: `hartree-fock`
-  without `USING_Libxc`, `planck-dft` and `planck-udh-validation` with it. An io
-  library needs a libxc axis, which `PlanckPolicyLibraries.cmake` does not model
-  yet.
+- **io (2d), analysed 2026-12-11.** The three io sources compile 15 times
+  (five targets each) into five objects:
+
+  | Source | Objects | Calls | Why |
+  | --- | --- | --- | --- |
+  | `io/io.cpp` | 3: no libxc (`hartree-fock`); libxc + `USE_OPENMP` (`planck-dft`, `planck-udh-validation`, `planck-mpi`); libxc without it (`planck-ri-cphf-matrix`) | lookup | `resolve_libxc_name_or_id` (lines 111–131) includes `dft/base/wrapper.h`, which pulls `<omp.h>` under `USE_OPENMP`. With `-DUSING_Libxc` removed, all five commands preprocess identically. |
+  | `io/checkpoint.cpp` | 1 | nothing in the project | — |
+  | `io/fcidump.cpp` | 1 | transforms (`ensure_eri`, `transform_eri_internal`) | Its only caller is `hf_driver.cpp`, built into `hartree-fock` and `planck-mpi`; it is dead code in the three DFT-side targets. |
+
+  Chosen design: no libxc axis and no policies.
+  1. **Pass the libxc lookup in.** `parse_input` and `_parse_dft` take an
+     optional functional-name resolver. `dft/main.cpp`, `mpi/main.cpp` and
+     `udh_gradient_main.cpp` pass `DFT::XC::functional_id`, and `driver.cpp`
+     passes nothing. Error messages and when they fire stay the same, and
+     `io.cpp` drops `USING_Libxc`.
+  2. **Split computing the FCIDUMP from writing it.** `hf_driver.cpp` builds
+     `h_mo` and the MO ERIs (`ensure_eri`, `transform_eri_internal`) and passes
+     them to `write_fcidump`, which only formats and writes. io then calls only
+     lookup and drops to layer 1.
+  3. **One policy-free `planck_io`** (`io.cpp`, `checkpoint.cpp`,
+     `fcidump.cpp`) linking `planck_elements`, like `planck_symmetry`.
+
+  Compiles go from 15 to 3.
+
+  Alternatives considered:
+  - **Resolve names in the DFT driver** (store the name, resolve at setup):
+    cleaner layering, but name errors move from parsing to DFT setup, and
+    `hartree-fock` would quietly accept a name it rejects today.
+  - **Choose the resolver at link time** (two sources define one symbol, each
+    binary links one): no signature change, but an implicit link rule that
+    needs its own contract check.
+  - **A libxc axis in `PlanckPolicyLibraries.cmake`**, or **libxc in
+    `hartree-fock`**: both leave two objects, because `dft/base/wrapper.h`
+    includes `<omp.h>` under `USE_OPENMP`; the second also changes what
+    `hartree-fock` accepts.
+  - **Move `fcidump.cpp` to `post_hf/`** and compile it with the HF driver:
+    15 → 4, and a source the front ends compile themselves. **Put it in the
+    transforms library**: 15 → 6, with an unrelated writer in that library.
+    **io in the transforms policies**: 15 → 9.
 - `rhf_response`, `uhf_response` and `orbital_hessian` compile to one object across
   `openmp`, `openmp_runtime` and `mpi`; their libraries still follow the engines
   they reach through scf.
@@ -205,7 +247,9 @@ rejects a direct link and one routed through an intermediate library. Then delet
 No public numerical result, reference value or tolerance changes.
 
 The helpers live in the local, untracked `build/a1-posthf-analysis/`:
-`symbol_graph.py`, `variants.py`, `preprocess_owned.py`, `stale_objects.py`.
+`symbol_graph.py`, `variants.py`, `preprocess_owned.py`, `stale_objects.py`,
+`record_mcscf_logs.py` (the SOSCF/CASSCF log baseline). The strict Python gate
+needs `PYTHONPATH=build/a1-dependencies-validation/python-deps` for `opt_einsum`.
 
 **Pitfalls met so far:**
 
