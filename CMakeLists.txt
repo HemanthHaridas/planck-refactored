@@ -516,12 +516,6 @@ file(GLOB BASE_SRC CONFIGURE_DEPENDS
 )
 
 # Collect sources automatically
-file(GLOB IO_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/io/*.h
-    ${SRC_DIR}/io/*.cpp
-)
-
-# Collect sources automatically
 file(GLOB SCF_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/scf/*.h
     ${SRC_DIR}/scf/*.cpp
@@ -656,7 +650,6 @@ set(DFT_SRC
 add_executable(hartree-fock
     ${BASE_SRC}
     ${HF_MAIN_SRC}
-    ${IO_SRC}
     ${SCF_SRC}
     ${BSSE_SRC}
     ${POPULATIONS_SRC}
@@ -672,6 +665,7 @@ planck_link_gradient(hartree-fock openmp)
 planck_link_integrals(hartree-fock openmp)
 planck_link_ecp(hartree-fock openmp)
 planck_link_symmetry(hartree-fock)
+planck_link_io(hartree-fock)
 planck_link_symmetry_integrals(hartree-fock openmp)
 target_link_libraries(hartree-fock planck_eigen planck_lookup)
 
@@ -721,7 +715,6 @@ target_compile_definitions(hartree-fock PRIVATE ${_planck_posthf_cc_defs})
 add_executable(planck-dft
     ${BASE_SRC}
     ${DFT_SRC}
-    ${IO_SRC}
     ${SCF_SRC}
     ${BSSE_SRC}
     ${POPULATIONS_SRC}
@@ -737,6 +730,7 @@ planck_link_gradient(planck-dft openmp)
 planck_link_integrals(planck-dft openmp)
 planck_link_ecp(planck-dft openmp)
 planck_link_symmetry(planck-dft)
+planck_link_io(planck-dft)
 planck_link_symmetry_integrals(planck-dft openmp)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
@@ -1131,7 +1125,6 @@ if(BUILD_MPI)
         ${HF_DRIVER_SRC}
         ${DFT_LIB_SRC}
         ${BASE_SRC}
-        ${IO_SRC}
         ${SCF_SRC}
         ${BSSE_SRC}
         ${POPULATIONS_SRC}
@@ -1147,6 +1140,7 @@ if(BUILD_MPI)
     planck_link_integrals(planck-mpi mpi)
     planck_link_ecp(planck-mpi mpi)
     planck_link_symmetry(planck-mpi)
+    planck_link_io(planck-mpi)
     planck_link_symmetry_integrals(planck-mpi mpi)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
 
@@ -1220,7 +1214,7 @@ if(BUILD_TESTING)
     add_executable(planck-udh-validation
         ${CMAKE_SOURCE_DIR}/tests/udh_gradient_main.cpp
         ${BASE_SRC} ${DFT_LIB_SRC}
-        ${IO_SRC} ${SCF_SRC} ${POPULATIONS_SRC}
+        ${SCF_SRC} ${POPULATIONS_SRC}
         ${POSTHF_DFT_SRC} ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
     planck_link_basis(planck-udh-validation openmp)
     planck_link_ri_eri(planck-udh-validation openmp)
@@ -1230,6 +1224,7 @@ if(BUILD_TESTING)
     planck_link_integrals(planck-udh-validation openmp)
     planck_link_ecp(planck-udh-validation openmp)
     planck_link_symmetry(planck-udh-validation)
+    planck_link_io(planck-udh-validation)
     planck_link_symmetry_integrals(planck-udh-validation openmp)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
@@ -2183,7 +2178,7 @@ if(BUILD_TESTING)
     add_executable(planck-ri-cphf-matrix
         ${CMAKE_SOURCE_DIR}/tests/ri_cphf_matrix.cpp
         ${BASE_SRC} ${DFT_LIB_SRC}
-        ${IO_SRC} ${SCF_SRC} ${POPULATIONS_SRC} ${BSSE_SRC}
+        ${SCF_SRC} ${POPULATIONS_SRC} ${BSSE_SRC}
         ${POSTHF_DFT_SRC} ${OPT_SRC} ${FREQ_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
@@ -2195,6 +2190,7 @@ if(BUILD_TESTING)
     planck_link_integrals(planck-ri-cphf-matrix openmp_runtime)
     planck_link_ecp(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry(planck-ri-cphf-matrix)
+    planck_link_io(planck-ri-cphf-matrix)
     planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 

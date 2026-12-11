@@ -2,11 +2,13 @@
 #define HF_IO_FCIDUMP_H
 
 #include <expected>
+#include <functional>
 #include <string>
 #include <vector>
 
+#include <Eigen/Core>
+
 #include "base/types.h"
-#include "integrals/shellpair.h"
 
 namespace HartreeFock::IO
 {
@@ -36,9 +38,15 @@ namespace HartreeFock::IO
     // symmetry is unavailable or the group is not 1-D Abelian, every orbital is
     // labelled with irrep 1 (no symmetry), which every downstream solver accepts.
     //
+    // `mo_eri` returns the MO-basis (ij|kl) for the MO coefficients it is given,
+    // row-major g[((i*n + j)*n + k)*n + l]. The caller supplies it, so this file
+    // only formats and writes, and io never links the integral transforms. It is
+    // called after the reference checks, so a rejected reference computes nothing.
+    using MOERIBuilder = std::function<std::vector<double>(const Eigen::MatrixXd &C)>;
+
     std::expected<void, std::string> write_fcidump(
         HartreeFock::Calculator &calc,
-        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const MOERIBuilder &mo_eri,
         const std::string &path);
 
     // Map a list of Mulliken irrep labels (e.g. "A1", "B1g") to MOLPRO ORBSYM

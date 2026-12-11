@@ -209,6 +209,27 @@ function(_planck_symmetry_library)
     endif()
 endfunction()
 
+# Input parsing, checkpoints and the FCIDUMP writer: no engine, libxc or MPI
+# calls and identical under every policy, so one copy. Front ends that link libxc
+# pass its name lookup to parse_input; fcidump receives its MO integrals from the
+# caller.
+function(_planck_io_library)
+    if(NOT TARGET planck_io)
+        add_library(planck_io STATIC
+            ${SRC_DIR}/io/checkpoint.cpp
+            ${SRC_DIR}/io/fcidump.cpp
+            ${SRC_DIR}/io/io.cpp)
+        target_include_directories(planck_io PUBLIC ${SRC_DIR})
+        target_compile_features(planck_io PUBLIC cxx_std_23)
+        target_link_libraries(planck_io PUBLIC planck_eigen planck_elements)
+    endif()
+endfunction()
+
+function(planck_link_io consumer)
+    _planck_io_library()
+    target_link_libraries(${consumer} planck_io)
+endfunction()
+
 function(planck_link_symmetry consumer)
     _planck_symmetry_library()
     target_link_libraries(${consumer} planck_symmetry)
