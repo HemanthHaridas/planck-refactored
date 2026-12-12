@@ -1,41 +1,36 @@
 # How should `planck-dft` stay independent of CC and CASSCF without a hand-maintained source list?
 
-Part of A1 in [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md). The
-mechanical library slices are in [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md);
-this document covers the part that moves code and changes ownership. Done and open
-work are tracked in [Open Work](../vault/Status/Open%20Work.md).
+Part of A1 in [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
+How a module is owned by policy libraries, and the contract that checks it, are
+answered in [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md); this scope covers
+the part that moves code and changes ownership. Status lives in
+[Open Work](../vault/Status/Open%20Work.md).
 
-## Status (2026-12-12)
+## Steps
 
-| Step | What it does | Compiles | State |
+| Step | What it does | Compiles | PR |
 | --- | --- | --- | --- |
-| 1 | SOSCF solvers out of CASSCF into `scf/` | — | qualified, [#204](https://github.com/HemanthHaridas/planck-refactored/pull/204) |
-| 2a | `multipole` into the integrals libraries; MP2 gradient wrappers into MP2 | 7 → 4 | qualified, [#205](https://github.com/HemanthHaridas/planck-refactored/pull/205) |
-| 2b | `planck_transforms_*` | 12 → 4 | qualified, [#207](https://github.com/HemanthHaridas/planck-refactored/pull/207) |
-| 2c | `planck_solvation_*`, `planck_gradient_*` | 12 → 6 | qualified, `a1/solvation-gradient-libraries` |
-| 2d | `planck_io` | 15 → 3 | qualified, `a1/io-library` |
-| 2e | Fock builders out of `scf.cpp`, breaking `scf` ↔ `orbital_hessian` | — | qualified, `a1/fock-build` |
-| **2f** | **`planck_scf_*`, `planck_response_*`, `planck_scf_solvers`** | **53 → 31** | **analysed; depends on 2e** |
-| 2g onward | populations/bsse, MP2, opt/freq, CASSCF/CI, CC | — | open |
-| 3 | DFT boundary contract; delete `POSTHF_DFT_SRC` | — | open |
+| 1 | SOSCF solvers out of CASSCF into `scf/` | — | [#204](https://github.com/HemanthHaridas/planck-refactored/pull/204) |
+| 2a | `multipole` into the integrals libraries; MP2 gradient wrappers into MP2 | 7 → 4 | [#205](https://github.com/HemanthHaridas/planck-refactored/pull/205) |
+| 2b | `planck_transforms_*` | 12 → 4 | [#207](https://github.com/HemanthHaridas/planck-refactored/pull/207) |
+| 2c | `planck_solvation_*`, `planck_gradient_*` | 12 → 6 | [#208](https://github.com/HemanthHaridas/planck-refactored/pull/208) |
+| 2d | `planck_io` | 15 → 3 | [#209](https://github.com/HemanthHaridas/planck-refactored/pull/209) |
+| 2e | Fock builders out of `scf.cpp`, breaking `scf` ↔ `orbital_hessian` | — | [#210](https://github.com/HemanthHaridas/planck-refactored/pull/210) |
+| **2f** | **`planck_scf_*`, `planck_response_*`, `planck_scf_solvers`** | **53 → 31** | next |
+| 2g onward | populations/bsse, MP2, opt/freq, CASSCF/CI, CC | — | |
+| 3 | DFT boundary contract; delete `POSTHF_DFT_SRC` | — | |
 
-Every step is stacked on #203 and qualified locally on macOS/GCC 15.
-
-Where the property stands today:
+Steps 1–2e are implemented and locally qualified on macOS/GCC 15, stacked on
+#203 (RI ERI); none is merged. Where the property stands:
 
 - `planck-dft`, `planck-udh-validation` and `planck-ri-cphf-matrix` define no
   `Correlation::CASSCF` symbol (38 in `planck-dft` before step 1).
 - `POSTHF_DFT_SRC` is down from 15 files to 11: MP2, the CPHF solvers and
   `orbital_hessian`.
-- The module graph has no cycle since 2e: `scf` → `orbital_hessian` →
-  `scf/fock_build` → engines, RI, basis.
+- The module graph of `hartree-fock`, `planck-dft` and `planck-mpi` has no cycle.
 
-2e passed every gate (table under [Gates](#gates)). A smoke run of the 206
-cases that write an FCIDUMP or name a libxc functional also passed, except the
-four `*_rccsdt_sto3g` cases, which fail on routing before 2d.
-
-**Decisions needed:** the shape of the SCF library slice (2f), proposed below,
-and whether to delete the uncalled `SCF::exchange_matrix` (2e kept it).
+**Decision needed:** the shape of 2f, proposed below; and whether to delete the
+uncalled `SCF::exchange_matrix`, which 2e moved unchanged.
 
 ## Answer in brief
 
@@ -44,12 +39,12 @@ CASSCF/RASSCF/CI, or `planck_cc_generated`. Drop the **mechanism**: the curated
 `POSTHF_DFT_SRC` list in `CMakeLists.txt`. Three things replace it:
 
 1. **Move misplaced code below the boundary.** SCF's augmented-Hessian solver and
-   orbital rotation lived in CASSCF; the multipole integrals lived in
-   `populations/`; the MP2 gradient workflows lived in `gradient/`.
+   orbital rotation lived in CASSCF; the multipole integrals in `populations/`;
+   the MP2 gradient workflows in `gradient/`; the SCF's J/K builders for given
+   densities in `scf.cpp`, above the orbital Hessian that calls them.
 2. **Own `post_hf` and its neighbours in static libraries along the measured call
    graph**, one per module per compile policy its consumers use, from the bottom
-   up. The graph is a DAG once the moves are made; the last cycle, `scf` ↔
-   `orbital_hessian`, broke by moving the Fock builders out of `scf.cpp` (2e).
+   up. The graph is now a DAG, so every module can be owned.
 3. **Enforce the property by contract:** `planck-dft`, `planck-udh-validation`
    and `planck-ri-cphf-matrix` must not reach the CC, CASSCF/CI or generated-CC
    targets in their transitive build graph. Then delete `POSTHF_DFT_SRC`.
@@ -77,8 +72,8 @@ generated rank-3/4 kernels that dominate the build.
 
 ### Layering
 
-Lower rows never call higher ones. Measured on `hartree-fock`, `planck-dft` and
-`planck-mpi`, which share one module graph.
+Lower rows never call higher ones. Measured on the live objects of
+`hartree-fock`, `planck-dft` and `planck-mpi`, which share one module graph.
 
 | Layer | Library | Contents | Calls | State |
 | --- | --- | --- | --- | --- |
@@ -86,8 +81,8 @@ Lower rows never call higher ones. Measured on `hartree-fock`, `planck-dft` and
 | 1 | transforms | `post_hf/integrals.cpp` | layer 0 | owned |
 | 1 | solvation | `solvation/pcm.cpp` | engines, basis | owned |
 | 1 | gradient primitives | `gradient/gradient.cpp` | solvation, engines, RI, ECP | owned |
-| 1 | io | `io/` | lookup | 2d |
-| 2 | response | `scf/fock_build.cpp` (new), `post_hf/orbital_hessian.cpp` | engines, basis, RI | 2e, 2f |
+| 1 | io | `io/` | lookup | owned |
+| 2 | response | `scf/fock_build.cpp`, `post_hf/orbital_hessian.cpp` | engines, basis, RI | 2f |
 | 2 | scf | `scf/` | response, engines, basis, RI, ECP, symmetry, io, solvation, transforms | 2f |
 | 3 | populations, bsse | `populations/`, `bsse/` | scf | open |
 | 3 | MP2 | `mp2*.cpp`, `rhf_response`, `uhf_response` | gradient, scf, transforms | open |
@@ -103,48 +98,27 @@ contract in step 3 holds once it can be stated.
 
 | Edge | Cause | Resolution |
 | --- | --- | --- |
-| `scf` → CASSCF | SOSCF called `solve_augmented_hessian` (Eigen only) and `apply_orbital_rotation` (1 of `casscf/orbital.cpp`'s 94 symbols) | Both moved to `scf/aug_hessian` and `scf/orbital_rotation`, namespace `SCF` (step 1) |
+| `scf` → CASSCF | SOSCF called `solve_augmented_hessian` (Eigen only) and `apply_orbital_rotation` (1 of `casscf/orbital.cpp`'s 94 symbols) | Both moved to `scf/aug_hessian` and `scf/orbital_rotation`, namespace `SCF` (1) |
 | `scf`, `bsse`, `cc` → `populations` | All three called `ObaraSaika::_compute_multipole_matrices`, integral code in `populations/multipole.cpp` | `multipole` joined the integrals libraries, which link the basis of their policy (2a) |
 | `gradient` ↔ `mp2` | `gradient.cpp`'s `compute_{r,u}mp2_gradient` ran the MP2 kernel; `mp2_gradient.cpp` uses the gradient primitives | The wrappers moved to `mp2_gradient.{h,cpp}`, namespace `Gradient`; the nuclear-repulsion gradient became a public primitive (2a) |
 | io → libxc | `io.cpp` resolved custom functional names with `DFT::XC::functional_id` under `USING_Libxc`, which also pulled `<omp.h>`: three objects | `parse_input` takes an optional resolver; the DFT and MPI front ends pass `DFT::XC::functional_id`, `hartree-fock` passes nothing (2d) |
 | io → transforms | `fcidump.cpp` built the MO ERIs itself; its only caller is `hf_driver.cpp` | `write_fcidump` takes an `MOERIBuilder`, which `hf_driver.cpp` supplies; it runs after the reference checks, so a rejected reference computes nothing (2d) |
-| `scf` ↔ `orbital_hessian` | SOSCF uses `OrbitalHessian`; its only call back is `SCF::fock_batch` | The four Fock builders moved from `scf.cpp` to `scf/fock_build.cpp`, below both (2e) |
+| `scf` ↔ `orbital_hessian` | SOSCF uses `OrbitalHessian`; its only call back was `SCF::fock_batch` | `fock_batch`, `two_electron_fock`, `two_electron_fock_uhf` and `exchange_matrix` moved unchanged from `scf.cpp` to `scf/fock_build.{h,cpp}`, with `integral_ops` a public inline there; `scf.h` includes it, so no caller changed (2e) |
 
-The CPHF solvers (`rhf_response`, `uhf_response`) call `orbital_hessian`, and only
+After 2e: `fock_build` → basis, integrals, RI; `response` (`orbital_hessian`, the
+CPHF solvers) → `fock_build`; `scf` → response and the lower libraries. The CPHF
+solvers (`rhf_response`, `uhf_response`) call `orbital_hessian`, and only
 `mp2_gradient.cpp` includes them, so they belong to the MP2 library.
-
-### How each library is shaped
-
-- **One library per module per policy its consumers use**
-  (`cmake/PlanckPolicyLibraries.cmake`), created on first use: `serial`,
-  `openmp`, `openmp_runtime` (compiler OpenMP, serial loops) and `mpi`. A module
-  that calls an MPI-distinct library follows it, even if its own source ignores
-  `USE_MPI`, so an MPI consumer reaches only MPI engines.
-- **One policy-free library when nothing differs.** A module whose sources and
-  callees are the same under every policy is built once (`planck_symmetry`,
-  `planck_io`).
-- **A library owns its source; consumers link it.** The source leaves every
-  glob and explicit list, and each consumer calls `planck_link_<module>` at the
-  policy it already compiled with. A helper that both creates and links a library
-  is split into `_planck_<module>_library` and `planck_link_<module>` when a
-  higher library must link it.
-- **Each library is checked by `tests/check_build_contracts.py`**: one owner per
-  source per policy, the right policy and definitions, no mixed variants through
-  intermediate libraries, no forbidden external builds (io forbids libxc). A
-  module claims its whole directory, so any other compiled source there is
-  rejected; a module in a partly owned directory sets `partial_directory` and
-  claims only its listed sources (transforms in `post_hf/`). Each module has an
-  ownership fixture test (`tests/test_*_build_ownership.py`).
 
 ### The owned libraries
 
-| Source | Before (objects) | Library | Why that shape | Calls |
-| --- | --- | --- | --- | --- |
-| `post_hf/integrals.cpp` | 3: `serial`, `openmp_runtime` (same preprocessed, `-fopenmp`), `openmp` = `mpi` | `planck_transforms_*` | follows the engines | engines, RI, basis |
-| `solvation/pcm.cpp` | 1 | `planck_solvation_*` | follows the engines | engines, basis, elements |
-| `gradient/gradient.cpp` | 3: `integrals/base.h` brings `base/mpi_env.h` (`USE_MPI`), and one `#pragma omp` is unguarded | `planck_gradient_*` | follows the engines | solvation, engines, RI, ECP, Rys roots, Boys loader |
-| `integrals/multipole.cpp` | one per policy | `planck_integrals_*` | integral code | basis |
-| `io/io.cpp`, `checkpoint.cpp`, `fcidump.cpp` | `io.cpp` 3 (libxc; see above), the others 1 | `planck_io` | identical once libxc and the transform left | lookup |
+| Source | Before (objects) | Library | Calls |
+| --- | --- | --- | --- |
+| `integrals/multipole.cpp` | one per policy | `planck_integrals_*` | basis |
+| `post_hf/integrals.cpp` | 3: `serial`, `openmp_runtime` (same preprocessed, `-fopenmp`), `openmp` = `mpi` | `planck_transforms_*` | engines, RI, basis |
+| `solvation/pcm.cpp` | 1 | `planck_solvation_*` | engines, basis, elements |
+| `gradient/gradient.cpp` | 3: `integrals/base.h` brings `base/mpi_env.h` (`USE_MPI`), and one `#pragma omp` is unguarded | `planck_gradient_*` | solvation, engines, RI, ECP, Rys roots, Boys loader |
+| `io/io.cpp`, `checkpoint.cpp`, `fcidump.cpp` | `io.cpp` 3 (libxc), the others 1 | `planck_io` | lookup |
 
 Every old consumer compile of each source preprocesses identically, with
 identical code-generation flags, to the library object of its policy, and no
@@ -152,50 +126,11 @@ other target compiles it. For io, whose sources 2d edits, the old commands run
 on the new sources with `-DUSING_Libxc` removed; `planck_io` drops their
 `-fopenmp`, which changes nothing because no io object contains `#pragma omp`.
 
-## Breaking the last cycle (2e)
-
-`scf.cpp` → `orbital_hessian.cpp` is SOSCF's use of `OrbitalHessian::rhf`,
-`::uhf` and its `operator()`. The other direction is one symbol,
-`SCF::fock_batch`.
-
-`fock_batch` belongs to a group in `scf.cpp` (lines 396–537) that the SCF loops
-never call: four public builders of J/K for given densities.
-
-| Function | Callers | Calls |
-| --- | --- | --- |
-| `fock_batch` | `orbital_hessian.cpp`, `freq/analytic_hessian.cpp` | engines (`_compute_2e_fock_batch`), RI (`build_ri_j`, `build_ri_k`), basis lifts |
-| `two_electron_fock`, `two_electron_fock_uhf` | `mp2_gradient.cpp` | engines, RI (`build_ri_fock_*`), basis lifts |
-| `exchange_matrix` | none in code (`docs/IR_RAMAN_SPECTRA.md` still describes it) | engines, RI, basis lifts |
-
-All four also use `integral_ops(calc)`, three lines in `scf.cpp`'s anonymous
-namespace that the SCF loop's direct builders use too. Nothing else in `scf.cpp`
-is needed. (`dft/ks_orbital_hessian.cpp` calls the engine-level
-`_compute_2e_fock_batch` directly, not `fock_batch`.)
-
-Done: the four builders moved to `scf/fock_build.{h,cpp}`, unchanged, keeping
-namespace `HartreeFock::SCF` and their signatures. `integral_ops` is a public
-inline in `fock_build.h`, which `scf.h` includes, so no caller changed;
-`orbital_hessian.cpp` includes only `fock_build.h`. The `scf/` glob picks the new
-file up, and every target that compiles `orbital_hessian.cpp` also compiles
-`SCF_SRC`. On the live objects of `hartree-fock`, `planck-dft` and `planck-mpi`
-(`symbol_graph.py`, with `scf/fock_build.cpp` mapped as its own module):
-
-| Module | Calls |
-| --- | --- |
-| `fock_build` | basis, integrals, RI |
-| `response` (`orbital_hessian`, CPHF) | `fock_build` |
-| `scf` | basis, integrals, io, lookup, response, RI, solvation, symmetry, transforms |
-
-No cycles. A rebuild after the build compiles nothing.
-
-`exchange_matrix` still has no caller; 2e moved it rather than deciding. Delete
-it, or keep it for the dynamic-Raman route the docs describe.
-
 ## Next: the SCF libraries (2f)
 
 `scf/` (nine sources since 2e) and `post_hf/orbital_hessian.cpp` compile 53
-times: 5 for each of the ten in the main targets, plus three serial tests that each compile
-one file (`planck-casscf-internal`: `orbital_rotation`;
+times: 5 for each of the ten in the main targets, plus three serial tests that
+each compile one file (`planck-casscf-internal`: `orbital_rotation`;
 `planck-semicanonical-rohf`: `semicanonical`; `planck-working-state-rebuild`:
 `working_state`).
 
@@ -204,19 +139,19 @@ one file (`planck-casscf-internal`: `orbital_rotation`;
 | `scf.cpp` | 3: `openmp`, `openmp_runtime`, `mpi`. `base/mpi_env.h` reads `USE_MPI`, and `symmetry/skeleton_eri.h` has four `#pragma omp atomic write` under `USE_OPENMP` | engines, basis, RI, solvation, symmetry, `orbital_hessian` |
 | `sad.cpp`, `checkpoint_projection.cpp`, `working_state.cpp` | 1 each | engines, basis, ECP, symmetry, lookup; `checkpoint_projection` calls io (`Checkpoint::project_density`) |
 | `stability.cpp` | 1 | transforms, `scf.cpp` |
-| `post_hf/orbital_hessian.cpp` | 1 | `scf/fock_build.cpp` (`fock_batch`) |
-| `scf/fock_build.cpp` (2e) | 1 (5 compiles, identical across `openmp`, `openmp_runtime`, `mpi`) | engines, basis, RI |
+| `fock_build.cpp` | 1 (identical across `openmp`, `openmp_runtime`, `mpi`) | engines, basis, RI |
+| `post_hf/orbital_hessian.cpp` | 1 | `fock_build.cpp` (`fock_batch`) |
 | `aug_hessian.cpp`, `orbital_rotation.cpp`, `semicanonical.cpp` | 1 each | nothing in the project (Eigen only) |
 
-The serial tests differ from the others only by `-fopenmp`, and none of the
-nine single-object sources (with `fock_build.cpp`) contains `#pragma omp`.
+The serial tests differ from the others only by `-fopenmp`, and none of the nine
+single-object sources contains `#pragma omp`.
 
-Proposed design:
+Proposed:
 
 1. **`planck_response_{serial,openmp,openmp_runtime,mpi}`** owning
-   `scf/fock_build.cpp` and `post_hf/orbital_hessian.cpp` (a
-   `partial_directory` claim). Like the two symmetry modules, the scf and
-   response modules share `src/scf/` and list their sources. It follows the engines and links that policy's
+   `scf/fock_build.cpp` and `post_hf/orbital_hessian.cpp`. The scf and response
+   modules share `src/scf/` and list their sources (`partial_directory`), like the
+   two symmetry modules. It follows the engines and links that policy's
    integrals, basis and RI. `freq/analytic_hessian.cpp` and, later, the MP2
    library link it.
 2. **`planck_scf_{serial,openmp,openmp_runtime,mpi}`** owning `scf.cpp`,
@@ -228,8 +163,8 @@ Proposed design:
    `orbital_rotation.cpp` and `semicanonical.cpp`. The SCF libraries link it, and
    so do CASSCF and the two serial tests that use one solver.
 
-That is 3 + 2 × 4 + 5 × 4 = 31 compiles instead of 53. Without 2e, one SCF library holding
-`orbital_hessian` gives 27; without the solvers library, 36.
+That is 3 + 2 × 4 + 5 × 4 = 31 compiles instead of 53. Without the solvers
+library it would be 36.
 
 ## Later slices and step 3
 
@@ -239,7 +174,7 @@ is built. Known so far:
 
 - `rhf_response`, `uhf_response` and `orbital_hessian` compile to one object across
   `openmp`, `openmp_runtime` and `mpi`; their libraries still follow the engines
-  they reach through scf.
+  they reach.
 - Lower layers include header-only code from `dft/`: `dft/response_gmres.h` (GMRES)
   from `rhf_response`, `uhf_response`, `polarizability` and `analytic_hessian`;
   `dft/base/angular.h` (5,030-line Lebedev quadrature, namespace `DFT`) from
@@ -266,14 +201,16 @@ rejects a direct link and one routed through an intermediate library. Then delet
 | MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | 29/29 | 29/29 | 29/29 |
 | MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 
-The log baseline is now 2c's 40 cases and 77 runs (inputs naming `soscf`,
-`casscf`, `rasscf` or `fci`; no FCIQMC or MPI), stored in
+The log baseline is 2c's 40 cases and 77 runs (inputs naming `soscf`, `casscf`,
+`rasscf` or `fci`; no FCIQMC or MPI), stored in
 `build/a1-posthf-analysis/gates-2c/mcscf-logs/`. Steps 1 to 2b used a 48-case,
 90-run selection whose logs and selection rule were lost. The compared logs
 include every augmented-Hessian step line (`|g|`, `ah_iters`, `ah_residual`,
 `cap_fired`) and both SA-2 SAD policies. The MP2 count fell from 30 to 29 because
 one fewer case matches the selection in today's manifest. MP2 cases are checked
-against their references, not bitwise.
+against their references, not bitwise. 2d also passed a smoke run of the 206
+cases that write an FCIDUMP or name a libxc functional, except the four
+`*_rccsdt_sto3g` cases, which fail on routing before 2d.
 
 ## How to qualify a slice
 
@@ -283,9 +220,10 @@ against their references, not bitwise.
 3. **Build, delete stale objects, check:** the real-tree contract; each old
    consumer compile against the library of its policy; a rebuild that compiles
    nothing.
-4. **Gate set,** sequentially, on that build: strict Python; the 77 SOSCF/CASSCF
-   runs against the baseline; CTests and core at one and four threads; generated
-   CC; MP2 gradients; MPI.
+4. **Gate set,** sequentially, on that build (`run_gates.sh` under
+   `build/a1-posthf-analysis/<step>/gates/`): strict Python; the 77
+   SOSCF/CASSCF runs against the baseline; CTests and core at one and four
+   threads; generated CC; MP2 gradients; MPI.
 
 No public numerical result, reference value or tolerance changes.
 
@@ -305,12 +243,12 @@ for `opt_einsum`.
 
 **Pitfalls:**
 
-- **Stale objects fake edges.** Objects from before each library extraction stay in
-  `CMakeFiles/<target>.dir`, and a symbol graph read from the directories shows
-  edges that no longer exist. Read the objects listed in `compile_commands.json`,
-  and delete the rest after each build.
-- **Map each new archive in `symbol_graph.py`.** An unmapped archive drops its
-  edges silently; the `scf` → io edge only appeared once `planck_io` was mapped.
+- **Stale objects fake edges.** Read the objects listed in
+  `compile_commands.json`, and delete the rest after each build.
+- **Map each new module in `symbol_graph.py`.** An unmapped archive drops its
+  edges silently (the `scf` → io edge only appeared once `planck_io` was mapped),
+  and a source mapped by directory hides a moved module (`scf/fock_build.cpp`
+  reads as `scf` until mapped on its own).
 - **Fixtures copy the library's sources.** The ownership fixtures run the real
   policy module against stub trees. Adding a source or a link to a library breaks
   every fixture that builds it until the stubs gain it.
@@ -318,7 +256,7 @@ for `opt_einsum`.
   a mismatched-engine fixture trips the basis check. Build such fixtures with
   OpenMP off, where both sides share the serial basis, or check the module alone.
 - **Do not switch branches while gates run.** CTest runs the contract checker from
-  the working tree.
+  the working tree. Use a separate worktree for other work.
 
 ## Decisions
 
@@ -333,6 +271,9 @@ for `opt_einsum`.
   `hartree-fock` still rejects a libxc name.
 - **`write_fcidump` takes a builder for its integrals** rather than moving to
   `post_hf/`: io stays plain I/O and the reference checks still run first.
+- **The cycle was broken before the SCF library slice** (2e), so every module
+  boundary is acyclic. Keeping `orbital_hessian` inside one SCF library would
+  have compiled 27 times instead of 31.
 
 **Open:** how this meets A3. The DFT driver calls the solvers directly; if A3
 extracts an SCF service first, its interface should take them.
@@ -341,7 +282,8 @@ extracts an SCF service first, its interface should take them.
 
 - **One `post_hf` archive:** it propagates `planck_cc_generated` to `planck-dft`.
 - **One library per directory:** directory lines are not the call graph
-  (`multipole.cpp`, the CASSCF-hosted solvers, the MP2 wrappers).
+  (`multipole.cpp`, the CASSCF-hosted solvers, the MP2 wrappers, the Fock
+  builders).
 - **Moving the `dft/` headers inside a library slice:** no link edge depends on
   them, and `angular.h` also needs a namespace change.
 - **For the libxc lookup in io:** resolving names in the DFT driver (errors move

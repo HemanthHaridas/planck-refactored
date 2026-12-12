@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: `ri_eri.cpp` (#203, hosted checks green, awaiting merge), then the workflow cycles and `POSTHF_DFT_SRC`, starting with the CASSCF solver move (#204), the cycle-breaking moves (#205) the transforms library (#207), the PCM and gradient libraries (2c), the io library (2d) and breaking `scf` ↔ `orbital_hessian` (2e), all locally qualified; next, the SCF libraries (2f) | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: the `post_hf`/`scf`/`dft` split and the DFT boundary contract ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)); RI ERI (#203) and boundary steps 1–2e (#204–#210) are locally qualified, not merged; next, the SCF libraries (2f) | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -57,7 +57,7 @@ fork PRs and required checks are still unqualified (see [B5](#b5-hosted-qualific
 | B4 build and resource isolation | `a16b3644`, #196 | Generated headers and mutable dependency trees per build; shared pinned source archives; build-runtime and executable-relative resource discovery; CMake ≥ 3.24 | [BUILD_ISOLATION.md](BUILD_ISOLATION.md) |
 | B6 supported generator modes | `6c72f1e5`, #197 | Spatial RCC mandatory; recognized dressing and unadapted RCC rejected early; historical output only through an explicit reproduction API | [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md) |
 | B3 CMake contracts | `20dc3de5`, #198 | Twelve modules' source-list assertions replaced by evaluated File API boundaries, CTest bindings and eleven linked numerical oracles | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) |
-| A1 lookup ownership | `f45ff49f`, #199 | Eight lookup sources owned by two libraries; 459 compile actions → 8 | [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md) |
+| A1 lookup ownership | `f45ff49f`, #199 | Eight lookup sources owned by two libraries; 459 compile actions → 8 | [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md) |
 | A1 external dependencies | `6b02b9e6`, #200 | Target usage requirements replace global `link_libraries`; ECP include consumers 92 → 42, D3/D4 92 → 4 | same |
 | A1 basis | `b30039cb`, #201 | Three policy libraries; 306 → 18 | same |
 | A1 integrals | `404a7a97`, #201 | Engines in four policies (MPI distinct), ECP in three, Rys roots one copy; 379 → 24 | same |
@@ -75,14 +75,15 @@ variants, numerical outputs, resource use and clean build costs.
 
 ### A1 Manual per-executable dependency graphs
 
-**State.** Lookup, external dependencies, basis, integrals and symmetry are owned
-and locally qualified, and the merged slices passed hosted CI. RI ERI is locally
-qualified in #203 and its hosted PR run
-([48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)) passed; it is not yet merged. Handwritten
-production compilation has fallen from 1,715 to 552 configured actions for the same 118
-files. The method, policies, contract checker and per-slice evidence are in
-[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md). **A1 is not
-complete** until the workflow cycles are broken and the curated lists removed.
+**State.** The ownership mechanism is settled and answered in
+[BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md): one static library per
+module per compile policy its consumers use, checked by the evaluated contract.
+Lookup, the external dependencies, basis, integrals, ECP and symmetry are owned
+and merged (#199–#202); RI ERI (#203) and the transforms, PCM, gradient-primitive
+and io libraries (#207–#209) are locally qualified. Handwritten production
+compilation is down from 1,715 to 525 configured actions for 120 files. **A1 is
+not complete** until `post_hf`, `scf`, `dft` and the workflow modules are owned
+and `POSTHF_DFT_SRC` is replaced by a contract.
 
 **Problem at the audit baseline.** Executables repeated handwritten source files,
 include directories, definitions and dependencies, so a module gaining a
@@ -90,8 +91,8 @@ dependency forced edits to consumers that should not know its implementation.
 Directory-wide `link_libraries` (OpenSSL, BLAS/LAPACK, `ecpint`, `dftd3`, `dftd4`)
 pushed unrelated requirements into every executable. Cross-module cycles
 (`scf` ↔ `post_hf`, `gradient` → `post_hf`, `freq` → `dft`/`post_hf`, `io` →
-`dft`) force `planck-dft` to keep a curated `POSTHF_DFT_SRC` list to stay clear of
-CASSCF and generated CC.
+`dft`) forced `planck-dft` to keep a curated `POSTHF_DFT_SRC` list to stay clear
+of CASSCF and generated CC.
 
 **How it was found.** Inspection of `CMakeLists.txt` (production and test
 declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
@@ -100,28 +101,20 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
 
 **Remaining work, in order.**
 
-1. Merge #203: `post_hf/ri/ri_eri.cpp` (21 → 4 compiles in
-   `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`, locally qualified). Why it has four libraries, and the object check that preprocessing
-   alone could not replace, are in
-   [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#modules).
-2. Replace `POSTHF_DFT_SRC` and break the `scf`/`gradient`/`freq` ↔
-   `post_hf`/`dft` cycles, as scoped in
-   [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md). `planck-dft` must
-   not absorb `planck_cc_generated`, CC or CASSCF. The largest repeat counts are
-   here: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 80 of 19. Its
-   step 1, moving `solve_augmented_hessian` and `apply_orbital_rotation` out of
-   `post_hf/casscf/` into `scf/`, is locally qualified on `a1/scf-solvers`
-   (SOSCF/CASSCF logs bitwise identical, core suite at one and four threads): `planck-dft` goes from 38 `Correlation::CASSCF`
-   symbols to 0 and `POSTHF_DFT_SRC` from 15 files to 11. Step 2a (#205)
-   breaks the `scf` → `populations` and `gradient` ↔ `mp2` cycles, leaving
-   `scf` ↔ `orbital_hessian`, which 2e breaks by moving the Fock builders out
-   of `scf.cpp`; step 2b owns the AO→MO
-   transforms in four policy libraries (12 compiles → 4). Both are locally
-   qualified. Step 2c owns PCM and the gradient primitives (12 compiles → 6)
-   and step 2d the io sources in one policy-free library (15 → 3); both are
-   locally qualified.
+1. Merge #203 and the boundary stack #204–#210. Boundary steps 1–2e moved
+   misplaced code (SCF's CASSCF-hosted solvers, the multipole integrals, the MP2
+   gradient wrappers, the Fock builders) and broke every module cycle:
+   `planck-dft` defines no CASSCF symbol, and `POSTHF_DFT_SRC` is down from 15
+   files to 11.
+2. Own the remaining modules bottom-up along the call graph: the SCF and response
+   libraries (2f, 53 → 31 compiles), then populations/bsse, MP2, opt/freq,
+   CASSCF/CI and CC; then the DFT boundary contract, and delete `POSTHF_DFT_SRC`
+   ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)). The largest
+   repeat counts left: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 77 of
+   19.
 3. Remove the remaining per-executable implementation lists and repeated
-   include/OpenMP setup; add a test-target helper only where repetition warrants it.
+   include/OpenMP setup; add a test-target helper only where repetition warrants
+   it. Decide whether to pin `CMAKE_OSX_ARCHITECTURES`.
 
 **Constraints.** Objects may be shared only where compile settings agree:
 `USE_MPI`, `USE_OPENMP` (against `planck_cc_generated`'s `_OPENMP`), `USING_Libxc`,
@@ -140,7 +133,7 @@ one-definition rule. Moving tests onto an OpenMP library removes `#ifndef
 USE_OPENMP` serial coverage unless a `USE_OPENMP=OFF` build is tested.
 
 **Acceptance gates.** Per slice, the gate set in
-[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#gate-set): baseline
+[BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#method-for-a-new-module): baseline
 commands and hashes, accounted command comparison, full build, contracts, strict
 Python, both unlicensed native subsets, CTests and core regressions at one and
 four threads, generated CC rank-3/rank-4, and MPI. Report measured build
@@ -480,12 +473,12 @@ structured output may gain additive metadata.
 - **A1:** one library per module per compile policy that its consumers actually
   use, MPI distinct only where `USE_MPI` changes the module or its dependencies;
   ownership enforced by the File API contract
-  ([BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md)).
+  ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)).
 
 **Open.**
 
-- Static-library boundaries and cycle breaking across `scf`, `gradient`, `freq`,
-  `io`, `post_hf` and `dft` ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)).
+- The library shapes for `scf`, the response layer and the rest of `post_hf`
+  (the module cycles are broken; [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)).
 - Pinning `CMAKE_OSX_ARCHITECTURES`, or accepting that CMake 4.2's `-arch arm64`
   follows the configure environment and forces full rebuilds when it changes.
 - The configuration, geometry, working-state and result types: ownership of large

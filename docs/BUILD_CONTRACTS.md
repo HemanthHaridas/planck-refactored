@@ -8,46 +8,26 @@ and that targets do not reach external builds they should not. Positive
 implementation requirements come from linking and running the native oracles,
 not from source-file lists.
 
-## Current status (2026-12-09)
+## Contract families
 
-| Contract family | Introduced by | State |
-| --- | --- | --- |
-| Oracle registration, binding, and driver isolation (11 oracles) | B3, `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) | Qualified locally |
-| Lookup ownership | A1, `f45ff49f`, #199 | Qualified locally, merged |
-| External-build isolation and no root link settings | A1, `6b02b9e6`, #200 | Qualified locally, merged |
-| Policy ownership: basis | A1, `b30039cb`, #201 | Qualified locally, merged |
-| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 | Qualified locally, merged |
-| Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 | Qualified locally, merged |
-| Policy ownership: RI ERI | A1, `1d95963e`, #203 | Qualified locally |
-| Policy ownership: AO→MO transforms (claims its sources, not `post_hf/`) | A1, `56583c10`, #207 | Qualified locally |
-| Policy ownership: solvation, gradient | A1, `a29be28d`, `a1/solvation-gradient-libraries` | Qualified locally |
-| Policy ownership: io (policy-free; forbids libxc) | A1, `37125de3`, `a1/io-library` | Qualified locally |
+| Contract family | Introduced by |
+| --- | --- |
+| Oracle registration, binding, and driver isolation (11 oracles) | B3, `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) |
+| Lookup ownership | A1, `f45ff49f`, #199 |
+| External-build isolation and no root link settings | A1, `6b02b9e6`, #200 |
+| Policy ownership: basis | A1, `b30039cb`, #201 |
+| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 |
+| Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 |
+| Policy ownership: RI ERI | A1, `1d95963e`, #203 |
+| Policy ownership: AO→MO transforms (claims its sources, not `post_hf/`) | A1, `56583c10`, #207 |
+| Policy ownership: solvation, gradient | A1, `a29be28d`, #208 |
+| Policy ownership: io (policy-free; forbids libxc) | A1, `37125de3`, #209 |
 
 The strict Python selection holds 246 tests; 68 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
 seven integral, six symmetry, six RI ERI, seven transforms, eight
-solvation/gradient, six io). The contracts merged
-through #202 passed hosted Ubuntu CI on `devel` (run 48341943202), and RI ERI on
-#203's PR run; the transforms, solvation, gradient and io contracts have no hosted
-run yet.
-
-## Remaining work
-
-1. **B3 workflow and source-policy migration** (prerequisite for A3). Replace the
-   callback/ordering text checks in `test_dh_workflow_audit.py` and the UDH C++
-   text assertions with behavioural tests through controlled evaluators. Prove
-   mutation sensitivity in disposable mutations. See
-   [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b3-source-layout-assertions-substitute-for-behavioral-contracts).
-2. **A DFT/post-HF boundary contract:** `planck-dft`, `planck-udh-validation`, and
-   `planck-ri-cphf-matrix` must not reach the CC, CASSCF, or generated-CC targets.
-   It replaces the curated `POSTHF_DFT_SRC` list
-   ([scope](POSTHF_DFT_BOUNDARY_SCOPE.md)).
-3. **A module entry for each further A1 library** of the `post_hf` split, using
-   the same `POLICY_MODULES` mechanism. Modules in a partly owned directory set
-   `partial_directory`; once a directory is fully owned, its modules should claim
-   it again.
-4. **Hosted qualification:** Linux, and real CMake 3.24 rather than the fixture's
-   legacy-query path.
+solvation/gradient, six io). Which of these are merged and hosted-qualified is in
+`vault/Status/`.
 
 ## What is checked
 
@@ -58,7 +38,7 @@ run yet.
 | External-build isolation | Small lookup/CC targets, `planck_cc_generated`, and `planck_rys_roots` reach no libmsym, libxc, libecpint, or D3/D4 build. A directory-property guard rejects root `LINK_LIBRARIES`. | 6 (Eigen with/without BLAS, imported headers/archives created at build time, optional dispersion, global link and hidden scientific dependency rejected) |
 | Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry, symmetry integral, RI ERI, transforms, solvation, gradient and io: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. A module claims its whole directory, so any other compiled source there is rejected, except a `partial_directory` module (transforms), which claims only its listed sources while the rest of `post_hf/` has no owner. | 10 basis, 7 integral, 6 symmetry, 6 RI ERI, 7 transforms, 8 solvation/gradient, 6 io; each builds and runs serial consumers with OpenMP on and off |
 
-[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#how-ownership-works)
+[BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#policies)
 describes the policies and why each module is shaped as it is. Thread-flag
 recognition covers the CMake spellings for GCC/Clang, Intel, and MSVC; OpenMP
 policies in fixtures are metadata tests, and real OpenMP behaviour is covered by
@@ -213,3 +193,18 @@ command files (33 SHA-256 hashes) matched the pre-change baseline after configur
 
 Build/test jobs ran sequentially. Logs are retained locally under
 `build/b3-validation/`.
+
+## Not done
+
+- **B3 workflow and source-policy migration** (prerequisite for A3): replace the
+  callback/ordering text checks in `test_dh_workflow_audit.py` and the UDH C++
+  text assertions with behavioural tests through controlled evaluators
+  ([the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b3-source-layout-assertions-substitute-for-behavioral-contracts)).
+- **The DFT/post-HF boundary contract:** `planck-dft`, `planck-udh-validation`
+  and `planck-ri-cphf-matrix` must not reach the CC, CASSCF or generated-CC
+  targets; it replaces `POSTHF_DFT_SRC` ([scope](POSTHF_DFT_BOUNDARY_SCOPE.md)).
+- **A module entry for each further A1 library,** through `POLICY_MODULES`.
+  Modules in a partly owned directory set `partial_directory`; once a directory
+  is fully owned, its modules should claim it again.
+- **Hosted qualification** of the contracts after #202, and on real CMake 3.24
+  rather than the fixture's legacy-query path.

@@ -187,9 +187,10 @@ engine (merged here and deleted). Build details:
   made a shared one race (Findings);
 - built with Planck's C++ compiler, because its API passes `std::vector` and
   a libc++ build would not link against libstdc++;
-- linked explicitly by targets compiling `ecp.cpp` (42 in the primary build).
-  The current A1 dependency slice replaces the original global link setting;
-  [its scope](BUILD_SHARED_OBJECTS_SCOPE.md) tracks build qualification.
+- linked privately by the `planck_ecp_*` libraries, the only targets that
+  compile `ecp.cpp`, so their consumers receive neither its headers nor its link
+  line ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)). This replaces the
+  original global link setting.
 
 Licence (checked 2026-10-26; not legal advice): libecpint is MIT (Copyright
 2021 Robert A. Shaw) and bundles Faddeeva (MIT); pugixml is disabled in

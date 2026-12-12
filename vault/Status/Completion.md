@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-12-08
+Last updated: 2026-12-12
 
 What Planck can do today and how each piece is validated. What remains is in
 `vault/Status/Open Work.md`. How each piece landed (the dated log, with its
@@ -354,147 +354,59 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 ## Build, tests and CI
 
-- **External dependency ownership** (second A1 slice, locally qualified
-  2026-12-07; `6b02b9e6`, merged in [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) on 2026-12-09,
-  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): explicit
-  Eigen, symmetry, XC, ECP, and dispersion requirements replace directory-wide
-  links and repeated raw archive setup. ECP include consumers fall from 92 to 42,
-  dispersion consumers from 92 to four, and Fortran-runtime executable links from
-  91 to four. All 95 primary targets built; 192 strict Python tests, both 13-test
-  unlicensed native subsets, 102 CTests and 297 core cases at one/four threads,
-  eleven generated-CC cases, and two MPI smoke cases passed. A sandbox-blocked
-  Boys cache fetch was resolved through normal provisioning before the successful
-  licensed reruns; numerical sources, references, and tolerances are unchanged.
-  Hosted qualification and scientific source consolidation remain open. Basis
-  ownership is the next slice, recorded below.
-
-- **DFT/post-HF boundary steps 1, 2a and 2b** (A1, locally qualified
-  2026-12-10; #204, #205 and `a1/transforms-library`, stacked on #203,
-  [design and evidence](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)): SCF's
-  augmented-Hessian solver and orbital rotation moved from CASSCF to `scf/`
-  (`planck-dft` defines no CASSCF symbol, `POSTHF_DFT_SRC` 15 → 11 files); the
-  multipole integrals joined the integrals libraries and the MP2 gradient
-  wrappers moved to MP2, leaving one module cycle (`scf` ↔ `orbital_hessian`);
-  `post_hf/integrals.cpp` is owned by `planck_transforms_*` (12 compiles → 4).
-  Each step: every SOSCF/CASSCF/RASSCF/FCI log identical to the baseline,
-  102 CTests and 297 core cases at one/four threads, MPI; 2a and 2b also the
-  MP2 gradient cases, 2b the generated-CC cases. Strict Python 232.
-
-- **RI ERI implementation ownership** (sixth A1 slice, locally qualified
-  2026-12-09; `1d95963e`, [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203), hosted PR run green, not yet merged,
-  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)):
-  `post_hf/ri/ri_eri.cpp` is owned by `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`.
-  `USE_MPI` changes its source and compiler OpenMP its object, so all four
-  policies stay distinct; each links the basis library of its own policy. 21
-  compile actions become 4 (clean replay 378.58 → 76.26 s); handwritten
-  production compilation falls from 569 to 552. The full build, 221 strict
-  Python tests (225 after merging `devel`), both native subsets, 102 CTests and 297 core cases at one/four
-  threads, eleven generated-CC cases, and two MPI cases passed.
-
-- **Symmetry implementation ownership** (fifth A1 slice, locally qualified
-  2026-12-09; `2ed5691c`, merged in [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202),
-  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): detection,
-  vibrational symmetry, ERI-orbit tables and Fock symmetrization are one
-  policy-free library; group operations, MO symmetry and the symmetry-adapted
-  Fock builds follow their consumer's engines in four policies, MPI included.
-  libmsym is included through `planck_msym`, no longer from a stale
-  `src/external` copy. 76 compile actions become 24; handwritten production
-  compilation falls from 621 to 569. The full build, 215 strict Python tests,
-  both native subsets, 102 CTests and 297 core cases at one/four threads, eleven
-  generated-CC cases, and two MPI cases passed.
-
-- **Integral implementation ownership** (fourth A1 slice, locally qualified
-  2026-12-08; merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) on 2026-12-09,
-  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--completed)):
-  the OS/HGP/Rys engines, screening and shell pairs are one archive in four
-  policies (`USE_MPI` changes their ERI builds), ECP has three with libecpint
-  private, Rys roots one copy. 379 compile actions become 24; handwritten
-  production compilation falls from 976 to 621. The full build, 209 strict
-  Python tests, both native subsets, 102 CTests and 297 core cases at one/four
-  threads, eleven generated-CC cases, and two MPI cases passed.
-
-- **Basis implementation ownership** (third A1 slice, locally qualified
-  2026-12-08; merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) on 2026-12-09,
-  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)):
-  six basis sources are owned by static libraries in three threading policies
-  (serial, OpenMP loops, compiler OpenMP with serial loops); 306 compile actions
-  become 18 and all handwritten production compilation falls from 1,264 to 976.
-  All 65 old command variants matched by preprocessing. The 98-target build,
-  202 strict Python tests, both native subsets, 102 CTests and 297 core cases at
-  one/four threads, eleven generated-CC cases, and two MPI cases passed.
-
-- **Lookup implementation ownership** (first A1 slice, locally qualified
-  2026-12-07; `f45ff49f`, merged in [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) on 2026-12-09,
-  [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)): two static
-  libraries own eight lookup implementations; 459 compile actions become eight
-  without changing scientific target flags. Four evaluated ownership fixtures
-  reject omitted/duplicate sources and scientific compile variants. Qualification
-  passed 186 strict Python checks, 48 preprocessing comparisons, the full enabled
-  build, 102 CTests and 297 core regressions at each of one/four threads, both
-  thirteen-test unlicensed serial/OpenMP gates, eleven selected generated-CC cases,
-  and two serial-versus-two-rank MPI cases. The four-thread CTest gate completed
-  in two segments after interruption. The separately qualified external-dependency
-  slice is recorded above; scientific source ownership remains open. Hosted CI is
-  not qualified by these results.
-
-- **Evaluated CMake contracts before target consolidation** (B3 milestone,
-  2026-12-05, [mapping and evidence](../../docs/BUILD_CONTRACTS.md)): twelve
-  modules' CMake-text assertions now use eleven evaluated target boundaries,
-  executable/CTest bindings, and existing linked numerical oracles. Helpers and
-  static/object library extraction pass; missing links, wrong test routing, and
-  direct/transitive driver dependencies fail. Local gates passed 182 strict
-  Python checks, 23 affected CTests, and both thirteen-test serial/OpenMP runners.
-  At that milestone, production binaries and compile/link commands were unchanged.
-  A1's first lookup-ownership slice is now locally qualified; driver/workflow
-  source-policy migration remains open under B3.
-
-- **Supported generator configurations** (B6, 2026-12-05,
-  [contract and evidence](../../docs/CC_GENERATOR_MODES.md)): spatial RCC is
-  mandatory; normal build/API/CLI paths reject recognized dressing and unadapted
-  RCC before generation. Valid old caches migrate, historical tests use an
-  explicit reproduction API, and four obsolete regression gates are removed.
-  Local qualification passed 165 strict Python and 16 compiler checks, the
-  affected 248-test selection (four documented historical expected failures),
-  CMake migration/generation, and eleven molecular cases without skips.
-  All 106 generated files and native compile/link commands matched the baseline.
-
-- **CC tensor checked boundaries** (2026-12-05,
-  [contract and local evidence](../../docs/CC_TENSOR_VALIDATION.md)): explicit
-  constructor/factory errors, checked reads/writes and view binding, and storage
-  validation at amplitude/residual and generated-kernel boundaries. Shared dummy
-  fallback references are removed; unchecked hot accessors are unchanged. Five
-  focused CTests and nine molecular CC regressions passed locally. Alternating
-  before/after rank-3/rank-4 residual timings showed no material regression on the
-  selected fixtures. This is local validation, not a claim of a new CI run or
-  complete encapsulation of public tensor storage.
-- **Build isolation and resource discovery** (2026-12-05,
-  [contract and evidence](../../docs/BUILD_ISOLATION.md)): generated headers and
-  mutable dependency trees belong to each build, with a shared pinned source
-  archive cache and explicit offline mode. Uninstalled binaries use a configured
-  runtime directory; installed resources follow the real executable after relocation.
-  Local qualification passed both 13-test serial/OpenMP gates, all five dependency
-  builds offline, six licensed HF/DFT regressions, the Boys-vector CTest, and full
-  installation plus relocated HF/DFT checks. Original source headers/cache archives
-  stayed unchanged. CMake 3.24+ is required; existing builds must provision the new
-  runtime location. Hosted Linux, Windows, and MPI are not qualified by these runs.
-- Pinned dependencies (Eigen, libmsym, libxc, libecpint, simple-dftd3,
-  dftd4) built by CMake; OpenSSL and BLAS/LAPACK are required system
-  libraries (Accelerate on macOS, OpenBLAS in CI). Tests read basis sets
-  from the source tree.
-- **Early unlicensed CI** (2026-12-05, [coverage and evidence](../../docs/CI.md)):
-  independent Python/generator, generated-UCC compiler, and serial/OpenMP C++
-  subsets are configured for fork PRs without secrets. The strict runner rejects
-  skips, expected failures, missing prerequisites, and incomplete native reports.
-  Local macOS qualification passed 150 Python tests, 16 compiler checks, three
-  optional extended checks, and 11 native tests in each variant with no license.
-  Actionlint passed. Hosted Ubuntu ran them for the first time on the merged
-  `devel` (run 48341943202, `4e328744`, 2026-12-09) and every job passed; fork
-  execution is unverified and `devel` has no branch protection.
-- **Licensed CI** (`docs/CI.md`): both `PLANCK_CC_MAXORDER` jobs build every
-  target on Linux and run unit tests; the rank-3 job also runs the core suite.
-  Regression suites are excluded from CTest to avoid duplicate execution.
-  Run 48341943202 (`4e328744`, 2026-12-09, the merged remediation stack) passed
-  both jobs in about 98 min end to end.
+- **Build ownership** (A1, [answer](../../docs/BUILD_SHARED_OBJECTS.md)): each
+  implementation file is owned by one static library per compile policy its
+  consumers use, checked by the evaluated build contract; external requirements
+  are target usage requirements, not directory-wide links. Handwritten production
+  compilation is down from 1,715 to 525 configured actions for 120 files.
+  - Merged and green on hosted Ubuntu (`devel` run 48341943202, `4e328744`,
+    2026-12-09): lookup (#199, 459 → 8), external dependencies (#200; Fortran
+    runtime links 91 → 4 executables), basis and integrals with ECP and Rys roots
+    (#201, 306 → 18 and 379 → 24), symmetry (#202, 76 → 24).
+  - Locally qualified, not merged: RI ERI (#203, 21 → 4; hosted PR run green) and
+    the DFT/post-HF boundary steps 1–2e (#204–#210,
+    [scope](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)): SCF's solvers out of
+    CASSCF, so `planck-dft` defines no CASSCF symbol; the multipole integrals,
+    transforms (12 → 4), PCM and gradient primitives (12 → 6) and io (15 → 3) in
+    libraries; the MP2 gradient wrappers and the Fock builders moved so that the
+    module graph has no cycle. `POSTHF_DFT_SRC` is down from 15 files to 11.
+  - Each slice passed, sequentially on one build: the full build and contracts,
+    the strict Python selection, both unlicensed native subsets (library slices),
+    102 CTests and 297 core cases at one and four threads, eleven generated-CC
+    cases and the MPI smoke cases; the boundary steps also the 77
+    SOSCF/CASSCF/RASSCF/FCI logs, identical to their baseline, and the MP2
+    gradient cases.
+- **Evaluated build contracts** (B3, #198,
+  [answer](../../docs/BUILD_CONTRACTS.md)): CMake's File API graph and CTest
+  inventory replace text assertions on `CMakeLists.txt`: eleven oracles stay
+  registered and detached from the DFT driver, every owned source has one owner
+  per policy, and targets reach only the external builds they may. 68 of the 246
+  strict Python tests are contract fixtures. Driver/workflow source-policy tests
+  remain open under B3.
+- **Supported generator configurations** (B6, #197,
+  [answer](../../docs/CC_GENERATOR_MODES.md)): spatial RCC is mandatory; dressing
+  and unadapted RCC are rejected before generation; old caches migrate; historical
+  output only through an explicit reproduction API. All 106 generated files
+  matched the baseline.
+- **CC tensor checked boundaries** (A4, #193,
+  [answer](../../docs/CC_TENSOR_VALIDATION.md)): `std::expected` factories,
+  checked access and view binding, storage validation at solver boundaries;
+  unchecked hot accessors unchanged, with no material slowdown on the selected
+  rank-3/4 fixtures.
+- **Build isolation and resource discovery** (B4, #196,
+  [answer](../../docs/BUILD_ISOLATION.md)): generated headers and dependency trees
+  belong to each build, pinned source archives may be shared, and installed
+  resources are found relative to the executable. CMake 3.24+ is required.
+- Pinned dependencies (Eigen, libmsym, libxc, libecpint, simple-dftd3, dftd4)
+  are built by CMake; OpenSSL and BLAS/LAPACK are required system libraries
+  (Accelerate on macOS, OpenBLAS in CI). Tests read basis sets from the source
+  tree.
+- **CI** ([answer](../../docs/CI.md)): early unlicensed jobs (Python and
+  generator checks, the generated-UCC compiler checks, serial and OpenMP native
+  subsets) behind a strict runner that rejects skips (B5, #194), and two licensed
+  Linux builds (`PLANCK_CC_MAXORDER` 3 and 4) that build every target and run the
+  unit tests, the rank-3 job also the core suite. All green on `devel` since
+  2026-12-09; fork PRs and required checks are not qualified.
 
 ## Deliberately not pursued
 

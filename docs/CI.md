@@ -40,7 +40,7 @@ jobs check configured boundaries before building their selected targets; the ful
 `planck-build-contracts` CTest requires all 11 oracle executables to exist. Their
 separate numerical CTests remain mandatory in the licensed matrix. CI pre-creates
 the query for CMake 3.24–3.26; local first-configure instructions are in that document.
-Both modes also enforce [A1 lookup ownership](BUILD_SHARED_OBJECTS_SCOPE.md):
+Both modes also enforce [A1 lookup ownership](BUILD_SHARED_OBJECTS.md):
 lookup sources belong to their two static libraries, with no duplicate compilation
 or scientific compile variants. The current strict Python selection contains 246
 tests (four of them from #195's `test_regression_metrics`), including four lookup-ownership, six external-dependency, ten basis, seven
@@ -117,117 +117,6 @@ paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with
 gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
 ```
 
-## A1 integral-library qualification — merged (2026-12-08)
-
-Merged into `devel` in #201 on 2026-12-09. The pipeline in
-`build/a1-integral-analysis/qualify.py` passed every gate sequentially: full
-build, built contracts, library preprocessing, the 209-test strict Python gate,
-both thirteen-test native subsets, 102 CTests and 297 core cases at one/four
-threads, eleven generated-CC cases, and two MPI cases. Design and evidence:
-[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--completed).
-
-## A1 basis-library qualification — merged (2026-12-08)
-
-Merged into `devel` in #201 on 2026-12-09. The full build passed for
-all 98 Planck targets in 49.54 s with two compiler jobs, compiling only the 18 new
-basis objects and relinking consumers. All existing target flags and non-basis
-commands stayed unchanged; 106 generated CC files match their previous hashes.
-The 65 original command variants and 18 actual library commands passed
-preprocessing comparisons. All nine basis fixtures passed independently, and the
-initial expanded strict gate passed all 201 tests in 37.56 s. Both thirteen-test
-unlicensed serial/OpenMP subsets passed. All 102 CTests and 297 core cases passed
-at one and four threads, as did eleven generated-CC cases and two MPI cases. The
-202-test rerun, including the compiler-flag fixture added during review, passed.
-
-Basis compilation falls from 306 to 18 actions across three policies, retaining
-serial loops both with and without compiler OpenMP. The clean affected-source
-replay, its peak-memory results, blast radius, and coverage limits are in
-[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed).
-Evidence is retained under `build/a1-basis-validation/`. Hosted qualification is
-separate from these local checks.
-
-## A1 external-dependency qualification — merged (2026-12-07)
-
-Implemented as `6b02b9e6`, locally qualified, and merged into `devel` in
-[PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200) on 2026-12-09.
-The full primary build
-passed for all 95 Planck targets in 5,246.45 s with two compiler jobs. This broad
-rebuild followed compile/include/link command changes and is not a clean-build
-speedup measurement. All 192 strict Python checks, evaluated ownership/isolation
-and oracle-binding checks, and both thirteen-test unlicensed native subsets passed.
-The auxiliary trees cover true serial with D3/D4 off and OpenMP with D3/D4 on;
-only their selected native targets were rebuilt.
-
-All 102 non-regression CTests passed without skips at one thread (519.28 s) and
-four threads (508.53 s). All 297 core regressions passed at one thread
-(1,011.02 s) and four threads (420.53 s), without skips. Eleven selected
-generated-CC molecular cases passed in 24.31 s; the RHF and DFT serial-versus-two-rank
-MPI cases passed in 2.62 s. Tests and builds ran sequentially. The core runs inherit
-the selected thread count except for two CASSCF cases that explicitly pin their
-own one/four-thread comparison. MPI ran outside the sandbox for local socket binding.
-
-The first licensed CTest attempt failed when a required Boys cache fetch hit the
-sandbox's DNS restriction. Provisioning with network access passed, a cached
-sandbox retry passed, and both full CTest runs then passed. The failed attempt
-is retained alongside the successful results; cache policy, numerical references,
-and tolerances are unchanged. Evidence is under
-`build/a1-dependencies-validation/` and detailed in
-[the A1 scope](BUILD_SHARED_OBJECTS_SCOPE.md#qualification-of-external-dependency-ownership).
-Hosted Linux qualification remains separate. Full native configurations use
-Eigen's BLAS path; BLAS-off is covered by a compiled fixture only.
-
-## A1 lookup-library qualification — merged (2026-12-07)
-
-The first A1 slice is committed as `f45ff49f`, locally qualified, and merged into
-`devel` in [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199) on 2026-12-09. All 186 strict
-Python checks, configured ownership/oracle boundaries, and 48 preprocessing
-comparisons passed. The full enabled-target build passed in 749.01 s with two
-compiler jobs. All 102 non-regression CTests passed at both one and four threads;
-the four-thread run completed in two segments after a session interruption.
-All 297 core regressions passed at both thread counts, with no skips. Both
-thirteen-test serial/OpenMP native subsets passed without a runtime license;
-eleven selected generated-CC cases and two serial-versus-two-rank MPI smoke cases
-also passed. MPI required execution outside the sandbox to permit local sockets.
-
-The library design, clean compile measurements, coverage limits, and remaining A1
-work are recorded in [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md).
-This local macOS/GCC 15 qualification does not establish hosted Linux CI success.
-
-## B3 CMake-contract qualification (2026-12-05)
-
-The strict Python selection passed all 182 tests, including eight actual CMake
-configure/link fixtures. All 23 affected CTests passed, including the eleven native
-oracles and their built-target binding check. The serial and OpenMP early runners
-passed configured graph checks and their thirteen runtime tests. See
-[BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) for the unlicensed runtime qualification,
-assertion mapping, negative mutations, and supported library extractions.
-Native binaries and compile/link commands were unchanged. Hosted qualification
-and the broader driver/source-policy portion of B3 remain open.
-
-## B6 generator configuration qualification (2026-12-05)
-
-The strict Python selection now includes supported API/CLI settings, early CMake
-rejection/cache migration, and obsolete regression-gate detection: all 165 tests
-passed locally without skips or expected failures. All 16 compiler checks passed.
-The broader historical selection is separate from this strict gate; its four
-known expected failures remain explicitly confined to reproduction tests. Full
-local evidence and migration instructions are in [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md).
-Hosted qualification remains open.
-
-## B5 local qualification before B4 (2026-12-05)
-
-On macOS with GCC 15 and Python 3.14, all 150 Python tests, 16 compiler checks,
-and three extended generator checks passed without skips. Both Release native
-variants passed all 11 selected tests with no license file at their configured
-prefixes: serial in 119.48 s and OpenMP in 127.87 s (test time only). Compile flags
-confirmed that the serial variant omitted `USE_OPENMP`/`-fopenmp` and the parallel
-variant included them. Both JUnit reports passed the runner's coverage checks.
-
-Actionlint 1.7.12 accepted the workflow; ShellCheck was not installed. These local
-builds reused existing dependency sources/artifacts, so their timings do not
-measure a clean hosted build. Ubuntu/Python 3.12 execution, fork PR execution,
-and required-check settings still need hosted qualification after publication.
-
 ## Keeping it green: what macOS hides
 
 The developer machine is macOS; CI is the only Linux build. Each of these
@@ -250,7 +139,7 @@ passed locally and failed on the runner, and each is a rule now:
   than its own convergence threshold passes by luck.
 - **Every test binary links on its own source list.** `planck-cc-arbitrary-solver`
   broke when a shared file gained a call into a file it does not link
-  (`docs/BUILD_SHARED_OBJECTS_SCOPE.md` removes this hazard).
+  (policy libraries remove it module by module: `docs/BUILD_SHARED_OBJECTS.md`).
 - **Source-grep tests go stale when code moves.**
   `test_udh_molecular_audit` looked for DIIS scaling in `types.h` after it
   moved to `diis_coefficients.h`.
@@ -273,12 +162,12 @@ CI reports the new build/external/cache paths. Compiled dependency artifacts are
 not shared across configurations. The runner cleanup step remains. Why runs in
 April 2026 ran out of disk was not investigated.
 
-## Remaining coverage
+## Not covered
 
-Callgraph Profiling (`callgraph.yml`) is disabled. The default workflow still
-does not cover macOS/Windows runners, MPI, sanitizers, performance qualification,
-the full `ccgen` suite, or molecular smoke/extended suites. Alternate compiler and
-platform coverage remains follow-up B5 work. The early jobs are useful on forks,
-but their local validation is not proof that a hosted fork run or branch-protection
-configuration has been exercised. Required-check settings must account for the
-new job names separately from the licensed matrix.
+Callgraph Profiling (`callgraph.yml`) is disabled. The workflow does not cover
+macOS or Windows runners, MPI, sanitizers, performance, the full `ccgen` suite or
+the molecular smoke and extended suites. Hosted Ubuntu ran every job green on the
+merged `devel` (run 48341943202, `4e328744`, 2026-12-09), and same-repository PRs
+run the same set; a fork PR has not been exercised, and `devel` has no branch
+protection, so no check is required to merge. Required-check settings must name
+the early jobs separately from the licensed matrix.
