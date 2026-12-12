@@ -391,6 +391,112 @@ None of these blocks correctness. Take each up only with a current profile.
 
 ## 6. ccgen
 
+- **RCC quadruples are not folded by their block symmetry** (found
+  2026-12-10). The RCC T emit folds only the `aab` triples
+  (`AAB_TRIPLES_GROUP`); UCC folds every block, quadruples included
+  (`docs/CCGEN_UCC_ORBIT_FOLD.md`). Folding the two RCC CCSDTQ sectors by
+  `block_symmetry_group` (order 32 for `aabb`, 36 for `aaab`) before
+  factorizing, as triples are, measured on the production route: quadruples
+  terms 11,001 → 1,331 (8.3×), residual loop volume 3.1e16 → 6.4e15 (4.8×) at
+  o = 10, v = 50, for a 4.2e12 symmetrizer pass; builders unchanged (269). The
+  fold is exact only if each sector's T residual has that symmetry, measured
+  for triples (4e-15) but not for quadruples. Needed: a value gate like
+  `UCCOrbitFoldTests` for the RCC quadruples sectors, and the amplitude
+  symmetry kept by every RCC seed and restart path. Fewer terms also shrink the
+  rank-4 TUs and their shard counts.
+- **Sum-level CSE for every operand, not only `t2` and `v`** (found
+  2026-12-10). A DAG shares products; it cannot express
+  A·B₁ + A·B₂ → A·(B₁ + B₂). `merge_operand_reads` (R2/R2b) does that for
+  `t2` and `v` only. Generalized to any operand read with the same spelling
+  against partners with the same index set, on the production residuals after
+  every current pass (upper bound: the partner sums' cost and memory are not
+  counted), at o = 10, v = 50:
+
+  | | Residual contractions | Residual volume saved | Main shared operands |
+  | --- | --- | ---: | --- |
+  | CCSD | 72 → 26 | 5.7 % | `t1` |
+  | CCSDT | 298 → 103 | 48.4 % | `t1`, `t3` |
+  | CCSDTQ | 11,333 → 858 | 68.5 % | `t2`, `t3`, `t1` |
+  | CCSDTQ, quadruples folded first | 1,663 → 365 | 57.9 % | `t2`, `t1`, `t3` |
+
+  At rank 4 much of it overlaps the quadruples fold above: the largest
+  unmerged group is 56 terms reading `t2(c,d,k,n)` against one builder with
+  permuted indices and alternating signs. Fold, then merge: about 3.1e16 →
+  2.7e15 residual volume. CSE's old objections do not apply here: the index
+  mislabelling claim was retracted (`aa7cb613`), and the compile-time blow-up
+  came from extracting ~1,544 builders, where merging shrinks the code.
+  Order: spin-adapt → folds → factorize → DAG → sum-merge. Each pass needs the
+  numeric gate CSE never got (rewritten residual against unrewritten).
+  - **Why R2 leaves rank-4 `t2` groups alone.** Not a defect: `analyse`
+    rejects a term whose partner has more indices than the operand
+    (`len(set(rest_idx)) > len(a.indices)`, "Y no larger than A", written
+    against the rank-2 outer product `t1·t2`, which would make Y o⁴v⁴). The
+    guard rejects 0 `t2` terms at CCSD, 3 at CCSDT and 6,350 at CCSDTQ (227
+    groups, 6,115 merges); the largest Y those groups need is 2.5e9 elements
+    (~19 GiB). A memory bound is still needed, but against the target
+    residual block (already resident) or the M1/M2 budgets of the memory
+    regime (see the DAG entry), with one Y built and freed per group, not
+    against the size of A.
+- **Retire `PLANCK_CC_INCLUDE_INTERMEDIATES`.** Mandatory spin adaptation
+  (B6) makes it inert: CMake passes `--include-intermediates` and the
+  generator drops it silently (this build has it `ON`). `apply_cse` has no
+  caller outside tests. Refuse the option at configure time, as B6 did for
+  the other retired modes, and delete the dead CSE code once the sum-merge
+  above replaces it.
+- **No contraction DAG in code generation** (found 2026-12-10, not scoped).
+  The emit is a forest of per-term trees with one level of sharing:
+  - `factorize.best_contraction_tree` picks each residual term's binary tree on
+    its own; every strictly-internal node becomes a named operator, and equal
+    nodes across terms share one name (`_manifold_operators_impl`, plus
+    `merge_plan` for transposes).
+  - `node_to_term` defines an operator over all of its subtree's leaves, never
+    over other operators. `factored_builder_steps` re-derives each builder's
+    tree with private scratch (`X1`, `X2`, …) and does not look up whether a
+    scratch node is already an operator, so a sub-contraction shared by two
+    builders, or one that is itself an operator, is computed again in each.
+  - Order is list position, checked after the fact
+    (`validate_intermediate_specs`, use-before-def); nothing builds a
+    dependency graph or sorts it.
+
+  Three open items are symptoms of this: Λ-CCSD's 63 repeated sub-builder
+  calls of 170 (`docs/CC_LAMBDA_SCOPE.md`, the T emit too), R2c's linearly
+  dependent builder combinations (`docs/CCSD_T_SIZE_SCOPE.md`), and nested
+  operators rebuilt inside other builders (unmeasured). One hash-consed node
+  table over every manifold's trees, topologically sorted, with each node
+  built once and freed after its last use, would address all three.
+
+  It has to sit inside ccgen's existing memory regime
+  (`docs/CCGEN_INTERMEDIATE_MEMORY_LOCALITY.md`), whose one named open
+  follow-on, cross-operator scratch and tile sharing, is this DAG. That regime
+  is M1 (`max_operator_bytes`, inline any operator over a footprint cap), M2
+  (`select_best_of_both`, joint FLOP/memory selection under a total budget),
+  M3.0 (factored builder bodies) and M3.2 (stride-ordered loops). It sizes
+  each operator on its own and has no lifetimes; the DAG adds them, so peak
+  memory becomes the maximum live set along the topological order rather than
+  a sum of footprints. Production runs only M3: `_print_cpp_planck` calls
+  `factorize_equations` without `max_operator_bytes` or
+  `memory_budget_bytes`, CMake has no knob for either, and the
+  `--intermediate-*-memory-budget-mb` CLI flags reach only the CSE route,
+  which mandatory spin adaptation forces off.
+
+  Measured 2026-12-10, T residuals of the production RCC emit (derived
+  dressing, spin-adapted), every builder's tree keyed with `node_key`;
+  loop-volume proxy at o = 10, v = 50, each residual term as one nest:
+
+  | | Builders | Builder steps, forest → DAG | Builder volume saved | Whole-evaluation proxy saved |
+  | --- | ---: | --- | ---: | ---: |
+  | CCSD | 57 | 56 → 33 | 19.5 % | 7.3 % |
+  | CCSDT | 129 | 137 → 78 | 38.9 % | 4.5 % |
+  | CCSDTQ | 269 | 346 → 217 | 23.2 % | 0.4 % |
+
+  Every repeated node is a builder recomputed inside another builder's tree
+  (13 / 32 / 53 nodes). The DAG pays at ranks 2–3; at rank 4 the 11,337
+  residual contractions (3.1e16 against 5.8e14 for all builders) dominate.
+  Static count only: matching keys can differ by a permutation (permuted reads
+  needed), and a shared node stays live until its last reader, which M2's
+  footprint-sum budget cannot see. Next: Λ, where the 63-of-170
+  repeat was timed. Coordinate with the CCSD(T) speed items in §2 (R2c),
+  which touch the same emitter.
 - **UCC** (`docs/CCGEN_UNRESTRICTED_CC.md`, `docs/CCGEN_UCC_ORBIT_FOLD.md`):
   - `wick`-engine coverage and a durable amplitude-antisymmetry gate;
   - a dressed-vs-undressed UCC timing;
