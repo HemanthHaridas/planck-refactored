@@ -88,6 +88,7 @@ namespace DFT::Driver
         double integrated_electrons = 0.0;
         double solvation_energy = 0.0;
         double dispersion_energy = 0.0; // D3 or D4, already in total_energy
+        double pt2_energy = 0.0;        // scaled double-hybrid PT2, already in total_energy
         bool converged = false;
     };
 

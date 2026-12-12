@@ -8679,6 +8679,18 @@
      "expected": -76.3332956974,
      "atol": 1e-09
     }
+   ],
+   "json_checks": [
+    {
+     "field": "scf_total_energy",
+     "expected": -76.2733602848,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
+     "expected": -76.3332956974,
+     "atol": 1e-09
+    }
    ]
   },
   {
@@ -8702,6 +8714,18 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
+     "expected": -75.8836129982,
+     "atol": 1e-09
+    }
+   ],
+   "json_checks": [
+    {
+     "field": "scf_total_energy",
+     "expected": -75.8396557483,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
      "expected": -75.8836129982,
      "atol": 1e-09
     }
