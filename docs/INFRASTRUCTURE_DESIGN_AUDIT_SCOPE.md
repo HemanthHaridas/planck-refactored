@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: `ri_eri.cpp` (#203, hosted checks green, awaiting merge), then the workflow cycles and `POSTHF_DFT_SRC`, starting with the CASSCF solver move (#204), the cycle-breaking moves (#205) the transforms library (#207), the PCM and gradient libraries (2c) and the io library (2d), all locally qualified; next, breaking `scf` ↔ `orbital_hessian` (2e) | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: `ri_eri.cpp` (#203, hosted checks green, awaiting merge), then the workflow cycles and `POSTHF_DFT_SRC`, starting with the CASSCF solver move (#204), the cycle-breaking moves (#205) the transforms library (#207), the PCM and gradient libraries (2c), the io library (2d) and breaking `scf` ↔ `orbital_hessian` (2e), all locally qualified; next, the SCF libraries (2f) | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |

@@ -5,7 +5,7 @@ mechanical library slices are in [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OB
 this document covers the part that moves code and changes ownership. Done and open
 work are tracked in [Open Work](../vault/Status/Open%20Work.md).
 
-## Status (2026-12-11)
+## Status (2026-12-12)
 
 | Step | What it does | Compiles | State |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ work are tracked in [Open Work](../vault/Status/Open%20Work.md).
 | 2b | `planck_transforms_*` | 12 → 4 | qualified, [#207](https://github.com/HemanthHaridas/planck-refactored/pull/207) |
 | 2c | `planck_solvation_*`, `planck_gradient_*` | 12 → 6 | qualified, `a1/solvation-gradient-libraries` |
 | 2d | `planck_io` | 15 → 3 | qualified, `a1/io-library` |
-| **2e** | **Fock builders out of `scf.cpp`, breaking `scf` ↔ `orbital_hessian`** | — | **analysed; proposed below** |
-| **2f** | **`planck_scf_*`, `planck_response_*`, `planck_scf_solvers`** | **48 → 31** | **analysed; depends on 2e** |
+| 2e | Fock builders out of `scf.cpp`, breaking `scf` ↔ `orbital_hessian` | — | qualified, `a1/fock-build` |
+| **2f** | **`planck_scf_*`, `planck_response_*`, `planck_scf_solvers`** | **53 → 31** | **analysed; depends on 2e** |
 | 2g onward | populations/bsse, MP2, opt/freq, CASSCF/CI, CC | — | open |
 | 3 | DFT boundary contract; delete `POSTHF_DFT_SRC` | — | open |
 
@@ -27,15 +27,15 @@ Where the property stands today:
   `Correlation::CASSCF` symbol (38 in `planck-dft` before step 1).
 - `POSTHF_DFT_SRC` is down from 15 files to 11: MP2, the CPHF solvers and
   `orbital_hessian`.
-- The module graph has one cycle, `scf` ↔ `orbital_hessian`. Its whole back
-  edge is `SCF::fock_batch`, and 2e moves that out of `scf.cpp`.
+- The module graph has no cycle since 2e: `scf` → `orbital_hessian` →
+  `scf/fock_build` → engines, RI, basis.
 
-2d passed every gate (table under [Gates](#gates)). A smoke run of the 206
+2e passed every gate (table under [Gates](#gates)). A smoke run of the 206
 cases that write an FCIDUMP or name a libxc functional also passed, except the
 four `*_rccsdt_sto3g` cases, which fail on routing before 2d.
 
-**Decisions needed:** whether to break the last cycle (2e) before the SCF
-library slice, and the shape of that slice (2f). Both are proposed below.
+**Decisions needed:** the shape of the SCF library slice (2f), proposed below,
+and whether to delete the uncalled `SCF::exchange_matrix` (2e kept it).
 
 ## Answer in brief
 
@@ -49,7 +49,7 @@ CASSCF/RASSCF/CI, or `planck_cc_generated`. Drop the **mechanism**: the curated
 2. **Own `post_hf` and its neighbours in static libraries along the measured call
    graph**, one per module per compile policy its consumers use, from the bottom
    up. The graph is a DAG once the moves are made; the last cycle, `scf` ↔
-   `orbital_hessian`, breaks by moving the Fock builders out of `scf.cpp` (2e).
+   `orbital_hessian`, broke by moving the Fock builders out of `scf.cpp` (2e).
 3. **Enforce the property by contract:** `planck-dft`, `planck-udh-validation`
    and `planck-ri-cphf-matrix` must not reach the CC, CASSCF/CI or generated-CC
    targets in their transitive build graph. Then delete `POSTHF_DFT_SRC`.
@@ -108,7 +108,7 @@ contract in step 3 holds once it can be stated.
 | `gradient` ↔ `mp2` | `gradient.cpp`'s `compute_{r,u}mp2_gradient` ran the MP2 kernel; `mp2_gradient.cpp` uses the gradient primitives | The wrappers moved to `mp2_gradient.{h,cpp}`, namespace `Gradient`; the nuclear-repulsion gradient became a public primitive (2a) |
 | io → libxc | `io.cpp` resolved custom functional names with `DFT::XC::functional_id` under `USING_Libxc`, which also pulled `<omp.h>`: three objects | `parse_input` takes an optional resolver; the DFT and MPI front ends pass `DFT::XC::functional_id`, `hartree-fock` passes nothing (2d) |
 | io → transforms | `fcidump.cpp` built the MO ERIs itself; its only caller is `hf_driver.cpp` | `write_fcidump` takes an `MOERIBuilder`, which `hf_driver.cpp` supplies; it runs after the reference checks, so a rejected reference computes nothing (2d) |
-| `scf` ↔ `orbital_hessian` | SOSCF uses `OrbitalHessian`; its only call back is `SCF::fock_batch` | The four Fock builders move from `scf.cpp` to `scf/fock_build.cpp`, below both (2e, proposed) |
+| `scf` ↔ `orbital_hessian` | SOSCF uses `OrbitalHessian`; its only call back is `SCF::fock_batch` | The four Fock builders moved from `scf.cpp` to `scf/fock_build.cpp`, below both (2e) |
 
 The CPHF solvers (`rhf_response`, `uhf_response`) call `orbital_hessian`, and only
 `mp2_gradient.cpp` includes them, so they belong to the MP2 library.
@@ -152,7 +152,7 @@ other target compiles it. For io, whose sources 2d edits, the old commands run
 on the new sources with `-DUSING_Libxc` removed; `planck_io` drops their
 `-fopenmp`, which changes nothing because no io object contains `#pragma omp`.
 
-## Next: break the last cycle (2e)
+## Breaking the last cycle (2e)
 
 `scf.cpp` → `orbital_hessian.cpp` is SOSCF's use of `OrbitalHessian::rhf`,
 `::uhf` and its `operator()`. The other direction is one symbol,
@@ -172,19 +172,29 @@ namespace that the SCF loop's direct builders use too. Nothing else in `scf.cpp`
 is needed. (`dft/ks_orbital_hessian.cpp` calls the engine-level
 `_compute_2e_fock_batch` directly, not `fock_batch`.)
 
-Proposed: move the four builders to `scf/fock_build.{h,cpp}`, keeping namespace
-`HartreeFock::SCF` and their signatures. `integral_ops` moves to
-`fock_build.h` as a public inline, and `scf.h` includes `fock_build.h`, so no
-caller changes. The graph becomes a DAG: `scf` → `orbital_hessian` → Fock build →
-engines/RI/basis. It is a pure move, so every log should stay identical.
+Done: the four builders moved to `scf/fock_build.{h,cpp}`, unchanged, keeping
+namespace `HartreeFock::SCF` and their signatures. `integral_ops` is a public
+inline in `fock_build.h`, which `scf.h` includes, so no caller changed;
+`orbital_hessian.cpp` includes only `fock_build.h`. The `scf/` glob picks the new
+file up, and every target that compiles `orbital_hessian.cpp` also compiles
+`SCF_SRC`. On the live objects of `hartree-fock`, `planck-dft` and `planck-mpi`
+(`symbol_graph.py`, with `scf/fock_build.cpp` mapped as its own module):
 
-Separately, `exchange_matrix` has no caller: delete it, or keep it for the
-dynamic-Raman route the docs describe. Your call.
+| Module | Calls |
+| --- | --- |
+| `fock_build` | basis, integrals, RI |
+| `response` (`orbital_hessian`, CPHF) | `fock_build` |
+| `scf` | basis, integrals, io, lookup, response, RI, solvation, symmetry, transforms |
 
-## Then: the SCF libraries (2f)
+No cycles. A rebuild after the build compiles nothing.
 
-`scf/` (eight sources) and `post_hf/orbital_hessian.cpp` compile 48 times: 5 for
-each of the nine in the main targets, plus three serial tests that each compile
+`exchange_matrix` still has no caller; 2e moved it rather than deciding. Delete
+it, or keep it for the dynamic-Raman route the docs describe.
+
+## Next: the SCF libraries (2f)
+
+`scf/` (nine sources since 2e) and `post_hf/orbital_hessian.cpp` compile 53
+times: 5 for each of the ten in the main targets, plus three serial tests that each compile
 one file (`planck-casscf-internal`: `orbital_rotation`;
 `planck-semicanonical-rohf`: `semicanonical`; `planck-working-state-rebuild`:
 `working_state`).
@@ -194,13 +204,14 @@ one file (`planck-casscf-internal`: `orbital_rotation`;
 | `scf.cpp` | 3: `openmp`, `openmp_runtime`, `mpi`. `base/mpi_env.h` reads `USE_MPI`, and `symmetry/skeleton_eri.h` has four `#pragma omp atomic write` under `USE_OPENMP` | engines, basis, RI, solvation, symmetry, `orbital_hessian` |
 | `sad.cpp`, `checkpoint_projection.cpp`, `working_state.cpp` | 1 each | engines, basis, ECP, symmetry, lookup; `checkpoint_projection` calls io (`Checkpoint::project_density`) |
 | `stability.cpp` | 1 | transforms, `scf.cpp` |
-| `post_hf/orbital_hessian.cpp` | 1 | `scf.cpp` (`fock_batch`): the one cycle |
+| `post_hf/orbital_hessian.cpp` | 1 | `scf/fock_build.cpp` (`fock_batch`) |
+| `scf/fock_build.cpp` (2e) | 1 (5 compiles, identical across `openmp`, `openmp_runtime`, `mpi`) | engines, basis, RI |
 | `aug_hessian.cpp`, `orbital_rotation.cpp`, `semicanonical.cpp` | 1 each | nothing in the project (Eigen only) |
 
 The serial tests differ from the others only by `-fopenmp`, and none of the
-eight single-object sources contains `#pragma omp`.
+nine single-object sources (with `fock_build.cpp`) contains `#pragma omp`.
 
-Proposed design, after 2e:
+Proposed design:
 
 1. **`planck_response_{serial,openmp,openmp_runtime,mpi}`** owning
    `scf/fock_build.cpp` and `post_hf/orbital_hessian.cpp` (a
@@ -217,8 +228,7 @@ Proposed design, after 2e:
    `orbital_rotation.cpp` and `semicanonical.cpp`. The SCF libraries link it, and
    so do CASSCF and the two serial tests that use one solver.
 
-That is 3 + 2 × 4 + 5 × 4 = 31 compiles instead of 48 (the new
-`fock_build.cpp` is the extra source). Without 2e, one SCF library holding
+That is 3 + 2 × 4 + 5 × 4 = 31 compiles instead of 53. Without 2e, one SCF library holding
 `orbital_hessian` gives 27; without the solvers library, 36.
 
 ## Later slices and step 3
@@ -244,17 +254,17 @@ rejects a direct link and one routed through an intermediate library. Then delet
 
 ## Gates
 
-| Gate | 1 | 2a | 2b | 2c | 2d |
-| --- | --- | --- | --- | --- | --- |
-| Full build, real-tree contract check | pass | pass | pass | pass | pass |
-| Old consumer compiles vs the library of their policy (preprocessed) | — | 7/7 | 12/12 | 7/7, 5/5 | 15/15 |
-| Strict Python selection | 225 | 225 | 232 | 240 | 246 |
-| SOSCF/CASSCF/RASSCF/FCI logs against the baseline, timings ignored | 90/90 | 90/90 | 90/90 | baseline recorded | 77/77 |
-| CTests at one and four threads | 102 | 102 | 102 | 102 | 102 |
-| Core regressions at one and four threads | 297 | 297 | 297 | 297 | 297 |
-| Generated CC (eleven cases) | — | — | 11/11 | 11/11 | 11/11 |
-| MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | 29/29 | 29/29 |
-| MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| Gate | 1 | 2a | 2b | 2c | 2d | 2e |
+| --- | --- | --- | --- | --- | --- | --- |
+| Full build, real-tree contract check | pass | pass | pass | pass | pass | pass |
+| Old consumer compiles vs the library of their policy (preprocessed) | — | 7/7 | 12/12 | 7/7, 5/5 | 15/15 | — (no library) |
+| Strict Python selection | 225 | 225 | 232 | 240 | 246 | 246 |
+| SOSCF/CASSCF/RASSCF/FCI logs against the baseline, timings ignored | 90/90 | 90/90 | 90/90 | baseline recorded | 77/77 | 77/77 |
+| CTests at one and four threads | 102 | 102 | 102 | 102 | 102 | 102 |
+| Core regressions at one and four threads | 297 | 297 | 297 | 297 | 297 | 297 |
+| Generated CC (eleven cases) | — | — | 11/11 | 11/11 | 11/11 | 11/11 |
+| MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | 29/29 | 29/29 | 29/29 |
+| MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 
 The log baseline is now 2c's 40 cases and 77 runs (inputs naming `soscf`,
 `casscf`, `rasscf` or `fci`; no FCIQMC or MPI), stored in

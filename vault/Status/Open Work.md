@@ -301,7 +301,9 @@ Why this order:
     breaking the multipole and MP2-gradient cycles; step 2b (#207), the
     transforms library, 12 compiles → 4; step 2c, PCM and gradient
     libraries, 12 compiles → 6; step 2d, the io library, 15 → 3; all locally
-    qualified; next, step 2e breaks the last cycle, `scf` ↔ `orbital_hessian`,
+    qualified; step 2e broke the last cycle, `scf` ↔ `orbital_hessian`, by moving the
+    Fock builders to `scf/fock_build` (locally qualified); next, step 2f, the
+    SCF libraries (53 → 31 compiles),
     then the rest of the `post_hf` split),
     consumer cleanup, and the `-arch arm64` decision
     ([evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
