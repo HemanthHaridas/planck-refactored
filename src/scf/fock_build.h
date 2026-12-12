@@ -42,20 +42,17 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const Eigen::MatrixXd &density_alpha,
             const Eigen::MatrixXd &density_beta);
-        // Raw exchange K_μν = Σ_λσ (μλ|νσ) D_λσ of the same operator for ANY
-        // density, symmetric or not (the antisymmetric (A − B) trial densities
-        // of dynamic response). No ½, no sign.
-        std::expected<Eigen::MatrixXd, std::string> exchange_matrix(
-            const HartreeFock::Calculator &calculator,
-            const std::vector<HartreeFock::ShellPair> &shell_pairs,
-            const Eigen::MatrixXd &density);
         // Several of these in one pass: one output per channel,
         // cj J[Pj] + ck K[Pk] in raw units (fock_accumulate.h, FockChannel),
         // densities and outputs in the working basis, each integral computed
         // once for every channel. two_electron_fock is the channel
-        // {P, 1, P, −½}; two_electron_fock_uhf the pair {Pt, 1, Pσ, −1};
-        // exchange_matrix {−, −, D, 1}. RI-JK builds each channel from the
-        // fitted J and K.
+        // {P, 1, P, −½}; two_electron_fock_uhf the pair {Pt, 1, Pσ, −1}; raw
+        // exchange K_μν = Σ_λσ (μλ|νσ) D_λσ the channel {−, −, D, 1}. Pk may be
+        // non-symmetric (the antisymmetric (A − B) trial densities of dynamic
+        // response): the fused loop accumulates K(a,c) += D(b,d)·(ab|cd) per
+        // distinct orbit tuple and assumes nothing about D's symmetry, and
+        // build_ri_k takes its dense form for a non-symmetric D. RI-JK builds
+        // each channel from the fitted J and K.
         std::expected<std::vector<Eigen::MatrixXd>, std::string> fock_batch(
             const HartreeFock::Calculator &calculator,
             const std::vector<HartreeFock::ShellPair> &shell_pairs,

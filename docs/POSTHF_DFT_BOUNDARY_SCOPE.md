@@ -31,9 +31,10 @@ Steps 1–2g are implemented and locally qualified on macOS/GCC 15, stacked on
   `orbital_hessian`.
 - The module graph of `hartree-fock`, `planck-dft` and `planck-mpi` has no cycle.
 
-**Decisions needed:** the shape of 2h and the order after it, proposed below;
-and whether to delete the uncalled `SCF::exchange_matrix`, which 2e moved
-unchanged.
+Decided (2026-12-12): 2h as proposed, then step 3, then stop and merge; the
+consolidation slices follow from `devel`, CASSCF/CI excluded. 2h deletes the
+uncalled `SCF::exchange_matrix`: the non-symmetric K of dynamic response goes
+through `fock_batch`.
 
 ## Answer in brief
 
@@ -110,7 +111,7 @@ contract in step 3 holds once it can be stated.
 | `gradient` ↔ `mp2` | `gradient.cpp`'s `compute_{r,u}mp2_gradient` ran the MP2 kernel; `mp2_gradient.cpp` uses the gradient primitives | The wrappers moved to `mp2_gradient.{h,cpp}`, namespace `Gradient`; the nuclear-repulsion gradient became a public primitive (2a) |
 | io → libxc | `io.cpp` resolved custom functional names with `DFT::XC::functional_id` under `USING_Libxc`, which also pulled `<omp.h>`: three objects | `parse_input` takes an optional resolver; the DFT and MPI front ends pass `DFT::XC::functional_id`, `hartree-fock` passes nothing (2d) |
 | io → transforms | `fcidump.cpp` built the MO ERIs itself; its only caller is `hf_driver.cpp` | `write_fcidump` takes an `MOERIBuilder`, which `hf_driver.cpp` supplies; it runs after the reference checks, so a rejected reference computes nothing (2d) |
-| `scf` ↔ `orbital_hessian` | SOSCF uses `OrbitalHessian`; its only call back was `SCF::fock_batch` | `fock_batch`, `two_electron_fock`, `two_electron_fock_uhf` and `exchange_matrix` moved unchanged from `scf.cpp` to `scf/fock_build.{h,cpp}`, with `integral_ops` a public inline there; `scf.h` includes it, so no caller changed (2e) |
+| `scf` ↔ `orbital_hessian` | SOSCF uses `OrbitalHessian`; its only call back was `SCF::fock_batch` | `fock_batch`, `two_electron_fock`, `two_electron_fock_uhf` and `exchange_matrix` (uncalled; deleted in 2h) moved unchanged from `scf.cpp` to `scf/fock_build.{h,cpp}`, with `integral_ops` a public inline there; `scf.h` includes it, so no caller changed (2e) |
 
 After 2e: `fock_build` → basis, integrals, RI; `response` (`orbital_hessian`, the
 CPHF solvers) → `fock_build`; `scf` → response and the lower libraries. The CPHF

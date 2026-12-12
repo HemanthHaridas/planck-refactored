@@ -184,7 +184,7 @@ endfunction()
 # Gradient primitives (gradient/gradient.cpp): one-electron, ERI-derivative and
 # PCM gradient terms and the SCF/KS gradients built from them. USE_MPI reaches
 # it through integrals/base.h, so mpi is distinct here in its own right.
-function(planck_link_gradient consumer policy)
+function(_planck_gradient_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_solvation_library(solvation ${policy})
     _planck_integrals_library(integrals ${policy})
@@ -195,7 +195,12 @@ function(planck_link_gradient consumer policy)
         SOURCES ${SRC_DIR}/gradient/gradient.cpp
         PUBLIC ${solvation} ${integrals} ${ri} ${ecp} ${basis} planck_rys_roots
         PRIVATE planck_boys_loader)
-    target_link_libraries(${consumer} planck_gradient_${policy})
+    set(${out} planck_gradient_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_gradient consumer policy)
+    _planck_gradient_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # Point-group detection, vibrational symmetry, ERI-orbit tables and Fock
@@ -398,4 +403,48 @@ function(planck_link_bsse consumer policy)
         SOURCES ${SRC_DIR}/bsse/counterpoise.cpp
         PUBLIC ${scf} ${integrals} ${ecp} ${basis})
     target_link_libraries(${consumer} planck_bsse_${policy})
+endfunction()
+
+# Packed MP2 T2 amplitude storage: Eigen only, no #pragma omp, identical under
+# every policy, so one copy. The DFT core uses it without the rest of MP2.
+function(_planck_mp2_t2_storage_library)
+    if(NOT TARGET planck_mp2_t2_storage)
+        add_library(planck_mp2_t2_storage STATIC ${SRC_DIR}/post_hf/mp2_t2_storage.cpp)
+        target_include_directories(planck_mp2_t2_storage PUBLIC ${SRC_DIR})
+        target_compile_features(planck_mp2_t2_storage PUBLIC cxx_std_23)
+        target_link_libraries(planck_mp2_t2_storage PUBLIC planck_eigen)
+    endif()
+endfunction()
+
+function(planck_link_mp2_t2_storage consumer)
+    _planck_mp2_t2_storage_library()
+    target_link_libraries(${consumer} planck_mp2_t2_storage)
+endfunction()
+
+# RMP2/UMP2/ROMP2 energies, their gradients and the RHF/UHF CPHF solvers. They
+# call the transforms, RI, the gradient primitives and the SCF operators, which
+# follow the engines, so MP2 follows them too; it calls no SCF loop.
+function(planck_link_mp2 consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_mp2_t2_storage_library()
+    _planck_scf_solvers_library()
+    _planck_scf_operators_library(operators ${policy})
+    _planck_gradient_library(gradient ${policy})
+    _planck_transforms_library(transforms ${policy})
+    _planck_integrals_library(integrals ${policy})
+    _planck_ri_eri_library(ri ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_mp2_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/post_hf/mp2.cpp
+            ${SRC_DIR}/post_hf/mp2_gradient.cpp
+            ${SRC_DIR}/post_hf/mp2_internal.cpp
+            ${SRC_DIR}/post_hf/mp2_rmp2.cpp
+            ${SRC_DIR}/post_hf/mp2_ump2.cpp
+            ${SRC_DIR}/post_hf/rhf_response.cpp
+            ${SRC_DIR}/post_hf/uhf_response.cpp
+        PUBLIC planck_mp2_t2_storage planck_scf_solvers ${operators} ${gradient} ${transforms}
+            ${integrals} ${ri} ${basis} planck_rys_roots
+        PRIVATE planck_boys_loader)
+    target_link_libraries(${consumer} planck_mp2_${policy})
 endfunction()

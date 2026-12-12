@@ -542,42 +542,17 @@ file(GLOB POSTHF_SRC CONFIGURE_DEPENDS
 list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
 # Owned by planck_transforms_* (cmake/PlanckPolicyLibraries.cmake).
 list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/integrals.cpp)
-# Owned by planck_scf_operators_*.
-list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/orbital_hessian.cpp)
-
-# planck-dft only needs a subset of post_hf:
-#   integrals.cpp        — AO-ERI / AO→MO transforms used for hybrid-XC exact
-#                          exchange (dft/driver.cpp) and stability analysis
-#                          (scf/stability.cpp)
-#   mp2.cpp              — MP2 driver entry points
-#   mp2_internal.cpp     — shared ChemistsERIs / frozen-orbital helpers
-#   mp2_rmp2.cpp         — RMP2 kernel + RDM builders
-#   mp2_ump2.cpp         — UMP2 kernel + RDM builders
-#   mp2_gradient.cpp     — RMP2/UMP2 gradient intermediates and workflows,
-#                          called from opt/geomopt.cpp (linked here) and
-#                          hf_driver.cpp
-#   rhf_response.cpp     — solve_rhf_cphf, used by mp2_gradient.cpp
-#   uhf_response.cpp     — UHF CPHF
-# The orbital-Hessian products behind SOSCF, stability and polarizability are in
-# planck_scf_operators_*.
-# No CASSCF, CI or coupled-cluster source belongs here: the SOSCF solvers live
-# in scf/ (aug_hessian, orbital_rotation). docs/POSTHF_DFT_BOUNDARY_SCOPE.md
-# replaces this list with libraries and a build contract.
-set(POSTHF_DFT_SRC
-    ${SRC_DIR}/post_hf/mp2.h
+# Owned by planck_scf_operators_*, planck_mp2_* and planck_mp2_t2_storage.
+list(REMOVE_ITEM POSTHF_SRC
+    ${SRC_DIR}/post_hf/orbital_hessian.cpp
     ${SRC_DIR}/post_hf/mp2.cpp
-    ${SRC_DIR}/post_hf/mp2_t2_storage.cpp
-    ${SRC_DIR}/post_hf/mp2_internal.h
+    ${SRC_DIR}/post_hf/mp2_gradient.cpp
     ${SRC_DIR}/post_hf/mp2_internal.cpp
     ${SRC_DIR}/post_hf/mp2_rmp2.cpp
+    ${SRC_DIR}/post_hf/mp2_t2_storage.cpp
     ${SRC_DIR}/post_hf/mp2_ump2.cpp
-    ${SRC_DIR}/post_hf/mp2_gradient.h
-    ${SRC_DIR}/post_hf/mp2_gradient.cpp
-    ${SRC_DIR}/post_hf/rhf_response.h
     ${SRC_DIR}/post_hf/rhf_response.cpp
-    ${SRC_DIR}/post_hf/uhf_response.h
-    ${SRC_DIR}/post_hf/uhf_response.cpp
-)
+    ${SRC_DIR}/post_hf/uhf_response.cpp)
 
 file(GLOB OPT_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/opt/*.h
@@ -673,6 +648,7 @@ planck_link_populations(hartree-fock)
 planck_link_esp(hartree-fock openmp)
 planck_link_polarizability(hartree-fock openmp)
 planck_link_bsse(hartree-fock openmp)
+planck_link_mp2(hartree-fock openmp)
 planck_link_symmetry_integrals(hartree-fock openmp)
 target_link_libraries(hartree-fock planck_eigen planck_lookup)
 
@@ -725,7 +701,6 @@ add_executable(planck-dft
     ${SCF_SRC}
     ${BSSE_SRC}
     ${POPULATIONS_SRC}
-    ${POSTHF_DFT_SRC}
     ${OPT_SRC}
     ${FREQ_SRC}
 )
@@ -743,6 +718,7 @@ planck_link_populations(planck-dft)
 planck_link_esp(planck-dft openmp)
 planck_link_polarizability(planck-dft openmp)
 planck_link_bsse(planck-dft openmp)
+planck_link_mp2(planck-dft openmp)
 planck_link_symmetry_integrals(planck-dft openmp)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
@@ -1158,6 +1134,7 @@ if(BUILD_MPI)
     planck_link_esp(planck-mpi mpi)
     planck_link_polarizability(planck-mpi mpi)
     planck_link_bsse(planck-mpi mpi)
+    planck_link_mp2(planck-mpi mpi)
     planck_link_symmetry_integrals(planck-mpi mpi)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
 
@@ -1232,7 +1209,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/udh_gradient_main.cpp
         ${BASE_SRC} ${DFT_LIB_SRC}
         ${SCF_SRC} ${POPULATIONS_SRC}
-        ${POSTHF_DFT_SRC} ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
+        ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
     planck_link_basis(planck-udh-validation openmp)
     planck_link_ri_eri(planck-udh-validation openmp)
     planck_link_transforms(planck-udh-validation openmp)
@@ -1247,6 +1224,7 @@ if(BUILD_TESTING)
     planck_link_esp(planck-udh-validation openmp)
     planck_link_polarizability(planck-udh-validation openmp)
     planck_link_bsse(planck-udh-validation openmp)
+    planck_link_mp2(planck-udh-validation openmp)
     planck_link_symmetry_integrals(planck-udh-validation openmp)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
@@ -1358,12 +1336,12 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dh_o5_backtransform.cpp
         ${CMAKE_SOURCE_DIR}/tests/dh_grid_sigma.cpp
         ${CMAKE_SOURCE_DIR}/tests/dh_zvector.cpp
-        ${SRC_DIR}/post_hf/mp2_t2_storage.cpp
         ${SRC_DIR}/dft/dh_pt2_gradient.cpp
         ${SRC_DIR}/dft/dft_gradient.cpp
         ${SRC_DIR}/dft/analytic_hessian.cpp
         ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_mp2_t2_storage(planck-dh-pt2-amplitude-density)
     planck_link_basis(planck-dh-pt2-amplitude-density openmp)
     planck_link_integrals(planck-dh-pt2-amplitude-density openmp)
     planck_link_ecp(planck-dh-pt2-amplitude-density openmp)
@@ -1594,12 +1572,12 @@ if(BUILD_TESTING)
     add_executable(planck-dft-coulomb-response
         ${CMAKE_SOURCE_DIR}/tests/dft_coulomb_response.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/post_hf/mp2_t2_storage.cpp
         ${SRC_DIR}/dft/dh_pt2_gradient.cpp
         ${SRC_DIR}/dft/dft_gradient.cpp
         ${SRC_DIR}/dft/analytic_hessian.cpp
         ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_mp2_t2_storage(planck-dft-coulomb-response)
     planck_link_basis(planck-dft-coulomb-response openmp)
     planck_link_integrals(planck-dft-coulomb-response openmp)
     planck_link_ecp(planck-dft-coulomb-response openmp)
@@ -2198,7 +2176,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_cphf_matrix.cpp
         ${BASE_SRC} ${DFT_LIB_SRC}
         ${SCF_SRC} ${POPULATIONS_SRC} ${BSSE_SRC}
-        ${POSTHF_DFT_SRC} ${OPT_SRC} ${FREQ_SRC}
+        ${OPT_SRC} ${FREQ_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-cphf-matrix openmp_runtime)
@@ -2215,6 +2193,7 @@ if(BUILD_TESTING)
     planck_link_esp(planck-ri-cphf-matrix openmp_runtime)
     planck_link_polarizability(planck-ri-cphf-matrix openmp_runtime)
     planck_link_bsse(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_mp2(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 

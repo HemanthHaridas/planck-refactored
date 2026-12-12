@@ -211,6 +211,16 @@ POLICY_MODULES = {
     "polarizability": dict(directory="src/populations", sources=("polarizability",),
                            libraries={"planck_polarizability_" + p: p for p in (*THREADING, "mpi")},
                            mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
+    # MP2 sits on the SCF operators, the gradient primitives and the transforms,
+    # so it follows the engines. Its T2 storage calls nothing: one copy, which the
+    # DFT core links without the rest of MP2. post_hf/ is partly owned.
+    "MP2 T2 storage": dict(directory="src/post_hf", sources=("mp2_t2_storage",), partial_directory=True,
+                           libraries={"planck_mp2_t2_storage": "serial"}, mpi_distinct=False, any_consumer=True,
+                           forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    "MP2": dict(directory="src/post_hf",
+                sources=("mp2", "mp2_gradient", "mp2_internal", "mp2_rmp2", "mp2_ump2", "rhf_response", "uhf_response"),
+                partial_directory=True, libraries={"planck_mp2_" + p: p for p in (*THREADING, "mpi")},
+                mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     "bsse": dict(directory="src/bsse", sources=("counterpoise",),
                  libraries={"planck_bsse_" + p: p for p in (*THREADING, "mpi")},
                  mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
@@ -406,7 +416,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2 ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

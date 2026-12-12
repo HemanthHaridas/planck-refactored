@@ -31,6 +31,7 @@ PYTHON_TESTS = (
     "test_transforms_build_ownership",
     "test_scf_build_ownership",
     "test_population_build_ownership",
+    "test_mp2_build_ownership",
     "test_solvation_gradient_build_ownership",
     "test_io_build_ownership",
     "test_target_dependencies",
