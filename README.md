@@ -4,6 +4,7 @@
 [![Mirror to GitLab](https://github.com/HemanthHaridas/planck-refactored/actions/workflows/main.yml/badge.svg)](https://github.com/HemanthHaridas/planck-refactored/actions/workflows/main.yml)
 [![CodeQL](https://github.com/HemanthHaridas/planck-refactored/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/HemanthHaridas/planck-refactored/actions/workflows/github-code-scanning/codeql)
 [![pages-build-deployment](https://github.com/HemanthHaridas/planck-refactored/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/HemanthHaridas/planck-refactored/actions/workflows/pages/pages-build-deployment)
+[![CMake on multiple platforms](https://github.com/HemanthHaridas/planck-refactored/actions/workflows/cmake-multi-platform.yml/badge.svg)](https://github.com/HemanthHaridas/planck-refactored/actions/workflows/cmake-multi-platform.yml)
 
 <p align="justify">
 A quantum chemistry program implementing restricted, unrestricted, and restricted open-shell Hartree-Fock SCF and Kohn-Sham DFT with dipole and quadrupole moment analysis, Mulliken population analysis, analytic nuclear gradients, geometry optimization, vibrational frequency analysis, DIIS and SOSCF convergence acceleration, symmetry detection, and binary checkpoint support.

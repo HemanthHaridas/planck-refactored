@@ -163,6 +163,13 @@ POLICY_MODULES = {
     "RI ERI": dict(directory="src/post_hf/ri", sources=("ri_eri",),
                    libraries={"planck_ri_eri_" + p: p for p in (*THREADING, "mpi")},
                    mpi_distinct=True, forbidden=EXTERNAL_BUILDS),
+    # The source ignores USE_MPI but calls the engines and RI, whose MPI variants
+    # are distinct, so the transforms follow them.
+    # post_hf/ is only partly owned (docs/POSTHF_DFT_BOUNDARY_SCOPE.md step 2), so
+    # this module claims integrals.cpp alone, not the directory.
+    "transforms": dict(directory="src/post_hf", sources=("integrals",), partial_directory=True,
+                       libraries={"planck_transforms_" + p: p for p in (*THREADING, "mpi")},
+                       mpi_distinct=True, forbidden=EXTERNAL_BUILDS),
 }
 
 
@@ -207,7 +214,11 @@ def check_policy_ownership(build_dir: Path, config="", expected_source: Path = R
             yield dependency
             pending.extend(d["id"] for d in dependency.get("dependencies", []))
 
-    directories = {(source_root / s["directory"]).resolve() for s in modules.values()}
+    # A module claims its whole directory: any other compiled source there is an
+    # error. A partial_directory module claims only its listed sources, for a
+    # directory whose other files are not owned yet.
+    claimed = {l: s for l, s in modules.items() if not s.get("partial_directory")}
+    directories = {(source_root / s["directory"]).resolve() for s in claimed.values()}
     known = set().union(*(module_sources(s) for s in modules.values()))
     owners = {path: [] for path in known}
     all_libraries = {}
@@ -229,7 +240,7 @@ def check_policy_ownership(build_dir: Path, config="", expected_source: Path = R
                 owners[path].append(name)
             elif name in all_libraries or any(path.is_relative_to(d) for d in directories):
                 label = all_libraries.get(name) or next(
-                    l for l, s in modules.items() if path.is_relative_to(source_root / s["directory"]))
+                    l for l, s in claimed.items() if path.is_relative_to(source_root / s["directory"]))
                 raise ValueError(f"{name}: unexpected {label} implementation source {path}")
 
     for label, spec in modules.items():
@@ -351,7 +362,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

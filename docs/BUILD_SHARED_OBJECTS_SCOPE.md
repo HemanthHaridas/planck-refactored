@@ -24,6 +24,8 @@ actions for the same 118 files.
 | Integrals | `planck_integrals_{serial,openmp,openmp_runtime,mpi}`, `planck_ecp_{serial,openmp,openmp_runtime}`, `planck_rys_roots` | 379 → 24 | `404a7a97`, merged in [#201](https://github.com/HemanthHaridas/planck-refactored/pull/201); qualified |
 | Symmetry | `planck_symmetry`, `planck_symmetry_integrals_{serial,openmp,openmp_runtime,mpi}` | 76 → 24 | `2ed5691c`, merged in [#202](https://github.com/HemanthHaridas/planck-refactored/pull/202); qualified |
 | RI ERI | `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` | 21 → 4 | `1d95963e`, [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203); qualified |
+| Multipole integrals (into the integrals libraries) | `planck_integrals_*`, which now link the basis of their policy | 7 → 4 | `52fb8ae6`, [#205](https://github.com/HemanthHaridas/planck-refactored/pull/205) (boundary step 2a); qualified |
+| AO→MO transforms | `planck_transforms_{serial,openmp,openmp_runtime,mpi}` | 12 → 4 | `56583c10`, `a1/transforms-library` (boundary step 2b); qualified |
 
 "Qualified" means the full local gate set below passed on macOS/GCC 15. Every
 qualified slice is merged into `devel` (#199 through #202, 2026-12-09). The first
@@ -39,8 +41,9 @@ Ubuntu/GCC builds (CC max order 3 and 4). #203's hosted PR run,
 2. **Replace `POSTHF_DFT_SRC`** and break the `scf`/`gradient`/`freq` ↔
    `post_hf`/`dft` cycles. Scoped separately in
    [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md): move SCF's two
-   CASSCF-hosted solvers (step 1, locally qualified on `a1/scf-solvers`), split `post_hf` along its call
-   graph, and enforce "DFT reaches no CC, CASSCF or generated CC" by contract.
+   CASSCF-hosted solvers (step 1, #204), break the multipole and MP2-gradient
+   cycles (2a, #205), own the transforms (2b), then split the rest of `post_hf`
+   along its call graph, and enforce "DFT reaches no CC, CASSCF or generated CC" by contract.
    The largest repeat counts are here: `src/dft` 172 compiles of 21 files,
    `src/post_hf/cc` 80 of 19, `src/post_hf` 63 of 12, `src/populations` 36 of 6,
    `src/scf` 32 of 6.

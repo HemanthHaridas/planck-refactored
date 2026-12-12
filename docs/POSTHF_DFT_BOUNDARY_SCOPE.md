@@ -221,7 +221,39 @@ holds on this graph.
   linking `planck_integrals_*`, `planck_ri_eri_*` and the basis of its policy.
   12 compiles become 4 (the `mpi` object duplicates `openmp`, the price of
   following the engines). The file leaves `POSTHF_DFT_SRC`, the `POSTHF_SRC`
-  glob and six explicit test lists.
+  glob and seven explicit test lists.
+
+  **Implemented and locally qualified 2026-12-10** (`56583c10`, branch
+  `a1/transforms-library`). `planck_link_transforms` builds the four libraries;
+  the RI helper was split into `_planck_ri_eri_library` and `planck_link_ri_eri`
+  so the transforms can link the RI variant of their policy. All 12 consumers
+  link the library at the policy above. The contract checker gains a
+  `transforms` module, which needed one rule change: a module claims its whole
+  directory (any other compiled source there is an error), which would reject
+  every MP2, CASSCF and CC source still compiled per executable in `post_hf/`.
+  A `partial_directory` module claims only its listed sources; the other
+  modules keep their whole-directory claim. `tests/test_transforms_build_ownership.py`
+  (7 tests) pins it: another `post_hf` source in an executable is accepted,
+  which fails without the flag, and a copy owned by an executable, an MPI
+  consumer on the OpenMP library, the library on another engine variant and a
+  generated-CC dependency are rejected. The MPI-consumer test checks the
+  transforms module alone, because the engine-variant check rejects that build
+  first.
+
+  | Gate | Result |
+  | --- | --- |
+  | Full build, `check_build_contracts.py` on the real tree | pass |
+  | `integrals.cpp`: each of the 12 old consumer compiles (2a build) against the transforms library of its policy (`build/a1-posthf-analysis/preprocess_owned.py`) | 12 of 12 identical, preprocessed and code-generation flags; no other target compiles it |
+  | Strict Python selection | 232 tests (225 + 7 transforms fixtures) |
+  | The 90 SOSCF/CASSCF/RASSCF/FCI runs against the step 1 baseline logs | 90 of 90 identical |
+  | CTests | 102 of 102 at one and at four threads |
+  | Core regressions | 297 of 297 at one (951 s) and at four (404 s) threads |
+  | Generated CC (the eleven `build/b6-validation/case-selection.json` cases) | 11 of 11 |
+  | MP2 gradient, geomopt and frequency cases | 30 of 30 |
+  | MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3 of 3 |
+
+  The 12 per-executable `integrals.cpp` objects left stale were deleted, and a
+  rebuild compiled nothing.
 - **Later slices, in order:** solvation and gradient primitives; io; the scf
   library (`scf/`, `orbital_hessian`); populations and bsse; MP2 (with the CPHF
   solvers); opt and freq; CASSCF/CI; CC. Each needs the same per-source analysis.

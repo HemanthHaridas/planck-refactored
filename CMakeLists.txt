@@ -544,6 +544,8 @@ file(GLOB POSTHF_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/post_hf/ci/*.cpp
 )
 list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
+# Owned by planck_transforms_* (cmake/PlanckPolicyLibraries.cmake).
+list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/integrals.cpp)
 
 # planck-dft only needs a subset of post_hf:
 #   integrals.cpp        — AO-ERI / AO→MO transforms used for hybrid-XC exact
@@ -562,8 +564,6 @@ list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
 # in scf/ (aug_hessian, orbital_rotation). docs/POSTHF_DFT_BOUNDARY_SCOPE.md
 # replaces this list with libraries and a build contract.
 set(POSTHF_DFT_SRC
-    ${SRC_DIR}/post_hf/integrals.h
-    ${SRC_DIR}/post_hf/integrals.cpp
     ${SRC_DIR}/post_hf/mp2.h
     ${SRC_DIR}/post_hf/mp2.cpp
     ${SRC_DIR}/post_hf/mp2_t2_storage.cpp
@@ -677,6 +677,7 @@ add_executable(hartree-fock
 )
 planck_link_basis(hartree-fock openmp)
 planck_link_ri_eri(hartree-fock openmp)
+planck_link_transforms(hartree-fock openmp)
 planck_link_integrals(hartree-fock openmp)
 planck_link_ecp(hartree-fock openmp)
 planck_link_symmetry(hartree-fock)
@@ -741,6 +742,7 @@ add_executable(planck-dft
 )
 planck_link_basis(planck-dft openmp)
 planck_link_ri_eri(planck-dft openmp)
+planck_link_transforms(planck-dft openmp)
 planck_link_integrals(planck-dft openmp)
 planck_link_ecp(planck-dft openmp)
 planck_link_symmetry(planck-dft)
@@ -1150,6 +1152,7 @@ if(BUILD_MPI)
     )
     planck_link_basis(planck-mpi openmp)
     planck_link_ri_eri(planck-mpi mpi)
+    planck_link_transforms(planck-mpi mpi)
     planck_link_integrals(planck-mpi mpi)
     planck_link_ecp(planck-mpi mpi)
     planck_link_symmetry(planck-mpi)
@@ -1230,6 +1233,7 @@ if(BUILD_TESTING)
         ${POSTHF_DFT_SRC} ${GRADIENT_SRC} ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
     planck_link_basis(planck-udh-validation openmp)
     planck_link_ri_eri(planck-udh-validation openmp)
+    planck_link_transforms(planck-udh-validation openmp)
     planck_link_integrals(planck-udh-validation openmp)
     planck_link_ecp(planck-udh-validation openmp)
     planck_link_symmetry(planck-udh-validation)
@@ -1365,10 +1369,10 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/ci/rdm.cpp
         ${SRC_DIR}/post_hf/casscf/response.cpp
         ${SRC_DIR}/post_hf/ci/strings.cpp
-        ${SRC_DIR}/post_hf/integrals.cpp
     )
     planck_link_basis(planck-casscf-internal serial)
     planck_link_ri_eri(planck-casscf-internal serial)
+    planck_link_transforms(planck-casscf-internal serial)
     planck_link_integrals(planck-casscf-internal serial)
     planck_link_ecp(planck-casscf-internal serial)
     planck_link_symmetry(planck-casscf-internal)
@@ -2019,10 +2023,10 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
         ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
         ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
-        ${SRC_DIR}/post_hf/integrals.cpp
     )
     planck_link_basis(planck-cc-ucc-spin-blocks serial)
     planck_link_ri_eri(planck-cc-ucc-spin-blocks serial)
+    planck_link_transforms(planck-cc-ucc-spin-blocks serial)
     planck_link_integrals(planck-cc-ucc-spin-blocks serial)
     planck_link_ecp(planck-cc-ucc-spin-blocks serial)
     target_link_libraries(planck-cc-ucc-spin-blocks planck_eigen planck_lookup)
@@ -2038,10 +2042,10 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
         ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
         ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
-        ${SRC_DIR}/post_hf/integrals.cpp
     )
     planck_link_basis(planck-cc-all-sectors-bundle serial)
     planck_link_ri_eri(planck-cc-all-sectors-bundle serial)
+    planck_link_transforms(planck-cc-all-sectors-bundle serial)
     planck_link_integrals(planck-cc-all-sectors-bundle serial)
     planck_link_ecp(planck-cc-all-sectors-bundle serial)
     target_link_libraries(planck-cc-all-sectors-bundle planck_eigen planck_lookup)
@@ -2061,10 +2065,10 @@ if(BUILD_TESTING)
         ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
         ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
         ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
-        ${SRC_DIR}/post_hf/integrals.cpp
     )
     planck_link_basis(planck-cc-amplitude-sector-seed serial)
     planck_link_ri_eri(planck-cc-amplitude-sector-seed serial)
+    planck_link_transforms(planck-cc-amplitude-sector-seed serial)
     planck_link_integrals(planck-cc-amplitude-sector-seed serial)
     planck_link_ecp(planck-cc-amplitude-sector-seed serial)
     target_link_libraries(planck-cc-amplitude-sector-seed planck_eigen planck_lookup)
@@ -2109,10 +2113,10 @@ if(BUILD_TESTING)
     # ensure_eri/_compute_2e; only transform_eri is exercised by the test.
     add_executable(planck-transform-eri
         ${CMAKE_SOURCE_DIR}/tests/transform_eri_unit.cpp
-        ${SRC_DIR}/post_hf/integrals.cpp
     )
     planck_link_basis(planck-transform-eri openmp)
     planck_link_ri_eri(planck-transform-eri openmp)
+    planck_link_transforms(planck-transform-eri openmp)
     planck_link_integrals(planck-transform-eri openmp)
     planck_link_ecp(planck-transform-eri openmp)
     target_link_libraries(planck-transform-eri planck_eigen planck_lookup)
@@ -2153,22 +2157,22 @@ if(BUILD_TESTING)
     # Self-contained (no PySCF), so it is registered as a ctest below.
     add_executable(planck-ri-transform-equivalence
         ${CMAKE_SOURCE_DIR}/tests/ri_transform_equivalence.cpp
-        ${SRC_DIR}/post_hf/integrals.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-transform-equivalence serial)
     planck_link_ri_eri(planck-ri-transform-equivalence serial)
+    planck_link_transforms(planck-ri-transform-equivalence serial)
     planck_link_integrals(planck-ri-transform-equivalence serial)
     target_link_libraries(planck-ri-transform-equivalence planck_eigen planck_lookup)
 
     # RG2.1: RI-MP2 gradient fitted 3-index density (Γ3) re-gram check.
     add_executable(planck-ri-gamma3
         ${CMAKE_SOURCE_DIR}/tests/ri_gamma3.cpp
-        ${SRC_DIR}/post_hf/integrals.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-gamma3 serial)
     planck_link_ri_eri(planck-ri-gamma3 serial)
+    planck_link_transforms(planck-ri-gamma3 serial)
     planck_link_integrals(planck-ri-gamma3 serial)
     target_link_libraries(planck-ri-gamma3 planck_eigen planck_lookup)
 
@@ -2192,6 +2196,7 @@ if(BUILD_TESTING)
     )
     planck_link_basis(planck-ri-cphf-matrix openmp_runtime)
     planck_link_ri_eri(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_transforms(planck-ri-cphf-matrix openmp_runtime)
     planck_link_integrals(planck-ri-cphf-matrix openmp_runtime)
     planck_link_ecp(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry(planck-ri-cphf-matrix)

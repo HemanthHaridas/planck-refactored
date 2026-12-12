@@ -368,6 +368,18 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Hosted qualification and scientific source consolidation remain open. Basis
   ownership is the next slice, recorded below.
 
+- **DFT/post-HF boundary steps 1, 2a and 2b** (A1, locally qualified
+  2026-12-10; #204, #205 and `a1/transforms-library`, stacked on #203,
+  [design and evidence](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)): SCF's
+  augmented-Hessian solver and orbital rotation moved from CASSCF to `scf/`
+  (`planck-dft` defines no CASSCF symbol, `POSTHF_DFT_SRC` 15 → 11 files); the
+  multipole integrals joined the integrals libraries and the MP2 gradient
+  wrappers moved to MP2, leaving one module cycle (`scf` ↔ `orbital_hessian`);
+  `post_hf/integrals.cpp` is owned by `planck_transforms_*` (12 compiles → 4).
+  Each step: every SOSCF/CASSCF/RASSCF/FCI log identical to the baseline,
+  102 CTests and 297 core cases at one/four threads, MPI; 2a and 2b also the
+  MP2 gradient cases, 2b the generated-CC cases. Strict Python 232.
+
 - **RI ERI implementation ownership** (sixth A1 slice, locally qualified
   2026-12-09; `1d95963e`, [#203](https://github.com/HemanthHaridas/planck-refactored/pull/203), hosted PR run green, not yet merged,
   [design and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)):
