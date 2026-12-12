@@ -4,6 +4,9 @@ The main teaching document is:
 
 - `docs/PLANCK_TEACHING_GUIDE.md`
 - `docs/CCGEN_TEACHING_GUIDE.md` documents the Python coupled-cluster equation generator
+- [Scientific Computing and Software Engineering with Planck](PLANCK_SCIENTIFIC_COMPUTING_COURSE.md)
+  is a 14-week BTech/MSc course with detailed lessons, laboratories, and assessment;
+  [read the rendered HTML](scientific-computing-course.html).
 
 ## Conventions for this directory
 

@@ -130,6 +130,7 @@ def render_markdown(
     pending_li: list[str] | None = None
     paragraph: list[str] = []
     quote: list[str] = []
+    used_anchors: set[str] = set()
 
     def slugify(t: str) -> str:
         # Strip  math placeholder tokens before building the URL anchor so that
@@ -137,7 +138,14 @@ def render_markdown(
         # fragments.
         t = re.sub(r"XMATHX\d+XMATHX", "", t)
         slug = re.sub(r"[^a-zA-Z0-9]+", "-", t.strip().lower()).strip("-")
-        return slug or "section"
+        base = slug or "section"
+        anchor = base
+        suffix = 2
+        while anchor in used_anchors:
+            anchor = f"{base}-{suffix}"
+            suffix += 1
+        used_anchors.add(anchor)
+        return anchor
 
     def flush_paragraph() -> None:
         nonlocal paragraph
@@ -371,8 +379,18 @@ def build_toc(toc: list[TocEntry]) -> str:
 
 # ── HTML page template ────────────────────────────────────────────────────
 
-def page_template(title: str, toc_html: str, content_html: str) -> str:
+def page_template(
+    title: str,
+    toc_html: str,
+    content_html: str,
+    subtitle: str = (
+        "A teaching-first, theory-linked walkthrough of the Planck codebase "
+        "and its quantum chemistry algorithms — from Gaussian integrals to "
+        "CASSCF and vibrational analysis."
+    ),
+) -> str:
     et = html.escape(title)
+    es = html.escape(subtitle)
     # CSS  lines  that exceed 79 chars are intentional inside the HTML template
     # string and cannot be wrapped without breaking the CSS.
     return f"""<!DOCTYPE html>
@@ -526,10 +544,7 @@ def page_template(title: str, toc_html: str, content_html: str) -> str:
 </head> <body>
   <div class="page">
     <section class="hero">
-      <h1>{et}</h1>  <p>A  teaching-first,  theory-linked  walkthrough  of  the
-      Planck codebase
-         and  its  quantum  chemistry  algorithms  — from Gaussian integrals to
-         CASSCF and vibrational analysis.</p>
+      <h1>{et}</h1>  <p>{es}</p>
     </section> <div class="layout">
       <aside class="sidebar">
         <button             class="toc-toggle"            aria-expanded="false"
@@ -567,6 +582,8 @@ def main() -> int:
     )
     parser.add_argument("--input", default="docs/PLANCK_TEACHING_GUIDE.md")
     parser.add_argument("--output", default="docs/index.html")
+    parser.add_argument("--title", default="Planck")
+    parser.add_argument("--subtitle", default=None)
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[1]
@@ -584,8 +601,10 @@ def main() -> int:
 
     # 3. Build TOC and assemble the full page (math tokens still present)
     toc_html = build_toc(toc)
-    title = "Planck"
-    page = page_template(title, toc_html, content_html)
+    if args.subtitle is None:
+        page = page_template(args.title, toc_html, content_html)
+    else:
+        page = page_template(args.title, toc_html, content_html, args.subtitle)
 
     # 4.  Restore math tokens across the entire page in one pass so that tokens
     # appearing  in  heading text (and therefore in TOC sidebar links) are also
