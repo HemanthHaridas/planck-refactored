@@ -142,55 +142,6 @@ namespace HartreeFock::Correlation::CC
         return blocks;
     }
 
-    std::expected<const Tensor4D *, std::string> TensorCCBlockCache::spin_block(
-        const std::string &space,
-        const std::string &tag) const
-    {
-        for (const auto &entry : spin_blocks)
-            if (entry.first.first == space && entry.first.second == tag)
-                return &entry.second;
-        // Deliberately no fallback to the untagged members: on a UCC run they are
-        // empty, and on an RHF run they hold the spin-free integral, which for a
-        // mixed tag is a different quantity. Erring is the whole point.
-        return std::unexpected(
-            "TensorCCBlockCache::spin_block: no stored block for (" + space +
-            ", " + tag + ")");
-    }
-
-    std::expected<const Tensor2D *, std::string> CanonicalRHFCCReference::spin_block(
-        const std::string &space,
-        const std::string &tag) const
-    {
-        for (const auto &entry : spin_blocks)
-            if (entry.first.first == space && entry.first.second == tag)
-                return &entry.second;
-        return std::unexpected(
-            "CanonicalRHFCCReference::spin_block: no stored Fock block for (" +
-            space + ", " + tag + ")");
-    }
-
-    std::expected<int, std::string> CanonicalRHFCCReference::occupied_count(char spin) const
-    {
-        if (spin == 'a')
-            return n_occ_alpha;
-        if (spin == 'b')
-            return n_occ_beta;
-        return std::unexpected(
-            std::string("CanonicalRHFCCReference::occupied_count: spin must be 'a' or "
-                        "'b'; got '") + spin + "'.");
-    }
-
-    std::expected<int, std::string> CanonicalRHFCCReference::virtual_count(char spin) const
-    {
-        if (spin == 'a')
-            return n_virt_alpha;
-        if (spin == 'b')
-            return n_virt_beta;
-        return std::unexpected(
-            std::string("CanonicalRHFCCReference::virtual_count: spin must be 'a' or "
-                        "'b'; got '") + spin + "'.");
-    }
-
     std::expected<CanonicalRHFCCReference, std::string> build_ucc_fock_blocks(
         const UHFReference &reference,
         const Eigen::MatrixXd &fock_alpha_mo,

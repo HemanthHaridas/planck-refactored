@@ -33,6 +33,8 @@ PYTHON_TESTS = (
     "test_population_build_ownership",
     "test_mp2_build_ownership",
     "test_dft_build_ownership",
+    "test_cc_build_ownership",
+    "test_opt_freq_build_ownership",
     "test_dft_boundary_contract",
     "test_solvation_gradient_build_ownership",
     "test_io_build_ownership",

@@ -14,8 +14,9 @@ ownership, policies and forbidden dependencies on every configure.
 This is A1 of [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
 Applied so far to lookup, the external dependencies, basis, integrals, ECP,
 symmetry, RI ERI, the AO→MO transforms, PCM, the gradient primitives, io, SCF,
-populations, ESP, polarizability, bsse, MP2 and DFT: the handwritten production
-sources compile 332 times instead of 1,715 (120 files; configured actions, not
+populations, ESP, polarizability, bsse, MP2, DFT, opt/freq and the CC core and
+integral caches: the handwritten production sources compile 282 times instead of
+1,715 (120 files; configured actions, not
 timings). How this let `planck-dft` stay free of CC and CASSCF by contract is
 answered in [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md).
 
@@ -43,7 +44,8 @@ Two rules decide how many libraries a module gets:
 - **One policy-free library when nothing differs.** A module whose sources and
   callees preprocess and compile identically under every policy is built once
   (`planck_symmetry`, `planck_io`, `planck_rys_roots`, `planck_scf_solvers`,
-`planck_populations`, `planck_mp2_t2_storage`, `planck_dft_support`).
+`planck_populations`, `planck_mp2_t2_storage`, `planck_dft_support`,
+`planck_cc_core`).
 
 [PlanckPolicyLibraries.cmake](../cmake/PlanckPolicyLibraries.cmake) implements
 this with one helper, `_planck_policy_library`, and one `planck_link_<module>`
@@ -85,12 +87,15 @@ lookup libraries and the external usage requirements (`planck_eigen`,
 | DFT support (`response_packing`, `udh_pt2_gradient`, `uks_level_shift`) | `planck_dft_support` | 22 → 3 | Eigen only, no `#pragma omp`; four serial tests link it without the XC grid |
 | DFT XC (`xc_grid`, `analytic_hessian`, `dft_gradient`, `ks_matrix`, `udh_relaxed_density`, `udh_two_particle_density`, `udh_xc_ii`, `udh_xc_ii_gga`) | `planck_dft_xc_{openmp,openmp_runtime}` | 86 → 16 | Call no engine and ignore `USE_MPI`, so MPI folds into OpenMP; libxc public. The grid tests reach neither the engines nor the Boys loader |
 | DFT core (`dh_pt2_gradient`, `ks_orbital_hessian`, `udh_ks_response`, `udh_overlap_density`, `udh_pt2_orbital`, `udh_zvector`) | `planck_dft_core_{openmp,openmp_runtime,mpi}` | 51 → 18 | Build J/K through the engines and RI, so they follow them; the DH oracles link this, never the workflow |
-| DFT workflow (`driver`, `udh_driver`, `dispersion`) | `planck_dft_workflow_{openmp,openmp_runtime,mpi}` | 12 → 9 | The drivers read `USE_MPI` and call the SCF loops, MP2, bsse and the property code; D3/D4 reach only this library. opt/freq are still compiled by its consumers |
+| DFT workflow (`driver`, `udh_driver`, `dispersion`) | `planck_dft_workflow_{openmp,openmp_runtime,mpi}` | 12 → 9 | The drivers read `USE_MPI` and call the SCF loops, MP2, bsse and the property code; D3/D4 reach only this library. It links opt/freq |
+| Geometry optimization and Hessians (`opt/geomopt`, `opt/intcoords`, `freq/hessian`, `freq/analytic_hessian`) | `planck_opt_freq_{openmp,openmp_runtime,mpi}` | 20 → 12 | `geomopt` runs the SCF loops, MP2, the gradient primitives and PCM; both Hessians read `USE_MPI`. Internal coordinates call nothing but stay here rather than form a module for two compiles |
+| CC core (`common`, `amplitudes`, `cc_amplitude_checkpoint`, `diis`, `solver_arbitrary`, `generated_arbitrary_runtime`, `tensor_optimized`) | `planck_cc_core` | 42 → 7 | Call nothing outside CC, no `#pragma omp`, ignore the CC feature definitions. `planck_cc_generated` links it: the generated kernels call it and no other hand-written CC code |
+| CC integral caches (`mo_blocks`, `tensor_backend_state`, `ucc_blocks`, `generated_arbitrary_prepare`) | `planck_cc_blocks_{serial,openmp,mpi}` | 19 → 12 | Call the transforms, so they follow them |
 
 Handwritten production compilation, by slice: 1,715 → 1,264 (lookup) → 976
 (basis) → 621 (integrals) → 569 (symmetry) → 552 (RI ERI) → 520 (boundary steps
 1–2d) → 525 (step 2e adds `scf/fock_build.cpp`) → 499 (SCF libraries) → 477
-(populations and bsse) → 457 (MP2) → 332 (DFT).
+(populations and bsse) → 457 (MP2) → 332 (DFT) → 290 (CC) → 282 (opt/freq).
 
 Distinct preprocessed outputs per policy, which decide the shapes:
 
@@ -105,6 +110,12 @@ Distinct preprocessed outputs per policy, which decide the shapes:
 | `dft/` support sources | one |
 | other `dft/` sources except the drivers | OpenMP (= MPI), `openmp_runtime`; `USING_Libxc` and the `PLANCK_CC_*` definitions change none |
 | `dft/driver.cpp`, `dft/udh_driver.cpp` | OpenMP, MPI, `openmp_runtime` |
+| `opt/` sources | one |
+| `freq/hessian.cpp` | OpenMP (= `openmp_runtime`), MPI |
+| `freq/analytic_hessian.cpp` | OpenMP, MPI, `openmp_runtime` |
+| `post_hf/cc/` sources except the three below | one, under every policy and without the CC feature definitions |
+| `post_hf/cc/ccsd_t.cpp` | OpenMP (= MPI), serial |
+| `generated_kernel_registry`, `rccgen`, `tensor_backend` | one per CC feature configuration; policy-free otherwise |
 
 Preprocessing cannot separate serial from OpenMP when a source's OpenMP is
 unguarded `#pragma omp`: the pragmas pass through `-E` unchanged and only code
@@ -163,7 +174,7 @@ slices are merged (#199–#202) and passed hosted Ubuntu CI on `devel`
 both licensed builds included; RI ERI passed its hosted PR run
 ([48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)).
 RI ERI and the boundary slices merged on 2026-12-12 (#203–#215, `429c8e6f`);
-the `devel` push run [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143) is the boundary slices' first hosted run. Their
+the boundary slices passed their first hosted run, the `devel` push [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143). The DFT slice merged the same day (#218, `dee63d49`); its first hosted run is the `devel` push [48991747043](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48991747043). Their
 local gates are in
 [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md#evidence).
 
@@ -175,6 +186,20 @@ timing values; 102 CTests and 297 core cases at one and four threads; eleven
 generated-CC cases; 29 MP2 gradient cases; three MPI smoke cases at two ranks.
 Its 171 consumer objects stayed in the build trees after the reconfigure and
 were removed; no link line referenced them.
+
+The CC and opt/freq slices (`a1/cc-libraries`) are built in a fresh tree, and
+the built contract passes. All 31 library commands preprocess to the output of
+the consumer compiles they replace (after normalising the build-directory paths
+that each build configures from `cmake/paths.h.in`), and no other command
+changed. They then passed, sequentially on that build on 2026-12-12: both
+13-test unlicensed native subsets; the strict Python selection (300 tests); the
+77 SOSCF/CASSCF/RASSCF/FCI logs, identical to the step-2c baseline apart from
+timing values once the repository path (another worktree) is normalised; 101
+CTests and 297 core cases at one and four threads; eleven generated-CC cases; 29
+MP2 gradient cases; three MPI smoke cases at two ranks. The 102nd CTest,
+`planck-pyscf-equivalence`, is registered only when configure finds a PySCF
+interpreter, which the fresh tree did not; run by hand with the PySCF venv
+against the same binaries, it passed 20/20.
 
 Clean compile replays of the affected sources of selected consumers, compiled one
 after another with their exported commands (not whole-build benchmarks):
@@ -272,27 +297,50 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
 
 ## Not done
 
-- **The remaining compile consolidation,** 130 compiles of 38 files still owned
-  by their consumers (measured on the DFT slice's `compile_commands.json`). DFT
-  is done (171 → 46). Left, from the file-level call graph
-  (`build/a1-posthf-analysis/2h/`), roughly 97 → 50:
-  - **CC (77 compiles of 19 files).** Only `generated_kernel_registry`, `rccgen`,
-    `uccgen`, `tensor_backend` and `ccsdt` reach `planck_cc_generated`.
-    `common`, `amplitudes`, `diis`, `cc_amplitude_checkpoint`,
-    `solver_arbitrary`, `generated_arbitrary_runtime` and `tensor_optimized` call
-    nothing outside CC and contain no `#pragma omp`: one policy-free copy instead
-    of 42 compiles (ten serial CC tests account for most). The transform-
-    dependent files and the generated layer follow the engines: about 38.
-  - **opt and freq (20 compiles of 4 files).** `freq/hessian.cpp` calls
-    `opt/geomopt.cpp`; neither calls DFT. Three policies each: 12. The DFT
-    workflow library calls them and today resolves them from its consumers'
-    own objects; once they have a library it should link it.
-  - **CASSCF/CI (24 compiles of 9 files) is not worth a library:** only
-    `hartree-fock` and `planck-mpi` (one shared object) and a serial subset
-    compile it, and a copy per policy would be 33.
-- Removing the remaining per-executable source lists and repeated include/OpenMP
-  setup once their modules have owners.
-- The `-arch arm64` decision.
+- **What stays with the executables,** 49 compiles of 23 files, by decision:
+  - **The CC drivers** (`ccsd`, `ccsd_t`, `ccsdt`, `determinant_space`,
+    `generated_kernel_registry`, `rccgen`, `tensor_backend`, `uccgen`; 16
+    compiles). Each compiles once per front end already, so a library per policy
+    saves nothing; three read the CC feature definitions, which the contract
+    forbids in libraries; `determinant_space` calls `ci/strings`.
+  - **CASSCF/CI with FCI and FCIQMC** (28 compiles of 11 files): only
+    `hartree-fock` and `planck-mpi` and a serial subset compile them, and a copy
+    per policy would be more.
+  - The entry points and the HF driver (5 compiles of 4 files).
+- **The consumer cleanup,** scoped 2026-12-12 on `a1/cc-libraries`. What is left
+  in `CMakeLists.txt` (3,521 lines):
+
+  | Repetition | Count |
+  | --- | --- |
+  | Header-only globs in executable source lists (`BASE_SRC`, `SCF_SRC`, `POPULATIONS_SRC`, `OPT_SRC`, `FREQ_SRC`, `BSSE_SRC`, `DFT_LIB_SRC`); none holds a `.cpp` | 7 variables, 5 targets |
+  | `POSTHF_SRC` as a glob minus four `REMOVE_ITEM` lists: a new `post_hf/cc|casscf|ci` source is compiled into `hartree-fock` and `planck-mpi` unasked | 2 executables |
+  | `target_include_directories(... ${SRC_DIR})`, though every policy library exports `SRC_DIR` | 92 |
+  | Consumer `if(USE_OPENMP AND OpenMP_CXX_FOUND)` blocks repeating the policy the same target passes to its `planck_link_*` calls | 40 |
+  | `planck_link_*` calls, the policy repeated on each; 56 link lines print "ignoring duplicate libraries" for 150 Planck archives already reached transitively | 311 |
+
+  In order:
+  1. Delete the header-only globs; replace the `POSTHF_SRC` subtraction with a
+     positive list of what stays (the CC drivers, CASSCF/CI/FCI/FCIQMC), shared
+     with `planck-casscf-internal`; the ownership contract fails on an unowned
+     `src/**/*.cpp` in an executable. Gate: `compile_commands.json` identical,
+     contract, strict Python.
+  2. One consumer helper, `planck_consumer(<target> <policy> <modules...>)`: sets
+     the target's own compile policy (OpenMP and `USE_OPENMP`, or MPI), links
+     each module at that policy and leaves out the transitively reached ones. It
+     replaces the include lines, the OpenMP blocks and most link calls; this is
+     the test-target helper the repetition warrants, and the only one. Gate:
+     every consumer compile command identical apart from removed duplicate
+     `-I`; link lines differ only by the dropped duplicates; the full gate chain;
+     hosted Linux CI before merge, since GNU ld is order-sensitive where macOS
+     ld is not (the multicharge → mctc-lib case).
+  3. Pin `CMAKE_OSX_ARCHITECTURES` to the host architecture on Apple when unset
+     (one full rebuild, then stable configures).
+  4. Move the header-only `dft/response_gmres.h` and `dft/base/angular.h` below
+     `dft/`, where their non-DFT includers decide.
+
+  Steps 1, 3 and 4 are mechanical and can share a PR; step 2 is its own. Not
+  moved: the test declarations into `tests/CMakeLists.txt`.
+- The `-arch arm64` decision is step 3 above.
 - Coverage: hosted platforms other than Ubuntu/GCC, a full molecular suite with
   `USE_OPENMP=OFF` (only the 13-test subset runs serially), MPI beyond the smoke
   cases, `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.

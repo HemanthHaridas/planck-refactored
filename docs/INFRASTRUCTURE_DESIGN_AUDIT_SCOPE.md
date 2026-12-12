@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: merge the DFT libraries (`a1/dft-libraries`, locally qualified), then the compile consolidation of `post_hf/cc/` and `opt/`/`freq/`, then consumer cleanup (RI ERI and the DFT/post-HF boundary stack merged, #203–#215; [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)) | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: merge the CC and opt/freq libraries (`a1/cc-libraries`, locally qualified); then the consumer cleanup ([scope](BUILD_SHARED_OBJECTS.md#not-done)) (RI ERI and the DFT/post-HF boundary stack merged, #203–#215; [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)) | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -63,7 +63,8 @@ fork PRs and required checks are still unqualified (see [B5](#b5-hosted-qualific
 | A1 integrals | `404a7a97`, #201 | Engines in four policies (MPI distinct), ECP in three, Rys roots one copy; 379 → 24 | same |
 | A1 symmetry | `2ed5691c`, #202 | One policy-free library plus engine-dependent libraries in four policies; libmsym no longer read from a stale `src/external` copy; 76 → 24 | same |
 | A1 RI ERI | `1d95963e`, #203 | Per-policy libraries; 21 → 4 | same |
-| A1 DFT/post-HF boundary | #204–#215, merged 2026-12-12 (`429c8e6f`) | SCF solvers out of CASSCF; module cycles broken; transforms, PCM, gradient primitives, io, SCF, populations/ESP/polarizability/bsse and MP2 owned; `POSTHF_DFT_SRC` replaced by `check_dft_boundary`. Locally qualified per slice; first hosted run is the `devel` push [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143) | [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md) |
+| A1 DFT/post-HF boundary | #204–#215, merged 2026-12-12 (`429c8e6f`) | SCF solvers out of CASSCF; module cycles broken; transforms, PCM, gradient primitives, io, SCF, populations/ESP/polarizability/bsse and MP2 owned; `POSTHF_DFT_SRC` replaced by `check_dft_boundary`. Locally qualified per slice; passed its first hosted run, the `devel` push [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143) |
+| A1 DFT libraries | `8b66322f`, #218, merged 2026-12-12 (`dee63d49`) | Support, XC, core and workflow layers; 171 → 46. First hosted run: the `devel` push [48991747043](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48991747043) | [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md) | [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md) |
 
 A4 kept checks out of inner loops because out-of-line indexing had once cost a
 13.5× rank-3 slowdown. Its remaining caller obligations are listed under
@@ -85,10 +86,11 @@ and merged (#199–#202), and so are RI ERI (#203) and the transforms, PCM,
 gradient-primitive, io, SCF, population, bsse and MP2 libraries (#204–#215,
 2026-12-12), with which `POSTHF_DFT_SRC` is replaced by a contract
 ([POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)). The DFT sources are owned
-in four layers (support, XC, core, workflow) on `a1/dft-libraries`, locally
-qualified, not merged. Handwritten production compilation is down from 1,715 to
-332 configured actions for 120 files. **A1 is not complete** until the DFT
-libraries are merged and `post_hf/cc/` and `opt/`/`freq/` are owned.
+in four layers (support, XC, core, workflow), merged in #218. The CC core and
+integral caches and opt/freq are owned on `a1/cc-libraries`, locally qualified.
+With it, handwritten production compilation is down from 1,715 to 282 configured
+actions for 120 files. **A1 is not complete** until that branch is merged and the
+consumer cleanup is done.
 
 **Problem at the audit baseline.** Executables repeated handwritten source files,
 include directories, definitions and dependencies, so a module gaining a
@@ -106,13 +108,14 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
 
 **Remaining work, in order.**
 
-1. The rest of the compile consolidation, about 97 → 50 compiles: CC (one
-   policy-free copy of the tensor core, per-policy integral caches; the CC
-   drivers stay with the front ends) and opt/freq. CASSCF/CI is not worth a
-   library. Analysis in [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done).
-2. Remove the remaining per-executable implementation lists and repeated
-   include/OpenMP setup; add a test-target helper only where repetition warrants
-   it. Decide whether to pin `CMAKE_OSX_ARCHITECTURES`.
+1. Merge `a1/cc-libraries` (CC 61 → 19, opt/freq 20 → 12; locally qualified).
+   The CC drivers and CASSCF/CI stay with the executables by decision
+   ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done)).
+2. The consumer cleanup, in four steps scoped in
+   [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done): delete the
+   header-only executable globs and list what stays positively; one consumer
+   helper for compile policy and module links; pin `CMAKE_OSX_ARCHITECTURES`;
+   move the two header-only DFT headers.
 
 **Constraints.** Objects may be shared only where compile settings agree:
 `USE_MPI`, `USE_OPENMP` (against `planck_cc_generated`'s `_OPENMP`), `USING_Libxc`,

@@ -553,15 +553,27 @@ list(REMOVE_ITEM POSTHF_SRC
     ${SRC_DIR}/post_hf/mp2_ump2.cpp
     ${SRC_DIR}/post_hf/rhf_response.cpp
     ${SRC_DIR}/post_hf/uhf_response.cpp)
+# Owned by planck_cc_core and planck_cc_blocks_*; the CC drivers stay here.
+list(REMOVE_ITEM POSTHF_SRC
+    ${SRC_DIR}/post_hf/cc/amplitudes.cpp
+    ${SRC_DIR}/post_hf/cc/cc_amplitude_checkpoint.cpp
+    ${SRC_DIR}/post_hf/cc/common.cpp
+    ${SRC_DIR}/post_hf/cc/diis.cpp
+    ${SRC_DIR}/post_hf/cc/generated_arbitrary_prepare.cpp
+    ${SRC_DIR}/post_hf/cc/generated_arbitrary_runtime.cpp
+    ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
+    ${SRC_DIR}/post_hf/cc/solver_arbitrary.cpp
+    ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
+    ${SRC_DIR}/post_hf/cc/tensor_optimized.cpp
+    ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp)
 
+# The opt/ and freq/ sources are owned by planck_opt_freq_*.
 file(GLOB OPT_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/opt/*.h
-    ${SRC_DIR}/opt/*.cpp
 )
 
 file(GLOB FREQ_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/freq/*.h
-    ${SRC_DIR}/freq/*.cpp
 )
 
 file(GLOB BSSE_SRC CONFIGURE_DEPENDS
@@ -631,6 +643,8 @@ planck_link_polarizability(hartree-fock openmp)
 planck_link_bsse(hartree-fock openmp)
 planck_link_mp2(hartree-fock openmp)
 planck_link_symmetry_integrals(hartree-fock openmp)
+planck_link_opt_freq(hartree-fock openmp)
+planck_link_cc_blocks(hartree-fock openmp)
 target_link_libraries(hartree-fock planck_eigen planck_lookup)
 
 target_include_directories(hartree-fock PUBLIC
@@ -701,6 +715,7 @@ planck_link_polarizability(planck-dft openmp)
 planck_link_bsse(planck-dft openmp)
 planck_link_mp2(planck-dft openmp)
 planck_link_symmetry_integrals(planck-dft openmp)
+planck_link_opt_freq(planck-dft openmp)
 planck_link_dft_workflow(planck-dft openmp)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
@@ -1045,7 +1060,9 @@ if(Python3_Interpreter_FOUND)
     # functions on which -O3 is super-linear in compile time and gains little
     # (docs/CCGEN_GENERATED_CC_COST.md).
     add_library(planck_cc_generated STATIC ${_planck_cc_generated_sources})
-    target_link_libraries(planck_cc_generated PUBLIC planck_eigen)
+    # The kernels call the policy-free CC core (tensors, amplitudes, runtime).
+    _planck_cc_core_library()
+    target_link_libraries(planck_cc_generated PUBLIC planck_cc_core planck_eigen)
     add_dependencies(planck_cc_generated ccgen-planck-kernels)
     target_compile_options(planck_cc_generated PRIVATE -O1)
     target_include_directories(planck_cc_generated PRIVATE
@@ -1118,6 +1135,8 @@ if(BUILD_MPI)
     planck_link_bsse(planck-mpi mpi)
     planck_link_mp2(planck-mpi mpi)
     planck_link_symmetry_integrals(planck-mpi mpi)
+    planck_link_opt_freq(planck-mpi mpi)
+    planck_link_cc_blocks(planck-mpi mpi)
     planck_link_dft_workflow(planck-mpi mpi)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
 
@@ -1209,6 +1228,7 @@ if(BUILD_TESTING)
     planck_link_bsse(planck-udh-validation openmp)
     planck_link_mp2(planck-udh-validation openmp)
     planck_link_symmetry_integrals(planck-udh-validation openmp)
+    planck_link_opt_freq(planck-udh-validation openmp)
     planck_link_dft_workflow(planck-udh-validation openmp)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
@@ -1864,18 +1884,14 @@ if(BUILD_TESTING)
 
     add_executable(planck-cc-arbitrary-solver
         ${CMAKE_SOURCE_DIR}/tests/cc_arbitrary_solver.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
-        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
-        ${SRC_DIR}/post_hf/cc/diis.cpp
-        ${SRC_DIR}/post_hf/cc/generated_arbitrary_runtime.cpp
-        ${SRC_DIR}/post_hf/cc/solver_arbitrary.cpp
     )
+    planck_link_cc_core(planck-cc-arbitrary-solver)
     target_link_libraries(planck-cc-arbitrary-solver planck_eigen)
 
     add_executable(planck-cc-tensor-index
         ${CMAKE_SOURCE_DIR}/tests/cc_tensor_index.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
     )
+    planck_link_cc_core(planck-cc-tensor-index)
     target_link_libraries(planck-cc-tensor-index planck_eigen)
 
     # Exercise the production Release contract even in a Debug build. Unlike
@@ -1883,9 +1899,8 @@ if(BUILD_TESTING)
     # too; it uses explicit checks rather than assert().
     add_executable(planck-cc-tensor-validation
         ${CMAKE_SOURCE_DIR}/tests/cc_tensor_validation.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
-        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
     )
+    planck_link_cc_core(planck-cc-tensor-validation)
     target_link_libraries(planck-cc-tensor-validation planck_eigen)
     target_include_directories(planck-cc-tensor-validation PRIVATE ${SRC_DIR})
     target_compile_definitions(planck-cc-tensor-validation PRIVATE NDEBUG)
@@ -1898,15 +1913,14 @@ if(BUILD_TESTING)
     # cc_gemm_contract staircase (R3b) against a reference loop.
     add_executable(planck-cc-gemm-contract
         ${CMAKE_SOURCE_DIR}/tests/cc_gemm_contract.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
     )
+    planck_link_cc_core(planck-cc-gemm-contract)
     target_link_libraries(planck-cc-gemm-contract planck_eigen)
 
     add_executable(planck-cc-ucc-denominator
         ${CMAKE_SOURCE_DIR}/tests/cc_ucc_denominator.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
-        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
     )
+    planck_link_cc_core(planck-cc-ucc-denominator)
     target_link_libraries(planck-cc-ucc-denominator planck_eigen)
 
     # U3.1 spin-blocked ERI cache. ucc_blocks.cpp needs only transform_eri, but
@@ -1916,12 +1930,8 @@ if(BUILD_TESTING)
     # detail::append_block_memory.
     add_executable(planck-cc-ucc-spin-blocks
         ${CMAKE_SOURCE_DIR}/tests/cc_ucc_spin_blocks.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
-        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
-        ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
-        ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
-        ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
     )
+    planck_link_cc_blocks(planck-cc-ucc-spin-blocks serial)
     planck_link_basis(planck-cc-ucc-spin-blocks serial)
     planck_link_ri_eri(planck-cc-ucc-spin-blocks serial)
     planck_link_transforms(planck-cc-ucc-spin-blocks serial)
@@ -1931,16 +1941,8 @@ if(BUILD_TESTING)
 
     add_executable(planck-cc-all-sectors-bundle
         ${CMAKE_SOURCE_DIR}/tests/cc_all_sectors_bundle.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
-        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
-        ${SRC_DIR}/post_hf/cc/solver_arbitrary.cpp
-        ${SRC_DIR}/post_hf/cc/diis.cpp
-        ${SRC_DIR}/post_hf/cc/generated_arbitrary_runtime.cpp
-        ${SRC_DIR}/post_hf/cc/generated_arbitrary_prepare.cpp
-        ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
-        ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
-        ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
     )
+    planck_link_cc_blocks(planck-cc-all-sectors-bundle serial)
     planck_link_basis(planck-cc-all-sectors-bundle serial)
     planck_link_ri_eri(planck-cc-all-sectors-bundle serial)
     planck_link_transforms(planck-cc-all-sectors-bundle serial)
@@ -1954,16 +1956,8 @@ if(BUILD_TESTING)
     # generated-arbitrary-order state machinery to link.
     add_executable(planck-cc-amplitude-sector-seed
         ${CMAKE_SOURCE_DIR}/tests/cc_amplitude_sector_seed.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
-        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
-        ${SRC_DIR}/post_hf/cc/solver_arbitrary.cpp
-        ${SRC_DIR}/post_hf/cc/diis.cpp
-        ${SRC_DIR}/post_hf/cc/generated_arbitrary_runtime.cpp
-        ${SRC_DIR}/post_hf/cc/generated_arbitrary_prepare.cpp
-        ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
-        ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
-        ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
     )
+    planck_link_cc_blocks(planck-cc-amplitude-sector-seed serial)
     planck_link_basis(planck-cc-amplitude-sector-seed serial)
     planck_link_ri_eri(planck-cc-amplitude-sector-seed serial)
     planck_link_transforms(planck-cc-amplitude-sector-seed serial)
@@ -1973,17 +1967,14 @@ if(BUILD_TESTING)
 
     add_executable(planck-cc-amplitude-checkpoint
         ${CMAKE_SOURCE_DIR}/tests/cc_amplitude_checkpoint.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
-        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
-        ${SRC_DIR}/post_hf/cc/cc_amplitude_checkpoint.cpp
     )
+    planck_link_cc_core(planck-cc-amplitude-checkpoint)
     target_link_libraries(planck-cc-amplitude-checkpoint planck_eigen)
 
     add_executable(planck-cc-spatial-amplitude-projection
         ${CMAKE_SOURCE_DIR}/tests/cc_spatial_amplitude_projection.cpp
-        ${SRC_DIR}/post_hf/cc/common.cpp
-        ${SRC_DIR}/post_hf/cc/amplitudes.cpp
     )
+    planck_link_cc_core(planck-cc-spatial-amplitude-projection)
     target_link_libraries(planck-cc-spatial-amplitude-projection planck_eigen)
 
     add_executable(planck-spherical-transform
@@ -2108,6 +2099,7 @@ if(BUILD_TESTING)
     planck_link_bsse(planck-ri-cphf-matrix openmp_runtime)
     planck_link_mp2(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_opt_freq(planck-ri-cphf-matrix openmp_runtime)
     planck_link_dft_workflow(planck-ri-cphf-matrix openmp_runtime)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 
