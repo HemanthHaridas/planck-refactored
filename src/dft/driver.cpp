@@ -717,15 +717,7 @@ namespace DFT::Driver
             calculator._use_sao_blocking = true;
         }
 
-        void reset_sao_state(HartreeFock::Calculator &calculator)
-        {
-            calculator._sao_transform.resize(0, 0);
-            calculator._sao_irrep_index.clear();
-            calculator._sao_irrep_names.clear();
-            calculator._sao_block_sizes.clear();
-            calculator._sao_block_offsets.clear();
-            calculator._use_sao_blocking = false;
-        }
+        using HartreeFock::SCF::reset_sao_state;
 
         std::expected<void, std::string> initialize_ks_guess(HartreeFock::Calculator &calculator)
         {
@@ -3522,43 +3514,18 @@ namespace DFT::Driver
             HartreeFock::Calculator &calculator,
             bool preserve_previous_density)
         {
-            calculator.sync_coordinate_frames_from_standard();
+            // Displaced geometries run without symmetry (ROKS is refused, so
+            // the transition's unrestricted test is the UKS test).
             calculator._molecule._symmetry = false;
             calculator._molecule._point_group = "C1";
-            reset_sao_state(calculator);
-
-            const Eigen::MatrixXd previous_alpha_density = calculator._info._scf.alpha.density;
-            const Eigen::MatrixXd previous_beta_density = calculator._info._scf.beta.density;
-
-            const std::string gbs_path =
-                calculator._basis._basis_path + "/" + calculator._basis._basis_name;
-            auto basis_res = HartreeFock::BasisFunctions::read_gbs_basis(
-                gbs_path,
-                calculator._molecule,
-                calculator._basis._basis);
-            if (!basis_res)
-                return std::unexpected("DFT basis setup failed: " + basis_res.error());
-            calculator._shells = std::move(*basis_res);
-
-            calculator._info._scf = HartreeFock::DataSCF(
-                calculator._scf._scf == HartreeFock::SCFType::UHF);
-            calculator._info._scf.initialize(calculator.working_nbasis());
-            // Cartesian count, as Calculator::initialize: the ERIs are built in Cartesian.
-            calculator._scf.set_scf_mode_auto(calculator._shells.nbasis());
-            // Match Calculator::initialize(): displacements must not replace
-            // an explicit user SCF limit with the size-based default.
-            if (calculator._scf._max_cycles == 0)
-                calculator._scf.set_max_cycles_auto(calculator._shells.nbasis());
-            calculator._info._is_converged = false;
-            calculator._eri.clear();
-            if (auto nuclear_repulsion = calculator.recompute_nuclear_repulsion(); !nuclear_repulsion)
-                return std::unexpected("DFT geometry preparation failed: " + nuclear_repulsion.error());
+            auto move = HartreeFock::SCF::move_to_geometry(
+                calculator, preserve_previous_density ? HartreeFock::SCF::DensityReuse::IfCompatible
+                                                      : HartreeFock::SCF::DensityReuse::None);
+            if (!move)
+                return std::unexpected("DFT geometry preparation failed: " + move.error());
 
             PreparedSystem prepared;
-            prepared.shell_pairs = build_shellpairs(calculator._shells);
-
-            if (auto res = HartreeFock::SCF::compute_working_one_electron(calculator, prepared.shell_pairs); !res)
-                return std::unexpected(res.error());
+            prepared.shell_pairs = std::move(move->shell_pairs);
 
             if (auto grids = build_prepared_grids(calculator, prepared); !grids)
                 return std::unexpected(grids.error());
@@ -3571,23 +3538,7 @@ namespace DFT::Driver
                 prepared.pcm = std::move(*pcm);
             }
 
-            const Eigen::Index nbasis = static_cast<Eigen::Index>(calculator.working_nbasis());
-            const bool can_reuse_alpha =
-                preserve_previous_density &&
-                previous_alpha_density.rows() == nbasis &&
-                previous_alpha_density.cols() == nbasis;
-            const bool can_reuse_beta =
-                preserve_previous_density &&
-                previous_beta_density.rows() == nbasis &&
-                previous_beta_density.cols() == nbasis;
-
-            if (can_reuse_alpha)
-                calculator._info._scf.alpha.density = previous_alpha_density;
-            if (calculator._scf._scf == HartreeFock::SCFType::UHF && can_reuse_beta)
-                calculator._info._scf.beta.density = previous_beta_density;
-
-            if (!can_reuse_alpha ||
-                (calculator._scf._scf == HartreeFock::SCFType::UHF && !can_reuse_beta))
+            if (!move->density_reused)
             {
                 if (auto res = initialize_ks_guess(calculator); !res)
                     return std::unexpected(res.error());

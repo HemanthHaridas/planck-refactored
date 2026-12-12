@@ -297,7 +297,13 @@ Why this order:
     cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
     header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
   - A2 state ownership ([scope](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)):
-    stage 0, the double-hybrid JSON energies, in #211; stages 1–4 open.
+    stage 0, the double-hybrid JSON energies, in #211. Stage 1, one geometry
+    transition (`SCF::move_to_geometry`) with stage 4's density provenance, is
+    implemented and built on `a2/geometry-transition`; its gates (the rebuild
+    test, the 158 gradient/optimization/frequency logs against a baseline, core,
+    MPI) have not run. Stage 2 is scoped: value keys on `_eri` and RI, a check of
+    the Final Symmetry SCF's group operations, field grouping deferred. Stage 3
+    open.
   - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2
     capability representation.
   - B5: fork-PR qualification and required checks (`devel` has no branch

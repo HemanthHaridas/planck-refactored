@@ -29,64 +29,20 @@
 std::expected<Eigen::MatrixXd, std::string>
 HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_start)
 {
-    // Update input-frame coordinates from _standard (Bohr) for consistency
-    calc.sync_coordinate_frames_from_standard();
-
-    // Re-read basis from updated geometry (_standard used for shell centers)
-    const std::string gbs_path = calc._basis._basis_path + "/" + calc._basis._basis_name;
-    auto basis_res = HartreeFock::BasisFunctions::read_gbs_basis(
-        gbs_path, calc._molecule, calc._basis._basis);
-    if (!basis_res)
-        return std::unexpected("Gradient step: basis rebuild failed: " + basis_res.error());
-    calc._shells = std::move(*basis_res);
-
-    // Save converged density from the previous step to warm-start the next SCF.
-    // (initialize() zeros the density, so we must capture it beforehand.)
-    const Eigen::MatrixXd prev_alpha = calc._info._scf.alpha.density;
-    const Eigen::MatrixXd prev_beta = calc._info._scf.beta.density;
-    const bool have_prev_density = warm_start && (prev_alpha.size() > 0);
-
-    // Reset SCF data structures. Use working_nbasis() — equals nbasis() in
-    // Cartesian mode, equals nbasis_sph() in spherical mode (the dimension SCF
-    // actually allocates density/Fock matrices at). Passing nbasis() in
-    // spherical mode would size the SCF state wrong and corrupt the inner-loop
-    // Fock build.
-    calc._info._scf = HartreeFock::DataSCF(calc._scf._scf != HartreeFock::SCFType::RHF);
-    calc._info._scf.initialize(calc.working_nbasis());
-    calc._scf.set_scf_mode_auto(calc.working_nbasis());
-    calc._info._is_converged = false;
+    auto move = HartreeFock::SCF::move_to_geometry(
+        calc, warm_start ? HartreeFock::SCF::DensityReuse::IfCompatible
+                         : HartreeFock::SCF::DensityReuse::None);
+    if (!move)
+        return std::unexpected("Gradient step: " + move.error());
+    std::vector<HartreeFock::ShellPair> shell_pairs = std::move(move->shell_pairs);
     calc._correlated_total_energy = 0.0;
     calc._have_correlated_total_energy = false;
-    calc._use_sao_blocking = false;
 
-    // Restore the saved density and tell SCF to use it as the initial guess.
-    // Save and restore _scf._guess so this warm-start doesn't leak into subsequent
-    // operations (e.g. Hessian SCF calls, post-opt symmetry SCF).
-    // The saved density's dimension matches working_nbasis() in either basis
-    // mode, since the molecule and basis set are unchanged across geomopt steps.
+    // A carried-over density is the guess. Save and restore _scf._guess so this
+    // warm start doesn't leak into later SCFs (Hessian, post-opt symmetry SCF).
     const auto saved_guess = calc._scf._guess;
-    if (have_prev_density)
-    {
-        calc._info._scf.alpha.density = prev_alpha;
-        if (calc._scf._scf != HartreeFock::SCFType::RHF && prev_beta.size() > 0)
-            calc._info._scf.beta.density = prev_beta;
+    if (move->density_reused)
         calc._scf._guess = HartreeFock::SCFGuess::ReadDensity;
-    }
-
-    // Nuclear repulsion
-    if (auto nuclear_repulsion = calc.recompute_nuclear_repulsion(); !nuclear_repulsion)
-        return std::unexpected("Gradient step: " + nuclear_repulsion.error());
-
-    // Rebuild the geometry-derived working state (shell pairs, integral-symmetry
-    // ops, _overlap and _hcore in the working basis). The helper is the
-    // spherical-aware version of the inline block the driver runs once at
-    // startup; calling it here at every geomopt step keeps the inner loop in
-    // lockstep with the driver's spherical setup. See src/scf/working_state.h
-    // for the contract.
-    auto shell_pairs_res = HartreeFock::SCF::rebuild_basis_dependent_state(calc);
-    if (!shell_pairs_res)
-        return std::unexpected("Gradient step: working-state rebuild failed: " + shell_pairs_res.error());
-    std::vector<HartreeFock::ShellPair> shell_pairs = std::move(*shell_pairs_res);
 
     // The PCM cavity moves with the atoms, so it is rebuilt at every geometry
     // (a disabled state without solvation). Its gradient term is added below.

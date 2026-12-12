@@ -1700,51 +1700,16 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                                          "Point Group :", calculator._molecule._point_group);
             HartreeFock::Logger::blank();
 
-            // Rebuild basis from the symmetry-reoriented standard frame
-            const std::string gbs_path_sym =
-                calculator._basis._basis_path + "/" + calculator._basis._basis_name;
-            auto sym_basis_res = HartreeFock::BasisFunctions::read_gbs_basis(
-                gbs_path_sym, calculator._molecule, calculator._basis._basis);
-            if (!sym_basis_res)
+            // Move to the symmetry-reoriented standard frame, from a fresh guess.
+            auto sym_move = HartreeFock::SCF::move_to_geometry(
+                calculator, HartreeFock::SCF::DensityReuse::None);
+            if (!sym_move)
             {
                 HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
-                                             "Final Symmetry SCF :",
-                                             std::format("Basis rebuild failed: {}", sym_basis_res.error()));
+                                             "Final Symmetry SCF :", sym_move.error());
                 goto skip_final_symmetry_scf;
             }
-            calculator._shells = std::move(*sym_basis_res);
-
-            // Reset SCF state. Use working_nbasis() — in Cartesian mode this
-            // equals nbasis(); in spherical mode it is nbasis_sph(), the
-            // dimension SCF actually allocates density/Fock matrices at.
-            calculator._info._scf = HartreeFock::DataSCF(
-                calculator._scf._scf != HartreeFock::SCFType::RHF);
-            calculator._info._scf.initialize(calculator.working_nbasis());
-            calculator._scf.set_scf_mode_auto(calculator.working_nbasis());
-            calculator._info._is_converged = false;
-            calculator._use_sao_blocking = false;
-
-            if (auto nuclear_repulsion = calculator.recompute_nuclear_repulsion(); !nuclear_repulsion)
-            {
-                HartreeFock::Logger::logging(
-                    HartreeFock::LogLevel::Warning,
-                    "Final Symmetry SCF :",
-                    nuclear_repulsion.error());
-                goto skip_final_symmetry_scf;
-            }
-
-            // Rebuild the geometry-derived working state via the spherical-aware
-            // helper (writes _overlap/_hcore in the working basis). Same call shape as the geomopt/freq inner loops.
-            auto sp_sym_res = HartreeFock::SCF::rebuild_basis_dependent_state(calculator);
-            if (!sp_sym_res)
-            {
-                HartreeFock::Logger::logging(
-                    HartreeFock::LogLevel::Warning,
-                    "Final Symmetry SCF :",
-                    std::format("Working-state rebuild failed: {}", sp_sym_res.error()));
-                goto skip_final_symmetry_scf;
-            }
-            std::vector<HartreeFock::ShellPair> sp_sym = std::move(*sp_sym_res);
+            std::vector<HartreeFock::ShellPair> sp_sym = std::move(sym_move->shell_pairs);
 
             // The final SCF runs in the symmetry-reoriented frame, so the PCM
             // cavity is rebuilt there (a disabled state without solvation);

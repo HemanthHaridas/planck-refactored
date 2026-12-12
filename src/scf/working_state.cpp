@@ -55,3 +55,65 @@ HartreeFock::SCF::rebuild_basis_dependent_state(HartreeFock::Calculator &calc)
         return std::unexpected(r.error());
     return shellpairs;
 }
+
+void HartreeFock::SCF::reset_sao_state(HartreeFock::Calculator &calc)
+{
+    calc._sao_transform.resize(0, 0);
+    calc._sao_irrep_index.clear();
+    calc._sao_irrep_names.clear();
+    calc._sao_block_sizes.clear();
+    calc._sao_block_offsets.clear();
+    calc._use_sao_blocking = false;
+}
+
+std::expected<HartreeFock::SCF::GeometryMove, std::string>
+HartreeFock::SCF::move_to_geometry(HartreeFock::Calculator &calc, DensityReuse reuse)
+{
+    calc.sync_coordinate_frames_from_standard();
+    reset_sao_state(calc);
+
+    const std::string gbs_path = calc._basis._basis_path + "/" + calc._basis._basis_name;
+    auto basis = HartreeFock::BasisFunctions::read_gbs_basis(gbs_path, calc._molecule, calc._basis._basis);
+    if (!basis)
+        return std::unexpected("basis rebuild failed: " + basis.error());
+    calc._shells = std::move(*basis);
+
+    // A fresh SCF state; `previous` keeps the last one only long enough to
+    // decide whether its density carries over. The SCF mode and cycle limit
+    // were resolved once by Calculator::initialize() and do not change here.
+    HartreeFock::DataSCF previous(calc._scf._scf != HartreeFock::SCFType::RHF);
+    previous.initialize(calc.working_nbasis());
+    previous.provenance = calc.density_provenance();
+    std::swap(previous, calc._info._scf);
+    calc._info._is_converged = false;
+    // Post-HF reuses _eri whenever it is non-empty; a tensor of the last geometry must not survive.
+    calc._eri.clear();
+
+    if (auto nuclear_repulsion = calc.recompute_nuclear_repulsion(); !nuclear_repulsion)
+        return std::unexpected(nuclear_repulsion.error());
+
+    auto shell_pairs = rebuild_basis_dependent_state(calc);
+    if (!shell_pairs)
+        return std::unexpected("working-state rebuild failed: " + shell_pairs.error());
+
+    HartreeFock::DataSCF &current = calc._info._scf;
+    const auto n = static_cast<Eigen::Index>(calc.working_nbasis());
+    const auto square = [n](const Eigen::MatrixXd &m)
+    { return m.rows() == n && m.cols() == n; };
+    const bool reused = reuse == DensityReuse::IfCompatible &&
+                        previous.provenance == current.provenance &&
+                        square(previous.alpha.density) &&
+                        (!current.is_uhf || square(previous.beta.density));
+    if (reused)
+    {
+        current.alpha.density = std::move(previous.alpha.density);
+        if (current.is_uhf)
+            current.beta.density = std::move(previous.beta.density);
+    }
+    else if (reuse == DensityReuse::IfCompatible)
+        HartreeFock::Logger::logging(
+            HartreeFock::LogLevel::Warning, "Geometry Move :",
+            "previous density not carried over: built for another basis, charge, "
+            "multiplicity or reference; starting from the default guess");
+    return GeometryMove{std::move(*shell_pairs), reused};
+}

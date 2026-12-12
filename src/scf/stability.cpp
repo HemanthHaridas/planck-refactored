@@ -687,6 +687,7 @@ namespace HartreeFock::SCF
         calculator._scf._scf = HartreeFock::SCFType::UHF;
         calculator._info._scf = HartreeFock::DataSCF(true);
         calculator._info._scf.initialize(nb);
+        calculator._info._scf.provenance = calculator.density_provenance();
 
         calculator._info._scf.alpha.mo_coefficients = C_in * U_pos;
         calculator._info._scf.beta.mo_coefficients = C_beta * U_neg;

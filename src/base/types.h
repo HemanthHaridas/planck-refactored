@@ -1082,6 +1082,23 @@ namespace HartreeFock
         std::vector<std::string> mo_symmetry; // irrep labels (empty when symmetry is off)
     };
 
+    // What a stored density was built for. A density carries over to another
+    // geometry only when all of this matches (SCF::move_to_geometry); its size
+    // alone does not tell a different basis of equal size or spin state apart.
+    // ponytail: the frame is not recorded; no caller reuses a density across a
+    // reorientation (the post-optimization symmetry SCF starts fresh).
+    struct DensityProvenance
+    {
+        std::string basis_name;
+        BasisType basis_type = BasisType::Cartesian;
+        std::size_t nbasis = 0;
+        int n_electrons = 0;
+        unsigned int multiplicity = 0;
+        bool unrestricted = false;
+
+        bool operator==(const DensityProvenance &) const = default;
+    };
+
     struct DataSCF
     {
         SpinChannel alpha;
@@ -1089,6 +1106,7 @@ namespace HartreeFock
 
         bool is_uhf = false;
         bool is_init = false;
+        DensityProvenance provenance; // set with the arrays by Calculator::initialize and SCF::move_to_geometry
 
         // Allow {} initialization
         DataSCF() = default;
@@ -1586,6 +1604,14 @@ namespace HartreeFock
             return _shells.nbasis_sph();
         }
 
+        // The provenance a density built now would carry (DensityProvenance).
+        DensityProvenance density_provenance() const
+        {
+            return {_basis._basis_name, _basis._basis, working_nbasis(),
+                    _molecule.total_nuclear_charge() - _molecule.charge,
+                    _molecule.multiplicity, _scf._scf != SCFType::RHF};
+        }
+
         std::expected<void, std::string> _compute_nuclear_repulsion()
         {
             assert(_molecule._standard.rows() == static_cast<Eigen::Index>(_molecule.natoms) &&
@@ -1689,6 +1715,7 @@ namespace HartreeFock
                 // Now initialize the matrices (working basis: spherical when
                 // _shells._spherical).
                 _info._scf.initialize(working_nbasis());
+                _info._scf.provenance = density_provenance();
 
                 // Set SCF Mode. Cartesian count on purpose: the ERIs are always
                 // built in Cartesian, so that is what conventional mode costs.

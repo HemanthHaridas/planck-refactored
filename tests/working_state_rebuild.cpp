@@ -18,6 +18,10 @@
 //      same-centre overlap (docs/SPHERICAL_DFT.md S0.5): it must match
 //      the S_cart-based normalization, s through h (cc-pV5Z), and the C read
 //      at one geometry must give diag(C S Cᵀ) = 1 at another.
+//   5. move_to_geometry (A2 stage 1): it clears _eri, the SAO basis and the
+//      convergence flag, and carries the density over only when its provenance
+//      matches: a basis of equal size (3-21G against 6-31G on water), another
+//      charge or multiplicity, or DensityReuse::None each start fresh.
 
 #include <Eigen/Dense>
 #include <array>
@@ -79,6 +83,7 @@ namespace
         }
 
         calc._basis._basis = basis_type;
+        calc._basis._basis_name = basis_name;
         calc.prepare_coordinates();
 
         if (auto r = HartreeFock::Symmetry::detectSymmetry(mol, HartreeFock::Units::Angstrom); !r)
@@ -270,6 +275,79 @@ namespace
             }
         }
     }
+
+    void check_move_to_geometry()
+    {
+        using HartreeFock::SCF::DensityReuse;
+        auto calc_res = make_water_calculator("6-31g", HartreeFock::BasisType::Cartesian);
+        auto other_res = make_water_calculator("3-21g", HartreeFock::BasisType::Cartesian);
+        if (!calc_res || !other_res)
+        {
+            fail("move: setup failed: " + (!calc_res ? calc_res.error() : other_res.error()));
+            return;
+        }
+        HartreeFock::Calculator calc = std::move(*calc_res);
+        const auto n = static_cast<Eigen::Index>(calc.working_nbasis());
+        if (other_res->working_nbasis() != calc.working_nbasis())
+        {
+            fail("move: fixture needs 3-21G and 6-31G of equal size on water");
+            return;
+        }
+        const Eigen::MatrixXd marker = Eigen::MatrixXd::Constant(n, n, 0.5);
+        const auto stage = [&]
+        {
+            calc._info._scf.alpha.density = marker;
+            calc._info._is_converged = true;
+            calc._eri.assign(4, 1.0);
+            calc._sao_transform = Eigen::MatrixXd::Identity(n, n);
+            calc._use_sao_blocking = true;
+        };
+        const auto move = [&](DensityReuse reuse, const std::string &what, bool expect_reuse)
+        {
+            stage();
+            auto moved = HartreeFock::SCF::move_to_geometry(calc, reuse);
+            if (!moved)
+            {
+                fail("move (" + what + "): " + moved.error());
+                return;
+            }
+            if (moved->density_reused != expect_reuse)
+                fail("move (" + what + "): density_reused should be " + (expect_reuse ? "true" : "false"));
+            const bool carried = calc._info._scf.alpha.density.isApprox(marker);
+            if (carried != expect_reuse)
+                fail("move (" + what + "): the stored density does not match density_reused");
+            if (!expect_reuse && calc._info._scf.alpha.density.cwiseAbs().maxCoeff() != 0.0)
+                fail("move (" + what + "): a refused density must leave a zero density");
+            if (!calc._eri.empty() || calc._info._is_converged || calc._use_sao_blocking ||
+                calc._sao_transform.size() != 0)
+                fail("move (" + what + "): _eri, convergence or the SAO basis survived the move");
+            if (moved->shell_pairs.empty() || calc._overlap.rows() != n)
+                fail("move (" + what + "): working state not rebuilt");
+        };
+
+        const double e_nuc = calc._nuclear_repulsion;
+        Eigen::MatrixXd displaced = calc._molecule._standard;
+        displaced(1, 2) += 0.01;
+        calc._molecule.set_standard_from_bohr(displaced);
+        move(DensityReuse::IfCompatible, "displaced", true);
+        if (std::abs(calc._nuclear_repulsion - e_nuc) < 1e-6)
+            fail("move: nuclear repulsion not recomputed at the displaced geometry");
+        if ((calc._molecule._coordinates - displaced).cwiseAbs().maxCoeff() != 0.0)
+            fail("move: coordinate frames not synced from _standard");
+
+        move(DensityReuse::None, "no reuse", false);
+
+        calc._basis._basis_name = "3-21g";
+        move(DensityReuse::IfCompatible, "basis of equal size", false);
+        move(DensityReuse::IfCompatible, "same basis again", true);
+
+        calc._molecule.charge = 2;
+        move(DensityReuse::IfCompatible, "charge", false);
+        calc._molecule.charge = 0;
+        move(DensityReuse::IfCompatible, "charge restored", false);
+        calc._molecule.multiplicity = 3;
+        move(DensityReuse::IfCompatible, "multiplicity", false);
+    }
 } // namespace
 
 int main()
@@ -279,6 +357,7 @@ int main()
     check_cartesian();
     check_spherical();
     check_read_time_normalization();
+    check_move_to_geometry();
 
     if (g_ok)
     {
