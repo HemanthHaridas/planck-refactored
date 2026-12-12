@@ -1,4 +1,5 @@
 #include "post_hf/cc/common.h"
+#include "post_hf/cc/tensor_backend.h"
 
 #include "base/types.h"
 
@@ -886,5 +887,57 @@ namespace HartreeFock::Correlation::CC
         ref.eps_alpha = epsa;
         ref.eps_beta = epsb;
         return ref;
+    }
+
+    // Lookups on the tensor-backend reference and block cache. They live here,
+    // not with the builders in ucc_blocks.cpp, because the generated kernels call
+    // them and must reach only the policy-free CC core, not the transforms.
+    std::expected<const Tensor4D *, std::string> TensorCCBlockCache::spin_block(
+        const std::string &space,
+        const std::string &tag) const
+    {
+        for (const auto &entry : spin_blocks)
+            if (entry.first.first == space && entry.first.second == tag)
+                return &entry.second;
+        // Deliberately no fallback to the untagged members: on a UCC run they are
+        // empty, and on an RHF run they hold the spin-free integral, which for a
+        // mixed tag is a different quantity. Erring is the whole point.
+        return std::unexpected(
+            "TensorCCBlockCache::spin_block: no stored block for (" + space +
+            ", " + tag + ")");
+    }
+
+    std::expected<const Tensor2D *, std::string> CanonicalRHFCCReference::spin_block(
+        const std::string &space,
+        const std::string &tag) const
+    {
+        for (const auto &entry : spin_blocks)
+            if (entry.first.first == space && entry.first.second == tag)
+                return &entry.second;
+        return std::unexpected(
+            "CanonicalRHFCCReference::spin_block: no stored Fock block for (" +
+            space + ", " + tag + ")");
+    }
+
+    std::expected<int, std::string> CanonicalRHFCCReference::occupied_count(char spin) const
+    {
+        if (spin == 'a')
+            return n_occ_alpha;
+        if (spin == 'b')
+            return n_occ_beta;
+        return std::unexpected(
+            std::string("CanonicalRHFCCReference::occupied_count: spin must be 'a' or "
+                        "'b'; got '") + spin + "'.");
+    }
+
+    std::expected<int, std::string> CanonicalRHFCCReference::virtual_count(char spin) const
+    {
+        if (spin == 'a')
+            return n_virt_alpha;
+        if (spin == 'b')
+            return n_virt_beta;
+        return std::unexpected(
+            std::string("CanonicalRHFCCReference::virtual_count: spin must be 'a' or "
+                        "'b'; got '") + spin + "'.");
     }
 } // namespace HartreeFock::Correlation::CC

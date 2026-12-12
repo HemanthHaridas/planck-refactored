@@ -577,3 +577,48 @@ function(planck_link_dft_workflow consumer policy)
         PRIVATE planck_dispersion planck_elements)
     target_link_libraries(${consumer} planck_dft_workflow_${policy})
 endfunction()
+
+# CC tensors, amplitudes, DIIS, the arbitrary-order solver and runtime, the
+# amplitude checkpoint and the optimized RCCSDT entry: they call nothing outside
+# CC, contain no #pragma omp and ignore the CC feature definitions, so one copy.
+# The generated kernels call it and nothing else of the hand-written CC code.
+function(_planck_cc_core_library)
+    if(NOT TARGET planck_cc_core)
+        add_library(planck_cc_core STATIC
+            ${SRC_DIR}/post_hf/cc/amplitudes.cpp
+            ${SRC_DIR}/post_hf/cc/cc_amplitude_checkpoint.cpp
+            ${SRC_DIR}/post_hf/cc/common.cpp
+            ${SRC_DIR}/post_hf/cc/diis.cpp
+            ${SRC_DIR}/post_hf/cc/generated_arbitrary_runtime.cpp
+            ${SRC_DIR}/post_hf/cc/solver_arbitrary.cpp
+            ${SRC_DIR}/post_hf/cc/tensor_optimized.cpp)
+        target_include_directories(planck_cc_core PUBLIC ${SRC_DIR})
+        target_compile_features(planck_cc_core PUBLIC cxx_std_23)
+        target_link_libraries(planck_cc_core PUBLIC planck_eigen)
+    endif()
+endfunction()
+
+function(planck_link_cc_core consumer)
+    _planck_cc_core_library()
+    target_link_libraries(${consumer} planck_cc_core)
+endfunction()
+
+# The MO and spin-blocked integral caches and the generated-solver preparation.
+# Their sources ignore USE_MPI and the CC feature definitions, but they call the
+# transforms, so they follow them. The CC drivers (ccsd, ccsd_t, ccsdt,
+# determinant_space, the generated kernel registry, rccgen, uccgen,
+# tensor_backend) stay compiled by hartree-fock and planck-mpi: each already
+# compiles once per front end, and three read the CC feature definitions.
+function(planck_link_cc_blocks consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_cc_core_library()
+    _planck_transforms_library(transforms ${policy})
+    _planck_policy_library(planck_cc_blocks_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/post_hf/cc/generated_arbitrary_prepare.cpp
+            ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
+            ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
+            ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
+        PUBLIC planck_cc_core ${transforms})
+    target_link_libraries(${consumer} planck_cc_blocks_${policy})
+endfunction()

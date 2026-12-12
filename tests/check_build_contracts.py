@@ -254,6 +254,20 @@ POLICY_MODULES = {
                          partial_directory=True,
                          libraries={"planck_dft_workflow_" + p: p for p in (*THREADING, "mpi")},
                          mpi_distinct=True, forbidden={"planck_cc_generated"}),
+    # The CC core calls nothing outside CC and is what the generated kernels call:
+    # one copy, below planck_cc_generated. The integral caches call the
+    # transforms, so they follow them. The CC drivers stay with the front ends,
+    # so both modules claim their sources, not post_hf/cc/.
+    "CC core": dict(directory="src/post_hf/cc",
+                    sources=("amplitudes", "cc_amplitude_checkpoint", "common", "diis",
+                             "generated_arbitrary_runtime", "solver_arbitrary", "tensor_optimized"),
+                    partial_directory=True, libraries={"planck_cc_core": "serial"},
+                    mpi_distinct=False, any_consumer=True,
+                    forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    "CC blocks": dict(directory="src/post_hf/cc",
+                      sources=("generated_arbitrary_prepare", "mo_blocks", "tensor_backend_state", "ucc_blocks"),
+                      partial_directory=True, libraries={"planck_cc_blocks_" + p: p for p in (*THREADING, "mpi")},
+                      mpi_distinct=True, forbidden=EXTERNAL_BUILDS),
 }
 
 
@@ -473,7 +487,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2/DFT ownership, external dependency isolation, the DFT/post-HF boundary, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2/DFT/CC ownership, external dependency isolation, the DFT/post-HF boundary, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 
