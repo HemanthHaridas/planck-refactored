@@ -31,6 +31,14 @@ ORACLES = (
     "planck-dh-pt2-amplitude-density",
 )
 
+# The DFT side must not build or link coupled cluster, CASSCF/RASSCF/CI or the
+# generated CC kernels (docs/POSTHF_DFT_BOUNDARY.md). These are compiled
+# directly by hartree-fock and planck-mpi, so the rule is stated on sources.
+DFT_TARGETS = ("planck-dft", "planck-udh-validation", "planck-ri-cphf-matrix")
+CORRELATED_SOURCES = ("src/post_hf/casscf", "src/post_hf/ci", "src/post_hf/cc",
+                      "src/post_hf/fci.cpp", "src/post_hf/fciqmc_driver.cpp")
+CORRELATED_TARGETS = ("planck_cc_generated",)
+
 ISOLATED_TARGETS = (
     "planck_elements", "planck_boys_loader", "planck-resource-paths",
     "planck-boys-vec", "planck-cc-tensor-validation", "planck-cc-tensor-index",
@@ -165,7 +173,7 @@ POLICY_MODULES = {
                    mpi_distinct=True, forbidden=EXTERNAL_BUILDS),
     # The source ignores USE_MPI but calls the engines and RI, whose MPI variants
     # are distinct, so the transforms follow them.
-    # post_hf/ is only partly owned (docs/POSTHF_DFT_BOUNDARY_SCOPE.md step 2), so
+    # post_hf/ is only partly owned (docs/POSTHF_DFT_BOUNDARY.md), so
     # this module claims integrals.cpp alone, not the directory.
     "transforms": dict(directory="src/post_hf", sources=("integrals",), partial_directory=True,
                        libraries={"planck_transforms_" + p: p for p in (*THREADING, "mpi")},
@@ -211,6 +219,16 @@ POLICY_MODULES = {
     "polarizability": dict(directory="src/populations", sources=("polarizability",),
                            libraries={"planck_polarizability_" + p: p for p in (*THREADING, "mpi")},
                            mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
+    # MP2 sits on the SCF operators, the gradient primitives and the transforms,
+    # so it follows the engines. Its T2 storage calls nothing: one copy, which two
+    # DH tests link without the rest of MP2. post_hf/ is partly owned.
+    "MP2 T2 storage": dict(directory="src/post_hf", sources=("mp2_t2_storage",), partial_directory=True,
+                           libraries={"planck_mp2_t2_storage": "serial"}, mpi_distinct=False, any_consumer=True,
+                           forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    "MP2": dict(directory="src/post_hf",
+                sources=("mp2", "mp2_gradient", "mp2_internal", "mp2_rmp2", "mp2_ump2", "rhf_response", "uhf_response"),
+                partial_directory=True, libraries={"planck_mp2_" + p: p for p in (*THREADING, "mpi")},
+                mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     "bsse": dict(directory="src/bsse", sources=("counterpoise",),
                  libraries={"planck_bsse_" + p: p for p in (*THREADING, "mpi")},
                  mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
@@ -331,6 +349,48 @@ def check_basis_ownership(build_dir: Path, config="", expected_source: Path = RO
     check_policy_ownership(build_dir, config, expected_source, modules=("basis",))
 
 
+def reachable(targets, target_id):
+    """Every target in the build dependency graph of target_id, itself included.
+
+    This is the build dependency graph, not a reconstructed linker command, so
+    excluding something from it is intentionally stricter than excluding only
+    directly compiled sources. Cycles terminate via seen."""
+    pending, seen = [target_id], set()
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        yield targets[current]
+        pending.extend(d["id"] for d in targets[current].get("dependencies", []))
+
+
+def compiled_sources(source_root, targets, target_id):
+    """(owner, path) of every compiled source in the build graph of target_id."""
+    for obj in reachable(targets, target_id):
+        for source in obj.get("sources", []):
+            if "compileGroupIndex" in source:
+                yield obj["name"], (source_root / source["path"]).resolve()
+
+
+def check_dft_boundary(build_dir: Path, config="", expected_source: Path = ROOT, dft_targets=DFT_TARGETS,
+                       sources=CORRELATED_SOURCES, forbidden_targets=CORRELATED_TARGETS) -> None:
+    """The DFT targets reach no correlated-method source or target. planck-dft is
+    always configured; the test targets are checked when the build has them."""
+    source_root, targets = read_configured_targets(build_dir.resolve(), config, expected_source)
+    by_name = {target["name"]: target_id for target_id, target in targets.items()}
+    if dft_targets[0] not in by_name:
+        raise ValueError(f"Missing DFT target: {dft_targets[0]}")
+    roots = [(source_root / p).resolve() for p in sources]
+    for name in (n for n in dft_targets if n in by_name):
+        for obj in reachable(targets, by_name[name]):
+            if obj["name"] in forbidden_targets:
+                raise ValueError(f"{name}: forbidden correlated-method target {obj['name']}")
+        for owner, path in compiled_sources(source_root, targets, by_name[name]):
+            if any(path == r or path.is_relative_to(r) for r in roots):
+                raise ValueError(f"{name}: forbidden correlated-method source {path} via {owner}")
+
+
 def check_contracts(build_dir: Path, *, config: str = "", configured_only=False,
                     oracles=ORACLES, forbidden_sources=("src/dft/driver.cpp",),
                     expected_source: Path = ROOT) -> None:
@@ -340,22 +400,6 @@ def check_contracts(build_dir: Path, *, config: str = "", configured_only=False,
 
     def target(target_id):
         return targets[target_id]
-
-    def dependency_sources(target_id):
-        # This is the build dependency graph, not a reconstructed linker command.
-        # Requiring the whole graph to exclude the driver is intentionally stricter
-        # than excluding only directly compiled sources. Cycles terminate via seen.
-        pending, seen = [target_id], set()
-        while pending:
-            current = pending.pop()
-            if current in seen:
-                continue
-            seen.add(current)
-            obj = target(current)
-            for source in obj.get("sources", []):
-                if "compileGroupIndex" in source:
-                    yield obj["name"], (source_root / source["path"]).resolve()
-            pending.extend(d["id"] for d in obj.get("dependencies", []))
 
     command = ["ctest", "--test-dir", str(build_dir), "--show-only=json-v1"]
     if config:
@@ -377,7 +421,7 @@ def check_contracts(build_dir: Path, *, config: str = "", configured_only=False,
         test = registrations[0]
         if any(p["name"] == "DISABLED" and p["value"] for p in test.get("properties", [])):
             raise ValueError(f"{name}: CTest registration is disabled")
-        for owner, path in dependency_sources(by_name[name]):
+        for owner, path in compiled_sources(source_root, targets, by_name[name]):
             if path in forbidden:
                 raise ValueError(f"{name}: forbidden driver dependency {path} via {owner}")
         artifact = (build_dir / obj["artifacts"][0]["path"]).resolve()
@@ -401,12 +445,13 @@ def main() -> int:
         check_lookup_ownership(args.build_dir, config=args.config)
         check_policy_ownership(args.build_dir, config=args.config)
         check_dependency_isolation(args.build_dir, config=args.config)
+        check_dft_boundary(args.build_dir, config=args.config)
         check_contracts(args.build_dir, config=args.config, configured_only=args.configured_only)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2 ownership, external dependency isolation, the DFT/post-HF boundary, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

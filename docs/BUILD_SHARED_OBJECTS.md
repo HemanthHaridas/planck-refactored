@@ -13,12 +13,11 @@ ownership, policies and forbidden dependencies on every configure.
 
 This is A1 of [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
 Applied so far to lookup, the external dependencies, basis, integrals, ECP,
-symmetry, RI ERI, the AO→MO transforms, PCM, the gradient primitives, io and
-SCF, populations, ESP, polarizability and bsse: the handwritten production
-sources compile 477 times instead of 1,715 (120 files; configured actions, not
-timings). The rest of `post_hf`, `scf`, `dft` and the
-workflow modules is being split along its call graph in
-[POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md).
+symmetry, RI ERI, the AO→MO transforms, PCM, the gradient primitives, io, SCF,
+populations, ESP, polarizability, bsse and MP2: the handwritten production
+sources compile 457 times instead of 1,715 (120 files; configured actions, not
+timings). How this let `planck-dft` stay free of CC and CASSCF by contract is
+answered in [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md).
 
 ## Policies
 
@@ -44,7 +43,7 @@ Two rules decide how many libraries a module gets:
 - **One policy-free library when nothing differs.** A module whose sources and
   callees preprocess and compile identically under every policy is built once
   (`planck_symmetry`, `planck_io`, `planck_rys_roots`, `planck_scf_solvers`,
-`planck_populations`).
+`planck_populations`, `planck_mp2_t2_storage`).
 
 [PlanckPolicyLibraries.cmake](../cmake/PlanckPolicyLibraries.cmake) implements
 this with one helper, `_planck_policy_library`, and one `planck_link_<module>`
@@ -81,11 +80,13 @@ lookup libraries and the external usage requirements (`planck_eigen`,
 | ESP | `planck_esp_{openmp,openmp_runtime,mpi}` | 6 → 3 | Follows the engines; the contract forbids it any SCF library, which keeps `planck-esp-points` free of SCF code |
 | Polarizability | `planck_polarizability_{openmp,openmp_runtime,mpi}` | 5 → 3 | Follows the SCF operators |
 | Counterpoise (`bsse/`) | `planck_bsse_{openmp,openmp_runtime,mpi}` | 5 → 3 | Follows the SCF loops; the KS sub-run arrives as a callback |
+| MP2 T2 storage | `planck_mp2_t2_storage` | 7 → 1 | Calls nothing; two DH tests (`planck-dh-pt2-amplitude-density`, `planck-dft-coulomb-response`) link it without the rest of MP2 |
+| MP2 and the CPHF solvers | `planck_mp2_{openmp,openmp_runtime,mpi}` | 35 → 21 | Follow the gradient primitives, SCF operators and transforms; no SCF loop |
 
 Handwritten production compilation, by slice: 1,715 → 1,264 (lookup) → 976
 (basis) → 621 (integrals) → 569 (symmetry) → 552 (RI ERI) → 520 (boundary steps
 1–2d) → 525 (step 2e adds `scf/fock_build.cpp`) → 499 (SCF libraries) → 477
-(populations and bsse).
+(populations and bsse) → 457 (MP2).
 
 Distinct preprocessed outputs per policy, which decide the shapes:
 
@@ -155,7 +156,7 @@ slices are merged (#199–#202) and passed hosted Ubuntu CI on `devel`
 both licensed builds included; RI ERI passed its hosted PR run
 ([48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)).
 The boundary slices' gates are in
-[POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md#gates).
+[POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md#evidence).
 
 Clean compile replays of the affected sources of selected consumers, compiled one
 after another with their exported commands (not whole-build benchmarks):
@@ -253,11 +254,30 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
 
 ## Not done
 
-- The rest of `post_hf`, `scf`, `dft` and the workflow modules, and replacing
-  `POSTHF_DFT_SRC` with a contract
-  ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)). The largest
-  repeat counts left: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 77 of
-  19, `src/post_hf` 50 of 11.
+- **The remaining compile consolidation,** 323 compiles of 58 files still owned
+  by their consumers. Measured on the file-level call graph
+  (`build/a1-posthf-analysis/2h/`), roughly 269 → 105:
+  - **DFT (172 compiles of 21 files).** `driver.cpp` and `udh_driver.cpp` call
+    each other and are the only DFT files that call opt, freq and MP2; the other
+    18 (besides `main.cpp`) call only libraries and each other. A DFT core
+    library (following the engines, libxc public), a policy-free library for the
+    three files with serial test consumers that call nothing (`response_packing`,
+    `udh_pt2_gradient`, `uks_level_shift`), and a workflow library for `driver`,
+    `udh_driver` and `dispersion` (keeping D3/D4 out of the core, and the
+    oracles away from `driver.cpp`): about 55 compiles. `planck-dft` keeps
+    `main.cpp`.
+  - **CC (77 compiles of 19 files).** Only `generated_kernel_registry`, `rccgen`,
+    `uccgen`, `tensor_backend` and `ccsdt` reach `planck_cc_generated`.
+    `common`, `amplitudes`, `diis`, `cc_amplitude_checkpoint`,
+    `solver_arbitrary`, `generated_arbitrary_runtime` and `tensor_optimized` call
+    nothing outside CC and contain no `#pragma omp`: one policy-free copy instead
+    of 42 compiles (ten serial CC tests account for most). The transform-
+    dependent files and the generated layer follow the engines: about 38.
+  - **opt and freq (20 compiles of 4 files).** `freq/hessian.cpp` calls
+    `opt/geomopt.cpp`; neither calls DFT. Three policies each: 12.
+  - **CASSCF/CI (28 compiles of 11 files) is not worth a library:** only
+    `hartree-fock` and `planck-mpi` (one shared object) and a serial subset
+    compile it, and a copy per policy would be 33.
 - Removing the remaining per-executable source lists and repeated include/OpenMP
   setup once their modules have owners.
 - The `-arch arm64` decision.
