@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: the `post_hf`/`scf`/`dft` split and the DFT boundary contract ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)); RI ERI (#203) and boundary steps 1–2f (#204–#210, `a1/scf-libraries`) are locally qualified, not merged; next, populations, ESP, polarizability and bsse (2g) | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: the `post_hf`/`scf`/`dft` split and the DFT boundary contract ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)); RI ERI (#203) and boundary steps 1–2g (#204–#213, `a1/population-libraries`) are locally qualified, not merged; next, MP2 (2h), which empties `POSTHF_DFT_SRC`, then the contract (step 3) | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -80,8 +80,9 @@ variants, numerical outputs, resource use and clean build costs.
 module per compile policy its consumers use, checked by the evaluated contract.
 Lookup, the external dependencies, basis, integrals, ECP and symmetry are owned
 and merged (#199–#202); RI ERI (#203) and the transforms, PCM, gradient-primitive,
-io and SCF libraries (#207–#209, 2f) are locally qualified. Handwritten production
-compilation is down from 1,715 to 499 configured actions for 120 files. **A1 is
+io, SCF, population and bsse libraries (#207–#213, 2g) are locally qualified.
+Handwritten production compilation is down from 1,715 to 477 configured actions
+for 120 files. **A1 is
 not complete** until `post_hf`, `scf`, `dft` and the workflow modules are owned
 and `POSTHF_DFT_SRC` is replaced by a contract.
 
@@ -101,14 +102,14 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
 
 **Remaining work, in order.**
 
-1. Merge #203 and the boundary stack #204–#210 and 2f. Boundary steps 1–2e moved
+1. Merge #203 and the boundary stack #204–#213 and 2g. Boundary steps 1–2e moved
    misplaced code (SCF's CASSCF-hosted solvers, the multipole integrals, the MP2
    gradient wrappers, the Fock builders) and broke every module cycle:
    `planck-dft` defines no CASSCF symbol, and `POSTHF_DFT_SRC` is down from 15
    files to 11.
-2. Own the remaining modules bottom-up along the call graph: populations, ESP,
-   polarizability and bsse (2g, 34 → 12 compiles), then MP2, opt/freq,
-   CASSCF/CI and CC; then the DFT boundary contract, and delete `POSTHF_DFT_SRC`
+2. Own MP2 (2h, 42 → 22 compiles), which leaves `POSTHF_DFT_SRC` empty; then
+   state the boundary as a contract (step 3); then the compile-consolidation
+   slices (DFT core and workflow, CC, opt/freq; CASSCF/CI is not worth a library); then the DFT boundary contract, and delete `POSTHF_DFT_SRC`
    ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)). The largest
    repeat counts left: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 77 of
    19.

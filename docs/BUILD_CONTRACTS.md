@@ -22,12 +22,13 @@ not from source-file lists.
 | Policy ownership: AO→MO transforms (claims its sources, not `post_hf/`) | A1, `56583c10`, #207 |
 | Policy ownership: solvation, gradient | A1, `a29be28d`, #208 |
 | Policy ownership: io (policy-free; forbids libxc) | A1, `37125de3`, #209 |
-| Policy ownership: SCF solvers, SCF operators (claimed by path), SCF | A1, `2472cc00`, `a1/scf-libraries` |
+| Policy ownership: SCF solvers, SCF operators (claimed by path), SCF | A1, `2472cc00`, #213 |
+| Policy ownership: populations, ESP (forbids SCF libraries), polarizability, bsse | A1, `5b5f1fd5`, `a1/population-libraries` |
 
-The strict Python selection holds 256 tests; 78 of them are build-contract
+The strict Python selection holds 265 tests; 87 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
 seven integral, six symmetry, six RI ERI, seven transforms, eight
-solvation/gradient, six io, ten SCF). Which of these are merged and hosted-qualified is in
+solvation/gradient, six io, ten SCF, nine population/bsse). Which of these are merged and hosted-qualified is in
 `vault/Status/`.
 
 ## What is checked

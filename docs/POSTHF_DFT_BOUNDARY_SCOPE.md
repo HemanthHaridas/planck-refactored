@@ -17,11 +17,12 @@ the part that moves code and changes ownership. Status lives in
 | 2d | `planck_io` | 15 → 3 | [#209](https://github.com/HemanthHaridas/planck-refactored/pull/209) |
 | 2e | Fock builders out of `scf.cpp`, breaking `scf` ↔ `orbital_hessian` | — | [#210](https://github.com/HemanthHaridas/planck-refactored/pull/210) |
 | 2f | `planck_scf_*`, `planck_scf_operators_*`, `planck_scf_solvers` | 53 → 27 | `a1/scf-libraries` |
-| **2g** | **`planck_populations`, `planck_esp_*`, `planck_polarizability_*`, `planck_bsse_*`** | **34 → 12** | **analysed; proposed below** |
-| 2h onward | MP2, opt/freq, CASSCF/CI, CC | — | |
-| 3 | DFT boundary contract; delete `POSTHF_DFT_SRC` | — | |
+| 2g | `planck_populations`, `planck_esp_*`, `planck_polarizability_*`, `planck_bsse_*` | 34 → 12 | `a1/population-libraries` |
+| **2h** | **`planck_mp2_t2_storage`, `planck_mp2_*`; `POSTHF_DFT_SRC` becomes empty** | **42 → 22** | **analysed; proposed below** |
+| **3** | **DFT boundary contract; delete `POSTHF_DFT_SRC`** | — | **after 2h** |
+| 4 | Further compile consolidation: DFT core and workflow, CC, opt/freq | ~269 → ~105 | analysed in outline |
 
-Steps 1–2f are implemented and locally qualified on macOS/GCC 15, stacked on
+Steps 1–2g are implemented and locally qualified on macOS/GCC 15, stacked on
 #203 (RI ERI); none is merged. Where the property stands:
 
 - `planck-dft`, `planck-udh-validation` and `planck-ri-cphf-matrix` define no
@@ -30,8 +31,9 @@ Steps 1–2f are implemented and locally qualified on macOS/GCC 15, stacked on
   `orbital_hessian`.
 - The module graph of `hartree-fock`, `planck-dft` and `planck-mpi` has no cycle.
 
-**Decision needed:** the shape of 2g, proposed below; and whether to delete the
-uncalled `SCF::exchange_matrix`, which 2e moved unchanged.
+**Decisions needed:** the shape of 2h and the order after it, proposed below;
+and whether to delete the uncalled `SCF::exchange_matrix`, which 2e moved
+unchanged.
 
 ## Answer in brief
 
@@ -162,7 +164,7 @@ share `src/scf/` and list their sources. All 53 old compiles preprocess to their
 library's object with the same code-generation flags (the solvers' up to
 `-fopenmp`), and no other target compiles them.
 
-## Next: populations, properties and bsse (2g)
+## Populations, properties and bsse (2g)
 
 `populations/` (five sources) and `bsse/counterpoise.cpp` compile 34 times. Every
 source preprocesses identically under every policy; the one serial test,
@@ -183,7 +185,7 @@ and DFT front ends use all six; `freq/` uses polarizability's response solvers
 (`solve_frequency_response`, `compute_scf_polarizability`). Counterpoise takes
 the KS sub-calculation as a `std::function`, so it reaches nothing in `dft/`.
 
-Proposed:
+Shape:
 
 1. **A policy-free `planck_populations`** owning the Mulliken, Löwdin and Mayer
    analyses. The main targets and the serial test link it.
@@ -198,43 +200,107 @@ Proposed:
    integrals, ECP and basis of its policy.
 
 No serial variant of the last three is needed: no serial consumer exists. That
-is 3 + 3 × 3 = 12 compiles instead of 34. The three population modules share
+is 3 + 3 × 3 = 12 compiles instead of 34. Implemented as proposed; the contract
+also forbids the ESP library any SCF library. The three population modules share
 `src/populations/` and list their sources; bsse claims its directory.
 
-## Later slices and step 3
+## Next: MP2 (2h)
 
-In layer order after 2g: **MP2** with the CPHF solvers; **opt and freq;
-CASSCF/CI; CC.** Each needs the per-source analysis above before it
-is built. Known so far:
+After 2g, 343 compiles of 66 files remain outside libraries. MP2 and the CPHF
+solvers are eight of those files, 42 compiles, and they are everything left in
+`POSTHF_DFT_SRC`.
 
-- `rhf_response` and `uhf_response` compile to one object across `openmp`,
-  `openmp_runtime` and `mpi`; their library still follows the engines it reaches.
-- Lower layers include header-only code from `dft/`: `dft/response_gmres.h` (GMRES)
-  from `rhf_response`, `uhf_response`, `polarizability` and `analytic_hessian`;
-  `dft/base/angular.h` (5,030-line Lebedev quadrature, namespace `DFT`) from
-  `solvation/pcm.cpp`. They add no link edge, but they belong below `dft/`. Move
-  each as its own change, not inside a library slice; `angular.h` also needs its
-  namespace renamed.
+| Source | Compiles | Objects | Calls (outside MP2) |
+| --- | --- | --- | --- |
+| `mp2.cpp` | 5 | 1 | — |
+| `mp2_internal.cpp` | 5 | 2 (`mpi` distinct) | transforms, RI |
+| `mp2_rmp2.cpp`, `mp2_ump2.cpp` | 5 each | 2 (`mpi` distinct) | SCF solvers (`ump2`: semicanonical) |
+| `mp2_gradient.cpp` | 5 | 3; four unguarded `#pragma omp` | gradient primitives, SCF operators, transforms, RI, engines, basis, Rys roots, Boys loader |
+| `rhf_response.cpp`, `uhf_response.cpp` | 5 each | 1 | SCF operators (`OrbitalHessian`) |
+| `mp2_t2_storage.cpp` | 7 | 1; no `#pragma omp` | nothing; also compiled by `planck-dh-pt2-amplitude-density` and `planck-dft-coulomb-response` |
 
-**Step 3:** a negative boundary in `tests/check_build_contracts.py`, beside the
-rule that detached oracles must not reach `src/dft/driver.cpp`. A fixture shows it
-rejects a direct link and one routed through an intermediate library. Then delete
-`POSTHF_DFT_SRC` and its comment.
+MP2 does not call the SCF loops: it sits on the SCF operators and solvers.
+Its callers are the front ends, `opt/geomopt.cpp` and `dft/driver.cpp`. Within
+MP2: `mp2` → `rmp2`; `rmp2` → `internal`, `t2_storage`; `ump2` → `internal`;
+`mp2_gradient` → `rmp2`, `ump2`, the two CPHF solvers.
+
+Proposed:
+
+1. **A policy-free `planck_mp2_t2_storage`.** The DFT core needs it without the
+   rest of MP2 (`dft/dh_pt2_gradient.cpp`, and the two DH tests that compile it
+   alone); a copy inside `planck_mp2_*` would make them depend on the gradient
+   and SCF-operator libraries.
+2. **`planck_mp2_{openmp,openmp_runtime,mpi}`** owning the other seven, following
+   the engines, linking the transforms, RI, gradient primitives, SCF operators and
+   solvers and `planck_mp2_t2_storage` of its policy. No serial consumer exists.
+
+That is 1 + 7 × 3 = 22 compiles instead of 42, and it leaves `POSTHF_DFT_SRC`
+empty, so 2h deletes it. The CPHF solvers' include of `dft/response_gmres.h`
+stays a header-only edge (see below).
+
+## Step 3: the boundary contract
+
+Once `POSTHF_DFT_SRC` is gone, the property needs its own check. CASSCF/CI and
+CC are compiled directly by `hartree-fock` and `planck-mpi`, not owned by
+libraries, so the contract is stated on sources: no target in the transitive
+build graph of `planck-dft`, `planck-udh-validation` or `planck-ri-cphf-matrix`
+compiles a source under `post_hf/casscf/`, `post_hf/ci/`, `post_hf/cc/`,
+`post_hf/fci.cpp` or `post_hf/fciqmc_driver.cpp`, and none reaches
+`planck_cc_generated`. `check_build_contracts.py` already checks the same kind of
+rule for the oracles and `src/dft/driver.cpp` (`forbidden_sources`). A fixture
+shows a direct source, one routed through an intermediate library and a
+`planck_cc_generated` link are rejected. Step 3 does not need CASSCF or CC
+libraries.
+
+## After step 3: compile consolidation
+
+These no longer bear on the boundary property; they reduce compile actions.
+Measured on the file-level call graph (`build/a1-posthf-analysis/2h/`):
+
+- **DFT (172 compiles of 21 files).** `driver.cpp` and `udh_driver.cpp` call each
+  other and are the only DFT files that call opt, freq and MP2. The other 18
+  (besides `main.cpp`) call only libraries and each other. A DFT core library (following the engines;
+  libxc public), a policy-free library for the three files with serial test
+  consumers that call nothing (`response_packing`, `udh_pt2_gradient`,
+  `uks_level_shift`), and a DFT workflow library for `driver`, `udh_driver` and
+  `dispersion` (so D3/D4 stay out of the core and the oracles still reach no
+  `driver.cpp`) give about 55 compiles. `planck-dft` keeps `main.cpp`.
+- **CC (77 compiles of 19 files).** Only `generated_kernel_registry`, `rccgen`,
+  `uccgen`, `tensor_backend` and `ccsdt` reach `planck_cc_generated`. `common`,
+  `amplitudes`, `diis`, `cc_amplitude_checkpoint`, `solver_arbitrary`,
+  `generated_arbitrary_runtime` and `tensor_optimized` call nothing outside CC and
+  contain no `#pragma omp`: one policy-free copy instead of 42 compiles (their
+  ten serial CC tests account for most). The transform-dependent files and the
+  generated layer follow the engines. About 38 compiles.
+- **opt and freq (20 compiles of 4 files).** `freq/hessian.cpp` calls
+  `opt/geomopt.cpp`; neither calls DFT. `planck_opt_*` and `planck_freq_*` in
+  three policies give 12.
+- **CASSCF/CI (28 compiles of 11 files): not worth a library.** Only
+  `hartree-fock` and `planck-mpi` (one shared object) and a serial subset in
+  `planck-casscf-internal` compile them. Following the engines would need serial,
+  OpenMP and MPI copies of all eleven: 33 compiles, more than today.
+
+Known edges that need no library: lower layers include header-only code from
+`dft/`. `dft/response_gmres.h` (GMRES) is included by `rhf_response`,
+`uhf_response`, `polarizability` and `analytic_hessian`; `dft/base/angular.h`
+(5,030-line Lebedev quadrature, namespace `DFT`) by `solvation/pcm.cpp`. They add
+no link edge, but they belong below `dft/`. Move each as its own change;
+`angular.h` also needs its namespace renamed.
 
 ## Gates
 
-| Gate | 1 | 2a | 2b | 2c | 2d | 2e | 2f |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Full build, real-tree contract check | pass | pass | pass | pass | pass | pass | pass |
-| Old consumer compiles vs the library of their policy (preprocessed) | — | 7/7 | 12/12 | 7/7, 5/5 | 15/15 | — (no library) | 53/53 |
-| Unlicensed native subsets, serial and OpenMP (13 each) | — | — | — | — | — | — | pass |
-| Strict Python selection | 225 | 225 | 232 | 240 | 246 | 246 | 256 |
-| SOSCF/CASSCF/RASSCF/FCI logs against the baseline, timings ignored | 90/90 | 90/90 | 90/90 | baseline recorded | 77/77 | 77/77 | 77/77 |
-| CTests at one and four threads | 102 | 102 | 102 | 102 | 102 | 102 | 102 |
-| Core regressions at one and four threads | 297 | 297 | 297 | 297 | 297 | 297 | 297 |
-| Generated CC (eleven cases) | — | — | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 |
-| MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | 29/29 | 29/29 | 29/29 | 29/29 |
-| MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| Gate | 1 | 2a | 2b | 2c | 2d | 2e | 2f | 2g |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Full build, real-tree contract check | pass | pass | pass | pass | pass | pass | pass | pass |
+| Old consumer compiles vs the library of their policy (preprocessed) | — | 7/7 | 12/12 | 7/7, 5/5 | 15/15 | — (no library) | 53/53 | 34/34 |
+| Unlicensed native subsets, serial and OpenMP (13 each) | — | — | — | — | — | — | pass | pass |
+| Strict Python selection | 225 | 225 | 232 | 240 | 246 | 246 | 256 | 265 |
+| SOSCF/CASSCF/RASSCF/FCI logs against the baseline, timings ignored | 90/90 | 90/90 | 90/90 | baseline recorded | 77/77 | 77/77 | 77/77 | 77/77 |
+| CTests at one and four threads | 102 | 102 | 102 | 102 | 102 | 102 | 102 | 102 |
+| Core regressions at one and four threads | 297 | 297 | 297 | 297 | 297 | 297 | 297 | 297 |
+| Generated CC (eleven cases) | — | — | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 | 11/11 |
+| MP2 gradient, geomopt and frequency cases | — | 30/30 | 30/30 | 29/29 | 29/29 | 29/29 | 29/29 | 29/29 |
+| MPI smoke (RHF, DFT, RI SOSCF; 2 ranks) | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 
 The log baseline is 2c's 40 cases and 77 runs (inputs naming `soscf`, `casscf`,
 `rasscf` or `fci`; no FCIQMC or MPI), stored in
