@@ -211,8 +211,9 @@ c_x is 1 for HF, the exchange fraction for hybrids, and 0 for pure
 functionals. `OrbitalHessian::apply_pair` (HF) and
 `build_uks_orbital_hessian_pair_op` (KS) apply this operator in the same
 integral pass as (A + B) (`docs/FREQUENCY_CLOSURE_SCOPE.md` piece E), and
-`SCF::exchange_matrix` builds K of a non-symmetric density. Two properties
-of that K build were checked rather than assumed:
+`SCF::fock_batch` builds K of the non-symmetric density M − Mᵀ (the channel
+{−, −, M − Mᵀ, 1}). Two properties of that K build were checked rather than
+assumed:
 
 - The fused Fock loop accumulates K(a,c) += P(b,d)(ab|cd) per distinct
   orbit tuple and symmetrizes G only for symmetric densities, so it is

@@ -11,6 +11,7 @@
 #include "base/tables.h"
 #include "basis/basis.h"
 #include "gradient/gradient.h"
+#include "post_hf/mp2_gradient.h"
 #include "integrals/base.h"
 #include "integrals/shellpair.h"
 #include "io/logging.h"

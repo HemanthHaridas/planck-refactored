@@ -68,7 +68,7 @@ one-time warning and fall back to plain DIIS.
 - `src/dft/response_packing.{h,cpp}` — `pack_hessian_vector_product_cphf_order`
 - `src/integrals/base.h` — `_compute_2e_j_direct`, `_compute_2e_k_direct`,
   `_compute_2e_k_uhf_direct`, reused for `δJ` / `δK`
-- `src/post_hf/casscf/aug-hessian.h` — `solve_augmented_hessian`, reused
+- `src/scf/aug_hessian.h` — `solve_augmented_hessian`, reused
 - `src/dft/driver.cpp` — `build_{closed_shell,unrestricted}_xc_kernel_blocks`,
   the FD-kernel oracle: verification only, not the production Hessian
 

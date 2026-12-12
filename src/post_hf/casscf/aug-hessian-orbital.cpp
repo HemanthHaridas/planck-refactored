@@ -79,7 +79,7 @@ namespace HartreeFock::Correlation::CASSCF
         return kappa;
     }
 
-    AugHessianHopFn make_orbital_hessian_action(
+    SCF::AugHessianHopFn make_orbital_hessian_action(
         const OrbitalHessianContext *context,
         const Eigen::MatrixXd &F_I_mo,
         const Eigen::MatrixXd &F_A_mo,
@@ -120,7 +120,7 @@ namespace HartreeFock::Correlation::CASSCF
         };
     }
 
-    AugHessianGradFn make_orbital_gradient(
+    SCF::AugHessianGradFn make_orbital_gradient(
         const Eigen::MatrixXd &g_orb,
         const std::vector<RotPair> &pairs,
         const std::vector<int> &mo_irreps,
@@ -139,7 +139,7 @@ namespace HartreeFock::Correlation::CASSCF
         };
     }
 
-    AugHessianPrecondFn make_orbital_preconditioner(
+    SCF::AugHessianPrecondFn make_orbital_preconditioner(
         const Eigen::MatrixXd &F_I_mo,
         const Eigen::MatrixXd &F_A_mo,
         const std::vector<RotPair> &pairs,
@@ -211,7 +211,7 @@ namespace HartreeFock::Correlation::CASSCF
         double max_rot,
         const std::vector<int> &mo_irreps,
         bool use_sym,
-        const AugHessianOptions &opts)
+        const SCF::AugHessianOptions &opts)
     {
         OrbitalAugHessianStep result;
         const int nbasis = n_core + n_act + n_virt;
@@ -221,10 +221,10 @@ namespace HartreeFock::Correlation::CASSCF
         if (pairs.empty())
             return result;
 
-        AugHessianGradFn g_op = make_orbital_gradient(g_orb, pairs, mo_irreps, use_sym);
-        AugHessianHopFn h_op = make_orbital_hessian_action(
+        SCF::AugHessianGradFn g_op = make_orbital_gradient(g_orb, pairs, mo_irreps, use_sym);
+        SCF::AugHessianHopFn h_op = make_orbital_hessian_action(
             context, F_I_mo, F_A_mo, n_core, n_act, n_virt, pairs, mo_irreps, use_sym);
-        AugHessianPrecondFn precond = make_orbital_preconditioner(
+        SCF::AugHessianPrecondFn precond = make_orbital_preconditioner(
             F_I_mo, F_A_mo, pairs, mo_irreps, use_sym, level_shift);
 
         // PySCF CIAH behavior: apply the AH step in a few "micro" updates,
@@ -259,9 +259,9 @@ namespace HartreeFock::Correlation::CASSCF
         for (int micro = 0; micro < max_micro_updates; ++micro)
         {
             // Provide a mutable gradient to the generic AH solver.
-            const AugHessianGradFn g_live = [&g_est]() -> Eigen::VectorXd
+            const SCF::AugHessianGradFn g_live = [&g_est]() -> Eigen::VectorXd
             { return g_est; };
-            AugHessianResult ah = solve_augmented_hessian(h_op, g_live, precond, x0, opts);
+            SCF::AugHessianResult ah = SCF::solve_augmented_hessian(h_op, g_live, precond, x0, opts);
             if (micro == 0)
                 result.ah = ah;
 

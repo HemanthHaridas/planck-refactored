@@ -19,7 +19,7 @@
 #include "io/logging.h"
 #include "lookup/elements.h"
 #include "opt/geomopt.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "populations/polarizability.h"
 #include "scf/scf.h"
 #include "scf/working_state.h"

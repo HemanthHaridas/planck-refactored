@@ -334,13 +334,6 @@ namespace HartreeFock::Correlation::CASSCF
         bool use_sym,
         double response_precond_floor = 1e-4);
 
-    // Apply the antisymmetric orbital rotation to the coefficient matrix and then
-    // restore orthonormality in the current AO metric.
-    Eigen::MatrixXd apply_orbital_rotation(
-        const Eigen::MatrixXd &C_old,
-        const Eigen::MatrixXd &kappa,
-        const Eigen::MatrixXd &S);
-
 } // namespace HartreeFock::Correlation::CASSCF
 
 #endif // HF_POSTHF_CASSCF_ORBITAL_H

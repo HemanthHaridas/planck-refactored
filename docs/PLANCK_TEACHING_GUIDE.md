@@ -11426,7 +11426,7 @@ driver.cpp
           if SOSCF window active (RHF or UHF, §7):
               g, A = build orbital gradient/Hessian from PREVIOUS C, THIS F
                      (OrbitalHessian, orbital_hessian.cpp — applied, never formed)
-              solve_augmented_hessian(g, A) → κ  (aug-hessian.h, shared with CASSCF)
+              solve_augmented_hessian(g, A) → κ  (scf/aug_hessian.h, shared with CASSCF)
               C = apply_orbital_rotation(C_prev, κ)   → new C directly (per spin for UHF)
           else:
               F' = X^T F X
@@ -11567,7 +11567,7 @@ driver.cpp
 | CASSCF root tracking, SA helpers | `src/post_hf/casscf/casscf_driver_internal.cpp` | `build_weighted_root_orbital_gradient`, candidate-step assembly |
 | Orbital gradient (generalized Fock) | `src/post_hf/casscf/orbital.cpp` | `compute_orbital_gradient`, `build_inactive_fock_mo`, `build_active_fock_mo`, `compute_Q_matrix` |
 | Orbital Hessian action | `src/post_hf/casscf/orbital.cpp` | `hessian_action`, `fixed_ci_orbital_gradient` |
-| Augmented-Hessian orbital step | `src/post_hf/casscf/aug-hessian.cpp`, `src/post_hf/casscf/aug-hessian-orbital.cpp` | `solve_augmented_hessian`, `solve_orbital_augmented_hessian_step` |
+| Augmented-Hessian orbital step | `src/scf/aug_hessian.cpp`, `src/post_hf/casscf/aug-hessian-orbital.cpp` | `solve_augmented_hessian`, `solve_orbital_augmented_hessian_step` |
 | SA coupled orbital/CI solve | `src/post_hf/casscf/response.cpp` | `solve_sa_coupled_orbital_ci_step` |
 | RHF gradient | `src/gradient/gradient.cpp` | `compute_rhf_gradient` |
 | UHF gradient | `src/gradient/gradient.cpp` | `compute_uhf_gradient` |

@@ -1,7 +1,7 @@
 #ifndef HF_POSTHF_CASSCF_AUG_HESSIAN_ORBITAL_H
 #define HF_POSTHF_CASSCF_AUG_HESSIAN_ORBITAL_H
 
-#include "post_hf/casscf/aug-hessian.h"
+#include "scf/aug_hessian.h"
 #include "post_hf/casscf/orbital.h"
 
 #include <Eigen/Core>
@@ -43,7 +43,7 @@ namespace HartreeFock::Correlation::CASSCF
     // returned closure captures every input by reference, so the caller is
     // responsible for keeping F_I_mo / F_A_mo / context / pairs / mo_irreps
     // alive for the entire CIAH solve.
-    AugHessianHopFn make_orbital_hessian_action(
+    SCF::AugHessianHopFn make_orbital_hessian_action(
         const OrbitalHessianContext *context,
         const Eigen::MatrixXd &F_I_mo,
         const Eigen::MatrixXd &F_A_mo,
@@ -58,7 +58,7 @@ namespace HartreeFock::Correlation::CASSCF
     // from a fixed orbital gradient matrix. The closure takes a copy of
     // g_orb so the caller can free the source matrix without invalidating
     // the AH solver.
-    AugHessianGradFn make_orbital_gradient(
+    SCF::AugHessianGradFn make_orbital_gradient(
         const Eigen::MatrixXd &g_orb,
         const std::vector<RotPair> &pairs,
         const std::vector<int> &mo_irreps,
@@ -69,7 +69,7 @@ namespace HartreeFock::Correlation::CASSCF
     // where e is the Ritz value passed in by the AH solver. denom_floor
     // protects against tiny denominators in the same way the existing
     // diagonal augmented_hessian_step does.
-    AugHessianPrecondFn make_orbital_preconditioner(
+    SCF::AugHessianPrecondFn make_orbital_preconditioner(
         const Eigen::MatrixXd &F_I_mo,
         const Eigen::MatrixXd &F_A_mo,
         const std::vector<RotPair> &pairs,
@@ -86,7 +86,7 @@ namespace HartreeFock::Correlation::CASSCF
     struct OrbitalAugHessianStep
     {
         Eigen::MatrixXd kappa;
-        AugHessianResult ah;
+        SCF::AugHessianResult ah;
     };
 
     OrbitalAugHessianStep solve_orbital_augmented_hessian_step(
@@ -101,7 +101,7 @@ namespace HartreeFock::Correlation::CASSCF
         double max_rot,
         const std::vector<int> &mo_irreps,
         bool use_sym,
-        const AugHessianOptions &opts = AugHessianOptions{});
+        const SCF::AugHessianOptions &opts = SCF::AugHessianOptions{});
 
 } // namespace HartreeFock::Correlation::CASSCF
 
