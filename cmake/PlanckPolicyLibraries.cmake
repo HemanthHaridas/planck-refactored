@@ -367,7 +367,7 @@ endfunction()
 
 # Electrostatic potential, its grids and fitted charges. It calls the engines,
 # so it follows them; it reaches no SCF code, which keeps planck-esp-points small.
-function(planck_link_esp consumer policy)
+function(_planck_esp_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_integrals_library(integrals ${policy})
     _planck_basis_library(basis ${policy})
@@ -375,12 +375,17 @@ function(planck_link_esp consumer policy)
         SOURCES ${SRC_DIR}/populations/esp.cpp
         PUBLIC ${integrals} ${basis}
         PRIVATE planck_elements)
-    target_link_libraries(${consumer} planck_esp_${policy})
+    set(${out} planck_esp_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_esp consumer policy)
+    _planck_esp_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # Static and dynamic polarizability and the response solvers built on the
 # orbital Hessian, which follows the engines.
-function(planck_link_polarizability consumer policy)
+function(_planck_polarizability_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_scf_operators_library(operators ${policy})
     _planck_integrals_library(integrals ${policy})
@@ -388,12 +393,17 @@ function(planck_link_polarizability consumer policy)
     _planck_policy_library(planck_polarizability_${policy} ${policy}
         SOURCES ${SRC_DIR}/populations/polarizability.cpp
         PUBLIC ${operators} ${integrals} ${basis})
-    target_link_libraries(${consumer} planck_polarizability_${policy})
+    set(${out} planck_polarizability_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_polarizability consumer policy)
+    _planck_polarizability_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # Boys-Bernardi counterpoise: runs the SCF loops on each fragment, so it follows
 # them. The KS sub-calculation arrives as a callback, so it reaches no DFT code.
-function(planck_link_bsse consumer policy)
+function(_planck_bsse_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_scf_library(scf ${policy})
     _planck_integrals_library(integrals ${policy})
@@ -402,7 +412,12 @@ function(planck_link_bsse consumer policy)
     _planck_policy_library(planck_bsse_${policy} ${policy}
         SOURCES ${SRC_DIR}/bsse/counterpoise.cpp
         PUBLIC ${scf} ${integrals} ${ecp} ${basis})
-    target_link_libraries(${consumer} planck_bsse_${policy})
+    set(${out} planck_bsse_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_bsse consumer policy)
+    _planck_bsse_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # Packed MP2 T2 amplitude storage: Eigen only, no #pragma omp, identical under
@@ -424,7 +439,7 @@ endfunction()
 # RMP2/UMP2/ROMP2 energies, their gradients and the RHF/UHF CPHF solvers. They
 # call the transforms, RI, the gradient primitives and the SCF operators, which
 # follow the engines, so MP2 follows them too; it calls no SCF loop.
-function(planck_link_mp2 consumer policy)
+function(_planck_mp2_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_mp2_t2_storage_library()
     _planck_scf_solvers_library()
@@ -446,5 +461,119 @@ function(planck_link_mp2 consumer policy)
         PUBLIC planck_mp2_t2_storage planck_scf_solvers ${operators} ${gradient} ${transforms}
             ${integrals} ${ri} ${basis} planck_rys_roots
         PRIVATE planck_boys_loader)
-    target_link_libraries(${consumer} planck_mp2_${policy})
+    set(${out} planck_mp2_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_mp2 consumer policy)
+    _planck_mp2_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# Packed-response helpers, the UKS PT2 gradient algebra and the UKS level shift:
+# Eigen only, no #pragma omp, identical under every policy, so one copy. Three
+# serial tests link it without the XC grid.
+function(_planck_dft_support_library)
+    if(NOT TARGET planck_dft_support)
+        add_library(planck_dft_support STATIC
+            ${SRC_DIR}/dft/response_packing.cpp
+            ${SRC_DIR}/dft/udh_pt2_gradient.cpp
+            ${SRC_DIR}/dft/uks_level_shift.cpp)
+        target_include_directories(planck_dft_support PUBLIC ${SRC_DIR})
+        target_compile_features(planck_dft_support PUBLIC cxx_std_23)
+        target_link_libraries(planck_dft_support PUBLIC planck_eigen)
+    endif()
+endfunction()
+
+function(planck_link_dft_support consumer)
+    _planck_dft_support_library()
+    target_link_libraries(${consumer} planck_dft_support)
+endfunction()
+
+# XC on the grid: densities, the XC matrix and kernel, the KS potential, the XC
+# nuclear gradient and the UKS DH XC/density pieces. They call no engine and
+# ignore USE_MPI, so mpi folds into openmp. libxc is public: wrapper.h exposes it.
+function(_planck_dft_xc_library out policy)
+    _planck_resolve_policy(policy ${policy} FALSE)
+    _planck_dft_support_library()
+    _planck_policy_library(planck_dft_xc_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/dft/analytic_hessian.cpp
+            ${SRC_DIR}/dft/dft_gradient.cpp
+            ${SRC_DIR}/dft/ks_matrix.cpp
+            ${SRC_DIR}/dft/udh_relaxed_density.cpp
+            ${SRC_DIR}/dft/udh_two_particle_density.cpp
+            ${SRC_DIR}/dft/udh_xc_ii.cpp
+            ${SRC_DIR}/dft/udh_xc_ii_gga.cpp
+            ${SRC_DIR}/dft/xc_grid.cpp
+        PUBLIC planck_xc planck_dft_support)
+    set(${out} planck_dft_xc_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_dft_xc consumer policy)
+    _planck_dft_xc_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# The KS response and DH gradient pieces that build J/K: the RKS DH PT2
+# gradient, the KS orbital Hessian and the UKS DH response, Z-vector and orbital
+# terms. Their sources ignore USE_MPI, but they call the engines and RI, so they
+# follow them.
+function(_planck_dft_core_library out policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_dft_xc_library(xc ${policy})
+    _planck_integrals_library(integrals ${policy})
+    _planck_ri_eri_library(ri ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_dft_core_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/dft/dh_pt2_gradient.cpp
+            ${SRC_DIR}/dft/ks_orbital_hessian.cpp
+            ${SRC_DIR}/dft/udh_ks_response.cpp
+            ${SRC_DIR}/dft/udh_overlap_density.cpp
+            ${SRC_DIR}/dft/udh_pt2_orbital.cpp
+            ${SRC_DIR}/dft/udh_zvector.cpp
+        PUBLIC ${xc} planck_dft_support ${integrals} ${ri} ${basis})
+    set(${out} planck_dft_core_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_dft_core consumer policy)
+    _planck_dft_core_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# The KS workflow (DFT::Driver::run), the UKS DH gradient driver and dispersion.
+# The drivers read USE_MPI and call the SCF loops, MP2, bsse and the property
+# code, so mpi is distinct. Dispersion keeps D3/D4 out of the core; oracle tests
+# link the core, never this library. Geometry optimization and frequencies are
+# still compiled by the consumers.
+function(planck_link_dft_workflow consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_dft_core_library(core ${policy})
+    _planck_dft_xc_library(xc ${policy})
+    _planck_mp2_library(mp2 ${policy})
+    _planck_bsse_library(bsse ${policy})
+    _planck_esp_library(esp ${policy})
+    _planck_polarizability_library(polarizability ${policy})
+    _planck_scf_library(scf ${policy})
+    _planck_scf_operators_library(operators ${policy})
+    _planck_scf_solvers_library()
+    _planck_gradient_library(gradient ${policy})
+    _planck_transforms_library(transforms ${policy})
+    _planck_solvation_library(solvation ${policy})
+    _planck_symmetry_integrals_library(symmetry_integrals ${policy})
+    _planck_integrals_library(integrals ${policy})
+    _planck_ri_eri_library(ri ${policy})
+    _planck_ecp_library(ecp ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_io_library()
+    _planck_policy_library(planck_dft_workflow_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/dft/dispersion.cpp
+            ${SRC_DIR}/dft/driver.cpp
+            ${SRC_DIR}/dft/udh_driver.cpp
+        PUBLIC ${core} ${xc} planck_dft_support ${mp2} ${bsse} ${esp} ${polarizability}
+            ${scf} ${operators} planck_scf_solvers ${gradient} ${transforms} ${solvation}
+            ${symmetry_integrals} ${integrals} ${ri} ${ecp} ${basis} planck_io planck_symmetry
+        PRIVATE planck_dispersion planck_elements)
+    target_link_libraries(${consumer} planck_dft_workflow_${policy})
 endfunction()
