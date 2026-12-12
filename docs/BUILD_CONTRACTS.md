@@ -26,13 +26,15 @@ not from source-file lists.
 | Policy ownership: populations, ESP (forbids SCF libraries), polarizability, bsse | A1, `5b5f1fd5`, #214 |
 | Policy ownership: MP2 T2 storage, MP2 | A1, `14fdd131`, #215 |
 | DFT/post-HF boundary (`check_dft_boundary`) | A1, `1024ba31`, #215 |
-| Policy ownership: DFT support, DFT XC, DFT core, DFT workflow (each claims its sources; only the workflow may reach D3/D4) | A1, `8b66322f`, `a1/dft-libraries` |
+| Policy ownership: DFT support, DFT XC, DFT core, DFT workflow (each claims its sources; only the workflow may reach D3/D4) | A1, `8b66322f`, #218 |
+| Policy ownership: opt/freq (claimed by path) | A1, `99136bd4`, `a1/cc-libraries` |
+| Policy ownership: CC core (below `planck_cc_generated`), CC blocks (each claims its sources) | A1, `289c482b`, `a1/cc-libraries` |
 
-The strict Python selection holds 288 tests; 110 of them are build-contract
+The strict Python selection holds 300 tests; 122 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
 seven integral, six symmetry, six RI ERI, seven transforms, eight
 solvation/gradient, six io, ten SCF, nine population/bsse, seven MP2, seven DFT
-boundary, nine DFT ownership). Which of these are merged and hosted-qualified is in `vault/Status/`.
+boundary, nine DFT ownership, seven CC, five opt/freq). Which of these are merged and hosted-qualified is in `vault/Status/`.
 
 ## What is checked
 

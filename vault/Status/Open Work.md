@@ -291,10 +291,12 @@ Why this order:
   order:
   - **A1, build ownership.** RI ERI and the DFT/post-HF boundary stack merged
     (#203–#215, 2026-12-12); confirm their first hosted run on `devel`
-    (48952606143). The DFT libraries (`a1/dft-libraries`, 171 → 46) are locally
-    qualified, not merged. Next, the compile consolidation of `post_hf/cc/` and
-    `opt/`/`freq/` (about 97 → 50; CASSCF/CI not worth a library), consumer
-    cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
+    (48952606143). The DFT libraries (#218, 171 → 46) are locally qualified,
+    not merged. The CC core and integral caches (61 → 19) and opt/freq
+    (20 → 12) are built and contract-checked on `a1/cc-libraries`; their gate
+    chain (`build/a1-cc-gates/run_gates.sh` in that worktree) has not run. The
+    CC drivers and CASSCF/CI stay with the executables by decision. Then the
+    consumer cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
     header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
   - A2 state ownership, B3 driver/source-policy tests, A3 driver extraction, B1
     tensor/spin types, B2 capability representation.

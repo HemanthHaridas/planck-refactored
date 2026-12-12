@@ -374,7 +374,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     (34 → 12); MP2 and the CPHF solvers in two (42 → 22). `POSTHF_DFT_SRC` is
     deleted: `check_dft_boundary` forbids the DFT targets any CASSCF, CI or CC
     source and `planck_cc_generated` in their build graph.
-  - Locally qualified, not merged: the DFT sources (`a1/dft-libraries`, 171 → 46)
+  - Locally qualified, not merged: the DFT sources (#218, 171 → 46)
     in four layers. `planck_dft_support` is one copy; `planck_dft_xc_*` (grid,
     XC kernel and gradient) calls no engine, so MPI folds into OpenMP;
     `planck_dft_core_*` builds J/K and follows the engines; `planck_dft_workflow_*`
