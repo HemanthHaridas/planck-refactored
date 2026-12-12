@@ -1,7 +1,7 @@
 # How should `planck-dft` stay independent of CC and CASSCF without a hand-maintained source list?
 
-Scoped 2026-12-08. Step 1 started 2026-12-10: the solvers move to `scf/`
-(namespace `HartreeFock::SCF`), the first open decision below. Part of A1 in
+Scoped 2026-12-08. Step 1 implemented 2026-12-10 on branch `a1/scf-solvers`
+(stacked on #203) and locally qualified; steps 2 and 3 not started. Part of A1 in
 [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), separate from the
 mechanical library slices in [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md)
 because it moves code and changes ownership, not only build targets.
@@ -87,6 +87,40 @@ Namespaces and call sites change (`Correlation::CASSCF::` → the new owner);
 algorithms do not. Function moves and algorithm changes stay in separate commits.
 After this step, SCF no longer includes anything under `post_hf/casscf/` or
 `post_hf/cc/`.
+
+**Implemented** in three commits, each a pure move:
+
+| Commit | Change |
+| --- | --- |
+| `4f5589b5` | `casscf/aug-hessian.{h,cpp}` → `scf/aug_hessian.{h,cpp}` (`git mv`), namespace `SCF`; it depended on Eigen alone |
+| `97c9420b` | `apply_orbital_rotation` → `scf/orbital_rotation.{h,cpp}`, body unchanged; CASSCF, `scf.cpp`, the DFT driver and `planck-casscf-internal` call `SCF::apply_orbital_rotation` |
+| `aa188ac9` | `POSTHF_DFT_SRC` 15 → 11 files: `casscf/orbital`, `casscf/aug-hessian-orbital` and `cc/diis` leave it |
+
+`scf/` and `dft/` now include nothing under `post_hf/casscf/` or `post_hf/cc/`.
+Strong `Correlation::CASSCF` symbols defined per binary (`nm -C`, `T`), at the
+baseline `d5342b5f` and after:
+
+| Binary | Before | After |
+| --- | ---: | ---: |
+| `planck-dft` | 38 | 0 |
+| `planck-udh-validation`, `planck-ri-cphf-matrix` | (not counted) | 0 |
+| `hartree-fock`, `planck-mpi` | 74 | 72 (the two moved functions) |
+
+Locally qualified 2026-12-10 on macOS/GCC 15, sequential gates on one build:
+
+| Gate | Result |
+| --- | --- |
+| Full build, `check_build_contracts.py` | pass |
+| Strict Python selection | 225 tests, no skips or expected failures |
+| Every non-MPI SOSCF, CASSCF, RASSCF and FCI case (48 cases, 90 runs: both thread counts, or the one a case pins), logs diffed against the same runs on the baseline `d5342b5f` with timings and the start time removed | 90 of 90 identical, including every augmented-Hessian step line (`|g|`, `ah_iters`, `ah_residual`, `cap_fired`) and both SA-2 SAD policies |
+| CTests (`-E '^planck-regression-'`) | 102 of 102 at one thread; at four threads 101, plus the contract test (below) |
+| Core regressions | 297 of 297 at one thread (957 s) and at four (405 s) |
+| MPI: `water_rhf_mpi_smoke`, `water_dft_mpi_smoke`, `water_rhf_rijk_soscf_stability_631gd_mpi_smoke` (2 ranks) | 3 of 3 |
+
+The four-thread `planck-build-contracts` run failed once: the working tree had
+been switched to the step 2a branch while the gates ran, so CTest ran 2a's
+checker (which expects `multipole.cpp` in the integrals library) against this
+build. Step 1's own checker passed on the same build.
 
 ### 2. Split `post_hf` along the call graph
 

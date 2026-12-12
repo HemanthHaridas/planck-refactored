@@ -2,6 +2,7 @@
 #include "post_hf/ci/ci.h"
 #include "post_hf/casscf/casscf_utils.h"
 #include "post_hf/casscf/orbital.h"
+#include "scf/orbital_rotation.h"
 #include "post_hf/ci/rdm.h"
 #include "post_hf/casscf/response.h"
 #include "post_hf/ci/strings.h"
@@ -406,8 +407,8 @@ int main()
         std::vector<std::pair<int, int>> dp, dm;
         auto central = [&](double h)
         {
-            const Eigen::MatrixXd Hp = hamiltonian(apply_orbital_rotation(C, h * R, S), dp);
-            const Eigen::MatrixXd Hm = hamiltonian(apply_orbital_rotation(C, -h * R, S), dm);
+            const Eigen::MatrixXd Hp = hamiltonian(HartreeFock::SCF::apply_orbital_rotation(C, h * R, S), dp);
+            const Eigen::MatrixXd Hm = hamiltonian(HartreeFock::SCF::apply_orbital_rotation(C, -h * R, S), dm);
             return Eigen::VectorXd((Hp - Hm) * c0 / (2.0 * h));
         };
         const Eigen::VectorXd rhs_fd = (4.0 * central(1e-3) - central(2e-3)) / 3.0;
@@ -1189,8 +1190,8 @@ int main()
             {},
             false);
 
-        const Eigen::MatrixXd C_plus = apply_orbital_rotation(C, ctx.fd_step * R, S);
-        const Eigen::MatrixXd C_minus = apply_orbital_rotation(C, -ctx.fd_step * R, S);
+        const Eigen::MatrixXd C_plus = HartreeFock::SCF::apply_orbital_rotation(C, ctx.fd_step * R, S);
+        const Eigen::MatrixXd C_minus = HartreeFock::SCF::apply_orbital_rotation(C, -ctx.fd_step * R, S);
         const Eigen::MatrixXd g_plus = fixed_ci_orbital_gradient(
             C_plus, H_core, eri, gamma, Gamma_vec, n_core, n_act, n_virt, {}, false);
         const Eigen::MatrixXd g_minus = fixed_ci_orbital_gradient(

@@ -32,8 +32,8 @@ that does not exist anywhere in this codebase yet.
 
 - `src/scf/scf.cpp` — the SOSCF branch inside `run_rhf`
 - `src/post_hf/rhf_response.cpp` — `build_rhf_cphf_matrix`, the RHF orbital Hessian (reused unchanged)
-- `src/post_hf/casscf/aug-hessian.h` — `solve_augmented_hessian`, the generic CIAH solver (reused unchanged)
-- `src/post_hf/casscf/orbital.cpp` — `apply_orbital_rotation`, the Cayley-transform-plus-Löwdin-cleanup step (reused unchanged)
+- `src/scf/aug_hessian.h` — `solve_augmented_hessian`, the generic CIAH solver (reused unchanged)
+- `src/scf/orbital_rotation.cpp` — `apply_orbital_rotation`, the Cayley-transform-plus-Löwdin-cleanup step (reused unchanged)
 - `src/base/types.h` — `scf_soscf_start`, `scf_soscf_cycles`, `scf_soscf_diis_tol`, `scf_soscf_min_iter`
 - `src/post_hf/uhf_response.cpp` — `solve_uhf_cphf`, the UHF analogue (not yet factored out for reuse)
 
@@ -81,7 +81,7 @@ Design rule:
 
 ### 3. A generic solver's tuning defaults do not transfer across callers with different problem scales
 
-`aug-hessian.h`'s `ah_start_tol` default (`2.5`) is a fixed absolute residual
+`aug_hessian.h`'s `ah_start_tol` default (`2.5`) is a fixed absolute residual
 threshold tuned for CASSCF's orbital gradients, which run `O(1–10)`. RHF
 SOSCF's gradient is typically `O(0.001–1)` — two to three orders of
 magnitude smaller — so the same constant is satisfied after exactly one
@@ -147,7 +147,7 @@ slowly-converging run, not found by static code review:
    `g = F_mo` paired with the same unscaled Hessian — settled by the
    finite-difference check in invariant 2, not by re-deriving from a
    reference implementation a third time.
-3. `aug-hessian.h`'s `ah_start_tol` is now scaled to `max(1e-8, 0.1·‖g‖)`
+3. `aug_hessian.h`'s `ah_start_tol` is now scaled to `max(1e-8, 0.1·‖g‖)`
    for the SOSCF caller specifically, rather than left at the CASSCF-tuned
    fixed default.
 
@@ -220,7 +220,7 @@ energy-agreement regression cases.
 
 ## What NOT to do
 
-- **Do not write a second augmented-Hessian solver.** `aug-hessian.h` is
+- **Do not write a second augmented-Hessian solver.** `aug_hessian.h` is
   generic by construction and validated by the 11/11 CASSCF gate suite. If
   it needs a change to serve a new caller, change it there.
 - **Do not touch the DIIS path's behavior when SOSCF is off.** The default

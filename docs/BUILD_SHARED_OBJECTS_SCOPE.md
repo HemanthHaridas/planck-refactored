@@ -39,7 +39,7 @@ Ubuntu/GCC builds (CC max order 3 and 4). #203's hosted PR run,
 2. **Replace `POSTHF_DFT_SRC`** and break the `scf`/`gradient`/`freq` ↔
    `post_hf`/`dft` cycles. Scoped separately in
    [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md): move SCF's two
-   CASSCF-hosted solvers (step 1, in progress), split `post_hf` along its call
+   CASSCF-hosted solvers (step 1, locally qualified on `a1/scf-solvers`), split `post_hf` along its call
    graph, and enforce "DFT reaches no CC, CASSCF or generated CC" by contract.
    The largest repeat counts are here: `src/dft` 172 compiles of 21 files,
    `src/post_hf/cc` 80 of 19, `src/post_hf` 63 of 12, `src/populations` 36 of 6,
@@ -270,8 +270,9 @@ symmetry and RI ERI builds recompiled only what changed. Evidence is under `buil
   before B4's build isolation. The copy is identical today; a fresh clone used the
   other one. The symmetry slice includes `<libmsym/msym.h>` through `planck_msym`.
 - **Dead files in `POSTHF_DFT_SRC`.** `cc/diis.cpp` and
-  `casscf/aug-hessian-orbital.cpp` are compiled into `planck-dft`, but nothing in
-  it references them. See [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md).
+  `casscf/aug-hessian-orbital.cpp` were compiled into `planck-dft` with nothing in
+  it referencing them. Removed by boundary step 1 (`aa188ac9`, with the solver
+  moves); see [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md).
 - **Stale object.** `build/CMakeFiles/hartree-fock.dir/src/lookup/boys.cpp.o`
   (September) has no source; symbol analysis must use live sources.
 

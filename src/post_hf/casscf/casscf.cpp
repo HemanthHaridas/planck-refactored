@@ -9,6 +9,7 @@
 #include "post_hf/casscf/casscf_utils.h"
 #include "post_hf/ci/ci.h"
 #include "post_hf/casscf/orbital.h"
+#include "scf/orbital_rotation.h"
 #include "post_hf/ci/rdm.h"
 #include "post_hf/casscf/response.h"
 #include "post_hf/ci/strings.h"
@@ -110,7 +111,7 @@ namespace
                     continue;
 
                 const Eigen::MatrixXd rotated_coefficients =
-                    HartreeFock::Correlation::CASSCF::apply_orbital_rotation(
+                    HartreeFock::SCF::apply_orbital_rotation(
                         coefficients, trial_step, overlap);
                 auto trial_res = evaluate(rotated_coefficients, root_reference, false);
                 if (!trial_res)
@@ -211,7 +212,7 @@ namespace
                         continue;
 
                     const Eigen::MatrixXd rotated_coefficients =
-                        HartreeFock::Correlation::CASSCF::apply_orbital_rotation(
+                        HartreeFock::SCF::apply_orbital_rotation(
                             coefficients, trial_step, overlap);
                     auto trial_res = evaluate(rotated_coefficients, root_reference, false);
                     if (!trial_res)
@@ -742,8 +743,8 @@ namespace HartreeFock::Correlation::CASSCF
             {
                 Eigen::VectorXd ek = Eigen::VectorXd::Zero(npairs);
                 ek(k) = fd_step;
-                auto plus_res = evaluate(apply_orbital_rotation(C_cur, unpack_pairs(ek), calc._overlap), &local_ref, false);
-                auto minus_res = evaluate(apply_orbital_rotation(C_cur, unpack_pairs(-ek), calc._overlap), &local_ref, false);
+                auto plus_res = evaluate(SCF::apply_orbital_rotation(C_cur, unpack_pairs(ek), calc._overlap), &local_ref, false);
+                auto minus_res = evaluate(SCF::apply_orbital_rotation(C_cur, unpack_pairs(-ek), calc._overlap), &local_ref, false);
                 if (!plus_res || !minus_res)
                 {
                     diag.numeric_newton_failed = true;
