@@ -358,18 +358,19 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   implementation file is owned by one static library per compile policy its
   consumers use, checked by the evaluated build contract; external requirements
   are target usage requirements, not directory-wide links. Handwritten production
-  compilation is down from 1,715 to 525 configured actions for 120 files.
+  compilation is down from 1,715 to 499 configured actions for 120 files.
   - Merged and green on hosted Ubuntu (`devel` run 48341943202, `4e328744`,
     2026-12-09): lookup (#199, 459 → 8), external dependencies (#200; Fortran
     runtime links 91 → 4 executables), basis and integrals with ECP and Rys roots
     (#201, 306 → 18 and 379 → 24), symmetry (#202, 76 → 24).
   - Locally qualified, not merged: RI ERI (#203, 21 → 4; hosted PR run green) and
-    the DFT/post-HF boundary steps 1–2e (#204–#210,
+    the DFT/post-HF boundary steps 1–2f (#204–#210 and `a1/scf-libraries`,
     [scope](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)): SCF's solvers out of
     CASSCF, so `planck-dft` defines no CASSCF symbol; the multipole integrals,
     transforms (12 → 4), PCM and gradient primitives (12 → 6) and io (15 → 3) in
     libraries; the MP2 gradient wrappers and the Fock builders moved so that the
-    module graph has no cycle. `POSTHF_DFT_SRC` is down from 15 files to 11.
+    module graph has no cycle; the SCF loops, their operators and solvers in
+    three libraries (53 → 27). `POSTHF_DFT_SRC` is down from 15 files to 11.
   - Each slice passed, sequentially on one build: the full build and contracts,
     the strict Python selection, both unlicensed native subsets (library slices),
     102 CTests and 297 core cases at one and four threads, eleven generated-CC

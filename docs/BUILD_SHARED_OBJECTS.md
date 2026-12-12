@@ -13,9 +13,9 @@ ownership, policies and forbidden dependencies on every configure.
 
 This is A1 of [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
 Applied so far to lookup, the external dependencies, basis, integrals, ECP,
-symmetry, RI ERI, the AO→MO transforms, PCM, the gradient primitives and io: the
-handwritten production sources compile 525 times instead of 1,715 (120 files;
-configured actions, not timings). The rest of `post_hf`, `scf`, `dft` and the
+symmetry, RI ERI, the AO→MO transforms, PCM, the gradient primitives, io and
+SCF: the handwritten production sources compile 499 times instead of 1,715 (120
+files; configured actions, not timings). The rest of `post_hf`, `scf`, `dft` and the
 workflow modules is being split along its call graph in
 [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md).
 
@@ -42,7 +42,7 @@ Two rules decide how many libraries a module gets:
   linker could take non-MPI ERI objects.
 - **One policy-free library when nothing differs.** A module whose sources and
   callees preprocess and compile identically under every policy is built once
-  (`planck_symmetry`, `planck_io`, `planck_rys_roots`).
+  (`planck_symmetry`, `planck_io`, `planck_rys_roots`, `planck_scf_solvers`).
 
 [PlanckPolicyLibraries.cmake](../cmake/PlanckPolicyLibraries.cmake) implements
 this with one helper, `_planck_policy_library`, and one `planck_link_<module>`
@@ -72,11 +72,13 @@ lookup libraries and the external usage requirements (`planck_eigen`,
 | PCM (`solvation/pcm.cpp`) | `planck_solvation_*` | 12 → 6, with the gradient primitives | Follows the engines; built in `openmp`, `openmp_runtime`, `mpi` |
 | Gradient primitives (`gradient/gradient.cpp`) | `planck_gradient_*` | (in the 12) | `integrals/base.h` brings `USE_MPI`, and one `#pragma omp` is unguarded |
 | io (parser, checkpoints, FCIDUMP writer) | `planck_io` | 15 → 3 | Identical once the libxc lookup became a parser parameter and the FCIDUMP writer took an integral builder |
+| SCF solvers (`aug_hessian`, `orbital_rotation`, `semicanonical`) | `planck_scf_solvers` | 17 → 3 | Eigen only, no `#pragma omp` |
+| SCF operators (`working_state`, `fock_build`, `post_hf/orbital_hessian`) | `planck_scf_operators_{serial,openmp,openmp_runtime,mpi}` | 16 → 12 | Follow the engines; claimed by path from `src/` because they span `scf/` and `post_hf/` |
+| SCF loops (`scf`, `sad`, `stability`, `checkpoint_projection`) | `planck_scf_{openmp,openmp_runtime,mpi}` | 20 → 12 | `scf.cpp` reads `USE_MPI` and calls MPI-distinct engines; no serial consumer |
 
 Handwritten production compilation, by slice: 1,715 → 1,264 (lookup) → 976
 (basis) → 621 (integrals) → 569 (symmetry) → 552 (RI ERI) → 520 (boundary steps
-1–2d) → 525 (step 2e adds `scf/fock_build.cpp`, consolidated with the SCF
-libraries).
+1–2d) → 525 (step 2e adds `scf/fock_build.cpp`) → 499 (SCF libraries).
 
 Distinct preprocessed outputs per policy, which decide the shapes:
 
@@ -248,7 +250,7 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
   `POSTHF_DFT_SRC` with a contract
   ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)). The largest
   repeat counts left: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 77 of
-  19, `src/post_hf` 55 of 12, `src/scf` 48 of 9, `src/populations` 29 of 5.
+  19, `src/post_hf` 50 of 11, `src/populations` 29 of 5.
 - Removing the remaining per-executable source lists and repeated include/OpenMP
   setup once their modules have owners.
 - The `-arch arm64` decision.
