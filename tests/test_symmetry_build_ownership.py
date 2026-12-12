@@ -11,7 +11,7 @@ MODULES = ("basis", "integral", "Rys roots", "symmetry", "symmetry integral")
 CORE = ("fock_symmetrization", "integral_symmetry", "symmetry", "vibrational_symmetry")
 ENGINE = ("group_operations", "hgp_symm", "mo_symmetry", "os_symm", "rys_symm")
 BASIS = ("basis", "gaussian", "gbs_parser", "rifit", "spherical", "spherical_recurrence")
-INTEGRALS = ("hgp", "os", "rys", "screening", "shellpair", "rys_roots")
+INTEGRALS = ("hgp", "multipole", "os", "rys", "screening", "shellpair", "rys_roots")
 
 PROJECT = r'''
 cmake_minimum_required(VERSION 3.24)
@@ -59,7 +59,10 @@ add_executable(detect_consumer detect_main.cpp)
 planck_link_symmetry(detect_consumer)
 
 if(MODE STREQUAL "wrong_engines")
-    target_link_libraries(planck_symmetry_integrals_serial PUBLIC planck_integrals_openmp)
+    # Without OpenMP every non-MPI basis policy is serial, so this mixes engine
+    # variants alone; with OpenMP the integrals' own basis variant would differ
+    # too and the basis check would fire first.
+    target_link_libraries(planck_symmetry_integrals_serial PUBLIC planck_integrals_mpi)
 elseif(MODE STREQUAL "missing")
     get_target_property(sources planck_symmetry_integrals_serial SOURCES)
     list(REMOVE_ITEM sources "${SRC_DIR}/symmetry/os_symm.cpp")
@@ -133,7 +136,7 @@ class SymmetryOwnershipTests(unittest.TestCase):
 
     def test_symmetry_on_other_engine_variant_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "mixed integral variants"):
-            self.check("wrong_engines")
+            self.check("wrong_engines", openmp=False)
 
     def test_missing_engine_dependent_source_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "one symmetry integral owner per policy"):
