@@ -1,0 +1,263 @@
+# How should scientific implementations be owned by build targets?
+
+Answered 2026-12-12 (opened as a scope 2026-11-07). Status lives in
+`vault/Status/`.
+
+## Answer
+
+**Each implementation file is owned by one static library per compile policy its
+consumers actually use, and consumers link it instead of compiling a copy.**
+Consumers declare the policy their own sources already compile with; the library
+variant and its dependencies follow from that. An evaluated build contract checks
+ownership, policies and forbidden dependencies on every configure.
+
+This is A1 of [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
+Applied so far to lookup, the external dependencies, basis, integrals, ECP,
+symmetry, RI ERI, the AO→MO transforms, PCM, the gradient primitives and io: the
+handwritten production sources compile 525 times instead of 1,715 (120 files;
+configured actions, not timings). The rest of `post_hf`, `scf`, `dft` and the
+workflow modules is being split along its call graph in
+[POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md).
+
+## Policies
+
+| Policy | Compiler OpenMP | `USE_OPENMP` loops | `USE_MPI` |
+| --- | --- | --- | --- |
+| `serial` | off | off | off |
+| `openmp` | on | on | off |
+| `openmp_runtime` | on | off | off |
+| `mpi` | on when OpenMP is on | on when OpenMP is on | on |
+
+`openmp_runtime` exists because one consumer, the RI CPHF matrix oracle, compiles
+with the OpenMP runtime but without `USE_OPENMP`. Without OpenMP, every non-MPI
+policy collapses to `serial`. Libraries are created on first use, so a build
+compiles only the variants its consumers request.
+
+Two rules decide how many libraries a module gets:
+
+- **A module follows the engines it calls.** If `USE_MPI` changes the module or
+  anything it calls, it has a distinct `mpi` library, even when its own object is
+  identical to the `openmp` one (`planck_transforms_mpi`). A library shared by MPI
+  and OpenMP consumers would give `planck-mpi` both engine variants, and the
+  linker could take non-MPI ERI objects.
+- **One policy-free library when nothing differs.** A module whose sources and
+  callees preprocess and compile identically under every policy is built once
+  (`planck_symmetry`, `planck_io`, `planck_rys_roots`).
+
+[PlanckPolicyLibraries.cmake](../cmake/PlanckPolicyLibraries.cmake) implements
+this with one helper, `_planck_policy_library`, and one `planck_link_<module>`
+function per module. A helper that both creates and links a library is split into
+`_planck_<module>_library` and `planck_link_<module>` when a higher library must
+link it. Compiler OpenMP reaches consumers as a link-only requirement, so a
+library never changes its consumer's compile flags.
+[PlanckLookup.cmake](../cmake/PlanckLookup.cmake) and
+[PlanckTargetDependencies.cmake](../cmake/PlanckTargetDependencies.cmake) own the
+lookup libraries and the external usage requirements (`planck_eigen`,
+`planck_msym`, `planck_xc`, `planck_dispersion`), which replaced directory-wide
+`link_libraries`.
+
+## The owned modules
+
+| Module | Libraries | Compiles before → after | Why this shape |
+| --- | --- | ---: | --- |
+| Lookup (8 files) | `planck_elements`, `planck_boys_loader` (+ interface `planck_lookup`) | 459 → 8 | Identical everywhere |
+| Basis (6) | `planck_basis_{serial,openmp,openmp_runtime}` | 306 → 18 | Only `spherical.cpp` has `USE_OPENMP` loops; nothing reads `USE_MPI` |
+| Integral engines: OS, HGP, Rys, screening, shell pairs, multipole | `planck_integrals_{serial,openmp,openmp_runtime,mpi}` | 379 → 24, multipole 7 → 4 | HGP ↔ screening is a symbol cycle and Rys calls OS and HGP, so one archive; `base/mpi_env.h` stripes ERI builds over ranks under `USE_MPI`. Each links the basis of its policy |
+| ECP | `planck_ecp_{serial,openmp,openmp_runtime}` | (in the 379) | Only `ecp.cpp` includes libecpint, now private; MPI = OpenMP |
+| Rys roots | `planck_rys_roots` | (in the 379) | Identical everywhere; its test links it without the Boys loader's OpenSSL |
+| Symmetry: detection, vibrational, ERI-orbit tables, Fock symmetrization | `planck_symmetry` | 76 → 24 | No engine calls; libmsym public because `symmetry.h` exposes its types |
+| Symmetry: group operations, MO symmetry, `os_symm`/`rys_symm`/`hgp_symm` | `planck_symmetry_integrals_{serial,openmp,openmp_runtime,mpi}` | (in the 76) | They call the engines, so they follow them |
+| RI ERI (`post_hf/ri/ri_eri.cpp`) | `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` | 21 → 4 | Reaches only basis and the Boys loader. Its loops are unguarded `#pragma omp`, so compiler OpenMP changes the object although `USE_OPENMP` is unread |
+| AO→MO transforms (`post_hf/integrals.cpp`) | `planck_transforms_{serial,openmp,openmp_runtime,mpi}` | 12 → 4 | Follows the engines; claims only its own source in `post_hf/` (`partial_directory`) |
+| PCM (`solvation/pcm.cpp`) | `planck_solvation_*` | 12 → 6, with the gradient primitives | Follows the engines; built in `openmp`, `openmp_runtime`, `mpi` |
+| Gradient primitives (`gradient/gradient.cpp`) | `planck_gradient_*` | (in the 12) | `integrals/base.h` brings `USE_MPI`, and one `#pragma omp` is unguarded |
+| io (parser, checkpoints, FCIDUMP writer) | `planck_io` | 15 → 3 | Identical once the libxc lookup became a parser parameter and the FCIDUMP writer took an integral builder |
+
+Handwritten production compilation, by slice: 1,715 → 1,264 (lookup) → 976
+(basis) → 621 (integrals) → 569 (symmetry) → 552 (RI ERI) → 520 (boundary steps
+1–2d) → 525 (step 2e adds `scf/fock_build.cpp`, consolidated with the SCF
+libraries).
+
+Distinct preprocessed outputs per policy, which decide the shapes:
+
+| Sources | Distinct outputs |
+| --- | --- |
+| `spherical.cpp` | serial, OpenMP |
+| other basis sources, `screening.cpp`, `shellpair.cpp`, `rys_roots.cpp`, the policy-free symmetry sources, io | one |
+| `os.cpp`, `hgp.cpp`, `rys.cpp` | serial (= compiler OpenMP only), OpenMP, MPI |
+| `ecp.cpp`, `os_symm`, `hgp_symm`, `rys_symm` | serial, OpenMP (MPI = OpenMP) |
+| `ri_eri.cpp` | one non-MPI, MPI; the serial object differs from the OpenMP ones |
+| `post_hf/integrals.cpp` | one, but `openmp_runtime` adds `-fopenmp` and `openmp` = `mpi` |
+
+Preprocessing cannot separate serial from OpenMP when a source's OpenMP is
+unguarded `#pragma omp`: the pragmas pass through `-E` unchanged and only code
+generation reads `-fopenmp`. Such sources need an object check (OpenMP runtime
+references in `nm -u`) as well as preprocessing.
+
+## The contract
+
+`tests/check_build_contracts.py` reads CMake's evaluated File API graph. For every
+module it requires:
+
+- exactly one owner per source per active policy, and no executable-owned copies
+- no unexpected or omitted sources; a module claims its whole directory unless it
+  sets `partial_directory`
+- each library's policy, and no `USE_MPI`, libxc or CC definitions except
+  `USE_MPI` on MPI-distinct libraries
+- consumers compiling with the policy of the library they link
+- no mixed variants of one module reached through intermediate libraries
+- no external builds the module may not reach (libecpint only below ECP, the
+  Boys loader only below the engines, no libxc in io)
+
+Each module has an ownership fixture test (`tests/test_*_build_ownership.py`) in
+the strict Python selection. [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) describes
+the contract modes and fixtures. The checker is a policy guard: it does not prove
+that a future C++ change stays variant-independent.
+
+## Method for a new module
+
+1. **Baseline.** Save `compile_commands.json` and every `flags.make`/`link.txt` hash.
+2. **Symbol graph.** Run `nm` over the live objects (those listed in
+   `compile_commands.json`, not every object in `CMakeFiles/`) for strong
+   definitions and references, the strongly connected components, and what the
+   module needs outside itself. Directory names do not define boundaries.
+3. **Header closure.** List the conditional identifiers (`USE_*`, `PLANCK_*`,
+   `USING_*`) reached through each source's `.o.d` file.
+4. **Variant preprocessing.** Preprocess every existing command variant (`-E -P`)
+   and compare it with the library command of its policy; add the object check
+   for unguarded pragmas.
+5. **Consumer map.** Read each consumer's policy from the baseline commands and
+   rewrite the consumers from it.
+6. **Command comparison.** After reconfiguring, every old command is accounted
+   for: removed module commands, added library commands, identical commands and
+   explained differences only.
+7. **Gates**, sequentially on one build: full build and built contracts; the
+   strict Python selection without skips; both 13-test unlicensed native subsets
+   (true serial with D3/D4 off, OpenMP with D3/D4 on, no license present); 102
+   CTests and 297 core regressions at one and four threads; eleven generated-CC
+   cases (rank-3/rank-4 RCC, UCC2/3/4, lambda, spherical, (T)); serial-versus-two-
+   rank MPI cases.
+
+## Evidence
+
+Each slice passed the gates above on macOS/GCC 15. The lookup through symmetry
+slices are merged (#199–#202) and passed hosted Ubuntu CI on `devel`
+([48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202)),
+both licensed builds included; RI ERI passed its hosted PR run
+([48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)).
+The boundary slices' gates are in
+[POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md#gates).
+
+Clean compile replays of the affected sources of selected consumers, compiled one
+after another with their exported commands (not whole-build benchmarks):
+
+| Slice | Compiles | Time | Peak compiler RSS |
+| --- | --- | --- | --- |
+| Lookup | 27 → 8 | 14.58 → 4.36 s | 261.3 → 260.7 MiB |
+| Basis | 29 → 18 | 98.25 → 58.18 s | 909.78 → 953.67 MiB |
+| Integrals | 36 → 24 | 232.01 → 167.74 s | 1167.78 → 1115.16 MiB |
+| Symmetry | 36 → 24 | 130.85 → 94.79 s | 1011.92 → 1005.44 MiB |
+| RI ERI | 21 → 4 | 378.58 → 76.26 s | 1780.08 → 1664.16 MiB |
+
+Peak memory did not improve; the gain is fewer compiles and less total compile
+time.
+
+Command comparisons kept every scientific flag. The external-dependency slice
+kept all 95 target source inventories and the non-include options of all 1,461
+commands, and changed the dependency footprint:
+
+| Configured requirement | Before | After |
+| --- | ---: | ---: |
+| Targets receiving ECP includes | 92 | 0, except the ECP libraries |
+| Targets receiving D3 or D4 includes, each | 92 | 4 |
+| Executables linking crypto | 92 | 58 |
+| Executables linking the Fortran runtime | 91 | 4 |
+| Targets receiving Eigen compile policy | 95 | 85 |
+
+The analysis also found:
+
+- **Stale libmsym headers.** Four symmetry sources included a gitignored
+  `src/external/libmsym` copy left from before build isolation, because `-I src`
+  precedes `-I build`. They now include `<libmsym/msym.h>` through `planck_msym`.
+- **Dead files in `POSTHF_DFT_SRC`.** `cc/diis.cpp` and
+  `casscf/aug-hessian-orbital.cpp` were compiled into `planck-dft` with nothing
+  referencing them; removed by boundary step 1.
+- **Stale objects fake edges.** Objects from before each extraction stay in
+  `CMakeFiles/<target>.dir`; a symbol graph read from the directories shows edges
+  that no longer exist.
+
+## Environment caveats
+
+- **`-arch arm64`.** CMake 4.2 adds the host architecture when
+  `sysctl -q hw.optional.arm64` succeeds at configure time
+  (`Platform/Darwin-Initialize.cmake`). It is a no-op on this host but forces a
+  full rebuild whenever the configure environment changes. Pinning
+  `CMAKE_OSX_ARCHITECTURES` would make it stable.
+- **Sandboxed runs.** OpenMPI needs local socket binding and `/usr/bin/time -l`
+  needs resource counters, so MPI gates and replays run unsandboxed.
+
+## Reproducing the gates
+
+Use a configured build with dependencies and runtime resources provisioned as in
+[README.md](../README.md). Run sequentially.
+
+```sh
+cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build --parallel 4
+python3 tests/check_build_contracts.py --build-dir build --config Release
+python3 tests/run_unlicensed_checks.py python
+for threads in 1 4; do
+    OMP_NUM_THREADS=$threads OPENBLAS_NUM_THREADS=1 \
+        ctest --test-dir build --output-on-failure --no-tests=error -E '^planck-regression-'
+    OMP_NUM_THREADS=$threads OPENBLAS_NUM_THREADS=1 \
+        python3 tests/run_regressions.py --build-dir build --suite core
+done
+```
+
+The unlicensed serial and OpenMP trees use the native runner from [CI.md](CI.md);
+their runtime directories must hold no license during the gate:
+
+```sh
+cmake -S . -B build-b4-serial
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    python3 tests/run_unlicensed_checks.py native --build-dir build-b4-serial --jobs 2
+cmake -S . -B build-b4-openmp
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+    python3 tests/run_unlicensed_checks.py native --build-dir build-b4-openmp --jobs 2
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+    python3 tests/run_regressions.py --build-dir build --suite all \
+        --case water_rhf_mpi_smoke --case water_dft_mpi_smoke
+```
+
+## Ruled out
+
+- **One universal `planck_core` library.** It would force every dependency into
+  every executable, merge incompatible compile variants, and turn serial test
+  objects into OpenMP ones.
+- **Compiling every source exactly once.** Serial-loop and MPI variants must stay
+  distinct.
+- **One broad archive per directory.** The linker would extract only referenced
+  objects, but CMake propagates an archive's target dependencies; for `post_hf`
+  that means `planck_cc_generated` in `planck-dft`.
+- **The 2026-11-07 measurements as a baseline.** 930 compile jobs and a proposed
+  930 → 250 estimate motivated the scope; they are not acceptance evidence.
+
+## Not done
+
+- The rest of `post_hf`, `scf`, `dft` and the workflow modules, and replacing
+  `POSTHF_DFT_SRC` with a contract
+  ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)). The largest
+  repeat counts left: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 77 of
+  19, `src/post_hf` 55 of 12, `src/scf` 48 of 9, `src/populations` 29 of 5.
+- Removing the remaining per-executable source lists and repeated include/OpenMP
+  setup once their modules have owners.
+- The `-arch arm64` decision.
+- Coverage: hosted platforms other than Ubuntu/GCC, a full molecular suite with
+  `USE_OPENMP=OFF` (only the 13-test subset runs serially), MPI beyond the smoke
+  cases, `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.
+
+## Not in this scope
+
+Moving MPI wrappers out of headers (a behaviour-sensitive step with multi-rank
+gates), unity builds, precompiled headers, ccache, generated-kernel sharding and
+shared runtime libraries.

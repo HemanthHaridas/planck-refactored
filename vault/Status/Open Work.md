@@ -286,25 +286,17 @@ Why this order:
 ## 3. Build and test
 
 - **Infrastructure/design remediation**
-  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), the order of work and
-  each finding's gates). Merged into `devel` on 2026-12-09 (#193–#202): A4 checked
-  tensor boundaries, B5 early unlicensed CI, B4 build isolation, B6 generator
-  modes, B3 CMake contracts, and the A1 lookup, external-dependency, basis,
-  integral and symmetry slices. The first hosted `devel` run (48341943202,
-  `4e328744`) passed every job, both licensed builds included. Open, in order:
-  - A1: RI ERI ownership (`ri_eri.cpp`, 21 compile actions become 4 in four
-    policies, MPI distinct) is in #203, locally qualified and green on hosted CI,
-    awaiting merge; then replacing `POSTHF_DFT_SRC` and breaking the workflow
-    cycles ([POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md);
-    step 1 (#204), moving SCF's two CASSCF-hosted solvers into `scf/`:
-    `planck-dft` defines 0 CASSCF symbols, down from 38; step 2a (#205),
-    breaking the multipole and MP2-gradient cycles; step 2b (#207), the
-    transforms library, 12 compiles → 4; step 2c, PCM and gradient
-    libraries, 12 compiles → 6; step 2d, the io library, 15 → 3; all locally
-    qualified; next, step 2e breaks the last cycle, `scf` ↔ `orbital_hessian`,
-    then the rest of the `post_hf` split),
-    consumer cleanup, and the `-arch arm64` decision
-    ([evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
+  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): order of work, each
+  finding's evidence and gates). Delivered milestones are in Completion. Open, in
+  order:
+  - **A1, build ownership.** Merge RI ERI (#203) and the DFT/post-HF boundary
+    stack (#204–#210), all locally qualified. Next, step 2f: the SCF, response
+    and SCF-solver libraries, 53 → 31 compiles; then populations/bsse, MP2,
+    opt/freq, CASSCF/CI and CC; then the boundary contract replacing
+    `POSTHF_DFT_SRC` ([scope](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)). After
+    that, consumer cleanup and the `-arch arm64` decision
+    ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Open question: delete the
+    uncalled `SCF::exchange_matrix`?
   - A2 state ownership, B3 driver/source-policy tests, A3 driver extraction, B1
     tensor/spin types, B2 capability representation.
   - B5: fork-PR qualification and required checks (`devel` has no branch
@@ -324,21 +316,6 @@ Why this order:
   - Measured values move only at roundoff, except HSE06 (1.5–2.7e-10 Eh,
     from the `EGscut` fix).
   - Avoid 7.1.0.
-- **Shared scientific source ownership remains A1 work**
-  ([active design](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)). Lookup ownership
-  now removes 451 repeated compile actions in the primary configuration and is
-  locally qualified. The current graph now compiles 118 handwritten
-  production files 976 times after the uncommitted basis extraction. Global link removal is locally qualified, including
-  molecular and MPI gates. Basis/integral variants and workflow
-  cycles remain to be consolidated.
-  The [basis extraction](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)
-  retains serial, OpenMP, and compiler-OpenMP/serial-loop policies. All 65 previous
-  command variants and 18 actual library commands passed preprocessing comparisons.
-  Its full build and Python gate passed; finish native and molecular gates before
-  marking it locally qualified.
-  Integral-engine cycles follow separately.
-  The old one-universal-core-library
-  proposal and 860/82 counts are historical, not the current implementation plan.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still
   disabled.
 
