@@ -106,8 +106,8 @@ counterpoise calls the SCF loops; neither MP2 nor CASSCF calls them either.
 | PCM, gradient primitives ([#208](https://github.com/HemanthHaridas/planck-refactored/pull/208)) | `planck_solvation_*`, `planck_gradient_*` | 12 → 6 | Follow the engines; the gradient also reads `USE_MPI` through `integrals/base.h` |
 | io ([#209](https://github.com/HemanthHaridas/planck-refactored/pull/209)) | `planck_io` | 15 → 3 | One copy once the libxc lookup and the FCIDUMP transform left |
 | SCF ([#213](https://github.com/HemanthHaridas/planck-refactored/pull/213)) | `planck_scf_solvers`, `planck_scf_operators_*`, `planck_scf_{openmp,openmp_runtime,mpi}` | 53 → 27 | Solvers call nothing; `working_state` sits with the operators, so its one serial test needs no serial SCF loop (which would have meant serial `scf.cpp` and `pcm.cpp` objects no build had compiled) |
-| Populations, ESP, polarizability, bsse | `planck_populations`, `planck_esp_*`, `planck_polarizability_*`, `planck_bsse_*` | 34 → 12 | Split by what each calls; ESP is forbidden any SCF library, which keeps `planck-esp-points` free of SCF code |
-| MP2 | `planck_mp2_t2_storage`, `planck_mp2_{openmp,openmp_runtime,mpi}` | 42 → 22 | T2 storage is one copy, which two DH tests link without the rest of MP2 (nothing in `dft/` calls it); MP2 follows the engines |
+| Populations, ESP, polarizability, bsse ([#214](https://github.com/HemanthHaridas/planck-refactored/pull/214)) | `planck_populations`, `planck_esp_*`, `planck_polarizability_*`, `planck_bsse_*` | 34 → 12 | Split by what each calls; ESP is forbidden any SCF library, which keeps `planck-esp-points` free of SCF code |
+| MP2 ([#215](https://github.com/HemanthHaridas/planck-refactored/pull/215)) | `planck_mp2_t2_storage`, `planck_mp2_{openmp,openmp_runtime,mpi}` | 42 → 22 | T2 storage is one copy, which two DH tests link without the rest of MP2 (nothing in `dft/` calls it); MP2 follows the engines |
 
 The multipole integrals joined `planck_integrals_*` (7 → 4). Every old consumer
 compile of every owned source preprocesses (`-E -P`) to the library object of its
@@ -224,8 +224,11 @@ library; then the gates above. The helpers live in the local, untracked
 
 ## Not done
 
-- **Merging.** RI ERI (#203) and every change above are locally qualified and
-  stacked; none is merged.
+- **Hosted CI of the merged stack.** RI ERI (#203) and every change above
+  merged into `devel` on 2026-12-12 (#203–#215, `429c8e6f`). Only #203 had a
+  hosted run before merging; the stacked PRs targeted their predecessors, which
+  CI does not run on. The `devel` push run [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143) is their first hosted
+  qualification.
 - **Header-only edges into `dft/`.** `dft/response_gmres.h` (GMRES) is included by
   `rhf_response`, `uhf_response`, `polarizability` and `freq/analytic_hessian`;
   `dft/base/angular.h` (5,030-line Lebedev quadrature, namespace `DFT`) by

@@ -23,9 +23,9 @@ not from source-file lists.
 | Policy ownership: solvation, gradient | A1, `a29be28d`, #208 |
 | Policy ownership: io (policy-free; forbids libxc) | A1, `37125de3`, #209 |
 | Policy ownership: SCF solvers, SCF operators (claimed by path), SCF | A1, `2472cc00`, #213 |
-| Policy ownership: populations, ESP (forbids SCF libraries), polarizability, bsse | A1, `5b5f1fd5`, `a1/population-libraries` |
-| Policy ownership: MP2 T2 storage, MP2 | A1, `14fdd131`, `a1/mp2-libraries` |
-| DFT/post-HF boundary (`check_dft_boundary`) | A1, `1024ba31`, `a1/mp2-libraries` |
+| Policy ownership: populations, ESP (forbids SCF libraries), polarizability, bsse | A1, `5b5f1fd5`, #214 |
+| Policy ownership: MP2 T2 storage, MP2 | A1, `14fdd131`, #215 |
+| DFT/post-HF boundary (`check_dft_boundary`) | A1, `1024ba31`, #215 |
 
 The strict Python selection holds 279 tests; 101 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,

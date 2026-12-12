@@ -155,7 +155,9 @@ slices are merged (#199–#202) and passed hosted Ubuntu CI on `devel`
 ([48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202)),
 both licensed builds included; RI ERI passed its hosted PR run
 ([48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)).
-The boundary slices' gates are in
+RI ERI and the boundary slices merged on 2026-12-12 (#203–#215, `429c8e6f`);
+the `devel` push run [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143) is the boundary slices' first hosted run. Their
+local gates are in
 [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md#evidence).
 
 Clean compile replays of the affected sources of selected consumers, compiled one

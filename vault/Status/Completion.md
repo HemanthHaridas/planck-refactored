@@ -363,9 +363,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     2026-12-09): lookup (#199, 459 → 8), external dependencies (#200; Fortran
     runtime links 91 → 4 executables), basis and integrals with ECP and Rys roots
     (#201, 306 → 18 and 379 → 24), symmetry (#202, 76 → 24).
-  - Locally qualified, not merged: RI ERI (#203, 21 → 4; hosted PR run green) and
-    the DFT/post-HF boundary (#204–#213, `a1/population-libraries`,
-    `a1/mp2-libraries`; [answer](../../docs/POSTHF_DFT_BOUNDARY.md)): SCF's solvers out of
+  - Merged 2026-12-12 (`429c8e6f`; first hosted run of #204–#215 is the `devel`
+    push 48952606143): RI ERI (#203, 21 → 4; hosted PR run green) and the
+    DFT/post-HF boundary (#204–#215; [answer](../../docs/POSTHF_DFT_BOUNDARY.md)): SCF's solvers out of
     CASSCF, so `planck-dft` defines no CASSCF symbol; the multipole integrals,
     transforms (12 → 4), PCM and gradient primitives (12 → 6) and io (15 → 3) in
     libraries; the MP2 gradient wrappers and the Fock builders moved so that the
