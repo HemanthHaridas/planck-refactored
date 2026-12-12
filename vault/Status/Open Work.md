@@ -194,6 +194,10 @@ Why this order:
   references need a hand-built simple-dftd3. Upstream issue
   pyscf/dispersion#11; a fix is proposed in a PR there (deployment target,
   pinned gfortran, `macos-15`).
+- **Double-hybrid JSON reports the DH total as the SCF energy.** On a B2PLYP
+  single point, `scf_total_energy` and `electronic_energy` include the scaled
+  PT2 (`scf_total_energy` = `total_energy`); the log is right. Stage 0 of
+  `docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md`. The DH gradient JSON is unchecked.
 - **`mp2_level_shift` is parsed but applied nowhere.** The only code that
   reads it is the double-hybrid gradient guard, which refuses a non-zero
   value. Either wire it into the MP2 denominators or delete the keyword.
@@ -329,7 +333,9 @@ Why this order:
   CASSCF" by contract) is scoped separately in
   [POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)
   ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
-  A2 state ownership, A3 driver extraction, and the remaining
+  A2 state ownership (scoped in
+  [CALCULATION_STATE_OWNERSHIP_SCOPE.md](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md),
+  not started), A3 driver extraction, and the remaining
   interface/provisioning/output work remain open. Teaching value does not constrain
   the remediation. Public tensor fields and raw-pointer view lifetimes still
   require caller discipline; checked APIs do not make invalid unchecked access safe.
@@ -466,6 +472,6 @@ None of these blocks correctness. Take each up only with a current profile.
   `mo_symmetry.cpp`).
 - Audit reversed-shell-pair reconstruction in the explicit-engine and
   screened gradient fallbacks.
-- Geometry-derived working-state ownership and complete cache identities under
-  A2 of `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`, including the documented
-  invalidation and frame/density-reuse discrepancies.
+- Geometry-derived working-state ownership and complete cache identities: A2,
+  scoped in `docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md` (one geometry
+  transition, a keyed working state, published results, density provenance).
