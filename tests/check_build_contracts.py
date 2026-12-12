@@ -32,7 +32,7 @@ ORACLES = (
 )
 
 # The DFT side must not build or link coupled cluster, CASSCF/RASSCF/CI or the
-# generated CC kernels (docs/POSTHF_DFT_BOUNDARY_SCOPE.md). These are compiled
+# generated CC kernels (docs/POSTHF_DFT_BOUNDARY.md). These are compiled
 # directly by hartree-fock and planck-mpi, so the rule is stated on sources.
 DFT_TARGETS = ("planck-dft", "planck-udh-validation", "planck-ri-cphf-matrix")
 CORRELATED_SOURCES = ("src/post_hf/casscf", "src/post_hf/ci", "src/post_hf/cc",
@@ -173,7 +173,7 @@ POLICY_MODULES = {
                    mpi_distinct=True, forbidden=EXTERNAL_BUILDS),
     # The source ignores USE_MPI but calls the engines and RI, whose MPI variants
     # are distinct, so the transforms follow them.
-    # post_hf/ is only partly owned (docs/POSTHF_DFT_BOUNDARY_SCOPE.md step 2), so
+    # post_hf/ is only partly owned (docs/POSTHF_DFT_BOUNDARY.md), so
     # this module claims integrals.cpp alone, not the directory.
     "transforms": dict(directory="src/post_hf", sources=("integrals",), partial_directory=True,
                        libraries={"planck_transforms_" + p: p for p in (*THREADING, "mpi")},
@@ -220,8 +220,8 @@ POLICY_MODULES = {
                            libraries={"planck_polarizability_" + p: p for p in (*THREADING, "mpi")},
                            mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     # MP2 sits on the SCF operators, the gradient primitives and the transforms,
-    # so it follows the engines. Its T2 storage calls nothing: one copy, which the
-    # DFT core links without the rest of MP2. post_hf/ is partly owned.
+    # so it follows the engines. Its T2 storage calls nothing: one copy, which two
+    # DH tests link without the rest of MP2. post_hf/ is partly owned.
     "MP2 T2 storage": dict(directory="src/post_hf", sources=("mp2_t2_storage",), partial_directory=True,
                            libraries={"planck_mp2_t2_storage": "serial"}, mpi_distinct=False, any_consumer=True,
                            forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),

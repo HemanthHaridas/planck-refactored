@@ -24,12 +24,14 @@ not from source-file lists.
 | Policy ownership: io (policy-free; forbids libxc) | A1, `37125de3`, #209 |
 | Policy ownership: SCF solvers, SCF operators (claimed by path), SCF | A1, `2472cc00`, #213 |
 | Policy ownership: populations, ESP (forbids SCF libraries), polarizability, bsse | A1, `5b5f1fd5`, `a1/population-libraries` |
+| Policy ownership: MP2 T2 storage, MP2 | A1, `14fdd131`, `a1/mp2-libraries` |
+| DFT/post-HF boundary (`check_dft_boundary`) | A1, `1024ba31`, `a1/mp2-libraries` |
 
-The strict Python selection holds 265 tests; 87 of them are build-contract
+The strict Python selection holds 279 tests; 101 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
 seven integral, six symmetry, six RI ERI, seven transforms, eight
-solvation/gradient, six io, ten SCF, nine population/bsse). Which of these are merged and hosted-qualified is in
-`vault/Status/`.
+solvation/gradient, six io, ten SCF, nine population/bsse, seven MP2, seven DFT
+boundary). Which of these are merged and hosted-qualified is in `vault/Status/`.
 
 ## What is checked
 
@@ -38,7 +40,8 @@ solvation/gradient, six io, ten SCF, nine population/bsse). Which of these are m
 | Oracle boundaries | Each of eleven named oracles is an executable with exactly one enabled same-name CTest and no compiled `src/dft/driver.cpp` in its transitive build graph. In built mode the CTest command must resolve to that executable. | 8 CMake fixtures (helpers, formatting, renames, static/object extraction accepted; missing links, misrouting, disabled registration, direct/transitive driver, wrong metadata rejected) |
 | Lookup ownership | Every lookup source has exactly one owner, `planck_elements` or `planck_boys_loader`; no scientific MPI/OpenMP/libxc/CC variants and no Eigen policy on them. | 4 |
 | External-build isolation | Small lookup/CC targets, `planck_cc_generated`, and `planck_rys_roots` reach no libmsym, libxc, libecpint, or D3/D4 build. A directory-property guard rejects root `LINK_LIBRARIES`. | 6 (Eigen with/without BLAS, imported headers/archives created at build time, optional dispersion, global link and hidden scientific dependency rejected) |
-| Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry, symmetry integral, RI ERI, transforms, solvation, gradient and io: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. A module claims its whole directory, so any other compiled source there is rejected, except a `partial_directory` module (transforms), which claims only its listed sources while the rest of `post_hf/` has no owner. | 10 basis, 7 integral, 6 symmetry, 6 RI ERI, 7 transforms, 8 solvation/gradient, 6 io; each builds and runs serial consumers with OpenMP on and off |
+| DFT/post-HF boundary (`check_dft_boundary`) | `planck-dft` (required), `planck-udh-validation` and `planck-ri-cphf-matrix` (when configured) compile no source under `post_hf/casscf`, `post_hf/ci` or `post_hf/cc`, nor `post_hf/fci.cpp` or `post_hf/fciqmc_driver.cpp`, anywhere in their build dependency graph, and reach no `planck_cc_generated`. Shares the graph walk (`reachable`, `compiled_sources`) with the oracle rule. [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md) | 7 (MP2 and transforms in `post_hf/` and an unchecked `hartree-fock` accepted, absent test targets skipped; missing `planck-dft`, direct CC source, CASSCF via a library, FCI in a test target, `planck_cc_generated` rejected) |
+| Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry, symmetry integral, RI ERI, transforms, solvation, gradient, io, the SCF solvers, operators and loops, populations, ESP, polarizability, bsse, MP2 T2 storage and MP2: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. A module claims its whole directory, so any other compiled source there is rejected, except a `partial_directory` module (transforms, SCF operators, MP2), which claims only its listed sources, by path from its directory. | 10 basis, 7 integral, 6 symmetry, 6 RI ERI, 7 transforms, 8 solvation/gradient, 6 io, 10 SCF, 9 population/bsse, 7 MP2; each builds and runs serial consumers with OpenMP on and off |
 
 [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#policies)
 describes the policies and why each module is shaped as it is. Thread-flag
@@ -202,9 +205,6 @@ Build/test jobs ran sequentially. Logs are retained locally under
   callback/ordering text checks in `test_dh_workflow_audit.py` and the UDH C++
   text assertions with behavioural tests through controlled evaluators
   ([the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b3-source-layout-assertions-substitute-for-behavioral-contracts)).
-- **The DFT/post-HF boundary contract:** `planck-dft`, `planck-udh-validation`
-  and `planck-ri-cphf-matrix` must not reach the CC, CASSCF or generated-CC
-  targets; it replaces `POSTHF_DFT_SRC` ([scope](POSTHF_DFT_BOUNDARY_SCOPE.md)).
 - **A module entry for each further A1 library,** through `POLICY_MODULES`.
   Modules in a partly owned directory set `partial_directory`; once a directory
   is fully owned, its modules should claim it again.

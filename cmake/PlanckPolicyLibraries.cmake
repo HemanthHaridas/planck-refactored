@@ -406,7 +406,7 @@ function(planck_link_bsse consumer policy)
 endfunction()
 
 # Packed MP2 T2 amplitude storage: Eigen only, no #pragma omp, identical under
-# every policy, so one copy. The DFT core uses it without the rest of MP2.
+# every policy, so one copy. Two DH tests link it without the rest of MP2.
 function(_planck_mp2_t2_storage_library)
     if(NOT TARGET planck_mp2_t2_storage)
         add_library(planck_mp2_t2_storage STATIC ${SRC_DIR}/post_hf/mp2_t2_storage.cpp)

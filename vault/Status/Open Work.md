@@ -290,14 +290,13 @@ Why this order:
   finding's evidence and gates). Delivered milestones are in Completion. Open, in
   order:
   - **A1, build ownership.** Merge RI ERI (#203) and the DFT/post-HF boundary
-    stack (#204–#213, then 2g's population and bsse libraries), all locally
-    qualified. Next, step 2h: MP2, 42 → 22 compiles, which empties
-    `POSTHF_DFT_SRC`; then step 3, the boundary contract; then DFT, CC and
-    opt/freq consolidation (about 269 → 105; CASSCF/CI not worth a library); then the boundary contract replacing
-    `POSTHF_DFT_SRC` ([scope](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)). After
-    that, consumer cleanup and the `-arch arm64` decision
-    ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). `SCF::exchange_matrix`
-    (uncalled) is to be deleted in 2h.
+    stack (#204–#213, then the population/bsse, MP2 and contract changes on
+    `a1/population-libraries` and `a1/mp2-libraries`), all locally qualified
+    ([answer](../../docs/POSTHF_DFT_BOUNDARY.md)). Then, from `devel`, the compile
+    consolidation of `dft/`, `post_hf/cc/` and `opt/`/`freq/` (about 269 → 105;
+    CASSCF/CI not worth a library), consumer cleanup and the `-arch arm64`
+    decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
+    header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
   - A2 state ownership, B3 driver/source-policy tests, A3 driver extraction, B1
     tensor/spin types, B2 capability representation.
   - B5: fork-PR qualification and required checks (`devel` has no branch

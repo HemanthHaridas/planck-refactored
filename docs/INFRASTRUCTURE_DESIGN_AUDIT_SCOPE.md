@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: the `post_hf`/`scf`/`dft` split and the DFT boundary contract ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)); RI ERI (#203) and boundary steps 1–2g (#204–#213, `a1/population-libraries`) are locally qualified, not merged; next, MP2 (2h), which empties `POSTHF_DFT_SRC`, then the contract (step 3) | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: merge RI ERI (#203) and the boundary stack (#204–#213 and its unpushed successors, all locally qualified), which made the DFT/post-HF boundary a contract ([POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)); then the compile consolidation of `dft/`, `post_hf/cc/` and `opt/`/`freq/` | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -80,11 +80,12 @@ variants, numerical outputs, resource use and clean build costs.
 module per compile policy its consumers use, checked by the evaluated contract.
 Lookup, the external dependencies, basis, integrals, ECP and symmetry are owned
 and merged (#199–#202); RI ERI (#203) and the transforms, PCM, gradient-primitive,
-io, SCF, population and bsse libraries (#207–#213, 2g) are locally qualified.
-Handwritten production compilation is down from 1,715 to 477 configured actions
-for 120 files. **A1 is
-not complete** until `post_hf`, `scf`, `dft` and the workflow modules are owned
-and `POSTHF_DFT_SRC` is replaced by a contract.
+io, SCF, population, bsse and MP2 libraries are locally qualified, and with them
+`POSTHF_DFT_SRC` is replaced by a contract
+([POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)). Handwritten production
+compilation is down from 1,715 to 457 configured actions for 120 files. **A1 is
+not complete** until those are merged and the rest of `dft/`, `post_hf/cc/` and
+`opt/`/`freq/` is owned.
 
 **Problem at the audit baseline.** Executables repeated handwritten source files,
 include directories, definitions and dependencies, so a module gaining a
@@ -102,17 +103,15 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
 
 **Remaining work, in order.**
 
-1. Merge #203 and the boundary stack #204–#213 and 2g. Boundary steps 1–2e moved
-   misplaced code (SCF's CASSCF-hosted solvers, the multipole integrals, the MP2
-   gradient wrappers, the Fock builders) and broke every module cycle:
-   `planck-dft` defines no CASSCF symbol, and `POSTHF_DFT_SRC` is down from 15
-   files to 11.
-2. Own MP2 (2h, 42 → 22 compiles), which leaves `POSTHF_DFT_SRC` empty; then
-   state the boundary as a contract (step 3); then the compile-consolidation
-   slices (DFT core and workflow, CC, opt/freq; CASSCF/CI is not worth a library); then the DFT boundary contract, and delete `POSTHF_DFT_SRC`
-   ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)). The largest
-   repeat counts left: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 77 of
-   19.
+1. Merge #203 and the boundary stack (#204–#213, then the population/bsse, MP2
+   and contract changes). It moved misplaced code below the boundary (SCF's
+   CASSCF-hosted solvers, the multipole integrals, the MP2 gradient wrappers, the
+   Fock builders), broke every module cycle, owned everything the DFT side uses,
+   and states the boundary as `check_dft_boundary`.
+2. The compile consolidation, about 269 → 105 compiles: a DFT core and a DFT
+   workflow library, CC (mostly one policy-free copy of the tensor core) and
+   opt/freq. CASSCF/CI is not worth a library. Analysis in
+   [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done).
 3. Remove the remaining per-executable implementation lists and repeated
    include/OpenMP setup; add a test-target helper only where repetition warrants
    it. Decide whether to pin `CMAKE_OSX_ARCHITECTURES`.
@@ -478,8 +477,8 @@ structured output may gain additive metadata.
 
 **Open.**
 
-- The library shapes for `scf`, the response layer and the rest of `post_hf`
-  (the module cycles are broken; [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)).
+- The library shapes for the DFT core and workflow, and for CC
+  ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done)).
 - Pinning `CMAKE_OSX_ARCHITECTURES`, or accepting that CMake 4.2's `-arch arm64`
   follows the configure environment and forces full rebuilds when it changes.
 - The configuration, geometry, working-state and result types: ownership of large
