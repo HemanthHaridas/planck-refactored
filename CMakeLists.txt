@@ -578,40 +578,21 @@ set(HF_MAIN_SRC
     ${HF_DRIVER_SRC}
 )
 
-# DFT compute/CLI sources without the entry point, so multiple front ends
-# (planck-dft, planck-mpi) can share the DFT driver.
+# The dft/ sources are owned by planck_dft_support, planck_dft_xc_*,
+# planck_dft_core_* and planck_dft_workflow_* (cmake/PlanckPolicyLibraries.cmake);
+# front ends link the workflow library and keep only their own main().
 set(DFT_LIB_SRC
-    ${SRC_DIR}/dft/analytic_hessian.cpp
     ${SRC_DIR}/dft/analytic_hessian.h
     ${SRC_DIR}/dft/ao_grid.h
-    ${SRC_DIR}/dft/dft_gradient.cpp
     ${SRC_DIR}/dft/dft_gradient.h
-    ${SRC_DIR}/dft/dh_pt2_gradient.cpp
     ${SRC_DIR}/dft/dh_pt2_gradient.h
-    ${SRC_DIR}/dft/dispersion.cpp
     ${SRC_DIR}/dft/dispersion.h
-    ${SRC_DIR}/dft/udh_ks_response.cpp
     ${SRC_DIR}/dft/udh_ks_response.h
-    ${SRC_DIR}/dft/udh_driver.cpp
-    ${SRC_DIR}/dft/udh_pt2_gradient.cpp
-    ${SRC_DIR}/dft/udh_pt2_orbital.cpp
-    ${SRC_DIR}/dft/udh_zvector.cpp
-    ${SRC_DIR}/dft/udh_relaxed_density.cpp
-    ${SRC_DIR}/dft/udh_overlap_density.cpp
-    ${SRC_DIR}/dft/udh_two_particle_density.cpp
-    ${SRC_DIR}/dft/udh_xc_ii.cpp
-    ${SRC_DIR}/dft/udh_xc_ii_gga.cpp
-    ${SRC_DIR}/dft/driver.cpp
     ${SRC_DIR}/dft/driver.h
-    ${SRC_DIR}/dft/ks_matrix.cpp
     ${SRC_DIR}/dft/ks_matrix.h
-    ${SRC_DIR}/dft/ks_orbital_hessian.cpp
     ${SRC_DIR}/dft/ks_orbital_hessian.h
-    ${SRC_DIR}/dft/uks_level_shift.cpp
     ${SRC_DIR}/dft/uks_level_shift.h
-    ${SRC_DIR}/dft/response_packing.cpp
     ${SRC_DIR}/dft/response_packing.h
-    ${SRC_DIR}/dft/xc_grid.cpp
     ${SRC_DIR}/dft/xc_grid.h
     ${SRC_DIR}/dft/base/angular.h
     ${SRC_DIR}/dft/base/radial.h
@@ -720,6 +701,7 @@ planck_link_polarizability(planck-dft openmp)
 planck_link_bsse(planck-dft openmp)
 planck_link_mp2(planck-dft openmp)
 planck_link_symmetry_integrals(planck-dft openmp)
+planck_link_dft_workflow(planck-dft openmp)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
 # Generated CC TUs are compiled in shards into planck_cc_generated (below):
@@ -1136,6 +1118,7 @@ if(BUILD_MPI)
     planck_link_bsse(planck-mpi mpi)
     planck_link_mp2(planck-mpi mpi)
     planck_link_symmetry_integrals(planck-mpi mpi)
+    planck_link_dft_workflow(planck-mpi mpi)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
 
     target_include_directories(planck-mpi PUBLIC
@@ -1226,6 +1209,7 @@ if(BUILD_TESTING)
     planck_link_bsse(planck-udh-validation openmp)
     planck_link_mp2(planck-udh-validation openmp)
     planck_link_symmetry_integrals(planck-udh-validation openmp)
+    planck_link_dft_workflow(planck-udh-validation openmp)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
          )
@@ -1257,8 +1241,8 @@ if(BUILD_TESTING)
     endif()
     add_executable(planck-uks-level-shift
         ${CMAKE_SOURCE_DIR}/tests/uks_level_shift.cpp
-        ${SRC_DIR}/dft/uks_level_shift.cpp
     )
+    planck_link_dft_support(planck-uks-level-shift)
     target_link_libraries(planck-uks-level-shift planck_eigen)
     target_include_directories(planck-uks-level-shift PRIVATE ${SRC_DIR})
     add_test(NAME planck-uks-level-shift COMMAND planck-uks-level-shift)
@@ -1276,8 +1260,8 @@ if(BUILD_TESTING)
     # Detached UKS DH U0 contract only; no production workflow enablement.
     add_executable(planck-udh-pt2-energy-contract
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_energy_contract.cpp
-        ${SRC_DIR}/dft/udh_pt2_gradient.cpp
     )
+    planck_link_dft_support(planck-udh-pt2-energy-contract)
     target_link_libraries(planck-udh-pt2-energy-contract planck_eigen)
     target_include_directories(planck-udh-pt2-energy-contract PRIVATE
         ${SRC_DIR}
@@ -1286,8 +1270,8 @@ if(BUILD_TESTING)
     # U1 detached off-shell stationary functional; no UKS gradient enablement.
     add_executable(planck-udh-pt2-stationary
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_stationary.cpp
-        ${SRC_DIR}/dft/udh_pt2_gradient.cpp
     )
+    planck_link_dft_support(planck-udh-pt2-stationary)
     target_link_libraries(planck-udh-pt2-stationary planck_eigen)
     target_include_directories(planck-udh-pt2-stationary PRIVATE ${SRC_DIR})
     add_test(NAME planck-udh-pt2-stationary COMMAND planck-udh-pt2-stationary)
@@ -1336,11 +1320,8 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dh_o5_backtransform.cpp
         ${CMAKE_SOURCE_DIR}/tests/dh_grid_sigma.cpp
         ${CMAKE_SOURCE_DIR}/tests/dh_zvector.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-dh-pt2-amplitude-density openmp)
     planck_link_mp2_t2_storage(planck-dh-pt2-amplitude-density)
     planck_link_basis(planck-dh-pt2-amplitude-density openmp)
     planck_link_integrals(planck-dh-pt2-amplitude-density openmp)
@@ -1426,8 +1407,8 @@ if(BUILD_TESTING)
     # test does not link the whole KS-loop driver.
     add_executable(planck-dft-hessian-vector-packing
         ${CMAKE_SOURCE_DIR}/tests/dft_hessian_vector_packing.cpp
-        ${SRC_DIR}/dft/response_packing.cpp
     )
+    planck_link_dft_support(planck-dft-hessian-vector-packing)
     target_link_libraries(planck-dft-hessian-vector-packing planck_eigen)
 
     # D2.0 (docs/SOSCF_UHF_DFT_SCOPE.md): verifies
@@ -1438,21 +1419,16 @@ if(BUILD_TESTING)
     # analytic_hessian.cpp, same as the other DFT grid-consuming tests.
     add_executable(planck-dft-analytic-hessian-production
         ${CMAKE_SOURCE_DIR}/tests/dft_analytic_hessian_production.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_xc(planck-dft-analytic-hessian-production openmp)
     target_link_libraries(planck-dft-analytic-hessian-production planck_eigen)
 
     add_executable(planck-dh-eq41-xc-response
         ${CMAKE_SOURCE_DIR}/tests/dh_eq41_xc_response.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
         # dh_pt2_gradient's complete XC-II routines call the AO-center and
         # Becke-partition helpers defined in this translation unit.
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
-        ${SRC_DIR}/dft/ks_matrix.cpp
     )
+    planck_link_dft_core(planck-dh-eq41-xc-response openmp)
     planck_link_basis(planck-dh-eq41-xc-response openmp)
     planck_link_integrals(planck-dh-eq41-xc-response openmp)
     planck_link_ecp(planck-dh-eq41-xc-response openmp)
@@ -1465,9 +1441,8 @@ if(BUILD_TESTING)
     # function's actual signature on a synthetic single-point grid.
     add_executable(planck-dft-analytic-hessian-polarized-production
         ${CMAKE_SOURCE_DIR}/tests/dft_analytic_hessian_polarized_production.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_xc(planck-dft-analytic-hessian-polarized-production openmp)
     target_link_libraries(planck-dft-analytic-hessian-polarized-production planck_eigen)
 
     # F2 (docs/SOSCF_DFT_ANALYTIC_FXC_SCOPE.md): confirms the existing
@@ -1477,8 +1452,8 @@ if(BUILD_TESTING)
     # transitively pulls in libxc via wrapper.h, same as the fxc selfcheck).
     add_executable(planck-dft-density-response-linearity
         ${CMAKE_SOURCE_DIR}/tests/dft_density_response_linearity.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_xc(planck-dft-density-response-linearity openmp)
     target_link_libraries(planck-dft-density-response-linearity planck_eigen)
 
     add_executable(planck-eri-derivative-kernels
@@ -1572,11 +1547,8 @@ if(BUILD_TESTING)
     add_executable(planck-dft-coulomb-response
         ${CMAKE_SOURCE_DIR}/tests/dft_coulomb_response.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-dft-coulomb-response openmp)
     planck_link_mp2_t2_storage(planck-dft-coulomb-response)
     planck_link_basis(planck-dft-coulomb-response openmp)
     planck_link_integrals(planck-dft-coulomb-response openmp)
@@ -1587,11 +1559,8 @@ if(BUILD_TESTING)
     add_executable(planck-udh-ks-response
         ${CMAKE_SOURCE_DIR}/tests/udh_ks_response.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/dft/udh_ks_response.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
-        ${SRC_DIR}/dft/ks_matrix.cpp
     )
+    planck_link_dft_core(planck-udh-ks-response openmp)
     planck_link_basis(planck-udh-ks-response openmp)
     planck_link_integrals(planck-udh-ks-response openmp)
     planck_link_ecp(planck-udh-ks-response openmp)
@@ -1609,12 +1578,8 @@ if(BUILD_TESTING)
     # U3 detached literal orbital RHS; uses U1 and U2, no UKS driver routing.
     add_executable(planck-udh-pt2-orbital
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_orbital.cpp
-        ${SRC_DIR}/dft/udh_pt2_orbital.cpp
-        ${SRC_DIR}/dft/udh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/udh_ks_response.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-udh-pt2-orbital openmp)
     planck_link_basis(planck-udh-pt2-orbital openmp)
     planck_link_integrals(planck-udh-pt2-orbital openmp)
     planck_link_ecp(planck-udh-pt2-orbital openmp)
@@ -1633,15 +1598,8 @@ if(BUILD_TESTING)
     # No UKS production routing; RKS primitive is linked for reduction tests.
     add_executable(planck-udh-zvector
         ${CMAKE_SOURCE_DIR}/tests/udh_zvector.cpp
-        ${SRC_DIR}/dft/udh_zvector.cpp
-        ${SRC_DIR}/dft/udh_pt2_orbital.cpp
-        ${SRC_DIR}/dft/udh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/udh_ks_response.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-udh-zvector openmp)
     planck_link_basis(planck-udh-zvector openmp)
     planck_link_integrals(planck-udh-zvector openmp)
     planck_link_ecp(planck-udh-zvector openmp)
@@ -1659,16 +1617,8 @@ if(BUILD_TESTING)
     # U5 detached relaxed spin densities, U4 handoff and RKS reduction.
     add_executable(planck-udh-relaxed-density
         ${CMAKE_SOURCE_DIR}/tests/udh_relaxed_density.cpp
-        ${SRC_DIR}/dft/udh_relaxed_density.cpp
-        ${SRC_DIR}/dft/udh_zvector.cpp
-        ${SRC_DIR}/dft/udh_pt2_orbital.cpp
-        ${SRC_DIR}/dft/udh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/udh_ks_response.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-udh-relaxed-density openmp)
     planck_link_basis(planck-udh-relaxed-density openmp)
     planck_link_integrals(planck-udh-relaxed-density openmp)
     planck_link_ecp(planck-udh-relaxed-density openmp)
@@ -1686,17 +1636,8 @@ if(BUILD_TESTING)
     # U6 detached pair/nonpair metric W and fixed-AO scalar oracles.
     add_executable(planck-udh-overlap-density
         ${CMAKE_SOURCE_DIR}/tests/udh_overlap_density.cpp
-        ${SRC_DIR}/dft/udh_overlap_density.cpp
-        ${SRC_DIR}/dft/udh_relaxed_density.cpp
-        ${SRC_DIR}/dft/udh_zvector.cpp
-        ${SRC_DIR}/dft/udh_pt2_orbital.cpp
-        ${SRC_DIR}/dft/udh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/udh_ks_response.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-udh-overlap-density openmp)
     planck_link_basis(planck-udh-overlap-density openmp)
     planck_link_integrals(planck-udh-overlap-density openmp)
     planck_link_ecp(planck-udh-overlap-density openmp)
@@ -1715,14 +1656,8 @@ if(BUILD_TESTING)
     add_executable(planck-udh-two-particle-density
         ${CMAKE_SOURCE_DIR}/tests/udh_two_particle_density.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/dft/udh_two_particle_density.cpp
-        ${SRC_DIR}/dft/udh_relaxed_density.cpp
-        ${SRC_DIR}/dft/udh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-udh-two-particle-density openmp)
     planck_link_basis(planck-udh-two-particle-density openmp)
     planck_link_integrals(planck-udh-two-particle-density openmp)
     planck_link_ecp(planck-udh-two-particle-density openmp)
@@ -1741,13 +1676,8 @@ if(BUILD_TESTING)
     add_executable(planck-udh-xc-ii-lda
         ${CMAKE_SOURCE_DIR}/tests/udh_xc_ii_lda.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/dft/udh_xc_ii.cpp
-        ${SRC_DIR}/dft/ks_matrix.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-udh-xc-ii-lda openmp)
     planck_link_basis(planck-udh-xc-ii-lda openmp)
     planck_link_integrals(planck-udh-xc-ii-lda openmp)
     planck_link_ecp(planck-udh-xc-ii-lda openmp)
@@ -1766,10 +1696,8 @@ if(BUILD_TESTING)
     add_executable(planck-dft-xc-gradient-threads
         ${CMAKE_SOURCE_DIR}/tests/dft_xc_gradient_threads.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/ks_matrix.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_xc(planck-dft-xc-gradient-threads openmp)
     planck_link_basis(planck-dft-xc-gradient-threads openmp)
     planck_link_integrals(planck-dft-xc-gradient-threads openmp)
     planck_link_ecp(planck-dft-xc-gradient-threads openmp)
@@ -1788,13 +1716,8 @@ if(BUILD_TESTING)
     add_executable(planck-udh-xc-ii-gga
         ${CMAKE_SOURCE_DIR}/tests/udh_xc_ii_gga.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/dft/udh_xc_ii_gga.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/ks_matrix.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-udh-xc-ii-gga openmp)
     planck_link_basis(planck-udh-xc-ii-gga openmp)
     planck_link_integrals(planck-udh-xc-ii-gga openmp)
     planck_link_ecp(planck-udh-xc-ii-gga openmp)
@@ -1813,18 +1736,8 @@ if(BUILD_TESTING)
     # Standalone manufactured AO oracle; not a UKS driver/SCF enablement.
     add_executable(planck-udh-stationary-transfer
         ${CMAKE_SOURCE_DIR}/tests/udh_stationary_transfer.cpp
-        ${SRC_DIR}/dft/udh_two_particle_density.cpp
-        ${SRC_DIR}/dft/udh_overlap_density.cpp
-        ${SRC_DIR}/dft/udh_relaxed_density.cpp
-        ${SRC_DIR}/dft/udh_zvector.cpp
-        ${SRC_DIR}/dft/udh_pt2_orbital.cpp
-        ${SRC_DIR}/dft/udh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/udh_ks_response.cpp
-        ${SRC_DIR}/dft/dh_pt2_gradient.cpp
-        ${SRC_DIR}/dft/dft_gradient.cpp
-        ${SRC_DIR}/dft/analytic_hessian.cpp
-        ${SRC_DIR}/dft/xc_grid.cpp
     )
+    planck_link_dft_core(planck-udh-stationary-transfer openmp)
     planck_link_basis(planck-udh-stationary-transfer openmp)
     planck_link_integrals(planck-udh-stationary-transfer openmp)
     planck_link_ecp(planck-udh-stationary-transfer openmp)
@@ -2195,6 +2108,7 @@ if(BUILD_TESTING)
     planck_link_bsse(planck-ri-cphf-matrix openmp_runtime)
     planck_link_mp2(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_dft_workflow(planck-ri-cphf-matrix openmp_runtime)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 
     # RG2.2: RI-MP2 gradient two-electron term vs dense two_e_terms.

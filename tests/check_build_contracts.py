@@ -232,6 +232,28 @@ POLICY_MODULES = {
     "bsse": dict(directory="src/bsse", sources=("counterpoise",),
                  libraries={"planck_bsse_" + p: p for p in (*THREADING, "mpi")},
                  mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
+    # dft/ is owned in four layers; main.cpp stays with planck-dft, so each claims
+    # its sources. The support helpers call nothing: one copy. The XC layer calls
+    # no engine and ignores USE_MPI; the core builds J/K, so it follows the
+    # engines; the workflow reads USE_MPI and alone may reach D3/D4.
+    "DFT support": dict(directory="src/dft", sources=("response_packing", "udh_pt2_gradient", "uks_level_shift"),
+                        partial_directory=True, libraries={"planck_dft_support": "serial"},
+                        mpi_distinct=False, any_consumer=True,
+                        forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    "DFT XC": dict(directory="src/dft",
+                   sources=("analytic_hessian", "dft_gradient", "ks_matrix", "udh_relaxed_density",
+                            "udh_two_particle_density", "udh_xc_ii", "udh_xc_ii_gga", "xc_grid"),
+                   partial_directory=True, libraries={"planck_dft_xc_" + p: p for p in THREADING},
+                   mpi_distinct=False, forbidden=EXTERNAL_BUILDS - {"libxc"} | {"planck_boys_loader"}),
+    "DFT core": dict(directory="src/dft",
+                     sources=("dh_pt2_gradient", "ks_orbital_hessian", "udh_ks_response", "udh_overlap_density",
+                              "udh_pt2_orbital", "udh_zvector"),
+                     partial_directory=True, libraries={"planck_dft_core_" + p: p for p in (*THREADING, "mpi")},
+                     mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libxc"}),
+    "DFT workflow": dict(directory="src/dft", sources=("dispersion", "driver", "udh_driver"),
+                         partial_directory=True,
+                         libraries={"planck_dft_workflow_" + p: p for p in (*THREADING, "mpi")},
+                         mpi_distinct=True, forbidden={"planck_cc_generated"}),
 }
 
 
@@ -451,7 +473,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2 ownership, external dependency isolation, the DFT/post-HF boundary, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2/DFT ownership, external dependency isolation, the DFT/post-HF boundary, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

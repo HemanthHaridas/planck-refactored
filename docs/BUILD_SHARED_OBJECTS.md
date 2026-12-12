@@ -14,8 +14,8 @@ ownership, policies and forbidden dependencies on every configure.
 This is A1 of [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md).
 Applied so far to lookup, the external dependencies, basis, integrals, ECP,
 symmetry, RI ERI, the AO→MO transforms, PCM, the gradient primitives, io, SCF,
-populations, ESP, polarizability, bsse and MP2: the handwritten production
-sources compile 457 times instead of 1,715 (120 files; configured actions, not
+populations, ESP, polarizability, bsse, MP2 and DFT: the handwritten production
+sources compile 332 times instead of 1,715 (120 files; configured actions, not
 timings). How this let `planck-dft` stay free of CC and CASSCF by contract is
 answered in [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md).
 
@@ -43,7 +43,7 @@ Two rules decide how many libraries a module gets:
 - **One policy-free library when nothing differs.** A module whose sources and
   callees preprocess and compile identically under every policy is built once
   (`planck_symmetry`, `planck_io`, `planck_rys_roots`, `planck_scf_solvers`,
-`planck_populations`, `planck_mp2_t2_storage`).
+`planck_populations`, `planck_mp2_t2_storage`, `planck_dft_support`).
 
 [PlanckPolicyLibraries.cmake](../cmake/PlanckPolicyLibraries.cmake) implements
 this with one helper, `_planck_policy_library`, and one `planck_link_<module>`
@@ -82,11 +82,15 @@ lookup libraries and the external usage requirements (`planck_eigen`,
 | Counterpoise (`bsse/`) | `planck_bsse_{openmp,openmp_runtime,mpi}` | 5 → 3 | Follows the SCF loops; the KS sub-run arrives as a callback |
 | MP2 T2 storage | `planck_mp2_t2_storage` | 7 → 1 | Calls nothing; two DH tests (`planck-dh-pt2-amplitude-density`, `planck-dft-coulomb-response`) link it without the rest of MP2 |
 | MP2 and the CPHF solvers | `planck_mp2_{openmp,openmp_runtime,mpi}` | 35 → 21 | Follow the gradient primitives, SCF operators and transforms; no SCF loop |
+| DFT support (`response_packing`, `udh_pt2_gradient`, `uks_level_shift`) | `planck_dft_support` | 22 → 3 | Eigen only, no `#pragma omp`; four serial tests link it without the XC grid |
+| DFT XC (`xc_grid`, `analytic_hessian`, `dft_gradient`, `ks_matrix`, `udh_relaxed_density`, `udh_two_particle_density`, `udh_xc_ii`, `udh_xc_ii_gga`) | `planck_dft_xc_{openmp,openmp_runtime}` | 86 → 16 | Call no engine and ignore `USE_MPI`, so MPI folds into OpenMP; libxc public. The grid tests reach neither the engines nor the Boys loader |
+| DFT core (`dh_pt2_gradient`, `ks_orbital_hessian`, `udh_ks_response`, `udh_overlap_density`, `udh_pt2_orbital`, `udh_zvector`) | `planck_dft_core_{openmp,openmp_runtime,mpi}` | 51 → 18 | Build J/K through the engines and RI, so they follow them; the DH oracles link this, never the workflow |
+| DFT workflow (`driver`, `udh_driver`, `dispersion`) | `planck_dft_workflow_{openmp,openmp_runtime,mpi}` | 12 → 9 | The drivers read `USE_MPI` and call the SCF loops, MP2, bsse and the property code; D3/D4 reach only this library. opt/freq are still compiled by its consumers |
 
 Handwritten production compilation, by slice: 1,715 → 1,264 (lookup) → 976
 (basis) → 621 (integrals) → 569 (symmetry) → 552 (RI ERI) → 520 (boundary steps
 1–2d) → 525 (step 2e adds `scf/fock_build.cpp`) → 499 (SCF libraries) → 477
-(populations and bsse) → 457 (MP2).
+(populations and bsse) → 457 (MP2) → 332 (DFT).
 
 Distinct preprocessed outputs per policy, which decide the shapes:
 
@@ -98,6 +102,9 @@ Distinct preprocessed outputs per policy, which decide the shapes:
 | `ecp.cpp`, `os_symm`, `hgp_symm`, `rys_symm` | serial, OpenMP (MPI = OpenMP) |
 | `ri_eri.cpp` | one non-MPI, MPI; the serial object differs from the OpenMP ones |
 | `post_hf/integrals.cpp` | one, but `openmp_runtime` adds `-fopenmp` and `openmp` = `mpi` |
+| `dft/` support sources | one |
+| other `dft/` sources except the drivers | OpenMP (= MPI), `openmp_runtime`; `USING_Libxc` and the `PLANCK_CC_*` definitions change none |
+| `dft/driver.cpp`, `dft/udh_driver.cpp` | OpenMP, MPI, `openmp_runtime` |
 
 Preprocessing cannot separate serial from OpenMP when a source's OpenMP is
 unguarded `#pragma omp`: the pragmas pass through `-E` unchanged and only code
@@ -159,6 +166,15 @@ RI ERI and the boundary slices merged on 2026-12-12 (#203–#215, `429c8e6f`);
 the `devel` push run [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143) is the boundary slices' first hosted run. Their
 local gates are in
 [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md#evidence).
+
+The DFT slice (`a1/dft-libraries`, `8b66322f`) passed, sequentially on one
+build on 2026-12-12: the full build and the built contract; both 13-test
+unlicensed native subsets; the strict Python selection (288 tests); the 77
+SOSCF/CASSCF/RASSCF/FCI logs, identical to the step-2c baseline apart from
+timing values; 102 CTests and 297 core cases at one and four threads; eleven
+generated-CC cases; 29 MP2 gradient cases; three MPI smoke cases at two ranks.
+Its 171 consumer objects stayed in the build trees after the reconfigure and
+were removed; no link line referenced them.
 
 Clean compile replays of the affected sources of selected consumers, compiled one
 after another with their exported commands (not whole-build benchmarks):
@@ -256,18 +272,10 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
 
 ## Not done
 
-- **The remaining compile consolidation,** 323 compiles of 58 files still owned
-  by their consumers. Measured on the file-level call graph
-  (`build/a1-posthf-analysis/2h/`), roughly 269 → 105:
-  - **DFT (172 compiles of 21 files).** `driver.cpp` and `udh_driver.cpp` call
-    each other and are the only DFT files that call opt, freq and MP2; the other
-    18 (besides `main.cpp`) call only libraries and each other. A DFT core
-    library (following the engines, libxc public), a policy-free library for the
-    three files with serial test consumers that call nothing (`response_packing`,
-    `udh_pt2_gradient`, `uks_level_shift`), and a workflow library for `driver`,
-    `udh_driver` and `dispersion` (keeping D3/D4 out of the core, and the
-    oracles away from `driver.cpp`): about 55 compiles. `planck-dft` keeps
-    `main.cpp`.
+- **The remaining compile consolidation,** 130 compiles of 38 files still owned
+  by their consumers (measured on the DFT slice's `compile_commands.json`). DFT
+  is done (171 → 46). Left, from the file-level call graph
+  (`build/a1-posthf-analysis/2h/`), roughly 97 → 50:
   - **CC (77 compiles of 19 files).** Only `generated_kernel_registry`, `rccgen`,
     `uccgen`, `tensor_backend` and `ccsdt` reach `planck_cc_generated`.
     `common`, `amplitudes`, `diis`, `cc_amplitude_checkpoint`,
@@ -276,8 +284,10 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
     of 42 compiles (ten serial CC tests account for most). The transform-
     dependent files and the generated layer follow the engines: about 38.
   - **opt and freq (20 compiles of 4 files).** `freq/hessian.cpp` calls
-    `opt/geomopt.cpp`; neither calls DFT. Three policies each: 12.
-  - **CASSCF/CI (28 compiles of 11 files) is not worth a library:** only
+    `opt/geomopt.cpp`; neither calls DFT. Three policies each: 12. The DFT
+    workflow library calls them and today resolves them from its consumers'
+    own objects; once they have a library it should link it.
+  - **CASSCF/CI (24 compiles of 9 files) is not worth a library:** only
     `hartree-fock` and `planck-mpi` (one shared object) and a serial subset
     compile it, and a copy per policy would be 33.
 - Removing the remaining per-executable source lists and repeated include/OpenMP
