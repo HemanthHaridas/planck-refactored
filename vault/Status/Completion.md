@@ -358,13 +358,14 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   implementation file is owned by one static library per compile policy its
   consumers use, checked by the evaluated build contract; external requirements
   are target usage requirements, not directory-wide links. Handwritten production
-  compilation is down from 1,715 to 332 configured actions for 120 files.
+  compilation is down from 1,715 to 332 configured actions for 120 files on
+  `devel`, and to 282 with `a1/cc-libraries`.
   - Merged and green on hosted Ubuntu (`devel` run 48341943202, `4e328744`,
     2026-12-09): lookup (#199, 459 → 8), external dependencies (#200; Fortran
     runtime links 91 → 4 executables), basis and integrals with ECP and Rys roots
     (#201, 306 → 18 and 379 → 24), symmetry (#202, 76 → 24).
-  - Merged 2026-12-12 (`429c8e6f`; first hosted run of #204–#215 is the `devel`
-    push 48952606143): RI ERI (#203, 21 → 4; hosted PR run green) and the
+  - Merged 2026-12-12 (`429c8e6f`; green on hosted Ubuntu in the `devel` push
+    48952606143): RI ERI (#203, 21 → 4; hosted PR run green) and the
     DFT/post-HF boundary (#204–#215; [answer](../../docs/POSTHF_DFT_BOUNDARY.md)): SCF's solvers out of
     CASSCF, so `planck-dft` defines no CASSCF symbol; the multipole integrals,
     transforms (12 → 4), PCM and gradient primitives (12 → 6) and io (15 → 3) in
@@ -374,15 +375,20 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     (34 → 12); MP2 and the CPHF solvers in two (42 → 22). `POSTHF_DFT_SRC` is
     deleted: `check_dft_boundary` forbids the DFT targets any CASSCF, CI or CC
     source and `planck_cc_generated` in their build graph.
-  - Locally qualified, not merged: the DFT sources (#218, 171 → 46)
-    in four layers. `planck_dft_support` is one copy; `planck_dft_xc_*` (grid,
+  - Merged 2026-12-12 (#218, `dee63d49`; first hosted run is the `devel` push
+    48991747043): the DFT sources (171 → 46) in four layers. `planck_dft_support` is one copy; `planck_dft_xc_*` (grid,
     XC kernel and gradient) calls no engine, so MPI folds into OpenMP;
     `planck_dft_core_*` builds J/K and follows the engines; `planck_dft_workflow_*`
     holds the drivers and dispersion, and alone reaches D3/D4.
+  - Locally qualified, not merged (`a1/cc-libraries`): the CC core in one
+    policy-free library and the CC integral caches in three (61 → 19), and
+    geometry optimization with both Hessians in three (20 → 12); 282 configured
+    actions in all. The CC drivers and CASSCF/CI stay with the executables.
   - Each slice passed, sequentially on one build: the full build and contracts,
     the strict Python selection, both unlicensed native subsets (library slices),
-    102 CTests and 297 core cases at one and four threads, eleven generated-CC
-    cases and the MPI smoke cases; the boundary steps also the 77
+    102 CTests (101 plus the PySCF equivalence run by hand on the CC slice) and
+    297 core cases at one and four threads, eleven generated-CC cases and the
+    MPI smoke cases; the boundary steps also the 77
     SOSCF/CASSCF/RASSCF/FCI logs, identical to their baseline, and the MP2
     gradient cases.
 - **Evaluated build contracts** (B3, #198,

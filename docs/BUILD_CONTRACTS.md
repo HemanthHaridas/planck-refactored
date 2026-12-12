@@ -27,8 +27,8 @@ not from source-file lists.
 | Policy ownership: MP2 T2 storage, MP2 | A1, `14fdd131`, #215 |
 | DFT/post-HF boundary (`check_dft_boundary`) | A1, `1024ba31`, #215 |
 | Policy ownership: DFT support, DFT XC, DFT core, DFT workflow (each claims its sources; only the workflow may reach D3/D4) | A1, `8b66322f`, #218 |
-| Policy ownership: opt/freq (claimed by path) | A1, `99136bd4`, `a1/cc-libraries` |
-| Policy ownership: CC core (below `planck_cc_generated`), CC blocks (each claims its sources) | A1, `289c482b`, `a1/cc-libraries` |
+| Policy ownership: opt/freq (claimed by path) | A1, `99136bd4`, `a1/cc-libraries` (locally qualified) |
+| Policy ownership: CC core (below `planck_cc_generated`), CC blocks (each claims its sources) | A1, `289c482b`, `a1/cc-libraries` (locally qualified) |
 
 The strict Python selection holds 300 tests; 122 of them are build-contract
 fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
