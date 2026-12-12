@@ -146,7 +146,8 @@ smoke cases, and `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.
 
 Scoped in [CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOPE.md),
 which re-measures the findings below: the sizing calls are dead rather than a
-flip risk, two are latent, and a double-hybrid JSON defect is live.
+flip risk, two are latent, and a double-hybrid JSON defect was live (fixed by
+stage 0, `c1bb8391`).
 
 **Problem.** [Calculator](../src/base/types.h) combines parsed options, molecule
 and basis data, working matrices, geometry-dependent caches, convergence state

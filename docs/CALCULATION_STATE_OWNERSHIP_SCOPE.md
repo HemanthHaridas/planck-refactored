@@ -8,19 +8,20 @@ classification of fields still holds.
 
 ## Status (2026-12-12)
 
-Scoped, nothing implemented. Measured on `a1/fock-build` (`cd7e8885`).
+Stage 0 implemented; the rest scoped. Measured on `a1/fock-build` (`cd7e8885`).
 
 | Stage | What it does | State |
 | --- | --- | --- |
-| 0 | Fix the double-hybrid JSON energies | proposed; a live defect |
+| 0 | Fix the double-hybrid JSON energies | implemented and locally qualified, `c1bb8391` on `a2/dh-json-energies` |
 | 1 | One geometry transition, replacing five hand-written sequences | proposed |
 | 2 | A working-state owner with a full cache identity | proposed; after 1 |
 | 3 | Published results, reset by the transition | proposed; after 1 |
 | 4 | Density reuse checked by provenance, not dimensions | proposed; inside 1 |
 | — | Immutable configuration after parsing | not proposed (see [Ruled out](#ruled-out)) |
 
-**Decisions needed:** whether stage 0 lands on its own ahead of A2 (recommended),
-and the stage order below.
+Stage 0 lands on its own, ahead of the rest of A2 (decided 2026-12-12).
+
+**Decision needed:** the order of stages 1–4 below.
 
 ## Answer in brief
 
@@ -43,7 +44,7 @@ around. What changes is who may change its derived state, and when:
    the drivers fill. JSON and the log read the same values.
 
 Stages 1, 2 and 3 are behaviour-neutral refactors with bitwise-identical logs.
-Stage 0 changes two JSON fields, which are wrong today.
+Stage 0 corrected two JSON fields for double hybrids.
 
 ## What was measured
 
@@ -52,7 +53,7 @@ code, plus one found while checking them.
 
 | Finding | Today | Consequence |
 | --- | --- | --- |
-| **DH JSON energies.** The DFT front end copies `Result::total_energy` into `_total_energy` just before `dump_results_json` (`dft/driver.cpp:6084`). For a double hybrid that total already includes the scaled PT2 (`:3390`). | **Live.** Water B2PLYP/STO-3G single point: `scf_total_energy` = `total_energy` = −75.207720883 Eh, the DH total; the scaled PT2 is −0.011752872 Eh. `electronic_energy` includes PT2 too. | Any JSON consumer reading the SCF energy of a DH run gets the DH total. No regression case checks DH JSON. The gradient workflow was not checked: `tests/udh_molecular_audit.py` asserts `total = scf_total + PT2` there, so that path may not take the single-point branch. |
+| **DH JSON energies.** The DFT front end copies `Result::total_energy` into `_total_energy` just before `dump_results_json` (`dft/driver.cpp:6084`). For a double hybrid that total already includes the scaled PT2 (`:3390`). | **Live.** Water B2PLYP/STO-3G single point: `scf_total_energy` = `total_energy` = −75.207720883 Eh, the DH total; the scaled PT2 is −0.011752872 Eh. `electronic_energy` includes PT2 too. | Any JSON consumer reading the SCF energy of a DH run got the DH total. No regression case checked DH JSON. Fixed by stage 0. |
 | **`set_scf_mode_auto` sizing.** `Calculator::initialize()` and the DFT displaced-geometry path pass the Cartesian count; `geomopt.cpp:56` and the HF post-optimization symmetry SCF (`hf_driver.cpp:1723`) pass `working_nbasis()`. | **Dead, not live.** The function only acts while the mode is `Auto` and replaces it, so the first call, always `initialize()`, decides for the whole run. Every later call is a no-op. | No Direct/Conventional flip. The later calls mislead readers; the transition deletes them, and the mode is resolved once. |
 | **`_eri` and `_symm_skeleton_eri` not cleared by `run_scf_gradient`.** | **Latent.** The conventional build clears and rebuilds `_eri` (`scf.cpp:254`), and every SCF loop clears the skeleton before deciding to persist it (`:664`, `:1267`, `:2086`). Post-HF code reuses `_eri` whenever it is non-empty (`post_hf/integrals.cpp:30`). | Safe only because the SCF mode cannot change between geometries (row above). A direct SCF after a conventional one at another geometry would hand post-HF a stale tensor. |
 | **RI cache key.** `ri_invalidate_if_geometry_moved` compares only `_molecule._standard` (`ri_eri.cpp:1028`). | **Latent.** No workflow changes the auxiliary basis, `ri_lindep`, spherical mode or orbital basis on one `Calculator` today. | A future workflow that does (a basis-set ladder, a counterpoise fragment sharing the object) reuses the wrong fit silently. |
@@ -128,13 +129,23 @@ are cleared.
 
 Each stage is one reviewable change with an ordinary revert.
 
-**0. DH JSON energies** (independent of the rest). Keep `_total_energy` the SCF
-total and publish the DH total as the correlated total, as the HF post-HF paths
-do: the front end copies the KS total, not the corrected one, or `Result` carries
-both. Add a regression case on the JSON of a DH single point and a non-DH one
-(`total_energy`, `scf_total_energy`, `electronic_energy`). Check the DH gradient,
-optimization and frequency JSON in the same change. Changes: two JSON fields for
-DH runs, which become correct.
+**0. DH JSON energies** (done, `c1bb8391`). `Result` records the scaled PT2 it
+absorbed (`pt2_energy`), and the front end copies `total_energy − pt2_energy`
+into `_total_energy`, so it stays the KS total; the DH total is the correlated
+total that the correction already set, as on the HF post-HF paths. Evidence:
+
+- `water_rks_b2plyp_spherical_631gd` and `water_cation_uks_b2plyp_spherical_631gd`
+  check `scf_total_energy` and `total_energy` in the JSON against their PySCF
+  references (E_scf and E, 1e-9). Without the fix the RKS check fails with
+  `scf_total_energy` = −76.33329570, the DH total.
+- Water B2PLYP/STO-3G single point and gradient, and the H2O2⁺ UKS B2PLYP
+  gradient: `total_energy − scf_total_energy` equals the logged scaled PT2
+  (−0.0117528721 and −0.0449871922 Eh). The gradient JSON before the fix was not
+  recorded.
+- Core regressions on the fixed build (applied to `a1/fock-build`, four threads):
+  297/297.
+
+Non-DH runs have `pt2_energy` = 0 and are unchanged.
 
 **1. The transition.** Introduce `move_to_geometry` and route the five sites
 through it, deleting each hand-written sequence. Delete the dead

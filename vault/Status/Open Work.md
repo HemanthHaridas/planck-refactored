@@ -194,10 +194,11 @@ Why this order:
   references need a hand-built simple-dftd3. Upstream issue
   pyscf/dispersion#11; a fix is proposed in a PR there (deployment target,
   pinned gfortran, `macos-15`).
-- **Double-hybrid JSON reports the DH total as the SCF energy.** On a B2PLYP
-  single point, `scf_total_energy` and `electronic_energy` include the scaled
-  PT2 (`scf_total_energy` = `total_energy`); the log is right. Stage 0 of
-  `docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md`. The DH gradient JSON is unchecked.
+- **Double-hybrid JSON reported the DH total as the SCF energy.** On a B2PLYP
+  single point, `scf_total_energy` and `electronic_energy` included the scaled
+  PT2; the log was right. Fixed on `a2/dh-json-energies` (`c1bb8391`, stage 0 of
+  `docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md`), with JSON checks on the two
+  spherical B2PLYP cases; not yet merged. Move to Completion once it is.
 - **`mp2_level_shift` is parsed but applied nowhere.** The only code that
   reads it is the double-hybrid gradient guard, which refuses a non-zero
   value. Either wire it into the MP2 denominators or delete the keyword.
