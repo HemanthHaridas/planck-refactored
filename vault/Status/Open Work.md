@@ -299,9 +299,10 @@ Why this order:
     step 1 (#204), moving SCF's two CASSCF-hosted solvers into `scf/`:
     `planck-dft` defines 0 CASSCF symbols, down from 38; step 2a (#205),
     breaking the multipole and MP2-gradient cycles; step 2b (#207), the
-    transforms library, 12 compiles → 4; all locally qualified; step 2c, PCM
-    and gradient libraries, 12 compiles → 6, implemented with its gates still
-    to run; the rest of the `post_hf` split to follow),
+    transforms library, 12 compiles → 4; step 2c, PCM and gradient
+    libraries, 12 compiles → 6; step 2d, the io library, 15 → 3; all locally
+    qualified; next, step 2e breaks the last cycle, `scf` ↔ `orbital_hessian`,
+    then the rest of the `post_hf` split),
     consumer cleanup, and the `-arch arm64` decision
     ([evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
   - A2 state ownership, B3 driver/source-policy tests, A3 driver extraction, B1

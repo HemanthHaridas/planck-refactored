@@ -1,7 +1,6 @@
 #include "io/fcidump.h"
 
 #include "io/logging.h"
-#include "post_hf/integrals.h"
 
 #include <Eigen/Core>
 
@@ -62,7 +61,7 @@ namespace HartreeFock::IO
 
     std::expected<void, std::string> write_fcidump(
         HartreeFock::Calculator &calc,
-        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const MOERIBuilder &mo_eri,
         const std::string &path)
     {
         const std::string tag = "FCIDUMP :";
@@ -102,13 +101,8 @@ namespace HartreeFock::IO
         // h(i,j) = Cᵀ H_core C ;  (ij|kl) from the full four-index transform.
         // These are exactly the two ingredients run_fci builds, so the FCIDUMP and
         // Planck's own FCI see an identical Hamiltonian.
-        std::vector<double> eri_local;
-        const std::vector<double> &eri =
-            HartreeFock::Correlation::ensure_eri(calc, shell_pairs, eri_local, tag);
-
+        const std::vector<double> g = mo_eri(C);
         const Eigen::MatrixXd h_mo = C.transpose() * calc._hcore * C;
-        const std::vector<double> g =
-            HartreeFock::Correlation::transform_eri_internal(eri, nbasis, C);
         // g is row-major (ij|kl): g[((i*n + j)*n + k)*n + l].
 
         // ── ORBSYM ─────────────────────────────────────────────────────────────

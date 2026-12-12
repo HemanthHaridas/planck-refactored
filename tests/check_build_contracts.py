@@ -178,6 +178,11 @@ POLICY_MODULES = {
     "gradient": dict(directory="src/gradient", sources=("gradient",),
                      libraries={"planck_gradient_" + p: p for p in (*THREADING, "mpi")},
                      mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep"}),
+    # Identical under every policy. libxc is forbidden: front ends pass its name
+    # lookup to parse_input instead.
+    "io": dict(directory="src/io", sources=("checkpoint", "fcidump", "io"),
+               libraries={"planck_io": "serial"}, mpi_distinct=False, any_consumer=True,
+               forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
 }
 
 
@@ -370,7 +375,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

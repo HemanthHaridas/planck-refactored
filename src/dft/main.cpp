@@ -7,6 +7,7 @@
 #include "driver.h"
 
 #include "base/types.h"
+#include "dft/base/wrapper.h"
 #include "io/io.h"
 #include "io/external_libraries.h"
 #include "io/logging.h"
@@ -68,7 +69,7 @@ int main(int argc, const char *argv[])
     }
 
     HartreeFock::Calculator calculator{};
-    if (auto res = HartreeFock::IO::parse_input(input_stream, calculator); !res)
+    if (auto res = HartreeFock::IO::parse_input(input_stream, calculator, DFT::XC::functional_id); !res)
     {
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Input Parsing Failed :", res.error());
         return EXIT_FAILURE;
