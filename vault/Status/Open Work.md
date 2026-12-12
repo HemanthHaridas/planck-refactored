@@ -289,10 +289,9 @@ Why this order:
   ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): order of work, each
   finding's evidence and gates). Delivered milestones are in Completion. Open, in
   order:
-  - **A1, build ownership.** Merge RI ERI (#203) and the DFT/post-HF boundary
-    stack (#204–#213, then the population/bsse, MP2 and contract changes on
-    `a1/population-libraries` and `a1/mp2-libraries`), all locally qualified
-    ([answer](../../docs/POSTHF_DFT_BOUNDARY.md)). Then, from `devel`, the compile
+  - **A1, build ownership.** RI ERI and the DFT/post-HF boundary stack merged
+    (#203–#215, 2026-12-12); confirm their first hosted run on `devel`
+    (48952606143). Next, the compile
     consolidation of `dft/`, `post_hf/cc/` and `opt/`/`freq/` (about 269 → 105;
     CASSCF/CI not worth a library), consumer cleanup and the `-arch arm64`
     decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
