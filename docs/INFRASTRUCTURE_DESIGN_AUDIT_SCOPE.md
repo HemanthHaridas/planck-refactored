@@ -10,9 +10,8 @@ evidence, solution, blast radius and acceptance gates.
 The governing objectives are maintainability, explicit ownership, testability,
 correct failure behaviour, reproducibility and extensibility. **Teaching value is
 not a constraint**: introduce abstraction, encapsulation and module boundaries
-wherever they enforce a useful contract. The teaching rationale of the
-[Calculator note](CALCULATOR_REFACTOR_SCOPE.md) is superseded here; its
-observations about shared state lifetimes still hold.
+wherever they enforce a useful contract. The teaching rationale of the old
+Calculator note is superseded here.
 
 [Open Work](../vault/Status/Open%20Work.md) and
 [Completion](../vault/Status/Completion.md) are the canonical status records.
@@ -144,10 +143,11 @@ smoke cases, and `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.
 
 ### A2 Implicit calculation state lifetimes
 
-Scoped in [CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOPE.md),
-which re-measures the findings below: the sizing calls are dead rather than a
-flip risk, two are latent, and a double-hybrid JSON defect was live (fixed by
-stage 0, `c1bb8391`).
+**State.** Scoped in
+[CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOPE.md),
+which re-measured the audit's findings on today's code and holds the design,
+stages and gates. Stage 0, a live double-hybrid JSON defect, is fixed in #211;
+stages 1–4 are not started.
 
 **Problem.** [Calculator](../src/base/types.h) combines parsed options, molecule
 and basis data, working matrices, geometry-dependent caches, convergence state
@@ -159,49 +159,28 @@ enforces.
 `prepare_current_geometry` in the [DFT driver](../src/dft/driver.cpp),
 `run_scf_gradient` in [geomopt.cpp](../src/opt/geomopt.cpp), `Final Symmetry SCF`
 in [hf_driver.cpp](../src/hf_driver.cpp) and RI invalidation in
-[ri_eri.cpp](../src/post_hf/ri/ri_eri.cpp) shows live discrepancies:
+[ri_eri.cpp](../src/post_hf/ri/ri_eri.cpp). Re-measured, the mixed
+`set_scf_mode_auto()` sizing is dead code (the first call decides the mode for
+the run); the `_eri`, RI-key and density-reuse gaps are latent; the run-once
+guards in `prepare_coordinates()` and `initialize()` are traps that callers work
+around; and the double-hybrid JSON energies were wrong.
 
-- `geomopt.cpp` and `hf_driver.cpp` call `set_scf_mode_auto(working_nbasis())`;
-  `Calculator::initialize()` and `prepare_current_geometry()` pass Cartesian
-  `_shells.nbasis()`.
-- `run_scf_gradient()` does not clear `_eri` or `_symm_skeleton_eri`, and
-  `ri_invalidate_if_geometry_moved()` keys only on `_molecule._standard`, not on
-  auxiliary basis, `ri_lindep`, spherical mode or orbital basis identity.
-- `prepare_coordinates()` (`_is_bohr`) and `initialize()` (`_info._scf.is_init`)
-  silently become no-ops when called again after mutation.
-- `DFT::Driver::run` copies `Result::total_energy` into `_total_energy` only just
-  before `dump_results_json()`, while the double-hybrid correction mutates both.
-
-`MP2Result` already groups some outputs; that grouping is not redone here.
-
-**Solution.** Explicit owners for configuration, geometry (with units and frame),
-prepared geometry/basis state, iterative solver state and published results.
-Centralize the transition to a new geometry or basis: reconcile
-`set_scf_mode_auto()` sizing and keep `_eri`, `_symm_skeleton_eri`, SAO/group
-operations and `Result`/`Calculator` totals consistent. Cache identities include
-every dependency (basis, auxiliary basis, linear-dependence threshold, spherical
-representation, kernel parameters, grid policy), through identities or revision
-tokens whose mutation the owner controls; a counter that public fields bypass is
-useless. Migrate one family at a time, starting with geometry-derived working
-state and result invalidation; each temporary adapter needs a removal step.
-Validate prior-density reuse on basis, spin, charge and frame, not dimensions.
-Do not make deep copies of large tensors the default transition mechanism.
+**Solution.** One geometry transition replacing the five hand-written sequences;
+a `WorkingState` keyed by every dependency of its caches; published results that
+the transition clears; density reuse checked by provenance, not dimensions. No
+deep copies of large tensors as the transition mechanism.
 
 **Blast radius.** Input parsing, HF/DFT SCF, MP2, CC, active-space methods, RI,
 symmetry, gradients, optimization, frequencies, restart and result serialization.
-Risks: stale data, Direct/Conventional flips in spherical optimization, lost
-restart guesses, density reuse across rotated frames, unintended copies, and
-JSON/CLI reporting mismatched DFT/DH energies. This does not make process-global
-runtime facilities thread-safe.
+Risks: stale data, lost restart guesses, density reuse across rotated frames,
+unintended copies. This does not make process-global runtime facilities
+thread-safe.
 
-**Acceptance gates.** Extend
+**Acceptance gates.** In the scope: identical logs for stages 1–4, key-component
+invalidation tests extending
 [working-state rebuild](../tests/working_state_rebuild.cpp) and
-[RI invalidation](../tests/ri_cache_invalidation.cpp) tests to geometry, frame,
-auxiliary and orbital basis, spherical mode and cache parameters. A failed or
-displaced calculation must not publish stale results, and JSON must match
-`Result` for DH and non-DH workflows. Preserve SCF limits, compatible density
-reuse, checkpoint restarts, optimization and frequencies; measure memory and copy
-costs on representative systems.
+[RI invalidation](../tests/ri_cache_invalidation.cpp), no stale published results
+after a failed or displaced run, and unchanged peak memory.
 
 ### A3 Workflow drivers own numerical services
 
@@ -483,9 +462,8 @@ structured output may gain additive metadata.
   `io`, `post_hf` and `dft` ([POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md)).
 - Pinning `CMAKE_OSX_ARCHITECTURES`, or accepting that CMake 4.2's `-arch arm64`
   follows the configure environment and forces full rebuilds when it changes.
-- The configuration, geometry, working-state and result types: ownership of large
-  matrices, `set_scf_mode_auto()` sizing, full cache keys, frame-compatible
-  density reuse.
+- The order of A2's stages 1–4 (one geometry transition, a keyed working state,
+  published results, density provenance).
 - Which compiler/platform and MPI configurations run continuously versus
   periodically, and which slow suites justify their CI cost.
 - Offline Boys cache-age handling within the authorization constraints (B7).

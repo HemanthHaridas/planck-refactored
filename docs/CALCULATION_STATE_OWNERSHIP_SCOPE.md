@@ -1,10 +1,7 @@
 # Who should own a calculation's state, and how should it move to a new geometry?
 
 A2 in [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md). Done and
-open work are tracked in [Open Work](../vault/Status/Open%20Work.md). The
-[Calculator note](CALCULATOR_REFACTOR_SCOPE.md) explains why `Calculator` is one
-flat aggregate; its teaching rationale no longer constrains the design, but its
-classification of fields still holds.
+open work are tracked in [Open Work](../vault/Status/Open%20Work.md).
 
 ## Status (2026-12-12)
 
@@ -12,7 +9,7 @@ Stage 0 implemented; the rest scoped. Measured on `a1/fock-build` (`cd7e8885`).
 
 | Stage | What it does | State |
 | --- | --- | --- |
-| 0 | Fix the double-hybrid JSON energies | implemented and locally qualified, `c1bb8391` on `a2/dh-json-energies` |
+| 0 | Fix the double-hybrid JSON energies | implemented and locally qualified, `c1bb8391`, [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211) |
 | 1 | One geometry transition, replacing five hand-written sequences | proposed |
 | 2 | A working-state owner with a full cache identity | proposed; after 1 |
 | 3 | Published results, reset by the transition | proposed; after 1 |
@@ -129,7 +126,7 @@ are cleared.
 
 Each stage is one reviewable change with an ordinary revert.
 
-**0. DH JSON energies** (done, `c1bb8391`). `Result` records the scaled PT2 it
+**0. DH JSON energies** (done, `c1bb8391`, #211). `Result` records the scaled PT2 it
 absorbed (`pt2_energy`), and the front end copies `total_energy − pt2_energy`
 into `_total_energy`, so it stays the KS total; the DH total is the correlated
 total that the correction already set, as on the HF post-HF paths. Evidence:
@@ -194,8 +191,7 @@ No reference value or tolerance changes, except stage 0's JSON fields.
 - **A revision counter for cache validity:** public fields bypass it.
 - **Deep copies of `Calculator` per displacement** as the transition mechanism:
   copies the ERI and RI tensors.
-- **A results subobject for its own sake** (the Calculator note's weakest
-  option): stage 3 is justified by the stale-result and DH-JSON cases, not by
+- **A results subobject for its own sake:** stage 3 is justified by the stale-result and DH-JSON cases, not by
   shape.
 - **Folding A3 in:** extracting SCF and response services out of the drivers is
   A3. The transition is the seam A3 will call; it does not move algorithms.

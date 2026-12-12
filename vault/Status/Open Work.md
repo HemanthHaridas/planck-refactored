@@ -196,7 +196,7 @@ Why this order:
   pinned gfortran, `macos-15`).
 - **Double-hybrid JSON reported the DH total as the SCF energy.** On a B2PLYP
   single point, `scf_total_energy` and `electronic_energy` included the scaled
-  PT2; the log was right. Fixed on `a2/dh-json-energies` (`c1bb8391`, stage 0 of
+  PT2; the log was right. Fixed in #211 (`c1bb8391`, stage 0 of
   `docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md`), with JSON checks on the two
   spherical B2PLYP cases; not yet merged. Move to Completion once it is.
 - **`mp2_level_shift` is parsed but applied nowhere.** The only code that
