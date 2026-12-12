@@ -358,7 +358,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   implementation file is owned by one static library per compile policy its
   consumers use, checked by the evaluated build contract; external requirements
   are target usage requirements, not directory-wide links. Handwritten production
-  compilation is down from 1,715 to 457 configured actions for 120 files.
+  compilation is down from 1,715 to 332 configured actions for 120 files.
   - Merged and green on hosted Ubuntu (`devel` run 48341943202, `4e328744`,
     2026-12-09): lookup (#199, 459 → 8), external dependencies (#200; Fortran
     runtime links 91 → 4 executables), basis and integrals with ECP and Rys roots
@@ -374,6 +374,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     (34 → 12); MP2 and the CPHF solvers in two (42 → 22). `POSTHF_DFT_SRC` is
     deleted: `check_dft_boundary` forbids the DFT targets any CASSCF, CI or CC
     source and `planck_cc_generated` in their build graph.
+  - Locally qualified, not merged: the DFT sources (`a1/dft-libraries`, 171 → 46)
+    in four layers. `planck_dft_support` is one copy; `planck_dft_xc_*` (grid,
+    XC kernel and gradient) calls no engine, so MPI folds into OpenMP;
+    `planck_dft_core_*` builds J/K and follows the engines; `planck_dft_workflow_*`
+    holds the drivers and dispersion, and alone reaches D3/D4.
   - Each slice passed, sequentially on one build: the full build and contracts,
     the strict Python selection, both unlicensed native subsets (library slices),
     102 CTests and 297 core cases at one and four threads, eleven generated-CC
