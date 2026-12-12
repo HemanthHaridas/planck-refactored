@@ -4,7 +4,7 @@ usage: python3 docs/render_boundary_dag.py <build dir> [<output.svg>]
 
 Library nodes and their edges come from CMake's File API (policy variants
 collapsed into one node). Code that consumers still compile themselves is
-grouped (opt, freq, CASSCF/CI, CC, DFT core, the DFT and HF workflows) and its
+grouped (the HF workflow, CASSCF/CI and the CC drivers) and its
 edges come from nm: each strong undefined symbol of a live object, resolved to
 the library or group that defines it. The graph is transitively reduced, so an
 arrow means a direct dependency, and laid out in layers with callers above
@@ -35,15 +35,11 @@ def group(rel):
         return None  # the executable's own main
     if rel == "hf_driver.cpp":
         return "HF workflow"
-    if rel in ("dft/driver.cpp", "dft/udh_driver.cpp", "dft/dispersion.cpp"):
-        return "DFT workflow"
-    if rel.startswith("dft/"):
-        return "DFT core"
     if rel.startswith(("post_hf/casscf/", "post_hf/ci/")) or rel in ("post_hf/fci.cpp", "post_hf/fciqmc_driver.cpp"):
         return "CASSCF/CI"
     if rel.startswith("post_hf/cc/"):
         return "CC"
-    return rel.split("/")[0]  # opt, freq
+    return rel.split("/")[0]  # an unowned source elsewhere: its directory
 
 
 def nm(path):
@@ -145,15 +141,16 @@ for sweep in range(12):  # barycentre ordering, alternating direction
             position[n] = i
 
 # Categories and colours.
-FORBIDDEN = {"CASSCF/CI", "CC", "cc_generated"}
+# check_dft_boundary forbids src/post_hf/{casscf,ci,cc} and planck_cc_generated to the DFT targets.
+FORBIDDEN = {"CASSCF/CI", "CC", "cc_generated", "cc_core", "cc_blocks"}
 def category(n):
     if n in FRONT_ENDS.values():
         return "front"
     if n in FORBIDDEN:
         return "forbidden"
-    if n in ("DFT core", "DFT workflow"):
+    if n.startswith("dft_"):
         return "dft"
-    if n in ("HF workflow", "opt", "freq"):
+    if n == "HF workflow":
         return "workflow"
     return "library"
 STYLE = {"front": ("#e5e7eb", "#4b5563"), "forbidden": ("#fde2e1", "#b42318"), "dft": ("#dcfce7", "#15803d"),
@@ -172,8 +169,8 @@ for r, ns in rows.items():
     for n in ns:
         xy[n] = (x, y)
         x += width[n] + GAP_X
-LEGEND = (("library", "policy library"), ("workflow", "HF workflow, opt, freq (compiled by consumers)"),
-          ("dft", "DFT (compiled by consumers)"), ("forbidden", "unreachable from the DFT targets (contract)"),
+LEGEND = (("library", "policy library"), ("workflow", "HF workflow (compiled by consumers)"),
+          ("dft", "DFT libraries"), ("forbidden", "unreachable from the DFT targets (contract)"),
           ("front", "executable"))
 legend_y = MARGIN + 40 + (top + 1) * (HEIGHT + GAP_Y)
 legend, x, y = [], MARGIN, legend_y  # wrap onto further rows when an item does not fit

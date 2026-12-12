@@ -60,29 +60,41 @@ nodes the DFT targets cannot reach](posthf_dft_boundary_dag.svg)
 The figure is generated from a built tree by `docs/render_boundary_dag.py`
 (`python3 docs/render_boundary_dag.py build`): library edges from CMake's File
 API, edges of consumer-compiled code from `nm`, transitively reduced, so an arrow
-is a direct dependency. No path leads from `planck-dft` or the DFT workflow to a
-red node; `hartree-fock` and `planck-mpi` reach CC through the HF workflow.
+is a direct dependency. No path leads from `planck-dft` or any DFT library to a
+red node; `hartree-fock` and `planck-mpi` reach CC through the HF workflow. The
+red nodes are what `check_dft_boundary` forbids: the CC and CASSCF/CI sources,
+in libraries or not, and `planck_cc_generated`. Rendered from the
+`a1/cc-libraries` build, after the DFT, CC and opt/freq sources gained
+libraries; the HF workflow, CASSCF/CI and the CC drivers are still compiled by
+their consumers. In the table, the row is the figure's, counted from the bottom.
 
-| Layer | Library | Contents | Calls |
+| Row | Library | Contents | Calls |
 | --- | --- | --- | --- |
-| 0 | lookup, basis, integrals (+ multipole), ECP, symmetry, RI | — | — |
-| 1 | `planck_transforms_*` | `post_hf/integrals.cpp` | layer 0 |
-| 1 | `planck_solvation_*` | `solvation/pcm.cpp` | engines, basis |
-| 1 | `planck_gradient_*` | `gradient/gradient.cpp` | solvation, engines, RI, ECP |
+| 0–2 | lookup, basis, integrals (+ multipole), ECP, symmetry, RI | — | — |
+| 0 | `planck_scf_solvers` | `scf/aug_hessian`, `orbital_rotation`, `semicanonical` | — (Eigen) |
+| 0 | `planck_populations` | `populations/mulliken`, `lodwin`, `bond-order` | — (Eigen) |
+| 0 | `planck_mp2_t2_storage` | `post_hf/mp2_t2_storage.cpp` | — (Eigen) |
+| 0 | `planck_cc_core` | the CC tensor core: `common`, `amplitudes`, the solvers, DIIS, checkpoint | — (Eigen) |
+| 0–1 | `planck_dft_support`, `planck_dft_xc_*` | DFT packing and level shift; grid, XC kernel and XC gradient | libxc, basis |
 | 1 | `planck_io` | `io/` | lookup |
-| 2 | `planck_scf_solvers` | `scf/aug_hessian`, `orbital_rotation`, `semicanonical` | — (Eigen) |
-| 2 | `planck_scf_operators_*` | `scf/working_state`, `scf/fock_build`, `post_hf/orbital_hessian` | engines, basis, RI, ECP, symmetry |
-| 2 | `planck_populations` | `populations/mulliken`, `lodwin`, `bond-order` | — (Eigen) |
-| 2 | `planck_esp_*` | `populations/esp.cpp` | engines, basis, elements |
-| 2 | `planck_mp2_t2_storage` | `post_hf/mp2_t2_storage.cpp` | — (Eigen) |
-| 3 | `planck_scf_*` | `scf/scf`, `sad`, `stability`, `checkpoint_projection` | operators, solvers, engines, basis, RI, ECP, symmetry, io, solvation, transforms |
-| 3 | `planck_polarizability_*` | `populations/polarizability.cpp` | SCF operators, engines, basis |
-| 3 | `planck_mp2_*` | `mp2*.cpp`, `rhf_response`, `uhf_response` | gradient, SCF operators, SCF solvers, transforms, RI, T2 storage |
-| 4 | `planck_bsse_*` | `bsse/counterpoise.cpp` | scf, engines, basis, ECP |
-| 5 | (compiled by consumers) | `opt/`, `freq/` | gradient, MP2, scf, polarizability |
+| 1 | `planck_cc_generated` | the ccgen-generated CC kernels | CC core |
+| 3 | `planck_transforms_*` | `post_hf/integrals.cpp` | rows 0–2 |
+| 3 | `planck_solvation_*` | `solvation/pcm.cpp` | engines, basis |
+| 3 | `planck_scf_operators_*` | `scf/working_state`, `scf/fock_build`, `post_hf/orbital_hessian` | engines, basis, RI, ECP, symmetry |
+| 3 | `planck_esp_*` | `populations/esp.cpp` | engines, basis, elements |
+| 3 | `planck_dft_core_*` | DH gradient, KS orbital Hessian, UDH response | DFT XC, engines, RI, basis |
+| 4 | `planck_gradient_*` | `gradient/gradient.cpp` | solvation, engines, RI, ECP |
+| 4 | `planck_scf_*` | `scf/scf`, `sad`, `stability`, `checkpoint_projection` | operators, solvers, engines, basis, RI, ECP, symmetry, io, solvation, transforms |
+| 4 | `planck_polarizability_*` | `populations/polarizability.cpp` | SCF operators, engines, basis |
+| 4 | `planck_cc_blocks_*` | `mo_blocks`, `ucc_blocks`, `tensor_backend_state`, `generated_arbitrary_prepare` | CC core, transforms |
 | 4 | (compiled by consumers) | CASSCF/CI: `casscf/`, `ci/`, `fci`, `fciqmc_driver` | SCF solvers, transforms, RI, symmetry integrals |
-| 5 | (compiled by consumers) | CC: `post_hf/cc/` | CASSCF/CI (`ci/strings`), transforms, `planck_cc_generated` |
-| top | front ends | `dft/`, `driver.cpp`, `hf_driver.cpp`, `mpi/` | anything below |
+| 5 | `planck_mp2_*` | `mp2*.cpp`, `rhf_response`, `uhf_response` | gradient, SCF operators, SCF solvers, transforms, RI, T2 storage |
+| 5 | `planck_bsse_*` | `bsse/counterpoise.cpp` | scf, engines, basis, ECP |
+| 5 | (compiled by consumers) | CC drivers: `ccsd`, `ccsd_t`, `ccsdt`, `determinant_space`, the generated-kernel registry, `rccgen`, `uccgen`, `tensor_backend` | CASSCF/CI (`ci/strings`), CC blocks, transforms, `planck_cc_generated` |
+| 6 | `planck_opt_freq_*` | `opt/`, `freq/` | gradient, MP2, scf, polarizability |
+| 7 | `planck_dft_workflow_*` | `dft/driver`, `udh_driver`, `dispersion` | DFT core, SCF, MP2, bsse, ESP, opt/freq, D3/D4 |
+| 7 | (compiled by consumers) | HF workflow: `hf_driver.cpp` | SCF, MP2, CC drivers, CASSCF/CI, opt/freq, properties |
+| 8 | front ends | `driver.cpp`, `dft/main.cpp`, `mpi/main.cpp` | the workflows |
 
 Measured, not assumed: populations was expected to sit above SCF, but only
 counterpoise calls the SCF loops; neither MP2 nor CASSCF calls them either.
@@ -239,6 +251,6 @@ library; then the gates above. The helpers live in the local, untracked
 
 ## Not in this scope
 
-Reducing the remaining compile actions in `dft/`, `post_hf/cc/` and
-`opt/`/`freq/`, which no longer bears on the boundary
-([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done)).
+The compile consolidation that followed (the DFT, CC and opt/freq libraries)
+and the consumer cleanup still to come, which do not bear on the boundary
+([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)).
