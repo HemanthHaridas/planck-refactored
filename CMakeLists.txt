@@ -555,8 +555,9 @@ list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/integrals.cpp)
 #   mp2_internal.cpp     — shared ChemistsERIs / frozen-orbital helpers
 #   mp2_rmp2.cpp         — RMP2 kernel + RDM builders
 #   mp2_ump2.cpp         — UMP2 kernel + RDM builders
-#   mp2_gradient.cpp     — RMP2/UMP2 gradient intermediates, referenced from
-#                          gradient/gradient.cpp
+#   mp2_gradient.cpp     — RMP2/UMP2 gradient intermediates and workflows,
+#                          called from opt/geomopt.cpp (linked here) and
+#                          hf_driver.cpp
 #   rhf_response.cpp     — solve_rhf_cphf, used by mp2_gradient.cpp
 #   uhf_response.cpp, orbital_hessian.cpp — UHF CPHF and the orbital-Hessian
 #                          products behind SOSCF, stability and polarizability
@@ -581,11 +582,6 @@ set(POSTHF_DFT_SRC
     ${SRC_DIR}/post_hf/orbital_hessian.cpp
 )
 
-file(GLOB GRADIENT_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/gradient/*.h
-    ${SRC_DIR}/gradient/*.cpp
-)
-
 file(GLOB OPT_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/opt/*.h
     ${SRC_DIR}/opt/*.cpp
@@ -594,11 +590,6 @@ file(GLOB OPT_SRC CONFIGURE_DEPENDS
 file(GLOB FREQ_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/freq/*.h
     ${SRC_DIR}/freq/*.cpp
-)
-
-file(GLOB SOLVATION_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/solvation/*.h
-    ${SRC_DIR}/solvation/*.cpp
 )
 
 file(GLOB BSSE_SRC CONFIGURE_DEPENDS
@@ -667,17 +658,17 @@ add_executable(hartree-fock
     ${HF_MAIN_SRC}
     ${IO_SRC}
     ${SCF_SRC}
-    ${SOLVATION_SRC}
     ${BSSE_SRC}
     ${POPULATIONS_SRC}
     ${POSTHF_SRC}
-    ${GRADIENT_SRC}
     ${OPT_SRC}
     ${FREQ_SRC}
 )
 planck_link_basis(hartree-fock openmp)
 planck_link_ri_eri(hartree-fock openmp)
 planck_link_transforms(hartree-fock openmp)
+planck_link_solvation(hartree-fock openmp)
+planck_link_gradient(hartree-fock openmp)
 planck_link_integrals(hartree-fock openmp)
 planck_link_ecp(hartree-fock openmp)
 planck_link_symmetry(hartree-fock)
@@ -732,17 +723,17 @@ add_executable(planck-dft
     ${DFT_SRC}
     ${IO_SRC}
     ${SCF_SRC}
-    ${SOLVATION_SRC}
     ${BSSE_SRC}
     ${POPULATIONS_SRC}
     ${POSTHF_DFT_SRC}
-    ${GRADIENT_SRC}
     ${OPT_SRC}
     ${FREQ_SRC}
 )
 planck_link_basis(planck-dft openmp)
 planck_link_ri_eri(planck-dft openmp)
 planck_link_transforms(planck-dft openmp)
+planck_link_solvation(planck-dft openmp)
+planck_link_gradient(planck-dft openmp)
 planck_link_integrals(planck-dft openmp)
 planck_link_ecp(planck-dft openmp)
 planck_link_symmetry(planck-dft)
@@ -1142,17 +1133,17 @@ if(BUILD_MPI)
         ${BASE_SRC}
         ${IO_SRC}
         ${SCF_SRC}
-        ${SOLVATION_SRC}
         ${BSSE_SRC}
         ${POPULATIONS_SRC}
         ${POSTHF_SRC}
-        ${GRADIENT_SRC}
         ${OPT_SRC}
         ${FREQ_SRC}
     )
     planck_link_basis(planck-mpi openmp)
     planck_link_ri_eri(planck-mpi mpi)
     planck_link_transforms(planck-mpi mpi)
+    planck_link_solvation(planck-mpi mpi)
+    planck_link_gradient(planck-mpi mpi)
     planck_link_integrals(planck-mpi mpi)
     planck_link_ecp(planck-mpi mpi)
     planck_link_symmetry(planck-mpi)
@@ -1229,11 +1220,13 @@ if(BUILD_TESTING)
     add_executable(planck-udh-validation
         ${CMAKE_SOURCE_DIR}/tests/udh_gradient_main.cpp
         ${BASE_SRC} ${DFT_LIB_SRC}
-        ${IO_SRC} ${SCF_SRC} ${SOLVATION_SRC} ${POPULATIONS_SRC}
-        ${POSTHF_DFT_SRC} ${GRADIENT_SRC} ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
+        ${IO_SRC} ${SCF_SRC} ${POPULATIONS_SRC}
+        ${POSTHF_DFT_SRC} ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
     planck_link_basis(planck-udh-validation openmp)
     planck_link_ri_eri(planck-udh-validation openmp)
     planck_link_transforms(planck-udh-validation openmp)
+    planck_link_solvation(planck-udh-validation openmp)
+    planck_link_gradient(planck-udh-validation openmp)
     planck_link_integrals(planck-udh-validation openmp)
     planck_link_ecp(planck-udh-validation openmp)
     planck_link_symmetry(planck-udh-validation)
@@ -2190,13 +2183,15 @@ if(BUILD_TESTING)
     add_executable(planck-ri-cphf-matrix
         ${CMAKE_SOURCE_DIR}/tests/ri_cphf_matrix.cpp
         ${BASE_SRC} ${DFT_LIB_SRC}
-        ${IO_SRC} ${SCF_SRC} ${SOLVATION_SRC} ${POPULATIONS_SRC} ${BSSE_SRC}
-        ${POSTHF_DFT_SRC} ${GRADIENT_SRC} ${OPT_SRC} ${FREQ_SRC}
+        ${IO_SRC} ${SCF_SRC} ${POPULATIONS_SRC} ${BSSE_SRC}
+        ${POSTHF_DFT_SRC} ${OPT_SRC} ${FREQ_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-cphf-matrix openmp_runtime)
     planck_link_ri_eri(planck-ri-cphf-matrix openmp_runtime)
     planck_link_transforms(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_solvation(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_gradient(planck-ri-cphf-matrix openmp_runtime)
     planck_link_integrals(planck-ri-cphf-matrix openmp_runtime)
     planck_link_ecp(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry(planck-ri-cphf-matrix)
@@ -3219,10 +3214,10 @@ if(BUILD_TESTING)
     # (docs/PCM_GEOMETRY.md step 4b).
     add_executable(planck-pcm-cavity-gradient-fd
         ${CMAKE_SOURCE_DIR}/tests/pcm_cavity_gradient_fd.cpp
-        ${SRC_DIR}/solvation/pcm.cpp
     )
     planck_link_basis(planck-pcm-cavity-gradient-fd openmp)
     planck_link_integrals(planck-pcm-cavity-gradient-fd openmp)
+    planck_link_solvation(planck-pcm-cavity-gradient-fd openmp)
     planck_link_ecp(planck-pcm-cavity-gradient-fd openmp)
     target_link_libraries(planck-pcm-cavity-gradient-fd planck_eigen planck_lookup)
     target_include_directories(planck-pcm-cavity-gradient-fd PRIVATE ${SRC_DIR})
@@ -3239,10 +3234,10 @@ if(BUILD_TESTING)
     add_executable(planck-pcm-qv-gradient-fd
         ${CMAKE_SOURCE_DIR}/tests/pcm_qv_gradient_fd.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/solvation/pcm.cpp
     )
     planck_link_basis(planck-pcm-qv-gradient-fd openmp)
     planck_link_integrals(planck-pcm-qv-gradient-fd openmp)
+    planck_link_solvation(planck-pcm-qv-gradient-fd openmp)
     planck_link_ecp(planck-pcm-qv-gradient-fd openmp)
     target_link_libraries(planck-pcm-qv-gradient-fd planck_eigen planck_lookup)
     target_include_directories(planck-pcm-qv-gradient-fd PRIVATE ${SRC_DIR})

@@ -170,6 +170,14 @@ POLICY_MODULES = {
     "transforms": dict(directory="src/post_hf", sources=("integrals",), partial_directory=True,
                        libraries={"planck_transforms_" + p: p for p in (*THREADING, "mpi")},
                        mpi_distinct=True, forbidden=EXTERNAL_BUILDS),
+    # PCM and the gradient primitives call the engines, so they follow them; the
+    # gradient also reads USE_MPI itself through integrals/base.h.
+    "solvation": dict(directory="src/solvation", sources=("pcm",),
+                      libraries={"planck_solvation_" + p: p for p in (*THREADING, "mpi")},
+                      mpi_distinct=True, forbidden=EXTERNAL_BUILDS),
+    "gradient": dict(directory="src/gradient", sources=("gradient",),
+                     libraries={"planck_gradient_" + p: p for p in (*THREADING, "mpi")},
+                     mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep"}),
 }
 
 
@@ -362,7 +370,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 
