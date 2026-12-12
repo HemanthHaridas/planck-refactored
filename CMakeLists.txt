@@ -567,14 +567,13 @@ list(REMOVE_ITEM POSTHF_SRC
     ${SRC_DIR}/post_hf/cc/tensor_optimized.cpp
     ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp)
 
+# The opt/ and freq/ sources are owned by planck_opt_freq_*.
 file(GLOB OPT_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/opt/*.h
-    ${SRC_DIR}/opt/*.cpp
 )
 
 file(GLOB FREQ_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/freq/*.h
-    ${SRC_DIR}/freq/*.cpp
 )
 
 file(GLOB BSSE_SRC CONFIGURE_DEPENDS
@@ -644,6 +643,7 @@ planck_link_polarizability(hartree-fock openmp)
 planck_link_bsse(hartree-fock openmp)
 planck_link_mp2(hartree-fock openmp)
 planck_link_symmetry_integrals(hartree-fock openmp)
+planck_link_opt_freq(hartree-fock openmp)
 planck_link_cc_blocks(hartree-fock openmp)
 target_link_libraries(hartree-fock planck_eigen planck_lookup)
 
@@ -715,6 +715,7 @@ planck_link_polarizability(planck-dft openmp)
 planck_link_bsse(planck-dft openmp)
 planck_link_mp2(planck-dft openmp)
 planck_link_symmetry_integrals(planck-dft openmp)
+planck_link_opt_freq(planck-dft openmp)
 planck_link_dft_workflow(planck-dft openmp)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
@@ -1134,6 +1135,7 @@ if(BUILD_MPI)
     planck_link_bsse(planck-mpi mpi)
     planck_link_mp2(planck-mpi mpi)
     planck_link_symmetry_integrals(planck-mpi mpi)
+    planck_link_opt_freq(planck-mpi mpi)
     planck_link_cc_blocks(planck-mpi mpi)
     planck_link_dft_workflow(planck-mpi mpi)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
@@ -1226,6 +1228,7 @@ if(BUILD_TESTING)
     planck_link_bsse(planck-udh-validation openmp)
     planck_link_mp2(planck-udh-validation openmp)
     planck_link_symmetry_integrals(planck-udh-validation openmp)
+    planck_link_opt_freq(planck-udh-validation openmp)
     planck_link_dft_workflow(planck-udh-validation openmp)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
@@ -2096,6 +2099,7 @@ if(BUILD_TESTING)
     planck_link_bsse(planck-ri-cphf-matrix openmp_runtime)
     planck_link_mp2(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_opt_freq(planck-ri-cphf-matrix openmp_runtime)
     planck_link_dft_workflow(planck-ri-cphf-matrix openmp_runtime)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 

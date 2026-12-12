@@ -254,6 +254,12 @@ POLICY_MODULES = {
                          partial_directory=True,
                          libraries={"planck_dft_workflow_" + p: p for p in (*THREADING, "mpi")},
                          mpi_distinct=True, forbidden={"planck_cc_generated"}),
+    # Geometry optimization and the Hessians run the SCF loops and MP2, and the
+    # Hessians read USE_MPI. They span opt/ and freq/, so the module claims its
+    # sources by path from src/, like the SCF operators.
+    "opt/freq": dict(directory="src", sources=("freq/analytic_hessian", "freq/hessian", "opt/geomopt", "opt/intcoords"),
+                     partial_directory=True, libraries={"planck_opt_freq_" + p: p for p in (*THREADING, "mpi")},
+                     mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     # The CC core calls nothing outside CC and is what the generated kernels call:
     # one copy, below planck_cc_generated. The integral caches call the
     # transforms, so they follow them. The CC drivers stay with the front ends,
@@ -487,7 +493,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2/DFT/CC ownership, external dependency isolation, the DFT/post-HF boundary, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2/opt-freq/DFT/CC ownership, external dependency isolation, the DFT/post-HF boundary, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 
