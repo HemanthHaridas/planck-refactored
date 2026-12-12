@@ -1,6 +1,7 @@
 # How should `planck-dft` stay independent of CC and CASSCF without a hand-maintained source list?
 
-Scoped 2026-12-08. Not started. Part of A1 in
+Scoped 2026-12-08. Step 1 started 2026-12-10: the solvers move to `scf/`
+(namespace `HartreeFock::SCF`), the first open decision below. Part of A1 in
 [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), separate from the
 mechanical library slices in [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md)
 because it moves code and changes ownership, not only build targets.
@@ -159,9 +160,10 @@ No public numerical result, reference value, or tolerance should change.
 
 ## Open decisions
 
-- Where the moved solvers live: under `scf/`, or a new shared numerics directory.
-  Today their only callers outside `post_hf/casscf/` are `scf/scf.cpp` and
-  `dft/driver.cpp`, which favours `scf/`.
+- ~~Where the moved solvers live.~~ Decided 2026-12-10: `scf/`, namespace
+  `HartreeFock::SCF`. Their only callers outside `post_hf/casscf/` are
+  `scf/scf.cpp` and `dft/driver.cpp`, and CASSCF depending on `scf/` points the
+  right way for step 2.
 - Whether the mutually dependent `scf`/`post_hf` core becomes one library, or is
   split by moving shared helpers below both.
 - How this interacts with A3: the DFT driver currently calls the solvers directly.

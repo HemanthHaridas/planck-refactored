@@ -159,6 +159,10 @@ POLICY_MODULES = {
                               sources=("group_operations", "hgp_symm", "mo_symmetry", "os_symm", "rys_symm"),
                               libraries={"planck_symmetry_integrals_" + p: p for p in (*THREADING, "mpi")},
                               mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libmsym"}),
+    # USE_MPI stripes the RI builds; compiler OpenMP alone changes the object.
+    "RI ERI": dict(directory="src/post_hf/ri", sources=("ri_eri",),
+                   libraries={"planck_ri_eri_" + p: p for p in (*THREADING, "mpi")},
+                   mpi_distinct=True, forbidden=EXTERNAL_BUILDS),
 }
 
 
@@ -347,7 +351,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

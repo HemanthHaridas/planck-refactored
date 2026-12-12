@@ -22,7 +22,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: `ri_eri.cpp`, then the workflow cycles and `POSTHF_DFT_SRC` | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: `ri_eri.cpp` (#203, hosted checks green, awaiting merge), then the workflow cycles and `POSTHF_DFT_SRC`, starting with the CASSCF solver move (in progress) | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -39,18 +39,16 @@ calculation is wrong.
 
 ## Delivered
 
-Delivered means implemented, committed and locally qualified on macOS/GCC 15.
-**Nothing below is merged into `devel`, and no item has hosted CI qualification.**
-The PR stack is
-[#193](https://github.com/HemanthHaridas/planck-refactored/pull/193) →
-[#194](https://github.com/HemanthHaridas/planck-refactored/pull/194) →
-[#196](https://github.com/HemanthHaridas/planck-refactored/pull/196) →
-[#197](https://github.com/HemanthHaridas/planck-refactored/pull/197) →
-[#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) →
-[#199](https://github.com/HemanthHaridas/planck-refactored/pull/199) →
-[#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) →
-[#201](https://github.com/HemanthHaridas/planck-refactored/pull/201) (basis and integrals) →
-[#202](https://github.com/HemanthHaridas/planck-refactored/pull/202) (symmetry).
+Delivered means implemented, locally qualified on macOS/GCC 15, and merged into
+`devel`: the stack #193 → #202 merged on 2026-12-09 (merge commits `82a7b4c0`
+through `4e328744`). #197 needed one conflict resolved against #195, which had
+merged separately: both added entries to the strict Python selection, and both
+were kept. The first hosted run on the merged `devel`
+([48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202), push of `4e328744`, ~98 min) passed
+every job: Python contracts, generated UCC compiler checks, both unlicensed
+native subsets (OpenMP on and off) and both licensed Ubuntu/GCC builds (CC max
+order 3 and 4). That qualifies the stack on hosted Ubuntu for a push to `devel`;
+fork PRs and required checks are still unqualified (see [B5](#b5-hosted-qualification-and-broader-ci-coverage)).
 
 | Milestone | Commit, PR | What changed | Design and evidence |
 | --- | --- | --- | --- |
@@ -78,8 +76,10 @@ variants, numerical outputs, resource use and clean build costs.
 ### A1 Manual per-executable dependency graphs
 
 **State.** Lookup, external dependencies, basis, integrals and symmetry are owned
-and locally qualified. Handwritten production
-compilation has fallen from 1,715 to 569 configured actions for the same 118
+and locally qualified, and the merged slices passed hosted CI. RI ERI is locally
+qualified in #203 and its hosted PR run
+([48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)) passed; it is not yet merged. Handwritten
+production compilation has fallen from 1,715 to 552 configured actions for the same 118
 files. The method, policies, contract checker and per-slice evidence are in
 [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md). **A1 is not
 complete** until the workflow cycles are broken and the curated lists removed.
@@ -100,19 +100,18 @@ declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
 
 **Remaining work, in order.**
 
-1. `post_hf/ri/ri_eri.cpp`, compiled 21 times. Its symbol graph reaches only
-   basis (`_cartesian_shell_order`, `cart_to_sph_block`, `read_ri_basis`) and the
-   Boys loader, so it sits below the workflow layer. `USE_MPI` changes its
-   preprocessed output, and compiler OpenMP changes its object (unguarded
-   `#pragma omp`) although `-E` cannot show it; `USE_OPENMP` is never read. It
-   becomes `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}` (21 → 4): the
-   `openmp_runtime` object equals `openmp`, but it must link the matching basis
-   variant, or `planck-ri-cphf-matrix` would reach two basis variants.
+1. Merge #203: `post_hf/ri/ri_eri.cpp` (21 → 4 compiles in
+   `planck_ri_eri_{serial,openmp,openmp_runtime,mpi}`, locally qualified). Why it has four libraries, and the object check that preprocessing
+   alone could not replace, are in
+   [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#modules).
 2. Replace `POSTHF_DFT_SRC` and break the `scf`/`gradient`/`freq` ↔
    `post_hf`/`dft` cycles, as scoped in
    [POSTHF_DFT_BOUNDARY_SCOPE.md](POSTHF_DFT_BOUNDARY_SCOPE.md). `planck-dft` must
    not absorb `planck_cc_generated`, CC or CASSCF. The largest repeat counts are
-   here: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 80 of 19.
+   here: `src/dft` 172 compiles of 21 files, `src/post_hf/cc` 80 of 19. Its
+   step 1, moving `solve_augmented_hessian` and `apply_orbital_rotation` out of
+   `post_hf/casscf/` into `scf/`, is in progress; `planck-dft` defines 38
+   `Correlation::CASSCF` symbols at the baseline (`d5342b5f`).
 3. Remove the remaining per-executable implementation lists and repeated
    include/OpenMP setup; add a test-target helper only where repetition warrants it.
 
@@ -138,8 +137,8 @@ commands and hashes, accounted command comparison, full build, contracts, strict
 Python, both unlicensed native subsets, CTests and core regressions at one and
 four threads, generated CC rank-3/rank-4, and MPI. Report measured build
 improvement; do not require every source to compile exactly once across
-intentionally different variants. Still uncovered after local qualification:
-hosted platforms, a full molecular suite with `USE_OPENMP=OFF`, MPI beyond two
+intentionally different variants. Still uncovered: hosted platforms other than
+Ubuntu/GCC, a full molecular suite with `USE_OPENMP=OFF`, MPI beyond two
 smoke cases, and `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.
 
 ### A2 Implicit calculation state lifetimes
@@ -316,21 +315,24 @@ file extraction must not break the new tests.
 
 ### B5 Hosted qualification and broader CI coverage
 
-**State.** Early jobs and the strict runner are delivered (#194) and locally
-qualified.
+**State.** Early jobs and the strict runner are delivered (#194). Hosted Ubuntu
+is qualified for a push to `devel`: run
+[48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202) (`4e328744`, 2026-12-09) passed the
+Python, generated-compiler, both unlicensed native and both licensed build jobs,
+and same-repository PRs (#203,
+[48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)) run the same set. `devel` has **no branch
+protection** (GitHub API 404 on 2026-12-10), so no check is required to merge.
 
-**Problem.** PR triggers target `devel`, while the remediation PRs target their
-parents in the stack, so no hosted run has executed them. Local results do not
-show that Ubuntu/fork jobs run, that licensed gates stay enforced, or that branch
-protection requires the intended checks. The matrix covers no alternate platform
-or MPI; `callgraph.yml` is disabled.
+**Problem.** Fork PR execution without secrets is still unexercised, and nothing
+enforces the checks before a merge. The matrix covers no alternate platform or
+MPI; `callgraph.yml` is disabled.
 
 **Solution and gates.**
 
-- Qualify hosted Ubuntu/Python 3.12 and an unlicensed fork PR: early jobs run
-  without secrets, licensed gates run in authorized contexts.
-- Verify required checks through manual dispatch or the normal `devel` flow after
-  parent merges. A stacked PR with no reported checks has not passed.
+- Qualify an unlicensed fork PR: early jobs run without secrets, licensed gates
+  run only in authorized contexts.
+- Protect `devel` and require the early jobs and both licensed builds. A stacked
+  PR with no reported checks never counted as passed.
 - Add alternate compiler/platform and MPI configurations according to support
   commitments; decide which slow suites run periodically or manually.
 - Keep `USE_OPENMP=OFF` validation alongside threaded configurations through A1.

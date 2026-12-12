@@ -42,9 +42,9 @@ separate numerical CTests remain mandatory in the licensed matrix. CI pre-create
 the query for CMake 3.24–3.26; local first-configure instructions are in that document.
 Both modes also enforce [A1 lookup ownership](BUILD_SHARED_OBJECTS_SCOPE.md):
 lookup sources belong to their two static libraries, with no duplicate compilation
-or scientific compile variants. The current strict Python selection contains 215
-tests, including four lookup-ownership, six external-dependency, ten basis, seven
-integral and six symmetry ownership/policy fixtures. Basis contracts reject missing/duplicate ownership,
+or scientific compile variants. The current strict Python selection contains 225
+tests (four of them from #195's `test_regression_metrics`), including four lookup-ownership, six external-dependency, ten basis, seven
+integral, six symmetry and six RI ERI ownership/policy fixtures. Basis contracts reject missing/duplicate ownership,
 incompatible compile policies, and mixed variants through intermediate libraries.
 Both contract modes also check transitive external-dependency isolation. All 192
 strict checks passed for the published dependency slice, and all 202 passed for
@@ -117,18 +117,18 @@ paths. Run `python tests/run_unlicensed_checks.py extended`, or dispatch it with
 gh workflow run cmake-multi-platform.yml --ref <branch> -f extended_generator=true
 ```
 
-## A1 integral-library qualification — committed (2026-12-08)
+## A1 integral-library qualification — merged (2026-12-08)
 
-Committed on `codex/basis-libraries`; not yet published. The pipeline in
+Merged into `devel` in #201 on 2026-12-09. The pipeline in
 `build/a1-integral-analysis/qualify.py` passed every gate sequentially: full
 build, built contracts, library preprocessing, the 209-test strict Python gate,
 both thirteen-test native subsets, 102 CTests and 297 core cases at one/four
 threads, eleven generated-CC cases, and two MPI cases. Design and evidence:
 [BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#integral-implementation-ownership--completed).
 
-## A1 basis-library qualification — committed (2026-12-08)
+## A1 basis-library qualification — merged (2026-12-08)
 
-Committed on `codex/basis-libraries`; not yet published. The full build passed for
+Merged into `devel` in #201 on 2026-12-09. The full build passed for
 all 98 Planck targets in 49.54 s with two compiler jobs, compiling only the 18 new
 basis objects and relinking consumers. All existing target flags and non-basis
 commands stayed unchanged; 106 generated CC files match their previous hashes.
@@ -146,11 +146,10 @@ replay, its peak-memory results, blast radius, and coverage limits are in
 Evidence is retained under `build/a1-basis-validation/`. Hosted qualification is
 separate from these local checks.
 
-## A1 external-dependency qualification — published (2026-12-07)
+## A1 external-dependency qualification — merged (2026-12-07)
 
-Implemented as `6b02b9e6`, locally qualified, and published in draft
-[PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200) on
-`codex/scoped-dependencies`, stacked on #199.
+Implemented as `6b02b9e6`, locally qualified, and merged into `devel` in
+[PR #200](https://github.com/HemanthHaridas/planck-refactored/pull/200) on 2026-12-09.
 The full primary build
 passed for all 95 Planck targets in 5,246.45 s with two compiler jobs. This broad
 rebuild followed compile/include/link command changes and is not a clean-build
@@ -177,11 +176,10 @@ and tolerances are unchanged. Evidence is under
 Hosted Linux qualification remains separate. Full native configurations use
 Eigen's BLAS path; BLAS-off is covered by a compiled fixture only.
 
-## A1 lookup-library qualification — committed (2026-12-07)
+## A1 lookup-library qualification — merged (2026-12-07)
 
-The first A1 slice is committed as `f45ff49f`, locally qualified, and published in
-draft [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199), stacked
-on #198. All 186 strict
+The first A1 slice is committed as `f45ff49f`, locally qualified, and merged into
+`devel` in [PR #199](https://github.com/HemanthHaridas/planck-refactored/pull/199) on 2026-12-09. All 186 strict
 Python checks, configured ownership/oracle boundaries, and 48 preprocessing
 comparisons passed. The full enabled-target build passed in 749.01 s with two
 compiler jobs. All 102 non-regression CTests passed at both one and four threads;
