@@ -29,6 +29,7 @@ PYTHON_TESTS = (
     "test_symmetry_build_ownership",
     "test_ri_eri_build_ownership",
     "test_transforms_build_ownership",
+    "test_scf_build_ownership",
     "test_solvation_gradient_build_ownership",
     "test_io_build_ownership",
     "test_target_dependencies",

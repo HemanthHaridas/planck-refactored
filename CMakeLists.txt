@@ -516,9 +516,10 @@ file(GLOB BASE_SRC CONFIGURE_DEPENDS
 )
 
 # Collect sources automatically
+# The scf/ sources are owned by planck_scf_*, planck_scf_operators_* and
+# planck_scf_solvers (cmake/PlanckPolicyLibraries.cmake); consumers link them.
 file(GLOB SCF_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/scf/*.h
-    ${SRC_DIR}/scf/*.cpp
 )
 
 file(GLOB POPULATIONS_SRC CONFIGURE_DEPENDS
@@ -540,6 +541,8 @@ file(GLOB POSTHF_SRC CONFIGURE_DEPENDS
 list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
 # Owned by planck_transforms_* (cmake/PlanckPolicyLibraries.cmake).
 list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/integrals.cpp)
+# Owned by planck_scf_operators_*.
+list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/orbital_hessian.cpp)
 
 # planck-dft only needs a subset of post_hf:
 #   integrals.cpp        — AO-ERI / AO→MO transforms used for hybrid-XC exact
@@ -553,8 +556,9 @@ list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/integrals.cpp)
 #                          called from opt/geomopt.cpp (linked here) and
 #                          hf_driver.cpp
 #   rhf_response.cpp     — solve_rhf_cphf, used by mp2_gradient.cpp
-#   uhf_response.cpp, orbital_hessian.cpp — UHF CPHF and the orbital-Hessian
-#                          products behind SOSCF, stability and polarizability
+#   uhf_response.cpp     — UHF CPHF
+# The orbital-Hessian products behind SOSCF, stability and polarizability are in
+# planck_scf_operators_*.
 # No CASSCF, CI or coupled-cluster source belongs here: the SOSCF solvers live
 # in scf/ (aug_hessian, orbital_rotation). docs/POSTHF_DFT_BOUNDARY_SCOPE.md
 # replaces this list with libraries and a build contract.
@@ -572,8 +576,6 @@ set(POSTHF_DFT_SRC
     ${SRC_DIR}/post_hf/rhf_response.cpp
     ${SRC_DIR}/post_hf/uhf_response.h
     ${SRC_DIR}/post_hf/uhf_response.cpp
-    ${SRC_DIR}/post_hf/orbital_hessian.h
-    ${SRC_DIR}/post_hf/orbital_hessian.cpp
 )
 
 file(GLOB OPT_SRC CONFIGURE_DEPENDS
@@ -666,6 +668,7 @@ planck_link_integrals(hartree-fock openmp)
 planck_link_ecp(hartree-fock openmp)
 planck_link_symmetry(hartree-fock)
 planck_link_io(hartree-fock)
+planck_link_scf(hartree-fock openmp)
 planck_link_symmetry_integrals(hartree-fock openmp)
 target_link_libraries(hartree-fock planck_eigen planck_lookup)
 
@@ -731,6 +734,7 @@ planck_link_integrals(planck-dft openmp)
 planck_link_ecp(planck-dft openmp)
 planck_link_symmetry(planck-dft)
 planck_link_io(planck-dft)
+planck_link_scf(planck-dft openmp)
 planck_link_symmetry_integrals(planck-dft openmp)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
@@ -1141,6 +1145,7 @@ if(BUILD_MPI)
     planck_link_ecp(planck-mpi mpi)
     planck_link_symmetry(planck-mpi)
     planck_link_io(planck-mpi)
+    planck_link_scf(planck-mpi mpi)
     planck_link_symmetry_integrals(planck-mpi mpi)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
 
@@ -1225,6 +1230,7 @@ if(BUILD_TESTING)
     planck_link_ecp(planck-udh-validation openmp)
     planck_link_symmetry(planck-udh-validation)
     planck_link_io(planck-udh-validation)
+    planck_link_scf(planck-udh-validation openmp)
     planck_link_symmetry_integrals(planck-udh-validation openmp)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
@@ -1353,7 +1359,6 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/casscf_internal.cpp
         ${SRC_DIR}/post_hf/ci/ci.cpp
         ${SRC_DIR}/post_hf/casscf/orbital.cpp
-        ${SRC_DIR}/scf/orbital_rotation.cpp
         ${SRC_DIR}/post_hf/ci/rdm.cpp
         ${SRC_DIR}/post_hf/casscf/response.cpp
         ${SRC_DIR}/post_hf/ci/strings.cpp
@@ -1365,6 +1370,7 @@ if(BUILD_TESTING)
     planck_link_ecp(planck-casscf-internal serial)
     planck_link_symmetry(planck-casscf-internal)
     planck_link_symmetry_integrals(planck-casscf-internal serial)
+    planck_link_scf_solvers(planck-casscf-internal)
     target_link_libraries(planck-casscf-internal planck_eigen planck_lookup)
 
     add_executable(planck-dft-grid-invariants
@@ -1926,8 +1932,8 @@ if(BUILD_TESTING)
 
     add_executable(planck-semicanonical-rohf
         ${CMAKE_SOURCE_DIR}/tests/semicanonical_rohf.cpp
-        ${SRC_DIR}/scf/semicanonical.cpp
     )
+    planck_link_scf_solvers(planck-semicanonical-rohf)
     target_link_libraries(planck-semicanonical-rohf planck_eigen)
 
     add_executable(planck-fciqmc-walkers
@@ -2191,6 +2197,7 @@ if(BUILD_TESTING)
     planck_link_ecp(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry(planck-ri-cphf-matrix)
     planck_link_io(planck-ri-cphf-matrix)
+    planck_link_scf(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 
@@ -2262,13 +2269,13 @@ if(BUILD_TESTING)
     # checkpoint path); this test is the contract that pins its behavior.
     add_executable(planck-working-state-rebuild
         ${CMAKE_SOURCE_DIR}/tests/working_state_rebuild.cpp
-        ${SRC_DIR}/scf/working_state.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-working-state-rebuild serial)
     planck_link_integrals(planck-working-state-rebuild serial)
     planck_link_ecp(planck-working-state-rebuild serial)
     planck_link_symmetry(planck-working-state-rebuild)
+    planck_link_scf_operators(planck-working-state-rebuild serial)
     target_link_libraries(planck-working-state-rebuild planck_eigen planck_lookup)
 
     add_executable(planck-group-operations

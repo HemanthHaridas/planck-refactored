@@ -183,6 +183,21 @@ POLICY_MODULES = {
     "io": dict(directory="src/io", sources=("checkpoint", "fcidump", "io"),
                libraries={"planck_io": "serial"}, mpi_distinct=False, any_consumer=True,
                forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    # Eigen-only solvers, identical under every policy: one copy.
+    "SCF solvers": dict(directory="src/scf", sources=("aug_hessian", "orbital_rotation", "semicanonical"),
+                        libraries={"planck_scf_solvers": "serial"}, mpi_distinct=False, any_consumer=True,
+                        forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    # The working state, Fock builds and orbital Hessian call the engines, so they
+    # follow them. They span scf/ and post_hf/, so the module claims its sources by
+    # path from src/ rather than a directory.
+    "SCF operators": dict(directory="src", sources=("post_hf/orbital_hessian", "scf/fock_build", "scf/working_state"),
+                          partial_directory=True,
+                          libraries={"planck_scf_operators_" + p: p for p in (*THREADING, "mpi")},
+                          mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
+    # The SCF loops read USE_MPI (base/mpi_env.h) and call MPI-distinct engines.
+    "SCF": dict(directory="src/scf", sources=("checkpoint_projection", "sad", "scf", "stability"),
+                libraries={"planck_scf_" + p: p for p in (*THREADING, "mpi")},
+                mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
 }
 
 
@@ -375,7 +390,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 

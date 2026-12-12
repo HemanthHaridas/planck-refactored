@@ -290,9 +290,9 @@ Why this order:
   finding's evidence and gates). Delivered milestones are in Completion. Open, in
   order:
   - **A1, build ownership.** Merge RI ERI (#203) and the DFT/post-HF boundary
-    stack (#204–#210), all locally qualified. Next, step 2f: the SCF, response
-    and SCF-solver libraries, 53 → 31 compiles; then populations/bsse, MP2,
-    opt/freq, CASSCF/CI and CC; then the boundary contract replacing
+    stack (#204–#210, then 2f's SCF libraries), all locally qualified. Next,
+    step 2g: populations, ESP, polarizability and bsse, 34 → 12 compiles
+    (analysed; shape awaiting a decision); then MP2, opt/freq, CASSCF/CI and CC; then the boundary contract replacing
     `POSTHF_DFT_SRC` ([scope](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)). After
     that, consumer cleanup and the `-arch arm64` decision
     ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Open question: delete the

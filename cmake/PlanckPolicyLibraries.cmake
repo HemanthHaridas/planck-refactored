@@ -147,7 +147,7 @@ endfunction()
 # AO->MO integral transforms (post_hf/integrals.cpp). The source ignores USE_MPI,
 # but it calls the engines and RI, whose MPI variants are distinct, so it follows
 # them: an MPI consumer must reach only the MPI engines and MPI RI.
-function(planck_link_transforms consumer policy)
+function(_planck_transforms_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_integrals_library(integrals ${policy})
     _planck_ri_eri_library(ri ${policy})
@@ -155,7 +155,12 @@ function(planck_link_transforms consumer policy)
     _planck_policy_library(planck_transforms_${policy} ${policy}
         SOURCES ${SRC_DIR}/post_hf/integrals.cpp
         PUBLIC ${integrals} ${ri} ${basis})
-    target_link_libraries(${consumer} planck_transforms_${policy})
+    set(${out} planck_transforms_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_transforms consumer policy)
+    _planck_transforms_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # C-PCM (solvation/pcm.cpp): cavity, reaction field and their gradients. It
@@ -238,7 +243,7 @@ endfunction()
 # Group operations, MO symmetry and the symmetry-adapted Fock builds call the
 # engines, so they follow the consumer's engine policy: an MPI consumer must reach
 # only the MPI engines, although these sources themselves ignore USE_MPI.
-function(planck_link_symmetry_integrals consumer policy)
+function(_planck_symmetry_integrals_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_symmetry_library()
     _planck_integrals_library(integrals ${policy})
@@ -251,5 +256,82 @@ function(planck_link_symmetry_integrals consumer policy)
             ${SRC_DIR}/symmetry/os_symm.cpp
             ${SRC_DIR}/symmetry/rys_symm.cpp
         PUBLIC planck_symmetry ${integrals} ${basis} planck_msym)
-    target_link_libraries(${consumer} planck_symmetry_integrals_${policy})
+    set(${out} planck_symmetry_integrals_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_symmetry_integrals consumer policy)
+    _planck_symmetry_integrals_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# The SOSCF/CASSCF augmented-Hessian solver, orbital rotation and ROHF
+# semicanonicalization: Eigen only, no #pragma omp, identical under every
+# policy, so one copy.
+function(_planck_scf_solvers_library)
+    if(NOT TARGET planck_scf_solvers)
+        add_library(planck_scf_solvers STATIC
+            ${SRC_DIR}/scf/aug_hessian.cpp
+            ${SRC_DIR}/scf/orbital_rotation.cpp
+            ${SRC_DIR}/scf/semicanonical.cpp)
+        target_include_directories(planck_scf_solvers PUBLIC ${SRC_DIR})
+        target_compile_features(planck_scf_solvers PUBLIC cxx_std_23)
+        target_link_libraries(planck_scf_solvers PUBLIC planck_eigen)
+    endif()
+endfunction()
+
+function(planck_link_scf_solvers consumer)
+    _planck_scf_solvers_library()
+    target_link_libraries(${consumer} planck_scf_solvers)
+endfunction()
+
+# The operators the SCF loop and the response code build on: the
+# geometry-derived one-electron working state, the two-electron Fock builds for
+# given densities, and the orbital Hessian built on them. They call the engines,
+# so they follow them; none calls the SCF loop.
+function(_planck_scf_operators_library out policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_symmetry_library()
+    _planck_integrals_library(integrals ${policy})
+    _planck_ri_eri_library(ri ${policy})
+    _planck_ecp_library(ecp ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_scf_operators_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/post_hf/orbital_hessian.cpp
+            ${SRC_DIR}/scf/fock_build.cpp
+            ${SRC_DIR}/scf/working_state.cpp
+        PUBLIC ${integrals} ${ri} ${ecp} ${basis} planck_symmetry)
+    set(${out} planck_scf_operators_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_scf_operators consumer policy)
+    _planck_scf_operators_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# The RHF/UHF/ROHF loops, SAD guess, stability analysis and checkpoint
+# projection. USE_MPI reaches scf.cpp through base/mpi_env.h, and the engines it
+# calls are MPI-distinct, so mpi is distinct.
+function(planck_link_scf consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_scf_solvers_library()
+    _planck_scf_operators_library(operators ${policy})
+    _planck_symmetry_integrals_library(symmetry_integrals ${policy})
+    _planck_transforms_library(transforms ${policy})
+    _planck_solvation_library(solvation ${policy})
+    _planck_integrals_library(integrals ${policy})
+    _planck_ri_eri_library(ri ${policy})
+    _planck_ecp_library(ecp ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_io_library()
+    _planck_policy_library(planck_scf_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/scf/checkpoint_projection.cpp
+            ${SRC_DIR}/scf/sad.cpp
+            ${SRC_DIR}/scf/scf.cpp
+            ${SRC_DIR}/scf/stability.cpp
+        PUBLIC ${operators} planck_scf_solvers ${symmetry_integrals} ${transforms}
+            ${solvation} ${integrals} ${ri} ${ecp} ${basis} planck_io
+        PRIVATE planck_elements)
+    target_link_libraries(${consumer} planck_scf_${policy})
 endfunction()
