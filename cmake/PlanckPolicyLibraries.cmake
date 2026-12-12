@@ -312,7 +312,7 @@ endfunction()
 # The RHF/UHF/ROHF loops, SAD guess, stability analysis and checkpoint
 # projection. USE_MPI reaches scf.cpp through base/mpi_env.h, and the engines it
 # calls are MPI-distinct, so mpi is distinct.
-function(planck_link_scf consumer policy)
+function(_planck_scf_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_scf_solvers_library()
     _planck_scf_operators_library(operators ${policy})
@@ -333,5 +333,69 @@ function(planck_link_scf consumer policy)
         PUBLIC ${operators} planck_scf_solvers ${symmetry_integrals} ${transforms}
             ${solvation} ${integrals} ${ri} ${ecp} ${basis} planck_io
         PRIVATE planck_elements)
-    target_link_libraries(${consumer} planck_scf_${policy})
+    set(${out} planck_scf_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_scf consumer policy)
+    _planck_scf_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# Mulliken and Lowdin populations and Mayer bond orders: Eigen only, no
+# #pragma omp, identical under every policy, so one copy.
+function(_planck_populations_library)
+    if(NOT TARGET planck_populations)
+        add_library(planck_populations STATIC
+            ${SRC_DIR}/populations/bond-order.cpp
+            ${SRC_DIR}/populations/lodwin.cpp
+            ${SRC_DIR}/populations/mulliken.cpp)
+        target_include_directories(planck_populations PUBLIC ${SRC_DIR})
+        target_compile_features(planck_populations PUBLIC cxx_std_23)
+        target_link_libraries(planck_populations PUBLIC planck_eigen)
+    endif()
+endfunction()
+
+function(planck_link_populations consumer)
+    _planck_populations_library()
+    target_link_libraries(${consumer} planck_populations)
+endfunction()
+
+# Electrostatic potential, its grids and fitted charges. It calls the engines,
+# so it follows them; it reaches no SCF code, which keeps planck-esp-points small.
+function(planck_link_esp consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_integrals_library(integrals ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_esp_${policy} ${policy}
+        SOURCES ${SRC_DIR}/populations/esp.cpp
+        PUBLIC ${integrals} ${basis}
+        PRIVATE planck_elements)
+    target_link_libraries(${consumer} planck_esp_${policy})
+endfunction()
+
+# Static and dynamic polarizability and the response solvers built on the
+# orbital Hessian, which follows the engines.
+function(planck_link_polarizability consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_scf_operators_library(operators ${policy})
+    _planck_integrals_library(integrals ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_polarizability_${policy} ${policy}
+        SOURCES ${SRC_DIR}/populations/polarizability.cpp
+        PUBLIC ${operators} ${integrals} ${basis})
+    target_link_libraries(${consumer} planck_polarizability_${policy})
+endfunction()
+
+# Boys-Bernardi counterpoise: runs the SCF loops on each fragment, so it follows
+# them. The KS sub-calculation arrives as a callback, so it reaches no DFT code.
+function(planck_link_bsse consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_scf_library(scf ${policy})
+    _planck_integrals_library(integrals ${policy})
+    _planck_ecp_library(ecp ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_policy_library(planck_bsse_${policy} ${policy}
+        SOURCES ${SRC_DIR}/bsse/counterpoise.cpp
+        PUBLIC ${scf} ${integrals} ${ecp} ${basis})
+    target_link_libraries(${consumer} planck_bsse_${policy})
 endfunction()

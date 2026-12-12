@@ -522,9 +522,10 @@ file(GLOB SCF_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/scf/*.h
 )
 
+# The populations/ and bsse/ sources are owned by planck_populations,
+# planck_esp_*, planck_polarizability_* and planck_bsse_*.
 file(GLOB POPULATIONS_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/populations/*.h
-    ${SRC_DIR}/populations/*.cpp
 )
 
 # Collect sources automatically
@@ -590,7 +591,6 @@ file(GLOB FREQ_SRC CONFIGURE_DEPENDS
 
 file(GLOB BSSE_SRC CONFIGURE_DEPENDS
     ${SRC_DIR}/bsse/*.h
-    ${SRC_DIR}/bsse/*.cpp
 )
 
 # The HF workflow (HartreeFock::Driver::run) is shared by every front end;
@@ -669,6 +669,10 @@ planck_link_ecp(hartree-fock openmp)
 planck_link_symmetry(hartree-fock)
 planck_link_io(hartree-fock)
 planck_link_scf(hartree-fock openmp)
+planck_link_populations(hartree-fock)
+planck_link_esp(hartree-fock openmp)
+planck_link_polarizability(hartree-fock openmp)
+planck_link_bsse(hartree-fock openmp)
 planck_link_symmetry_integrals(hartree-fock openmp)
 target_link_libraries(hartree-fock planck_eigen planck_lookup)
 
@@ -735,6 +739,10 @@ planck_link_ecp(planck-dft openmp)
 planck_link_symmetry(planck-dft)
 planck_link_io(planck-dft)
 planck_link_scf(planck-dft openmp)
+planck_link_populations(planck-dft)
+planck_link_esp(planck-dft openmp)
+planck_link_polarizability(planck-dft openmp)
+planck_link_bsse(planck-dft openmp)
 planck_link_symmetry_integrals(planck-dft openmp)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
@@ -1146,6 +1154,10 @@ if(BUILD_MPI)
     planck_link_symmetry(planck-mpi)
     planck_link_io(planck-mpi)
     planck_link_scf(planck-mpi mpi)
+    planck_link_populations(planck-mpi)
+    planck_link_esp(planck-mpi mpi)
+    planck_link_polarizability(planck-mpi mpi)
+    planck_link_bsse(planck-mpi mpi)
     planck_link_symmetry_integrals(planck-mpi mpi)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
 
@@ -1231,6 +1243,10 @@ if(BUILD_TESTING)
     planck_link_symmetry(planck-udh-validation)
     planck_link_io(planck-udh-validation)
     planck_link_scf(planck-udh-validation openmp)
+    planck_link_populations(planck-udh-validation)
+    planck_link_esp(planck-udh-validation openmp)
+    planck_link_polarizability(planck-udh-validation openmp)
+    planck_link_bsse(planck-udh-validation openmp)
     planck_link_symmetry_integrals(planck-udh-validation openmp)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
@@ -1548,8 +1564,8 @@ if(BUILD_TESTING)
     add_executable(planck-esp-points
         ${CMAKE_SOURCE_DIR}/tests/esp_points.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
-        ${SRC_DIR}/populations/esp.cpp
     )
+    planck_link_esp(planck-esp-points openmp)
     planck_link_basis(planck-esp-points openmp)
     planck_link_integrals(planck-esp-points openmp)
     planck_link_ecp(planck-esp-points openmp)
@@ -1909,14 +1925,11 @@ if(BUILD_TESTING)
     planck_link_symmetry(planck-eri-class-share)
     target_link_libraries(planck-eri-class-share planck_eigen planck_lookup)
 
-    # Compile only the population analyses exercised here; the populations glob
-    # also includes ESP and polarizability with unrelated integral/SCF dependencies.
+    # Only the population analyses, which call nothing else in the project.
     add_executable(planck-population-analysis
         ${CMAKE_SOURCE_DIR}/tests/population_analysis.cpp
-        ${SRC_DIR}/populations/mulliken.cpp
-        ${SRC_DIR}/populations/lodwin.cpp
-        ${SRC_DIR}/populations/bond-order.cpp
     )
+    planck_link_populations(planck-population-analysis)
     target_link_libraries(planck-population-analysis planck_eigen)
 
     add_executable(planck-symmetry-units
@@ -2198,6 +2211,10 @@ if(BUILD_TESTING)
     planck_link_symmetry(planck-ri-cphf-matrix)
     planck_link_io(planck-ri-cphf-matrix)
     planck_link_scf(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_populations(planck-ri-cphf-matrix)
+    planck_link_esp(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_polarizability(planck-ri-cphf-matrix openmp_runtime)
+    planck_link_bsse(planck-ri-cphf-matrix openmp_runtime)
     planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 

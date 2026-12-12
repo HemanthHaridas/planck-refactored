@@ -198,6 +198,22 @@ POLICY_MODULES = {
     "SCF": dict(directory="src/scf", sources=("checkpoint_projection", "sad", "scf", "stability"),
                 libraries={"planck_scf_" + p: p for p in (*THREADING, "mpi")},
                 mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
+    # Population analyses call nothing else in the project: one copy.
+    "populations": dict(directory="src/populations", sources=("bond-order", "lodwin", "mulliken"),
+                        libraries={"planck_populations": "serial"}, mpi_distinct=False, any_consumer=True,
+                        forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
+    # ESP follows the engines, polarizability the SCF operators, bsse the SCF loops.
+    # ESP must reach no SCF code, which keeps planck-esp-points small.
+    "ESP": dict(directory="src/populations", sources=("esp",),
+                libraries={"planck_esp_" + p: p for p in (*THREADING, "mpi")},
+                mpi_distinct=True, forbidden=EXTERNAL_BUILDS | {
+                    f"planck_scf{kind}_{p}" for kind in ("", "_operators") for p in (*THREADING, "mpi")}),
+    "polarizability": dict(directory="src/populations", sources=("polarizability",),
+                           libraries={"planck_polarizability_" + p: p for p in (*THREADING, "mpi")},
+                           mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
+    "bsse": dict(directory="src/bsse", sources=("counterpoise",),
+                 libraries={"planck_bsse_" + p: p for p in (*THREADING, "mpi")},
+                 mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
 }
 
 
@@ -390,7 +406,7 @@ def main() -> int:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse ownership, external dependency isolation, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 
