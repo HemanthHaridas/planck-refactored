@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "dft/base/angular.h"
+#include "base/angular.h"
 #include "dft/base/grid.h"
 #include "dft/base/radial.h"
 
@@ -66,7 +66,7 @@ namespace
         for (int n : supported_sizes)
         {
             const Eigen::MatrixXd grid = require_expected(
-                DFT::MakeLebedevGrid(n),
+                HartreeFock::Lebedev::MakeLebedevGrid(n),
                 "MakeLebedevGrid(" + std::to_string(n) + ")");
             require(grid.rows() == n, "Lebedev grid returned wrong number of points");
             require(grid.cols() == 4, "Lebedev grid returned wrong number of columns");
@@ -86,9 +86,9 @@ namespace
             require_near(grid.col(3).sum(), four_pi, 1e-11, "Lebedev weights do not sum to 4pi");
         }
 
-        const Eigen::MatrixXd grid6 = require_expected(DFT::MakeLebedevGrid(6), "MakeLebedevGrid(6)");
-        const Eigen::MatrixXd grid14 = require_expected(DFT::MakeLebedevGrid(14), "MakeLebedevGrid(14)");
-        const Eigen::MatrixXd grid26 = require_expected(DFT::MakeLebedevGrid(26), "MakeLebedevGrid(26)");
+        const Eigen::MatrixXd grid6 = require_expected(HartreeFock::Lebedev::MakeLebedevGrid(6), "MakeLebedevGrid(6)");
+        const Eigen::MatrixXd grid14 = require_expected(HartreeFock::Lebedev::MakeLebedevGrid(14), "MakeLebedevGrid(14)");
+        const Eigen::MatrixXd grid26 = require_expected(HartreeFock::Lebedev::MakeLebedevGrid(26), "MakeLebedevGrid(26)");
 
         auto weighted_sum = [](const Eigen::MatrixXd &grid, auto &&fn)
         {
@@ -127,13 +127,13 @@ namespace
             "Lebedev grid should cancel odd moments");
 
         require_unexpected(
-            DFT::MakeLebedevGrid(0),
+            HartreeFock::Lebedev::MakeLebedevGrid(0),
             "MakeLebedevGrid(0) should reject non-positive sizes");
         require_unexpected(
-            DFT::MakeLebedevGrid(-3),
+            HartreeFock::Lebedev::MakeLebedevGrid(-3),
             "MakeLebedevGrid(-3) should reject non-positive sizes");
         require_unexpected(
-            DFT::MakeLebedevGrid(7),
+            HartreeFock::Lebedev::MakeLebedevGrid(7),
             "MakeLebedevGrid(7) should reject unsupported sizes");
     }
 
@@ -384,7 +384,7 @@ namespace
         double coarse_error=0, refined_error=0;
         for (int count : {302, angular})
         {
-            const auto grid = require_expected(DFT::MakeLebedevGrid(count), "moment grid");
+            const auto grid = require_expected(HartreeFock::Lebedev::MakeLebedevGrid(count), "moment grid");
             for (const auto &axis : axes)
             {
                 double value=0;

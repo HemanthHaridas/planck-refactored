@@ -469,6 +469,39 @@ function(planck_link_mp2 consumer policy)
     target_link_libraries(${consumer} ${library})
 endfunction()
 
+# Geometry optimization (L-BFGS, IC-BFGS and internal coordinates) and the
+# semi-numerical and analytic Hessians. They run the SCF loops, MP2 and the
+# gradient primitives, and both Hessians read USE_MPI, so mpi is distinct.
+# Internal coordinates call nothing but stay here: two compiles, no module.
+function(_planck_opt_freq_library out policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_scf_library(scf ${policy})
+    _planck_mp2_library(mp2 ${policy})
+    _planck_polarizability_library(polarizability ${policy})
+    _planck_scf_operators_library(operators ${policy})
+    _planck_gradient_library(gradient ${policy})
+    _planck_solvation_library(solvation ${policy})
+    _planck_integrals_library(integrals ${policy})
+    _planck_ri_eri_library(ri ${policy})
+    _planck_ecp_library(ecp ${policy})
+    _planck_basis_library(basis ${policy})
+    _planck_symmetry_library()
+    _planck_policy_library(planck_opt_freq_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/freq/analytic_hessian.cpp
+            ${SRC_DIR}/freq/hessian.cpp
+            ${SRC_DIR}/opt/geomopt.cpp
+            ${SRC_DIR}/opt/intcoords.cpp
+        PUBLIC ${scf} ${mp2} ${polarizability} ${operators} ${gradient} ${solvation}
+            ${integrals} ${ri} ${ecp} ${basis} planck_symmetry)
+    set(${out} planck_opt_freq_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_opt_freq consumer policy)
+    _planck_opt_freq_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
 # Packed-response helpers, the UKS PT2 gradient algebra and the UKS level shift:
 # Eigen only, no #pragma omp, identical under every policy, so one copy. Three
 # serial tests link it without the XC grid.
@@ -544,12 +577,12 @@ endfunction()
 # The KS workflow (DFT::Driver::run), the UKS DH gradient driver and dispersion.
 # The drivers read USE_MPI and call the SCF loops, MP2, bsse and the property
 # code, so mpi is distinct. Dispersion keeps D3/D4 out of the core; oracle tests
-# link the core, never this library. Geometry optimization and frequencies are
-# still compiled by the consumers.
+# link the core, never this library.
 function(planck_link_dft_workflow consumer policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_dft_core_library(core ${policy})
     _planck_dft_xc_library(xc ${policy})
+    _planck_opt_freq_library(opt_freq ${policy})
     _planck_mp2_library(mp2 ${policy})
     _planck_bsse_library(bsse ${policy})
     _planck_esp_library(esp ${policy})
@@ -571,9 +604,54 @@ function(planck_link_dft_workflow consumer policy)
             ${SRC_DIR}/dft/dispersion.cpp
             ${SRC_DIR}/dft/driver.cpp
             ${SRC_DIR}/dft/udh_driver.cpp
-        PUBLIC ${core} ${xc} planck_dft_support ${mp2} ${bsse} ${esp} ${polarizability}
+        PUBLIC ${core} ${xc} planck_dft_support ${opt_freq} ${mp2} ${bsse} ${esp} ${polarizability}
             ${scf} ${operators} planck_scf_solvers ${gradient} ${transforms} ${solvation}
             ${symmetry_integrals} ${integrals} ${ri} ${ecp} ${basis} planck_io planck_symmetry
         PRIVATE planck_dispersion planck_elements)
     target_link_libraries(${consumer} planck_dft_workflow_${policy})
+endfunction()
+
+# CC tensors, amplitudes, DIIS, the arbitrary-order solver and runtime, the
+# amplitude checkpoint and the optimized RCCSDT entry: they call nothing outside
+# CC, contain no #pragma omp and ignore the CC feature definitions, so one copy.
+# The generated kernels call it and nothing else of the hand-written CC code.
+function(_planck_cc_core_library)
+    if(NOT TARGET planck_cc_core)
+        add_library(planck_cc_core STATIC
+            ${SRC_DIR}/post_hf/cc/amplitudes.cpp
+            ${SRC_DIR}/post_hf/cc/cc_amplitude_checkpoint.cpp
+            ${SRC_DIR}/post_hf/cc/common.cpp
+            ${SRC_DIR}/post_hf/cc/diis.cpp
+            ${SRC_DIR}/post_hf/cc/generated_arbitrary_runtime.cpp
+            ${SRC_DIR}/post_hf/cc/solver_arbitrary.cpp
+            ${SRC_DIR}/post_hf/cc/tensor_optimized.cpp)
+        target_include_directories(planck_cc_core PUBLIC ${SRC_DIR})
+        target_compile_features(planck_cc_core PUBLIC cxx_std_23)
+        target_link_libraries(planck_cc_core PUBLIC planck_eigen)
+    endif()
+endfunction()
+
+function(planck_link_cc_core consumer)
+    _planck_cc_core_library()
+    target_link_libraries(${consumer} planck_cc_core)
+endfunction()
+
+# The MO and spin-blocked integral caches and the generated-solver preparation.
+# Their sources ignore USE_MPI and the CC feature definitions, but they call the
+# transforms, so they follow them. The CC drivers (ccsd, ccsd_t, ccsdt,
+# determinant_space, the generated kernel registry, rccgen, uccgen,
+# tensor_backend) stay compiled by hartree-fock and planck-mpi: each already
+# compiles once per front end, and three read the CC feature definitions.
+function(planck_link_cc_blocks consumer policy)
+    _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_cc_core_library()
+    _planck_transforms_library(transforms ${policy})
+    _planck_policy_library(planck_cc_blocks_${policy} ${policy}
+        SOURCES
+            ${SRC_DIR}/post_hf/cc/generated_arbitrary_prepare.cpp
+            ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
+            ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
+            ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
+        PUBLIC planck_cc_core ${transforms})
+    target_link_libraries(${consumer} planck_cc_blocks_${policy})
 endfunction()
