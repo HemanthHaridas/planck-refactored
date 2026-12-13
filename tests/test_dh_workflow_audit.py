@@ -79,7 +79,7 @@ class WorkflowRoutingTests(unittest.TestCase):
                    "if (!result->converged)", "apply_post_ks_double_hybrid_correction(",
                    "functionals.has_double_hybrid_pt2 ? &pt2_result : nullptr",
                    "compute_analytic_dh_gradient(calculator, *prepared, functionals, pt2_result)",
-                   "calculator._gradient = *gradient"]
+                   "calculator._results.gradient = *gradient"]
         offsets = [block.index(marker) for marker in markers]
         self.assertEqual(offsets, sorted(offsets))
         # Single-point and callback must share one literal derivative assembly.
@@ -112,14 +112,18 @@ class WorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(offsets, sorted(offsets))
 
     def test_geometry_preparation_preserves_user_scf_limit(self):
+        # The limit is resolved once per run, in Calculator::initialize, and only
+        # when the user left it at 0; a geometry move (SCF::move_to_geometry)
+        # does not change the basis size, so preparation must not touch it.
+        types = (ROOT / "src" / "base" / "types.h").read_text()
+        self.assertEqual(types.count("set_max_cycles_auto(_shells.nbasis())"), 1)
+        self.assertRegex(types, r"if \(_scf\._max_cycles == 0\)\s*_scf\.set_max_cycles_auto\(_shells\.nbasis\(\)\);")
         block = self.driver.split("prepare_current_geometry(", 1)[1].split(
             "prepare_quadrature_for_calculator(", 1)[0]
-        self.assertEqual(block.count("set_max_cycles_auto("), 1)
-        self.assertRegex(block,
-            r"if \(calculator\._scf\._max_cycles == 0\)\s*"
-            r"calculator\._scf\.set_max_cycles_auto\(calculator\._shells\.nbasis\(\)\);")
-        # No replacement by a hard-coded limit elsewhere in preparation.
-        self.assertNotRegex(block, r"_max_cycles\s*=(?!=)")
+        transition = (ROOT / "src" / "scf" / "working_state.cpp").read_text()
+        for text in (block, transition):
+            self.assertNotIn("set_max_cycles_auto(", text)
+            self.assertNotRegex(text, r"_max_cycles\s*=(?!=)")
 
     def test_scope_remains_restricted_and_unsolvated(self):
         block = self.driver.split("// Restricted global-double-hybrid Cartesian derivatives", 1)[1].split(

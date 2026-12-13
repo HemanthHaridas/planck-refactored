@@ -18,11 +18,21 @@
 //      same-centre overlap (docs/SPHERICAL_DFT.md S0.5): it must match
 //      the S_cart-based normalization, s through h (cc-pV5Z), and the C read
 //      at one geometry must give diag(C S Cᵀ) = 1 at another.
+//   5. move_to_geometry (A2 stage 1): it clears _eri, the SAO basis, the group
+//      operations, the published results and the
+//      convergence flag, and carries the density over only when its provenance
+//      matches: a basis of equal size (3-21G against 6-31G on water), another
+//      charge or multiplicity, or DensityReuse::None each start fresh.
+//   6. The _eri cache key (CacheKey): ensure_eri returns the cached tensor
+//      only while eri_cache_key() equals the key it was stored with; a change of
+//      coordinates, basis name or type, engine, tol_eri or the integral-symmetry
+//      flag drops it and builds afresh.
 
 #include <Eigen/Dense>
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -33,6 +43,7 @@
 #include "basis/spherical.h"
 #include "integrals/base.h"
 #include "integrals/shellpair.h"
+#include "post_hf/integrals.h"
 #include "scf/working_state.h"
 #include "symmetry/symmetry.h"
 #include "require_boys_library.h"
@@ -79,6 +90,7 @@ namespace
         }
 
         calc._basis._basis = basis_type;
+        calc._basis._basis_name = basis_name;
         calc.prepare_coordinates();
 
         if (auto r = HartreeFock::Symmetry::detectSymmetry(mol, HartreeFock::Units::Angstrom); !r)
@@ -270,6 +282,125 @@ namespace
             }
         }
     }
+
+    void check_move_to_geometry()
+    {
+        using HartreeFock::SCF::DensityReuse;
+        auto calc_res = make_water_calculator("6-31g", HartreeFock::BasisType::Cartesian);
+        auto other_res = make_water_calculator("3-21g", HartreeFock::BasisType::Cartesian);
+        if (!calc_res || !other_res)
+        {
+            fail("move: setup failed: " + (!calc_res ? calc_res.error() : other_res.error()));
+            return;
+        }
+        HartreeFock::Calculator calc = std::move(*calc_res);
+        const auto n = static_cast<Eigen::Index>(calc.working_nbasis());
+        if (other_res->working_nbasis() != calc.working_nbasis())
+        {
+            fail("move: fixture needs 3-21G and 6-31G of equal size on water");
+            return;
+        }
+        const Eigen::MatrixXd marker = Eigen::MatrixXd::Constant(n, n, 0.5);
+        const auto stage = [&]
+        {
+            calc._info._scf.alpha.density = marker;
+            calc._info._is_converged = true;
+            calc._eri.assign(4, 1.0);
+            calc._sao_transform = Eigen::MatrixXd::Identity(n, n);
+            calc._use_sao_blocking = true;
+            calc._use_full_symmetry = true;
+            calc._group_operations.order = 6;
+            // Results of the last geometry.
+            calc._results.total_energy = -1.0;
+            calc._results.have_correlated_total_energy = true;
+            calc._results.gradient = Eigen::MatrixXd::Ones(3, 3);
+            calc._results.have_multipole = true;
+            calc._results.frequencies = Eigen::VectorXd::Ones(3);
+        };
+        const auto move = [&](DensityReuse reuse, const std::string &what, bool expect_reuse)
+        {
+            stage();
+            auto moved = HartreeFock::SCF::move_to_geometry(calc, reuse);
+            if (!moved)
+            {
+                fail("move (" + what + "): " + moved.error());
+                return;
+            }
+            if (moved->density_reused != expect_reuse)
+                fail("move (" + what + "): density_reused should be " + (expect_reuse ? "true" : "false"));
+            const bool carried = calc._info._scf.alpha.density.isApprox(marker);
+            if (carried != expect_reuse)
+                fail("move (" + what + "): the stored density does not match density_reused");
+            if (!expect_reuse && calc._info._scf.alpha.density.cwiseAbs().maxCoeff() != 0.0)
+                fail("move (" + what + "): a refused density must leave a zero density");
+            if (!calc._eri.empty() || calc._info._is_converged || calc._use_sao_blocking ||
+                calc._sao_transform.size() != 0 || calc._use_full_symmetry || calc._group_operations.order != 0)
+                fail("move (" + what + "): _eri, convergence, the SAO basis or the group operations survived the move");
+            const auto &r = calc._results;
+            if (r.total_energy != 0.0 || r.have_correlated_total_energy || r.gradient.size() != 0 ||
+                r.have_multipole || r.frequencies.size() != 0)
+                fail("move (" + what + "): a result of the last geometry is still published");
+            if (moved->shell_pairs.empty() || calc._overlap.rows() != n)
+                fail("move (" + what + "): working state not rebuilt");
+        };
+
+        const double e_nuc = calc._nuclear_repulsion;
+        Eigen::MatrixXd displaced = calc._molecule._standard;
+        displaced(1, 2) += 0.01;
+        calc._molecule.set_standard_from_bohr(displaced);
+        move(DensityReuse::IfCompatible, "displaced", true);
+        if (std::abs(calc._nuclear_repulsion - e_nuc) < 1e-6)
+            fail("move: nuclear repulsion not recomputed at the displaced geometry");
+        if ((calc._molecule._coordinates - displaced).cwiseAbs().maxCoeff() != 0.0)
+            fail("move: coordinate frames not synced from _standard");
+
+        move(DensityReuse::None, "no reuse", false);
+
+        calc._basis._basis_name = "3-21g";
+        move(DensityReuse::IfCompatible, "basis of equal size", false);
+        move(DensityReuse::IfCompatible, "same basis again", true);
+
+        calc._molecule.charge = 2;
+        move(DensityReuse::IfCompatible, "charge", false);
+        calc._molecule.charge = 0;
+        move(DensityReuse::IfCompatible, "charge restored", false);
+        calc._molecule.multiplicity = 3;
+        move(DensityReuse::IfCompatible, "multiplicity", false);
+    }
+
+    void check_eri_cache_key()
+    {
+        using Mutation = std::pair<std::string, std::function<void(HartreeFock::Calculator &)>>;
+        const std::vector<Mutation> mutations = {
+            {"unchanged", [](HartreeFock::Calculator &) {}},
+            {"coordinates", [](HartreeFock::Calculator &c) { c._molecule._standard(0, 2) += 0.01; }},
+            {"basis name", [](HartreeFock::Calculator &c) { c._basis._basis_name = "3-21g"; }},
+            {"basis type", [](HartreeFock::Calculator &c) { c._basis._basis = HartreeFock::BasisType::Spherical; }},
+            {"engine", [](HartreeFock::Calculator &c) { c._integral._engine = HartreeFock::IntegralMethod::HeadGordonPople; }},
+            {"tol_eri", [](HartreeFock::Calculator &c) { c._integral._tol_eri *= 10.0; }},
+            {"integral symmetry", [](HartreeFock::Calculator &c) { c._use_integral_symmetry = !c._use_integral_symmetry; }},
+        };
+        for (const auto &[name, mutate] : mutations)
+        {
+            auto calc_res = make_water_calculator("sto-3g", HartreeFock::BasisType::Cartesian);
+            if (!calc_res)
+            {
+                fail("eri key: setup failed: " + calc_res.error());
+                return;
+            }
+            HartreeFock::Calculator &calc = *calc_res;
+            const std::size_t nb = calc._shells.nbasis();
+            // A sentinel tensor: only the cache could return these values.
+            calc._eri.assign(nb * nb * nb * nb, 42.0);
+            calc._eri_key = calc.eri_cache_key();
+            mutate(calc);
+            std::vector<double> local;
+            const auto &eri = HartreeFock::Correlation::ensure_eri(calc, build_shellpairs(calc._shells), local, "test :");
+            const bool reused = &eri == &calc._eri;
+            if (name == "unchanged" ? !reused : (reused || !calc._eri.empty() || eri.empty() || eri[0] == 42.0))
+                fail("eri key: " + name + (name == "unchanged" ? " key did not reuse the cache" : " change reused or kept the stale tensor"));
+        }
+    }
 } // namespace
 
 int main()
@@ -279,6 +410,8 @@ int main()
     check_cartesian();
     check_spherical();
     check_read_time_normalization();
+    check_move_to_geometry();
+    check_eri_cache_key();
 
     if (g_ok)
     {

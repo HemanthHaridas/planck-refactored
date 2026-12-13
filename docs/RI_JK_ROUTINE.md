@@ -25,8 +25,11 @@ RIFIT set.
 
 **Refused by name**, each for a stated reason: double hybrids, TDDFT, PCM and
 counterpoise with RI-JK in `planck-dft`; PCM derivatives with RI-JK in
-`hartree-fock`; full point-group symmetry; and a correlated gradient on RI-JK
-orbitals (its HF-reference terms would also have to be fitted).
+`hartree-fock`; and a correlated gradient on RI-JK orbitals (its
+HF-reference terms would also have to be fitted). Point-group symmetry works
+with RI-JK (SAO blocking, the symmetry-unique Hessian columns), but the fitted
+Fock build does not fold symmetry orbits, so the full point-group ERI reduction
+is not enabled under RI-JK.
 
 RI-MP2, which shares the fitting cache, came along: its gradient meets its
 own energy FD in both bases (`docs/RI_MP2_GRADIENT_RESPONSE.md`), its
@@ -52,7 +55,7 @@ AO pair density (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`).
 | RI-MP2 gradients at the FD floor; spherical RI-MP2 gradients | **Done** (`docs/RI_MP2_GRADIENT_RESPONSE.md`): 1.1–1.5e-7 against its own energy FD, Cartesian and spherical |
 | `planck-dft` range-separated energies (attenuated fits) | **Done**, = PySCF (step 17) |
 | `planck-dft` range-separated gradients, geomopt, SOSCF, stability | **Done** (step 18): erfc = PySCF to 3e-11; erf fit = own energy FD to 4e-10, PySCF within 3e-9 |
-| Full point-group symmetry | Refused |
+| Full point-group ERI reduction | Not enabled under RI-JK (SAO blocking and symmetry otherwise work). The refusal meant for it was dead code, read before the flag was set, and a direct SCF built the exact skeleton ERI for nothing; fixed with the A2 transition ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md)) |
 
 ## How `scf_ri_jk` is wired
 
@@ -64,8 +67,9 @@ itself when the geometry moves. The RI builders take and return
 working-basis matrices: `compute_3c_eri` already transforms the orbital
 indices to the spherical working basis.
 
-The boundaries: the RI-JK gate in `src/hf_driver.cpp` (full symmetry, and
-derivative workflows with correlation or PCM), and `validate_ri_jk_support`
+The boundaries: the RI-JK gate in `src/hf_driver.cpp` (derivative workflows
+with correlation or PCM; the full point-group operations are not built under
+RI-JK, `enable_symmetry_blocking`), and `validate_ri_jk_support`
 in `src/dft/driver.cpp` (range separation, double hybrids, TDDFT, PCM;
 counterpoise at the top of `DFT::Driver::run`). Every SCF and KS gradient
 takes its 2e term from `build_ri_scf_two_electron_gradient` under RI, and

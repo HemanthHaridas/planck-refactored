@@ -380,11 +380,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     XC kernel and gradient) calls no engine, so MPI folds into OpenMP;
     `planck_dft_core_*` builds J/K and follows the engines; `planck_dft_workflow_*`
     holds the drivers and dispersion, and alone reaches D3/D4.
-  - Locally qualified, not merged (`a1/cc-libraries`): the CC core in one
+  - Merged 2026-12-13 (#219, `ca003c2d`): the CC core in one
     policy-free library and the CC integral caches in three (61 → 19), and
     geometry optimization with both Hessians in three (20 → 12); 282 configured
     actions in all. The CC drivers and CASSCF/CI stay with the executables.
-  - Locally qualified, not merged (#221, on #219): every implementation source
+  - Merged 2026-12-13 (#221, `227e9d52`): every implementation source
     is owned by a library or listed as staying with the executables, checked by
     `check_executable_sources`; the header-only globs are gone; the macOS
     architecture is pinned; the GMRES and Lebedev headers moved from `dft/` to
@@ -396,6 +396,24 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     MPI smoke cases; the boundary steps also the 77
     SOSCF/CASSCF/RASSCF/FCI logs, identical to their baseline, and the MP2
     gradient cases.
+- **Calculation-state ownership** (A2,
+  [answer](../../docs/CALCULATION_STATE_OWNERSHIP.md)): merged 2026-12-13
+  (#211, #212, #220), locally qualified before merge.
+  - One geometry transition, `SCF::move_to_geometry`, for optimization, the
+    semi-numerical Hessian, the DFT displaced-geometry paths and the Final
+    Symmetry SCF. It drops the SAO basis and group operations, `_eri` and the
+    published results; a density carries over only when its provenance (basis,
+    size, electrons, multiplicity, reference) matches.
+  - `_eri` and the RI caches carry a `CacheKey` and rebuild when it changes.
+  - Published results live in `Calculator::Results`, cleared by the transition.
+  - Fixed on the way: the Final Symmetry SCF kept the setup's group operations
+    after a change of point group and stopped at iteration 1 (CH4 C3v → Td); and
+    the RI-JK refusal of full symmetry never fired, so a direct RI-JK SCF built an
+    unused exact skeleton ERI.
+  - Gates: the 161 gradient, optimization and frequency cases (322 runs) against
+    the pre-transition baseline, identical apart from the expected symmetry log
+    lines and four imaginary-mode-following JSON files; 102 CTests and 297 core
+    cases at one and four threads; MPI smoke.
 - **Evaluated build contracts** (B3, #198,
   [answer](../../docs/BUILD_CONTRACTS.md)): CMake's File API graph and CTest
   inventory replace text assertions on `CMakeLists.txt`: eleven oracles stay

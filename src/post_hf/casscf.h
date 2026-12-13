@@ -30,7 +30,7 @@ namespace HartreeFock::Correlation
     //   target_irrep  — target CI state irrep (empty → totally symmetric)
     //
     // Writes to:
-    //   calc._total_energy         — final CASSCF total energy
+    //   calc._results.total_energy         — final CASSCF total energy
     //   calc._cas_nat_occ          — active natural occupation numbers (descending)
     //   calc._cas_mo_coefficients  — converged MO coefficients [nb×nb] in the
     //                                 optimization basis

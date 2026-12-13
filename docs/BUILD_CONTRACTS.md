@@ -29,7 +29,7 @@ not from source-file lists.
 | Policy ownership: DFT support, DFT XC, DFT core, DFT workflow (each claims its sources; only the workflow may reach D3/D4) | A1, `8b66322f`, #218 |
 | Policy ownership: opt/freq (claimed by path) | A1, `99136bd4`, `a1/cc-libraries` (locally qualified) |
 | Policy ownership: CC core (below `planck_cc_generated`), CC blocks (each claims its sources) | A1, `289c482b`, `a1/cc-libraries` (locally qualified) |
-| Executable sources (`check_executable_sources`) | A1, `e75dd376`, #221 (locally qualified) |
+| Executable sources (`check_executable_sources`) | A1, `e75dd376`, #221 |
 
 The strict Python selection holds 303 tests; 125 of them are build-contract
 fixtures (three executable sources, eight B3 graph/binding, four lookup, six external-dependency, ten basis,

@@ -246,7 +246,7 @@ namespace HartreeFock::Correlation::CC
                 solve_res->iterations, solve_res->energy_change,
                 solve_res->metrics.residual_rms));
 
-        calculator._correlation_energy = solve_res->correlation_energy;
+        calculator._results.correlation_energy = solve_res->correlation_energy;
 
         // (T) on the converged UCCSD sectors (docs/CCSD_T_SCOPE.md step 3).
         if (calculator._scf._cc_triples)
@@ -264,7 +264,7 @@ namespace HartreeFock::Correlation::CC
                 HartreeFock::LogLevel::Info, "UCCSD(T) :",
                 std::format("E_corr(UCCSD) = {:.10f}  E(T) = {:.10f}  t={:.3f}s",
                             solve_res->correlation_energy, *e_t, t_sec));
-            calculator._correlation_energy += *e_t;
+            calculator._results.correlation_energy += *e_t;
         }
 
         std::optional<GeneratedLambdaSolveResult> lam_res;

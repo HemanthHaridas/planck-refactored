@@ -144,7 +144,7 @@ namespace HartreeFock::Correlation::CC
         if (!corr_res)
             return std::unexpected("run_rccsdt: " + corr_res.error());
 
-        calculator._correlation_energy = *corr_res;
+        calculator._results.correlation_energy = *corr_res;
         return {};
     }
 
@@ -193,7 +193,7 @@ namespace HartreeFock::Correlation::CC
         if (!corr_res)
             return std::unexpected("run_uccsdt: " + corr_res.error());
 
-        calculator._correlation_energy = *corr_res;
+        calculator._results.correlation_energy = *corr_res;
         return {};
     }
 } // namespace HartreeFock::Correlation::CC

@@ -30,9 +30,9 @@ namespace HartreeFock::Correlation
     //   target_irrep  — target CI state irrep (empty → totally symmetric)
     //
     // Writes to:
-    //   calc._total_energy        — left as the RHF reference energy
-    //   calc._correlation_energy  — E_FCI - E_RHF
-    //   calc._correlated_total_energy / _have_correlated_total_energy — E_FCI
+    //   calc._results.total_energy        — left as the RHF reference energy
+    //   calc._results.correlation_energy  — E_FCI - E_RHF
+    //   calc._results.correlated_total_energy / _have_correlated_total_energy — E_FCI
     //
     // Everything fixed-orbital CI needs from a converged reference, built once.
     //

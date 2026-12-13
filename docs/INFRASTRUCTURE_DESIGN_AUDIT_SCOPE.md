@@ -21,7 +21,7 @@ Each delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: merge the CC and opt/freq libraries (#219) and the consumer cleanup's steps 1, 3 and 4 (#221), both locally qualified; then the consumer helper ([Not done](BUILD_SHARED_OBJECTS.md#not-done)) (RI ERI and the DFT/post-HF boundary stack merged, #203–#215; [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)) | nothing | Repository-wide compilation and linking |
+| 1 | **A1** remaining build ownership: the consumer helper (the CC and opt/freq libraries and cleanup steps 1, 3 and 4 merged, #219 and #221) ([Not done](BUILD_SHARED_OBJECTS.md#not-done)) (RI ERI and the DFT/post-HF boundary stack merged, #203–#215; [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)) | nothing | Repository-wide compilation and linking |
 | 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
 | 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
 | 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
@@ -144,11 +144,13 @@ smoke cases, and `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.
 
 ### A2 Implicit calculation state lifetimes
 
-**State.** Scoped in
-[CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOPE.md),
-which re-measured the audit's findings on today's code and holds the design,
-stages and gates. Stage 0, a live double-hybrid JSON defect, is fixed in #211;
-stages 1–4 are not started.
+**State.** Answered in
+[CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md), which
+re-measured the audit's findings and holds the design and evidence: one geometry
+transition, keys on the two reused caches, results cleared by every move. The
+double-hybrid JSON fix is #211, the rest #220; all merged 2026-12-13 after local
+qualification. Grouping the working state behind accessors waits for
+A3.
 
 **Problem.** [Calculator](../src/base/types.h) combines parsed options, molecule
 and basis data, working matrices, geometry-dependent caches, convergence state
@@ -466,8 +468,6 @@ structured output may gain additive metadata.
   ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done)).
 - Pinning `CMAKE_OSX_ARCHITECTURES`, or accepting that CMake 4.2's `-arch arm64`
   follows the configure environment and forces full rebuilds when it changes.
-- The order of A2's stages 1–4 (one geometry transition, a keyed working state,
-  published results, density provenance).
 - Which compiler/platform and MPI configurations run continuously versus
   periodically, and which slow suites justify their CI cost.
 - Offline Boys cache-age handling within the authorization constraints (B7).

@@ -25,6 +25,11 @@ namespace HartreeFock::Correlation
         // Cartesian tensor and transform it, (pq|rs)_sph = C C C C (μν|λσ)_cart,
         // which is exact. Never return the bare Cartesian tensor: it would be
         // read at spherical indices.
+        // A cached tensor built for another geometry, basis or integral setting
+        // is dropped, never returned (CacheKey).
+        if (!calc._eri.empty() && !(calc._eri_key == calc.eri_cache_key()))
+            release_eri(calc, tag);
+
         if (calc._shells._spherical)
         {
             if (!calc._eri.empty())

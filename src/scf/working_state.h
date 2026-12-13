@@ -44,6 +44,33 @@ namespace HartreeFock
         std::expected<std::vector<HartreeFock::ShellPair>, std::string>
         rebuild_basis_dependent_state(HartreeFock::Calculator &calc);
 
+        // Drops the symmetry-adapted (SAO) basis and the full point-group
+        // operations built on it (both are frame-bound) and turns both off.
+        void reset_sao_state(HartreeFock::Calculator &calc);
+
+        enum class DensityReuse
+        {
+            None,         // start the next SCF from its own guess
+            IfCompatible, // carry the last density over when its provenance matches
+        };
+
+        struct GeometryMove
+        {
+            std::vector<HartreeFock::ShellPair> shell_pairs;
+            bool density_reused = false; // false: the caller supplies the guess
+        };
+
+        // The one move of a calculation to its current _molecule._standard (Bohr):
+        // syncs the coordinate frames, drops the SAO basis, re-reads the basis,
+        // resets the SCF state and the published results (Calculator::Results),
+        // clears _eri, recomputes nuclear repulsion and rebuilds the working
+        // one-electron state (rebuild_basis_dependent_state). With IfCompatible
+        // the previous density carries over only when its DensityProvenance
+        // matches the new state's. Symmetry policy, PCM and grids stay with the
+        // callers (docs/CALCULATION_STATE_OWNERSHIP.md).
+        std::expected<GeometryMove, std::string>
+        move_to_geometry(HartreeFock::Calculator &calc, DensityReuse reuse);
+
         // Open-shell UHF/UKS from `guess hcore` can converge to a symmetry-
         // trapped saddle that SCF convergence cannot detect (docs/KS_STABILITY.md).
         void warn_open_shell_hcore_guess(const HartreeFock::Calculator &calc);

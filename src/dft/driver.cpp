@@ -717,15 +717,7 @@ namespace DFT::Driver
             calculator._use_sao_blocking = true;
         }
 
-        void reset_sao_state(HartreeFock::Calculator &calculator)
-        {
-            calculator._sao_transform.resize(0, 0);
-            calculator._sao_irrep_index.clear();
-            calculator._sao_irrep_names.clear();
-            calculator._sao_block_sizes.clear();
-            calculator._sao_block_offsets.clear();
-            calculator._use_sao_blocking = false;
-        }
+        using HartreeFock::SCF::reset_sao_state;
 
         std::expected<void, std::string> initialize_ks_guess(HartreeFock::Calculator &calculator)
         {
@@ -1936,7 +1928,7 @@ namespace DFT::Driver
 
             Result result;
             result.dispersion_energy = dispersion_energy;
-            calculator._dispersion_energy = dispersion_energy; // results JSON
+            calculator._results.dispersion_energy = dispersion_energy; // results JSON
 
             if (!unrestricted)
             {
@@ -2357,7 +2349,7 @@ namespace DFT::Driver
                                                  static_cast<double>(calculator._molecule.total_nuclear_charge() -
                                                                      calculator._molecule.charge))));
                     result.solvation_energy = pcm_energy;
-                    calculator._solvation_energy = pcm_energy; // results JSON
+                    calculator._results.solvation_energy = pcm_energy; // results JSON
 
                     if (HartreeFock::SCF::is_converged(calculator._scf, metrics, iter, kKsDiisStallFloor))
                     {
@@ -2929,7 +2921,7 @@ namespace DFT::Driver
                 result.xc_energy = xc_grid->total_energy + ks_potential->exact_exchange_energy;
                 result.integrated_electrons = xc_grid->integrated_electrons;
                 result.solvation_energy = pcm_energy;
-                calculator._solvation_energy = pcm_energy; // results JSON
+                calculator._results.solvation_energy = pcm_energy; // results JSON
 
                 // Release the shift on a loose stability test, well before the
                 // full convergence gate: see shift_release_tol above.
@@ -3379,13 +3371,13 @@ namespace DFT::Driver
                     "DFT double-hybrid perturbative correction failed: " + correction.error());
             }
 
-            const double bare_pt2 = calculator._correlation_energy;
+            const double bare_pt2 = calculator._results.correlation_energy;
             const double scaled_pt2 =
                 functionals.perturbative_correlation_coefficient * bare_pt2;
 
-            calculator._correlation_energy = scaled_pt2;
-            calculator._correlated_total_energy = calculator._total_energy + scaled_pt2;
-            calculator._have_correlated_total_energy = true;
+            calculator._results.correlation_energy = scaled_pt2;
+            calculator._results.correlated_total_energy = calculator._results.total_energy + scaled_pt2;
+            calculator._results.have_correlated_total_energy = true;
 
             result.total_energy += scaled_pt2;
             result.xc_energy += scaled_pt2;
@@ -3522,43 +3514,18 @@ namespace DFT::Driver
             HartreeFock::Calculator &calculator,
             bool preserve_previous_density)
         {
-            calculator.sync_coordinate_frames_from_standard();
+            // Displaced geometries run without symmetry (ROKS is refused, so
+            // the transition's unrestricted test is the UKS test).
             calculator._molecule._symmetry = false;
             calculator._molecule._point_group = "C1";
-            reset_sao_state(calculator);
-
-            const Eigen::MatrixXd previous_alpha_density = calculator._info._scf.alpha.density;
-            const Eigen::MatrixXd previous_beta_density = calculator._info._scf.beta.density;
-
-            const std::string gbs_path =
-                calculator._basis._basis_path + "/" + calculator._basis._basis_name;
-            auto basis_res = HartreeFock::BasisFunctions::read_gbs_basis(
-                gbs_path,
-                calculator._molecule,
-                calculator._basis._basis);
-            if (!basis_res)
-                return std::unexpected("DFT basis setup failed: " + basis_res.error());
-            calculator._shells = std::move(*basis_res);
-
-            calculator._info._scf = HartreeFock::DataSCF(
-                calculator._scf._scf == HartreeFock::SCFType::UHF);
-            calculator._info._scf.initialize(calculator.working_nbasis());
-            // Cartesian count, as Calculator::initialize: the ERIs are built in Cartesian.
-            calculator._scf.set_scf_mode_auto(calculator._shells.nbasis());
-            // Match Calculator::initialize(): displacements must not replace
-            // an explicit user SCF limit with the size-based default.
-            if (calculator._scf._max_cycles == 0)
-                calculator._scf.set_max_cycles_auto(calculator._shells.nbasis());
-            calculator._info._is_converged = false;
-            calculator._eri.clear();
-            if (auto nuclear_repulsion = calculator.recompute_nuclear_repulsion(); !nuclear_repulsion)
-                return std::unexpected("DFT geometry preparation failed: " + nuclear_repulsion.error());
+            auto move = HartreeFock::SCF::move_to_geometry(
+                calculator, preserve_previous_density ? HartreeFock::SCF::DensityReuse::IfCompatible
+                                                      : HartreeFock::SCF::DensityReuse::None);
+            if (!move)
+                return std::unexpected("DFT geometry preparation failed: " + move.error());
 
             PreparedSystem prepared;
-            prepared.shell_pairs = build_shellpairs(calculator._shells);
-
-            if (auto res = HartreeFock::SCF::compute_working_one_electron(calculator, prepared.shell_pairs); !res)
-                return std::unexpected(res.error());
+            prepared.shell_pairs = std::move(move->shell_pairs);
 
             if (auto grids = build_prepared_grids(calculator, prepared); !grids)
                 return std::unexpected(grids.error());
@@ -3571,23 +3538,7 @@ namespace DFT::Driver
                 prepared.pcm = std::move(*pcm);
             }
 
-            const Eigen::Index nbasis = static_cast<Eigen::Index>(calculator.working_nbasis());
-            const bool can_reuse_alpha =
-                preserve_previous_density &&
-                previous_alpha_density.rows() == nbasis &&
-                previous_alpha_density.cols() == nbasis;
-            const bool can_reuse_beta =
-                preserve_previous_density &&
-                previous_beta_density.rows() == nbasis &&
-                previous_beta_density.cols() == nbasis;
-
-            if (can_reuse_alpha)
-                calculator._info._scf.alpha.density = previous_alpha_density;
-            if (calculator._scf._scf == HartreeFock::SCFType::UHF && can_reuse_beta)
-                calculator._info._scf.beta.density = previous_beta_density;
-
-            if (!can_reuse_alpha ||
-                (calculator._scf._scf == HartreeFock::SCFType::UHF && !can_reuse_beta))
+            if (!move->density_reused)
             {
                 if (auto res = initialize_ks_guess(calculator); !res)
                     return std::unexpected(res.error());
@@ -3769,7 +3720,7 @@ namespace DFT::Driver
                 auto udh = compute_analytic_udh_gradient(calculator, *prepared, functionals, pt2);
                 if (!udh)
                     return std::unexpected(udh.error());
-                calculator._gradient = udh->total;
+                calculator._results.gradient = udh->total;
                 return udh->total;
             }
 
@@ -3785,7 +3736,7 @@ namespace DFT::Driver
                 : compute_analytic_ks_gradient(calculator, *prepared, functionals);
             if (!gradient)
                 return std::unexpected(gradient.error());
-            calculator._gradient = *gradient;
+            calculator._results.gradient = *gradient;
             if (properties && !functionals.has_double_hybrid_pt2)
             {
                 const std::function<std::expected<Eigen::Matrix3d, std::string>()> alpha = [&]
@@ -4209,6 +4160,7 @@ namespace DFT::Driver
                 return std::unexpected("DFT numerical gradient step must be positive");
 
             const Eigen::MatrixXd reference_geometry = calculator._molecule._standard;
+            const HartreeFock::Calculator::Results reference_results = calculator._results;
             const bool reference_symmetry = calculator._molecule._symmetry;
             const std::string reference_point_group = calculator._molecule._point_group;
             const std::size_t natoms = calculator._molecule.natoms;
@@ -4264,12 +4216,13 @@ namespace DFT::Driver
                 if (!reference)
                     return std::unexpected("DFT reference energy restoration failed: " + reference.error());
             }
+            calculator._results.keep_properties_from(reference_results);
 
             calculator._molecule._symmetry = reference_symmetry;
             calculator._molecule._point_group = reference_point_group;
             calculator.sync_coordinate_frames_from_standard();
 
-            calculator._gradient = gradient;
+            calculator._results.gradient = gradient;
             return gradient;
         }
 
@@ -4367,15 +4320,15 @@ namespace DFT::Driver
             HartreeFock::Calculator &calculator,
             const HartreeFock::Freq::HessianResult &freq_result)
         {
-            calculator._hessian = freq_result.hessian;
-            calculator._frequencies = freq_result.frequencies;
-            calculator._normal_modes = freq_result.normal_modes;
-            calculator._vibrational_symmetry = freq_result.mode_symmetry;
-            calculator._zpe = freq_result.zpe;
-            calculator._ir_intensities = freq_result.ir_intensities;
-            calculator._raman_activities = freq_result.raman_activities;
-            calculator._depolarization_ratios = freq_result.depolarization;
-            calculator._raman_cross_sections = freq_result.raman_cross_sections;
+            calculator._results.hessian = freq_result.hessian;
+            calculator._results.frequencies = freq_result.frequencies;
+            calculator._results.normal_modes = freq_result.normal_modes;
+            calculator._results.vibrational_symmetry = freq_result.mode_symmetry;
+            calculator._results.zpe = freq_result.zpe;
+            calculator._results.ir_intensities = freq_result.ir_intensities;
+            calculator._results.raman_activities = freq_result.raman_activities;
+            calculator._results.depolarization_ratios = freq_result.depolarization;
+            calculator._results.raman_cross_sections = freq_result.raman_cross_sections;
         }
 
         void print_frequency_report(
@@ -4607,8 +4560,8 @@ namespace DFT::Driver
                 .total_energy = opt_result->energy,
                 .xc_energy = 0.0,
                 .integrated_electrons = 0.0,
-                .solvation_energy = calculator._solvation_energy,
-                .dispersion_energy = calculator._dispersion_energy,
+                .solvation_energy = calculator._results.solvation_energy,
+                .dispersion_energy = calculator._results.dispersion_energy,
                 .converged = opt_result->converged};
         }
 
@@ -4963,11 +4916,11 @@ namespace DFT::Driver
             if (dft_gradient_debug_enabled())
                 print_gradient_component_report("PCM", *pcm_grad);
 
-            calculator._gradient = *wf_grad + *xc_grad + dispersion->gradient + *pcm_grad;
+            calculator._results.gradient = *wf_grad + *xc_grad + dispersion->gradient + *pcm_grad;
             if (dft_gradient_debug_enabled())
-                print_gradient_component_report("KS-total", calculator._gradient);
+                print_gradient_component_report("KS-total", calculator._results.gradient);
 
-            return calculator._gradient;
+            return calculator._results.gradient;
         }
 
     } // namespace
@@ -5716,11 +5669,11 @@ namespace DFT::Driver
                         *functionals,*result,nullptr,&pt2); !applied) return std::unexpected(applied.error());
                     auto correction=compute_analytic_udh_gradient(calculator,*prepared,*functionals,pt2);
                     if(!correction) return std::unexpected(correction.error());
-                    calculator._gradient=rotate_gradient_to_requested_frame_if_needed(
+                    calculator._results.gradient=rotate_gradient_to_requested_frame_if_needed(
                         calculator,correction->total,requested_gradient_frame_bohr);
                     if (options.udh_gradient_validation)
                         *options.udh_gradient_validation=std::move(*correction);
-                    print_gradient_report(calculator._gradient);
+                    print_gradient_report(calculator._results.gradient);
                     return *result;
                 }
                 HartreeFock::Correlation::RMP2Result pt2_result;
@@ -5732,9 +5685,9 @@ namespace DFT::Driver
                     calculator, *prepared, *functionals, pt2_result);
                 if (!total_gradient)
                     return std::unexpected(total_gradient.error());
-                calculator._gradient = rotate_gradient_to_requested_frame_if_needed(
+                calculator._results.gradient = rotate_gradient_to_requested_frame_if_needed(
                     calculator, *total_gradient, requested_gradient_frame_bohr);
-                print_gradient_report(calculator._gradient);
+                print_gradient_report(calculator._results.gradient);
                 return *result;
             }
             auto result = run_initial_single_point(calculator, options, *functionals);
@@ -5757,11 +5710,11 @@ namespace DFT::Driver
             if (!gradient)
                 return std::unexpected("DFT analytic gradient failed: " + gradient.error());
 
-            calculator._gradient = rotate_gradient_to_requested_frame_if_needed(
+            calculator._results.gradient = rotate_gradient_to_requested_frame_if_needed(
                 calculator,
                 *gradient,
                 requested_gradient_frame_bohr);
-            print_gradient_report(calculator._gradient);
+            print_gradient_report(calculator._results.gradient);
             return *result;
         }
 
@@ -5971,8 +5924,8 @@ namespace DFT::Driver
                 HartreeFock::Logger::blank();
                 return;
             }
-            calculator._multipole = *moments; // cache for the JSON results dump
-            calculator._have_multipole = true;
+            calculator._results.multipole = *moments; // cache for the JSON results dump
+            calculator._results.have_multipole = true;
             HartreeFock::Logger::multipole_moments(*moments);
             HartreeFock::Logger::blank();
         }
@@ -6084,7 +6037,7 @@ namespace DFT::Driver
             // copy it in so the shared serializer reports the log's energy.
             // _total_energy is the KS total: a double hybrid's PT2 belongs to
             // the correlated total, which the correction already set.
-            calculator._total_energy = result->total_energy - result->pt2_energy;
+            calculator._results.total_energy = result->total_energy - result->pt2_energy;
             // _dispersion_energy and _solvation_energy are set by the KS SCF
             // itself, so they belong to the last SCF (the optimized geometry
             // after geomopt, the reference after frequencies).

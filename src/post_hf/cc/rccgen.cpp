@@ -381,7 +381,7 @@ namespace HartreeFock::Correlation::CC
                     solve_res->metrics.residual_rms));
         }
 
-        calculator._correlation_energy = solve_res->correlation_energy;
+        calculator._results.correlation_energy = solve_res->correlation_energy;
 
         // (T) on the converged spatial t1/t2 (correlation ccsd(t), docs/CCSD_T_SCOPE.md).
         if (calculator._scf._cc_triples)
@@ -399,7 +399,7 @@ namespace HartreeFock::Correlation::CC
                 HartreeFock::LogLevel::Info, "RCCSD(T) :",
                 std::format("E_corr(CCSD) = {:.10f}  E(T) = {:.10f}  t={:.3f}s",
                             solve_res->correlation_energy, *e_t, t_sec));
-            calculator._correlation_energy += *e_t;
+            calculator._results.correlation_energy += *e_t;
         }
 
         std::optional<GeneratedLambdaSolveResult> lam_res;

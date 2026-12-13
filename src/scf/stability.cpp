@@ -687,6 +687,7 @@ namespace HartreeFock::SCF
         calculator._scf._scf = HartreeFock::SCFType::UHF;
         calculator._info._scf = HartreeFock::DataSCF(true);
         calculator._info._scf.initialize(nb);
+        calculator._info._scf.provenance = calculator.density_provenance();
 
         calculator._info._scf.alpha.mo_coefficients = C_in * U_pos;
         calculator._info._scf.beta.mo_coefficients = C_beta * U_neg;
@@ -739,7 +740,7 @@ namespace HartreeFock::SCF
             if (!res)
                 return std::unexpected(std::format(
                     "follow_instability_and_rerun: UHF restart failed: {}", res.error()));
-            return calculator._total_energy; // _info._energy is the electronic energy
+            return calculator._results.total_energy; // _info._energy is the electronic energy
         }
 
         // Internal instability (RHF→RHF or UHF→UHF): rotate within the same
@@ -763,7 +764,7 @@ namespace HartreeFock::SCF
         if (!res)
             return std::unexpected(std::format(
                 "follow_instability_and_rerun: restart failed: {}", res.error()));
-        return calculator._total_energy;
+        return calculator._results.total_energy;
     }
 
 } // namespace HartreeFock::SCF

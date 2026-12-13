@@ -2849,7 +2849,7 @@ namespace HartreeFock::Correlation::CC
                 std::format(
                     "Standalone restricted tensor RCCSDT converged in {} steps; using the converged tensor result directly.",
                     restricted_res->iterations));
-            calculator._correlation_energy = restricted_res->estimated_correlation_energy;
+            calculator._results.correlation_energy = restricted_res->estimated_correlation_energy;
             return {};
         }
 
@@ -2928,7 +2928,7 @@ namespace HartreeFock::Correlation::CC
                     "run_tensor_rccsdt: determinant backstop failed while solving CCSDT: " +
                     corr_res.error());
 
-            calculator._correlation_energy = *corr_res;
+            calculator._results.correlation_energy = *corr_res;
             return {};
         }
 

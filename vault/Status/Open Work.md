@@ -289,14 +289,15 @@ Why this order:
   ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): order of work, each
   finding's evidence and gates). Delivered milestones are in Completion. Open, in
   order:
-  - **A1, build ownership.** The CC core and integral caches (61 → 19) and
-    opt/freq (20 → 12) are locally qualified in #219, and the consumer cleanup's
-    steps 1, 3 and 4 in #221 (stacked); neither is merged. The CC drivers and
-    CASSCF/CI stay with the executables by decision. Left: the consumer helper,
-    its own PR with a hosted Linux run before merge
-    ([answer](../../docs/BUILD_SHARED_OBJECTS.md#not-done)).
-  - A2 state ownership ([scope](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)):
-    stage 0, the double-hybrid JSON energies, in #211; stages 1–4 open.
+  - **A1, build ownership.** The CC core and integral caches (61 → 19), opt/freq
+    (20 → 12) and the consumer cleanup's steps 1, 3 and 4 merged (#219, #221,
+    2026-12-13). The CC drivers and CASSCF/CI stay with the executables by
+    decision. Left: the consumer helper, its own PR with a hosted Linux run
+    before merge ([answer](../../docs/BUILD_SHARED_OBJECTS.md#not-done)).
+  - A2 state ownership ([answer](../../docs/CALCULATION_STATE_OWNERSHIP.md)):
+    merged (#211, #212, #220, 2026-12-13). Left: the peak-memory gate, the
+    density frame, and the `WorkingState` grouping with A3. Order in
+    [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2
     capability representation.
   - B5: fork-PR qualification and required checks (`devel` has no branch
@@ -422,6 +423,5 @@ None of these blocks correctness. Take each up only with a current profile.
   `mo_symmetry.cpp`).
 - Audit reversed-shell-pair reconstruction in the explicit-engine and
   screened gradient fallbacks.
-- Geometry-derived working-state ownership and complete cache identities under
-  A2 of `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`, including the documented
-  invalidation and frame/density-reuse discrepancies.
+- Grouping the geometry-derived working state behind accessors (A2 2c, with A3)
+  and recording the frame in the density provenance (A2 stage 4).
