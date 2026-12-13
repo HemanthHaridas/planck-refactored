@@ -3,6 +3,7 @@
 // a separate sidecar, never in the production JSON schema or environment.
 #include "dft/driver.h"
 #include "g4_3_direct_grid.h"
+#include "dft/base/wrapper.h"
 #include "io/io.h"
 #include "io/results_json.h"
 #include "integrals/os.h"
@@ -32,7 +33,7 @@ void matrix(std::ostream &out,const M &m)
 void parse(const std::string &path,HartreeFock::Calculator &c)
 {
     std::ifstream in(path); if(!in) throw std::runtime_error("Cannot open "+path);
-    auto result=HartreeFock::IO::parse_input(in,c);
+    auto result=HartreeFock::IO::parse_input(in,c,DFT::XC::functional_id);
     if(!result) throw std::runtime_error(result.error());
     c._checkpoint_path=path+".dftchk";
 }

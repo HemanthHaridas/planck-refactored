@@ -14,10 +14,6 @@
 #include "io/logging.h"
 #include "lookup/elements.h"
 
-#ifdef USING_Libxc
-#include "dft/base/wrapper.h"
-#endif
-
 namespace HartreeFock::IO
 {
     using SectionMap = std::unordered_map<std::string, std::vector<std::string>>;
@@ -110,10 +106,17 @@ namespace HartreeFock::IO
 
     static std::expected<int, std::string> resolve_libxc_name_or_id(
         const std::string &value,
-        const std::string &label)
+        const std::string &label,
+        FunctionalResolver resolve_functional)
     {
-#ifdef USING_Libxc
-        auto resolved = DFT::XC::functional_id(value);
+        if (resolve_functional == nullptr)
+        {
+            return std::unexpected(
+                std::format("{} {} (libxc support is unavailable in this executable)",
+                            label,
+                            value));
+        }
+        auto resolved = resolve_functional(value);
         if (!resolved)
         {
             return std::unexpected(
@@ -123,12 +126,6 @@ namespace HartreeFock::IO
                             resolved.error()));
         }
         return resolved;
-#else
-        return std::unexpected(
-            std::format("{} {} (libxc support is unavailable in this executable)",
-                        label,
-                        value));
-#endif
     }
 
     static std::expected<bool, std::string> toBool(const std::string &parsedString)
@@ -1334,7 +1331,8 @@ namespace HartreeFock::IO
 
     std::expected<void, std::string> _parse_dft(
         const std::vector<std::string> &lines,
-        HartreeFock::OptionsDFT &dft)
+        HartreeFock::OptionsDFT &dft,
+        FunctionalResolver resolve_functional)
     {
         const std::unordered_map<std::string, ParseHandler> _dft_map =
             {
@@ -1404,7 +1402,7 @@ namespace HartreeFock::IO
                      return {};
                  }},
 
-                {"exchange", [&dft](const std::string &value) -> std::expected<void, std::string>
+                {"exchange", [&dft, resolve_functional](const std::string &value) -> std::expected<void, std::string>
                  {
                      auto parsed = map_string_enum<HartreeFock::XCExchangeFunctional>(value);
                      if (parsed)
@@ -1415,7 +1413,7 @@ namespace HartreeFock::IO
                          return std::expected<void, std::string>{};
                      }
 
-                     auto exchange_id = resolve_libxc_name_or_id(value, "Invalid XC exchange functional :");
+                     auto exchange_id = resolve_libxc_name_or_id(value, "Invalid XC exchange functional :", resolve_functional);
                      if (!exchange_id)
                          return std::unexpected(exchange_id.error());
 
@@ -1423,7 +1421,7 @@ namespace HartreeFock::IO
                      dft._exchange_id = *exchange_id;
                      return std::expected<void, std::string>{};
                  }},
-                {"correlation", [&dft](const std::string &value) -> std::expected<void, std::string>
+                {"correlation", [&dft, resolve_functional](const std::string &value) -> std::expected<void, std::string>
                  {
                      auto parsed = map_string_enum<HartreeFock::XCCorrelationFunctional>(value);
                      if (parsed)
@@ -1434,7 +1432,7 @@ namespace HartreeFock::IO
                          return std::expected<void, std::string>{};
                      }
 
-                     auto correlation_id = resolve_libxc_name_or_id(value, "Invalid XC correlation functional :");
+                     auto correlation_id = resolve_libxc_name_or_id(value, "Invalid XC correlation functional :", resolve_functional);
                      if (!correlation_id)
                          return std::unexpected(correlation_id.error());
 
@@ -2476,7 +2474,7 @@ namespace HartreeFock::IO
         return {};
     }
 
-    std::expected<void, std::string> parse_input(std::ifstream &input, HartreeFock::Calculator &calculator)
+    std::expected<void, std::string> parse_input(std::ifstream &input, HartreeFock::Calculator &calculator, FunctionalResolver resolve_functional)
     {
         if (!input)
         {
@@ -2521,7 +2519,7 @@ namespace HartreeFock::IO
         if (auto it = _sections.find("dft"); it != _sections.end())
         {
             calculator._is_dft = true; // a %begin_dft section declares a DFT run
-            if (auto res = _parse_dft(it->second, calculator._dft); !res)
+            if (auto res = _parse_dft(it->second, calculator._dft, resolve_functional); !res)
                 return std::unexpected(res.error());
         }
 

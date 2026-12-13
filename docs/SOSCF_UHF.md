@@ -47,7 +47,7 @@ genuinely open-shell systems.
 - `src/scf/sad.cpp` — `compute_sad_guess_open_shell`, whose per-element
   atomic UHF sub-solves recurse into `run_uhf` (why the FD probe was gated
   off `atomic_numbers.size() > 1`)
-- `src/post_hf/casscf/aug-hessian.h` — `solve_augmented_hessian`, reused
+- `src/scf/aug_hessian.h` — `solve_augmented_hessian`, reused
   per spin
 - `docs/SOSCF.md` — the RHF precedent, and the three defects (double-step,
   scale mismatch, AH solver tolerance) it fixed

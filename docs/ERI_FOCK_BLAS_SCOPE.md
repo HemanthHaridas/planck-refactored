@@ -174,8 +174,8 @@ OpenBLAS/MKL thread-count invariance is **unmeasured** on this machine; CI
   product path (mixing them would break the one-definition rule). `OFF`
   builds the pure-Eigen reference. Eigen declares its own BLAS prototypes, so
   `Accelerate.h` (which does not compile under g++-15) is never included.
-  The interface replaces the original directory-wide definitions; its build
-  qualification is tracked in [the A1 scope](BUILD_SHARED_OBJECTS_SCOPE.md).
+  The interface replaces the original directory-wide definitions
+  ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)).
 - Every large Eigen product now goes to `dgemm`: RI-K, RI-MP2, the DFT
   AO-block products, and the CC GEMM helper (`cc_gemm_contract`), which is
   R3c in `docs/CCSD_T_SIZE_SCOPE.md`. No call site changed.

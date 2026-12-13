@@ -13,7 +13,7 @@
 #include "post_hf/cc/generated_arbitrary_runtime.h"
 #include "post_hf/cc/generated_kernel_registry.h"
 #include "post_hf/integrals.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 
 #include <Eigen/Eigenvalues>
 

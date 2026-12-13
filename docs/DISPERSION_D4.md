@@ -54,8 +54,8 @@ dftd4 needs mctc-lib, multicharge and LAPACK.
 - **Target ownership.** `planck_dispersion` carries D3/D4 only to their four
   implementation consumers. D4 links `multicharge`, then `mctc_lib`; multicharge
   owns its LAPACK requirement. Unrelated executables no longer inherit Fortran
-  runtime links. This replaces the original directory-wide settings; the current
-  build qualification is tracked in [the A1 scope](BUILD_SHARED_OBJECTS_SCOPE.md).
+  runtime links. This replaces the original directory-wide settings
+  ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)).
 - `PLANCK_WITH_DFTD4` (default on) needs `PLANCK_WITH_DFTD3` and switches off
   with it; `dispersion d4` then fails by name.
 
