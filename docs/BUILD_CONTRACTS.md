@@ -29,9 +29,10 @@ not from source-file lists.
 | Policy ownership: DFT support, DFT XC, DFT core, DFT workflow (each claims its sources; only the workflow may reach D3/D4) | A1, `8b66322f`, #218 |
 | Policy ownership: opt/freq (claimed by path) | A1, `99136bd4`, `a1/cc-libraries` (locally qualified) |
 | Policy ownership: CC core (below `planck_cc_generated`), CC blocks (each claims its sources) | A1, `289c482b`, `a1/cc-libraries` (locally qualified) |
+| Executable sources (`check_executable_sources`) | A1, `e75dd376`, #221 (locally qualified) |
 
-The strict Python selection holds 300 tests; 122 of them are build-contract
-fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
+The strict Python selection holds 303 tests; 125 of them are build-contract
+fixtures (three executable sources, eight B3 graph/binding, four lookup, six external-dependency, ten basis,
 seven integral, six symmetry, six RI ERI, seven transforms, eight
 solvation/gradient, six io, ten SCF, nine population/bsse, seven MP2, seven DFT
 boundary, nine DFT ownership, seven CC, five opt/freq). Which of these are merged and hosted-qualified is in `vault/Status/`.
@@ -44,6 +45,7 @@ boundary, nine DFT ownership, seven CC, five opt/freq). Which of these are merge
 | Lookup ownership | Every lookup source has exactly one owner, `planck_elements` or `planck_boys_loader`; no scientific MPI/OpenMP/libxc/CC variants and no Eigen policy on them. | 4 |
 | External-build isolation | Small lookup/CC targets, `planck_cc_generated`, and `planck_rys_roots` reach no libmsym, libxc, libecpint, or D3/D4 build. A directory-property guard rejects root `LINK_LIBRARIES`. | 6 (Eigen with/without BLAS, imported headers/archives created at build time, optional dispersion, global link and hidden scientific dependency rejected) |
 | DFT/post-HF boundary (`check_dft_boundary`) | `planck-dft` (required), `planck-udh-validation` and `planck-ri-cphf-matrix` (when configured) compile no source under `post_hf/casscf`, `post_hf/ci` or `post_hf/cc`, nor `post_hf/fci.cpp` or `post_hf/fciqmc_driver.cpp`, anywhere in their build dependency graph, and reach no `planck_cc_generated`. Shares the graph walk (`reachable`, `compiled_sources`) with the oracle rule. [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md) | 7 (MP2 and transforms in `post_hf/` and an unchecked `hartree-fock` accepted, absent test targets skipped; missing `planck-dft`, direct CC source, CASSCF via a library, FCI in a test target, `planck_cc_generated` rejected) |
+| Executable sources (`check_executable_sources`) | An executable compiles no `src/` source of its own except the 23 that stay with the front ends (`EXECUTABLE_SOURCES`: the entry points and HF driver, the CC drivers, CASSCF/CI/FCI/FCIQMC); every other implementation source needs a library owner. `tests/` sources are free. | 3 (listed and test sources accepted; an unlisted new source and a library source copied into a test rejected) |
 | Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry, symmetry integral, RI ERI, transforms, solvation, gradient, io, the SCF solvers, operators and loops, populations, ESP, polarizability, bsse, MP2 T2 storage and MP2: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. A module claims its whole directory, so any other compiled source there is rejected, except a `partial_directory` module (transforms, SCF operators, MP2), which claims only its listed sources, by path from its directory. | 10 basis, 7 integral, 6 symmetry, 6 RI ERI, 7 transforms, 8 solvation/gradient, 6 io, 10 SCF, 9 population/bsse, 7 MP2; each builds and runs serial consumers with OpenMP on and off |
 
 [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#policies)

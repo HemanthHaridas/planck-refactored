@@ -13,7 +13,7 @@
 
 #include <Eigen/Dense>
 
-#include "angular.h"
+#include "base/angular.h"
 #include "base/types.h"
 #include "radial.h"
 
@@ -425,7 +425,7 @@ namespace DFT
         if (request.angular_points < 0 ||
             (request.angular_points > 0 &&
              (request.angular_points < 6 ||
-             std::none_of(LEBEDEV_ORDER.begin(), LEBEDEV_ORDER.end(),
+             std::none_of(HartreeFock::Lebedev::LEBEDEV_ORDER.begin(), HartreeFock::Lebedev::LEBEDEV_ORDER.end(),
                           [&request](const auto &entry) { return entry.second == request.angular_points; }))))
             return std::unexpected("grid_angular_points must be 0 or a supported Lebedev size");
 
@@ -545,8 +545,8 @@ namespace DFT
                                  3470,3890,4334,4802,5294,5810};
         const int period = pyscf_period_index(Z);
         const int order = orders[spec.preset.pyscf_level][period];
-        const auto maximum = LEBEDEV_ORDER.find(order);
-        if (maximum == LEBEDEV_ORDER.end())
+        const auto maximum = HartreeFock::Lebedev::LEBEDEV_ORDER.find(order);
+        if (maximum == HartreeFock::Lebedev::LEBEDEV_ORDER.end())
             return std::unexpected("PySCF NWChem pruning: unsupported angular order");
         const int n_ang = maximum->second;
         if (n_ang < 50) return n_ang;
@@ -622,7 +622,7 @@ namespace DFT
             if (!size) return std::unexpected(size.error());
             angular_sizes[static_cast<std::size_t>(ir)] = *size;
             if (angular_cache.contains(*size)) continue;
-            auto angular_grid = MakeLebedevGrid(*size);
+            auto angular_grid = HartreeFock::Lebedev::MakeLebedevGrid(*size);
             if (!angular_grid)
                 return std::unexpected(angular_grid.error());
             angular_cache.emplace(*size, std::move(*angular_grid));
