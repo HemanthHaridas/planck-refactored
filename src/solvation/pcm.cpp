@@ -27,7 +27,7 @@
 #include <Eigen/Cholesky>
 
 #include "basis/spherical.h"
-#include "dft/base/angular.h"
+#include "base/angular.h"
 #include "integrals/base.h"
 #include "io/logging.h"
 #include "lookup/elements.h"
@@ -114,7 +114,7 @@ HartreeFock::Solvation::build_pcm_state(const HartreeFock::Calculator &calculato
             "PCM surface_points_per_atom {} is not a supported Lebedev size "
             "(6, 14, 26, 38, 50, 86, 110, 146, 170, 194, 302, 350, 434, 590, ...)",
             ngrid));
-    const auto lebedev = DFT::MakeLebedevGrid(ngrid);
+    const auto lebedev = HartreeFock::Lebedev::MakeLebedevGrid(ngrid);
     if (!lebedev)
         return std::unexpected("PCM cavity setup failed: " + lebedev.error());
 

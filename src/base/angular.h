@@ -1,7 +1,7 @@
-#ifndef DFT_ANGULAR_H
-#define DFT_ANGULAR_H
+#ifndef PLANCK_BASE_ANGULAR_H
+#define PLANCK_BASE_ANGULAR_H
 
-// Lebedev-Laikov angular quadrature grids for DFT integration.
+// Lebedev-Laikov angular quadrature grids (DFT integration, the PCM cavity).
 //
 // Ported from PySCF's LebedevGrid.py, which was adapted from CxLebedevGrid.cpp
 // by Gerald Knizia, originally from Fortran by Christoph van Wuellen, originally
@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace DFT
+namespace HartreeFock::Lebedev
 {
 
     namespace detail
@@ -5025,6 +5025,6 @@ namespace DFT
         return detail::gridvec_to_matrix(g);
     }
 
-} // namespace DFT
+} // namespace HartreeFock::Lebedev
 
-#endif // DFT_ANGULAR_H
+#endif // PLANCK_BASE_ANGULAR_H

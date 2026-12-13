@@ -3,6 +3,17 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
     message(FATAL_ERROR "Use an out-of-source build: cmake -S . -B build")
 endif()
 include(cmake/PlanckCCConfiguration.cmake)
+# CMake adds `-arch arm64` only when `sysctl -q hw.optional.arm64` succeeds in
+# the configure environment, so a sandboxed reconfigure flips every compile
+# command and forces a full rebuild. Pin the architecture that rule picks
+# (FORCE only over the empty default; a value you set is kept).
+if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
+    execute_process(COMMAND sysctl -q hw.optional.arm64
+                    RESULT_VARIABLE _planck_arm64_probe OUTPUT_QUIET ERROR_QUIET)
+    if(_planck_arm64_probe EQUAL 0)
+        set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "macOS target architecture" FORCE)
+    endif()
+endif()
 project(planck LANGUAGES CXX)
 
 # Default to an in-tree install/ directory for local dev builds, but only when
@@ -509,75 +520,33 @@ endif()
 include(cmake/PlanckTargetDependencies.cmake)
 include(cmake/PlanckPolicyLibraries.cmake)
 
-# Collect sources automatically
-file(GLOB BASE_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/base/*.h
-    ${SRC_DIR}/base/*.cpp
+# What stays with the HF front ends (docs/BUILD_SHARED_OBJECTS.md): CASSCF,
+# CI, FCI and FCIQMC, and the CC drivers. Every other src/ source is owned by a
+# library; the build contract (check_executable_sources) fails on one compiled
+# here that is not listed. planck-casscf-internal compiles CASSCF_CORE_SRC.
+set(CASSCF_CORE_SRC
+    ${SRC_DIR}/post_hf/casscf/orbital.cpp
+    ${SRC_DIR}/post_hf/casscf/response.cpp
+    ${SRC_DIR}/post_hf/ci/ci.cpp
+    ${SRC_DIR}/post_hf/ci/rdm.cpp
+    ${SRC_DIR}/post_hf/ci/strings.cpp
 )
-
-# Collect sources automatically
-# The scf/ sources are owned by planck_scf_*, planck_scf_operators_* and
-# planck_scf_solvers (cmake/PlanckPolicyLibraries.cmake); consumers link them.
-file(GLOB SCF_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/scf/*.h
-)
-
-# The populations/ and bsse/ sources are owned by planck_populations,
-# planck_esp_*, planck_polarizability_* and planck_bsse_*.
-file(GLOB POPULATIONS_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/populations/*.h
-)
-
-# Collect sources automatically
-file(GLOB POSTHF_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/post_hf/*.h
-    ${SRC_DIR}/post_hf/*.cpp
-    ${SRC_DIR}/post_hf/cc/*.h
-    ${SRC_DIR}/post_hf/cc/*.cpp
-    ${SRC_DIR}/post_hf/casscf/*.h
-    ${SRC_DIR}/post_hf/casscf/*.cpp
-    ${SRC_DIR}/post_hf/ci/*.h
-    ${SRC_DIR}/post_hf/ci/*.cpp
-)
-list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/casscf.cpp)
-# Owned by planck_transforms_* (cmake/PlanckPolicyLibraries.cmake).
-list(REMOVE_ITEM POSTHF_SRC ${SRC_DIR}/post_hf/integrals.cpp)
-# Owned by planck_scf_operators_*, planck_mp2_* and planck_mp2_t2_storage.
-list(REMOVE_ITEM POSTHF_SRC
-    ${SRC_DIR}/post_hf/orbital_hessian.cpp
-    ${SRC_DIR}/post_hf/mp2.cpp
-    ${SRC_DIR}/post_hf/mp2_gradient.cpp
-    ${SRC_DIR}/post_hf/mp2_internal.cpp
-    ${SRC_DIR}/post_hf/mp2_rmp2.cpp
-    ${SRC_DIR}/post_hf/mp2_t2_storage.cpp
-    ${SRC_DIR}/post_hf/mp2_ump2.cpp
-    ${SRC_DIR}/post_hf/rhf_response.cpp
-    ${SRC_DIR}/post_hf/uhf_response.cpp)
-# Owned by planck_cc_core and planck_cc_blocks_*; the CC drivers stay here.
-list(REMOVE_ITEM POSTHF_SRC
-    ${SRC_DIR}/post_hf/cc/amplitudes.cpp
-    ${SRC_DIR}/post_hf/cc/cc_amplitude_checkpoint.cpp
-    ${SRC_DIR}/post_hf/cc/common.cpp
-    ${SRC_DIR}/post_hf/cc/diis.cpp
-    ${SRC_DIR}/post_hf/cc/generated_arbitrary_prepare.cpp
-    ${SRC_DIR}/post_hf/cc/generated_arbitrary_runtime.cpp
-    ${SRC_DIR}/post_hf/cc/mo_blocks.cpp
-    ${SRC_DIR}/post_hf/cc/solver_arbitrary.cpp
-    ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
-    ${SRC_DIR}/post_hf/cc/tensor_optimized.cpp
-    ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp)
-
-# The opt/ and freq/ sources are owned by planck_opt_freq_*.
-file(GLOB OPT_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/opt/*.h
-)
-
-file(GLOB FREQ_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/freq/*.h
-)
-
-file(GLOB BSSE_SRC CONFIGURE_DEPENDS
-    ${SRC_DIR}/bsse/*.h
+set(POSTHF_SRC
+    ${CASSCF_CORE_SRC}
+    ${SRC_DIR}/post_hf/casscf/aug-hessian-orbital.cpp
+    ${SRC_DIR}/post_hf/casscf/casscf.cpp
+    ${SRC_DIR}/post_hf/casscf/casscf_driver_internal.cpp
+    ${SRC_DIR}/post_hf/ci/fciqmc.cpp
+    ${SRC_DIR}/post_hf/fci.cpp
+    ${SRC_DIR}/post_hf/fciqmc_driver.cpp
+    ${SRC_DIR}/post_hf/cc/ccsd.cpp
+    ${SRC_DIR}/post_hf/cc/ccsd_t.cpp
+    ${SRC_DIR}/post_hf/cc/ccsdt.cpp
+    ${SRC_DIR}/post_hf/cc/determinant_space.cpp
+    ${SRC_DIR}/post_hf/cc/generated_kernel_registry.cpp
+    ${SRC_DIR}/post_hf/cc/rccgen.cpp
+    ${SRC_DIR}/post_hf/cc/tensor_backend.cpp
+    ${SRC_DIR}/post_hf/cc/uccgen.cpp
 )
 
 # The HF workflow (HartreeFock::Driver::run) is shared by every front end;
@@ -593,39 +562,14 @@ set(HF_MAIN_SRC
 # The dft/ sources are owned by planck_dft_support, planck_dft_xc_*,
 # planck_dft_core_* and planck_dft_workflow_* (cmake/PlanckPolicyLibraries.cmake);
 # front ends link the workflow library and keep only their own main().
-set(DFT_LIB_SRC
-    ${SRC_DIR}/dft/analytic_hessian.h
-    ${SRC_DIR}/dft/ao_grid.h
-    ${SRC_DIR}/dft/dft_gradient.h
-    ${SRC_DIR}/dft/dh_pt2_gradient.h
-    ${SRC_DIR}/dft/dispersion.h
-    ${SRC_DIR}/dft/udh_ks_response.h
-    ${SRC_DIR}/dft/driver.h
-    ${SRC_DIR}/dft/ks_matrix.h
-    ${SRC_DIR}/dft/ks_orbital_hessian.h
-    ${SRC_DIR}/dft/uks_level_shift.h
-    ${SRC_DIR}/dft/response_packing.h
-    ${SRC_DIR}/dft/xc_grid.h
-    ${SRC_DIR}/dft/base/angular.h
-    ${SRC_DIR}/dft/base/radial.h
-    ${SRC_DIR}/dft/base/grid.h
-    ${SRC_DIR}/dft/base/wrapper.h
-)
 set(DFT_SRC
     ${SRC_DIR}/dft/main.cpp
-    ${DFT_LIB_SRC}
 )
 
 # Executable target
 add_executable(hartree-fock
-    ${BASE_SRC}
     ${HF_MAIN_SRC}
-    ${SCF_SRC}
-    ${BSSE_SRC}
-    ${POPULATIONS_SRC}
     ${POSTHF_SRC}
-    ${OPT_SRC}
-    ${FREQ_SRC}
 )
 planck_link_basis(hartree-fock openmp)
 planck_link_ri_eri(hartree-fock openmp)
@@ -691,13 +635,7 @@ set(_planck_posthf_cc_defs
 target_compile_definitions(hartree-fock PRIVATE ${_planck_posthf_cc_defs})
 
 add_executable(planck-dft
-    ${BASE_SRC}
     ${DFT_SRC}
-    ${SCF_SRC}
-    ${BSSE_SRC}
-    ${POPULATIONS_SRC}
-    ${OPT_SRC}
-    ${FREQ_SRC}
 )
 planck_link_basis(planck-dft openmp)
 planck_link_ri_eri(planck-dft openmp)
@@ -1110,14 +1048,7 @@ if(BUILD_MPI)
     add_executable(planck-mpi
         ${SRC_DIR}/mpi/main.cpp
         ${HF_DRIVER_SRC}
-        ${DFT_LIB_SRC}
-        ${BASE_SRC}
-        ${SCF_SRC}
-        ${BSSE_SRC}
-        ${POPULATIONS_SRC}
         ${POSTHF_SRC}
-        ${OPT_SRC}
-        ${FREQ_SRC}
     )
     planck_link_basis(planck-mpi openmp)
     planck_link_ri_eri(planck-mpi mpi)
@@ -1209,9 +1140,7 @@ if(BUILD_TESTING)
     # ledger. Not installed; normal CLI/MPI guards remain unchanged.
     add_executable(planck-udh-validation
         ${CMAKE_SOURCE_DIR}/tests/udh_gradient_main.cpp
-        ${BASE_SRC} ${DFT_LIB_SRC}
-        ${SCF_SRC} ${POPULATIONS_SRC}
-        ${OPT_SRC} ${FREQ_SRC} ${BSSE_SRC})
+    )
     planck_link_basis(planck-udh-validation openmp)
     planck_link_ri_eri(planck-udh-validation openmp)
     planck_link_transforms(planck-udh-validation openmp)
@@ -1352,11 +1281,7 @@ if(BUILD_TESTING)
    )
     add_executable(planck-casscf-internal
         ${CMAKE_SOURCE_DIR}/tests/casscf_internal.cpp
-        ${SRC_DIR}/post_hf/ci/ci.cpp
-        ${SRC_DIR}/post_hf/casscf/orbital.cpp
-        ${SRC_DIR}/post_hf/ci/rdm.cpp
-        ${SRC_DIR}/post_hf/casscf/response.cpp
-        ${SRC_DIR}/post_hf/ci/strings.cpp
+        ${CASSCF_CORE_SRC}
     )
     planck_link_basis(planck-casscf-internal serial)
     planck_link_ri_eri(planck-casscf-internal serial)
@@ -2078,9 +2003,6 @@ if(BUILD_TESTING)
     # RG3.1: RI-fitted RHF CPHF orbital Hessian vs dense A.
     add_executable(planck-ri-cphf-matrix
         ${CMAKE_SOURCE_DIR}/tests/ri_cphf_matrix.cpp
-        ${BASE_SRC} ${DFT_LIB_SRC}
-        ${SCF_SRC} ${POPULATIONS_SRC} ${BSSE_SRC}
-        ${OPT_SRC} ${FREQ_SRC}
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
     planck_link_basis(planck-ri-cphf-matrix openmp_runtime)

@@ -39,6 +39,18 @@ CORRELATED_SOURCES = ("src/post_hf/casscf", "src/post_hf/ci", "src/post_hf/cc",
                       "src/post_hf/fci.cpp", "src/post_hf/fciqmc_driver.cpp")
 CORRELATED_TARGETS = ("planck_cc_generated",)
 
+# The only src/ sources an executable may compile itself; every other one is
+# owned by a library (docs/BUILD_SHARED_OBJECTS.md, "What stays with the
+# executables"). A new source outside this list needs an owner.
+EXECUTABLE_SOURCES = tuple("src/" + p + ".cpp" for p in (
+    "driver", "hf_driver", "dft/main", "mpi/main",
+    "post_hf/cc/ccsd", "post_hf/cc/ccsd_t", "post_hf/cc/ccsdt", "post_hf/cc/determinant_space",
+    "post_hf/cc/generated_kernel_registry", "post_hf/cc/rccgen", "post_hf/cc/tensor_backend",
+    "post_hf/cc/uccgen",
+    "post_hf/casscf/aug-hessian-orbital", "post_hf/casscf/casscf", "post_hf/casscf/casscf_driver_internal",
+    "post_hf/casscf/orbital", "post_hf/casscf/response", "post_hf/ci/ci", "post_hf/ci/fciqmc",
+    "post_hf/ci/rdm", "post_hf/ci/strings", "post_hf/fci", "post_hf/fciqmc_driver"))
+
 ISOLATED_TARGETS = (
     "planck_elements", "planck_boys_loader", "planck-resource-paths",
     "planck-boys-vec", "planck-cc-tensor-validation", "planck-cc-tensor-index",
@@ -415,6 +427,21 @@ def compiled_sources(source_root, targets, target_id):
                 yield obj["name"], (source_root / source["path"]).resolve()
 
 
+def check_executable_sources(build_dir: Path, config="", expected_source: Path = ROOT,
+                             allowed=EXECUTABLE_SOURCES) -> None:
+    """An executable compiles no src/ source of its own outside `allowed`."""
+    source_root, targets = read_configured_targets(build_dir.resolve(), config, expected_source)
+    src = (source_root / "src").resolve()
+    allowed = {(source_root / p).resolve() for p in allowed}
+    for target in targets.values():
+        if target["type"] != "EXECUTABLE":
+            continue
+        for source in target.get("sources", []):
+            path = (source_root / source["path"]).resolve()
+            if "compileGroupIndex" in source and path.is_relative_to(src) and path not in allowed:
+                raise ValueError(f"{target['name']}: unowned implementation source {path}")
+
+
 def check_dft_boundary(build_dir: Path, config="", expected_source: Path = ROOT, dft_targets=DFT_TARGETS,
                        sources=CORRELATED_SOURCES, forbidden_targets=CORRELATED_TARGETS) -> None:
     """The DFT targets reach no correlated-method source or target. planck-dft is
@@ -487,6 +514,7 @@ def main() -> int:
         check_lookup_ownership(args.build_dir, config=args.config)
         check_policy_ownership(args.build_dir, config=args.config)
         check_dependency_isolation(args.build_dir, config=args.config)
+        check_executable_sources(args.build_dir, config=args.config)
         check_dft_boundary(args.build_dir, config=args.config)
         check_contracts(args.build_dir, config=args.config, configured_only=args.configured_only)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:

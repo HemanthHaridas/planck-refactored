@@ -117,7 +117,7 @@ namespace G43Direct
                 counts[static_cast<std::size_t>(shell)] = count;
                 if (!angular.contains(count))
                 {
-                    auto values = DFT::MakeLebedevGrid(count);
+                    auto values = HartreeFock::Lebedev::MakeLebedevGrid(count);
                     if (!values) throw std::runtime_error(values.error());
                     angular.emplace(count, std::move(*values));
                 }
