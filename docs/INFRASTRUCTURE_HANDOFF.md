@@ -18,7 +18,7 @@ Sources: [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md),
 | --- | --- | --- |
 | A1 through the DFT libraries | merged (#203–#215, #218) | hosted green: `devel` runs 48952606143 and 48991747043 |
 | A1 CC and opt/freq libraries | `a1/cc-libraries`, [#219](https://github.com/HemanthHaridas/planck-refactored/pull/219) | locally qualified, hosted checks green, mergeable; **waits for the owner's merge** |
-| A1 consumer cleanup, steps 1, 3, 4 | `a1/consumer-cleanup` (worktree `../planck-cc`), [#221](https://github.com/HemanthHaridas/planck-refactored/pull/221), stacked on #219 | configure-level gates pass; **not built** (checklist in the PR) |
+| A1 consumer cleanup, steps 1, 3, 4 | `a1/consumer-cleanup` (worktree `../planck-cc`), [#221](https://github.com/HemanthHaridas/planck-refactored/pull/221), stacked on #219 | locally qualified 2026-12-13 (full gate chain, in the PR); waits for #219 |
 | A1 consumer cleanup, step 2 | — | not started |
 | A2 stage 0, scope | [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211), #212 (stacked) | open; `devel` merged into both on 2026-12-13 so the stack's diffs stay clean |
 | A2 stages 1, 2a, 2b, 3, 4 | `a2/geometry-transition`, [#220](https://github.com/HemanthHaridas/planck-refactored/pull/220), stacked on #212 | locally qualified; hosted run pending |
@@ -61,32 +61,11 @@ Deferred, with a trigger each:
 ## A1: finish
 
 1. **Merge #219** (owner).
-2. **Qualify `a1/consumer-cleanup` (steps 1, 3, 4)** in `../planck-cc`:
-   - What it does. Step 1: the header-only source globs are gone, `POSTHF_SRC`
-     is a positive list (CASSCF/CI/FCI/FCIQMC and the eight CC drivers;
-     `CASSCF_CORE_SRC` shared with `planck-casscf-internal`), and a new contract,
-     `check_executable_sources`, fails on any `src/` source an executable compiles
-     outside `EXECUTABLE_SOURCES` (three fixtures in
-     `tests/test_executable_sources_contract.py`, in the strict selection). Step
-     3: `CMAKE_OSX_ARCHITECTURES` pinned to `arm64` when the CMake probe succeeds
-     (FORCE only over the empty default). Step 4: `response_gmres.h` and
-     `angular.h` moved from `dft/` to `src/base/`; `angular.h` is now namespace
-     `HartreeFock::Lebedev`.
-   - Done: all 997 compile commands identical before and after the reconfigure
-     (`build/a1-cleanup/compile_commands-before.json`); the contract passes on
-     the configured graph; the strict Python selection 303/303 (needs
-     `PYTHONPATH=…/planck-refactored/build/a1-dependencies-validation/python-deps`
-     for `opt_einsum`).
-   - Left: the full build (the header moves change sources), the built
-     contract, 102 CTests and 297 core cases at one and four threads, both
-     unlicensed native subsets, the eleven generated-CC cases and MPI smoke, as in
-     [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#reproducing-the-gates).
-     Do not build it while another tree builds or runs gates (8 GB host).
-   - Then the docs: BUILD_SHARED_OBJECTS "Not done" (steps 1, 3, 4 done, the
-     `-arch arm64` caveat resolved), POSTHF_DFT_BOUNDARY "Not done" (the
-     header-only edges), the teaching and architecture sites
-     (`docs/build_teaching_site.py`, `docs/build_architecture_site.py`; the guide
-     cites the moved path), `vault/Status/`, on #221.
+2. **Merge #221** (owner), after #219. Steps 1, 3 and 4 are locally qualified:
+   the full build, built contract, both native subsets, 303 strict Python tests,
+   101 CTests and 297 core cases at one and four threads, the generated-CC, MP2
+   and MPI cases. Their record is in BUILD_SHARED_OBJECTS ("The executables' own
+   sources").
 3. **Step 2, one consumer helper**, its own PR: `planck_consumer(<target>
    <policy> <modules...>)` sets the target's compile policy and links each module
    at that policy, dropping the transitively reached ones. It replaces 92
