@@ -3389,6 +3389,7 @@ namespace DFT::Driver
 
             result.total_energy += scaled_pt2;
             result.xc_energy += scaled_pt2;
+            result.pt2_energy += scaled_pt2;
 
             HartreeFock::Logger::logging(
                 HartreeFock::LogLevel::Info,
@@ -6081,7 +6082,9 @@ namespace DFT::Driver
         {
             // The DFT total lives in the driver Result, not on the Calculator;
             // copy it in so the shared serializer reports the log's energy.
-            calculator._total_energy = result->total_energy;
+            // _total_energy is the KS total: a double hybrid's PT2 belongs to
+            // the correlated total, which the correction already set.
+            calculator._total_energy = result->total_energy - result->pt2_energy;
             // _dispersion_energy and _solvation_energy are set by the KS SCF
             // itself, so they belong to the last SCF (the optimized geometry
             // after geomopt, the reference after frequencies).
