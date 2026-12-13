@@ -5,7 +5,7 @@
 #include "post_hf/ri/ri_eri.h"
 #include "dispersion.h"
 #include "ks_orbital_hessian.h"
-#include "response_gmres.h"
+#include "base/response_gmres.h"
 #include "tddft_exchange.h"
 #include "uks_level_shift.h"
 #include "scf/aug_hessian.h"

@@ -3,7 +3,7 @@
 #include <format>
 #include <limits>
 
-#include "dft/response_gmres.h"
+#include "base/response_gmres.h"
 #include "post_hf/orbital_hessian.h"
 
 namespace HartreeFock::Correlation

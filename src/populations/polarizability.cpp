@@ -7,7 +7,7 @@
 #include <memory>
 
 #include "basis/spherical.h"
-#include "dft/response_gmres.h"
+#include "base/response_gmres.h"
 #include "io/logging.h"
 #include "integrals/multipole.h"
 #include "post_hf/orbital_hessian.h"

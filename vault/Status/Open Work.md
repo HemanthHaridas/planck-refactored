@@ -289,17 +289,14 @@ Why this order:
   ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): order of work, each
   finding's evidence and gates). Delivered milestones are in Completion. Open, in
   order:
-  - **A1, build ownership.** RI ERI and the DFT/post-HF boundary stack merged
-    (#203–#215, 2026-12-12); confirm their first hosted run on `devel`
-    (48952606143). The DFT libraries (`a1/dft-libraries`, 171 → 46) are locally
-    qualified, not merged. Next, the compile consolidation of `post_hf/cc/` and
-    `opt/`/`freq/` (about 97 → 50; CASSCF/CI not worth a library), consumer
-    cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
-    header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
+  - **A1, build ownership.** The CC core and integral caches (61 → 19), opt/freq
+    (20 → 12) and the consumer cleanup's steps 1, 3 and 4 merged (#219, #221,
+    2026-12-13). The CC drivers and CASSCF/CI stay with the executables by
+    decision. Left: the consumer helper, its own PR with a hosted Linux run
+    before merge ([answer](../../docs/BUILD_SHARED_OBJECTS.md#not-done)).
   - A2 state ownership ([answer](../../docs/CALCULATION_STATE_OWNERSHIP.md)):
-    stage 0 in #211, the scope in #212, stages 1, 2a, 2b, 3 and 4 locally
-    qualified in #220 (stacked, none merged; see Completion). Left: the PR and its hosted run, the peak-memory gate,
-    the density frame, and 2c (the `WorkingState` grouping) with A3. Order in
+    merged (#211, #212, #220, 2026-12-13). Left: the peak-memory gate, the
+    density frame, and the `WorkingState` grouping with A3. Order in
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2
     capability representation.

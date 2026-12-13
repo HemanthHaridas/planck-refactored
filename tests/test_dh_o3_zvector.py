@@ -9,7 +9,7 @@ class O3ZVectorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.solver = (ROOT / "src/dft/dh_zvector.h").read_text()
-        cls.gmres = (ROOT / "src/dft/response_gmres.h").read_text()
+        cls.gmres = (ROOT / "src/base/response_gmres.h").read_text()
         cls.driver = (ROOT / "src/dft/driver.cpp").read_text()
 
     def test_one_checked_physical_action(self):
