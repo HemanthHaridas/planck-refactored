@@ -1,4 +1,4 @@
-#include "post_hf/casscf/aug-hessian.h"
+#include "scf/aug_hessian.h"
 
 #include <Eigen/Eigenvalues>
 
@@ -6,7 +6,7 @@
 #include <cmath>
 #include <limits>
 
-namespace HartreeFock::Correlation::CASSCF
+namespace HartreeFock::SCF
 {
     namespace
     {
@@ -332,4 +332,4 @@ namespace HartreeFock::Correlation::CASSCF
         return result;
     }
 
-} // namespace HartreeFock::Correlation::CASSCF
+} // namespace HartreeFock::SCF

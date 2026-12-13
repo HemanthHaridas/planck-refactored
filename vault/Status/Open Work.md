@@ -194,11 +194,6 @@ Why this order:
   references need a hand-built simple-dftd3. Upstream issue
   pyscf/dispersion#11; a fix is proposed in a PR there (deployment target,
   pinned gfortran, `macos-15`).
-- **Double-hybrid JSON reported the DH total as the SCF energy.** On a B2PLYP
-  single point, `scf_total_energy` and `electronic_energy` included the scaled
-  PT2; the log was right. Fixed in #211 (`c1bb8391`, stage 0 of
-  `docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md`), with JSON checks on the two
-  spherical B2PLYP cases; not yet merged. Move to Completion once it is.
 - **`mp2_level_shift` is parsed but applied nowhere.** The only code that
   reads it is the double-hybrid gradient guard, which refuses a non-zero
   value. Either wire it into the MP2 denominators or delete the keyword.
@@ -291,55 +286,25 @@ Why this order:
 ## 3. Build and test
 
 - **Infrastructure/design remediation**
-  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md), reviewed 2026-12-07): the A4
-  checked-tensor-boundary milestone is implemented and locally qualified; see
-  [the API and evidence](../../docs/CC_TENSOR_VALIDATION.md). B5's early unlicensed
-  Python, generator-compiler, and serial/OpenMP native jobs are implemented and
-  locally qualified ([coverage and evidence](../../docs/CI.md)); hosted Linux/fork
-  execution, required-check settings, alternate compiler/platform coverage, and
-  MPI coverage remain open. B4 build-directory/source-cache isolation and runtime
-  resource discovery are implemented and locally qualified
-  ([contract and evidence](../../docs/BUILD_ISOLATION.md)): two 13-test native gates,
-  offline dependencies, licensed regressions, and full installation/relocation passed.
-  B6 generator configuration cleanup is implemented and locally qualified
-  ([contract and evidence](../../docs/CC_GENERATOR_MODES.md)): early rejection,
-  explicit historical reproduction, cache/manifest migration, identical supported
-  output, and eleven molecular regressions passed. B3's CMake-contract
-  milestone is now implemented and locally qualified
-  ([contract and evidence](../../docs/BUILD_CONTRACTS.md)); driver/source-policy
-  migration remains open.
-  A1 lookup-library ownership is committed as `f45ff49f`, published in draft
-  [#199](https://github.com/HemanthHaridas/planck-refactored/pull/199), and locally qualified:
-  459 lookup compile actions become eight. All 186 strict
-  Python checks, 48 preprocessing comparisons, the full build, 102 CTests and 297
-  core cases at each of one/four threads, both thirteen-test unlicensed native
-  gates, eleven generated-CC cases, and two MPI smoke cases passed.
-  Scoped external dependencies are committed as `6b02b9e6` on
-  `codex/scoped-dependencies`, with draft
-  [#200](https://github.com/HemanthHaridas/planck-refactored/pull/200) stacked on #199.
-  Their full 95-target rebuild, 192 strict Python
-  tests, both 13-test native subsets, and 102 CTests at one/four threads passed.
-  All 297 core cases passed at both thread counts, along with eleven generated-CC
-  cases and two MPI smoke cases. Both slices are locally qualified and published;
-  neither has merged.
-  Basis ownership is published in #201 and locally qualified;
-  306 basis compile actions become 18 while retaining three threading policies.
-  Integral ownership is implemented on top (379 compile actions become 24; MPI is
-  a distinct engine policy), committed and locally qualified. Symmetry ownership
-  (76 compile actions become 24; libmsym includes no longer resolve to a stale
-  `src/external` copy) is locally qualified and published in draft #202,
-  stacked on #201 (basis and integrals). Replacing the
-  curated `POSTHF_DFT_SRC` list (move SCF's orbital-rotation and augmented-Hessian
-  solvers out of `post_hf/casscf/`, split `post_hf`, enforce "DFT links no CC or
-  CASSCF" by contract) is scoped separately in
-  [POSTHF_DFT_BOUNDARY_SCOPE.md](../../docs/POSTHF_DFT_BOUNDARY_SCOPE.md)
-  ([implementation and evidence](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)).
-  A2 state ownership (scoped in
-  [CALCULATION_STATE_OWNERSHIP_SCOPE.md](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md),
-  not started), A3 driver extraction, and the remaining
-  interface/provisioning/output work remain open. Teaching value does not constrain
-  the remediation. Public tensor fields and raw-pointer view lifetimes still
-  require caller discipline; checked APIs do not make invalid unchecked access safe.
+  ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): order of work, each
+  finding's evidence and gates). Delivered milestones are in Completion. Open, in
+  order:
+  - **A1, build ownership.** RI ERI and the DFT/post-HF boundary stack merged
+    (#203–#215, 2026-12-12); confirm their first hosted run on `devel`
+    (48952606143). The DFT libraries (`a1/dft-libraries`, 171 → 46) are locally
+    qualified, not merged. Next, the compile consolidation of `post_hf/cc/` and
+    `opt/`/`freq/` (about 97 → 50; CASSCF/CI not worth a library), consumer
+    cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
+    header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
+  - A2 state ownership ([scope](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)):
+    stage 0, the double-hybrid JSON energies, in #211; stages 1–4 open.
+  - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2
+    capability representation.
+  - B5: fork-PR qualification and required checks (`devel` has no branch
+    protection); B7 provisioning; B8 structured results.
+  - A4 follow-up: public tensor fields and raw-pointer view lifetimes still
+    require caller discipline; checked APIs do not make invalid unchecked access
+    safe.
 - **The libxc pin uses an API that upstream removed.** Planck pins `4bd0e1e3`
   (Feb 2023). Its multi-term hybrid API and every double-hybrid definition
   were removed upstream and only return in libxc 8.0.0.
@@ -352,21 +317,6 @@ Why this order:
   - Measured values move only at roundoff, except HSE06 (1.5–2.7e-10 Eh,
     from the `EGscut` fix).
   - Avoid 7.1.0.
-- **Shared scientific source ownership remains A1 work**
-  ([active design](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md)). Lookup ownership
-  now removes 451 repeated compile actions in the primary configuration and is
-  locally qualified. The current graph now compiles 118 handwritten
-  production files 976 times after the uncommitted basis extraction. Global link removal is locally qualified, including
-  molecular and MPI gates. Basis/integral variants and workflow
-  cycles remain to be consolidated.
-  The [basis extraction](../../docs/BUILD_SHARED_OBJECTS_SCOPE.md#basis-implementation-ownership--completed)
-  retains serial, OpenMP, and compiler-OpenMP/serial-loop policies. All 65 previous
-  command variants and 18 actual library commands passed preprocessing comparisons.
-  Its full build and Python gate passed; finish native and molecular gates before
-  marking it locally qualified.
-  Integral-engine cycles follow separately.
-  The old one-universal-core-library
-  proposal and 860/82 counts are historical, not the current implementation plan.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still
   disabled.
 
@@ -473,6 +423,6 @@ None of these blocks correctness. Take each up only with a current profile.
   `mo_symmetry.cpp`).
 - Audit reversed-shell-pair reconstruction in the explicit-engine and
   screened gradient fallbacks.
-- Geometry-derived working-state ownership and complete cache identities: A2,
-  scoped in `docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md` (one geometry
-  transition, a keyed working state, published results, density provenance).
+- Geometry-derived working-state ownership and complete cache identities under
+  A2 of `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`, including the documented
+  invalidation and frame/density-reuse discrepancies.

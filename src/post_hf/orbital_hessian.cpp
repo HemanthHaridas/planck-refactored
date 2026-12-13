@@ -2,7 +2,7 @@
 
 #include <limits>
 
-#include "scf/scf.h"
+#include "scf/fock_build.h"
 
 namespace HartreeFock::Correlation
 {

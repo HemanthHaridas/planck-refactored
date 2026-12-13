@@ -255,7 +255,7 @@ The *why* and the measurements are in `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md` and
 
 The loop is standard: build G, F = H + G (RHF), α/β Fock (UHF), or the Roothaan effective Fock (ROHF); DIIS on `FPS − SPF`; diagonalize in the orthogonal (or SAO) basis; rebuild the density; converge on ΔE, ΔP and the DIIS error (the last guards against a ΔP = 0 false convergence on SAD-started atoms). At convergence, when DIIS extrapolated, the true Fock is re-diagonalized once so the stored orbital energies belong to the true Fock; gradients' energy-weighted densities depend on that.
 
-**SOSCF** (RHF, UHF, RKS, UKS) reuses the CASSCF augmented-Hessian solver (`src/post_hf/casscf/aug-hessian.h`) and Cayley rotation, as a transient window that hands back to DIIS by default. ROHF SOSCF is not implemented (there is no ROHF orbital response machinery). See `docs/SOSCF*.md`.
+**SOSCF** (RHF, UHF, RKS, UKS) uses the augmented-Hessian solver (`src/scf/aug_hessian.h`) and Cayley rotation (`src/scf/orbital_rotation.h`) that CASSCF also uses, as a transient window that hands back to DIIS by default. ROHF SOSCF is not implemented (there is no ROHF orbital response machinery). See `docs/SOSCF*.md`.
 
 `Auto` mode picks conventional SCF below `threshold` basis functions (stored ERI tensor) and direct above.
 
@@ -316,7 +316,7 @@ The loop is standard: build G, F = H + G (RHF), α/β Fock (UHF), or the Roothaa
 | `casscf/casscf_driver_internal.{h,cpp}` | `McscfState`, root tracking (Hungarian assignment), SA helpers, candidate assembly |
 | `casscf/orbital.{h,cpp}` | Fock builds, orbital gradient, `OccupiedHalfTransform`, analytic orbital Hessian action |
 | `casscf/response.{h,cpp}` | CI response, orbital-CI coupling, the matrix-free CI-relaxed Newton solve |
-| `casscf/aug-hessian{,-orbital}.{h,cpp}` | Generic augmented-Hessian Davidson (also used by SCF SOSCF) |
+| `casscf/aug-hessian-orbital.{h,cpp}` | CASSCF wrapper around the generic augmented-Hessian Davidson in `scf/aug_hessian.{h,cpp}` |
 
 <div align="justify">
 

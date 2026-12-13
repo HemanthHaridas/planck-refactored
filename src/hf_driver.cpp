@@ -18,6 +18,7 @@
 #include "freq/analytic_hessian.h"
 #include "freq/hessian.h"
 #include "gradient/gradient.h"
+#include "post_hf/mp2_gradient.h"
 #include "integrals/base.h"
 #include "integrals/shellpair.h"
 #include "io/checkpoint.h"
@@ -28,13 +29,14 @@
 #include "lookup/elements.h"
 #include "opt/geomopt.h"
 #include "populations/esp.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "populations/polarizability.h"
 #include "populations/population.h"
 #include "post_hf/casscf.h"
 #include "post_hf/cc.h"
 #include "post_hf/fci.h"
 #include "post_hf/fciqmc_driver.h"
+#include "post_hf/integrals.h"
 #include "post_hf/mp2.h"
 #include "scf/scf.h"
 #include "scf/working_state.h"
@@ -1166,7 +1168,16 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     if (calculator._info._is_converged && !calculator._active_space.fcidump_path.empty())
     {
         auto dump_res = HartreeFock::IO::write_fcidump(
-            calculator, shellpairs, calculator._active_space.fcidump_path);
+            calculator,
+            [&](const Eigen::MatrixXd &C)
+            {
+                std::vector<double> eri_local;
+                const std::vector<double> &eri = HartreeFock::Correlation::ensure_eri(
+                    calculator, shellpairs, eri_local, "FCIDUMP :");
+                return HartreeFock::Correlation::transform_eri_internal(
+                    eri, calculator.working_nbasis(), C);
+            },
+            calculator._active_space.fcidump_path);
         if (!dump_res)
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,

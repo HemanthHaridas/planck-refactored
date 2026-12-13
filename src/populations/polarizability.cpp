@@ -9,7 +9,7 @@
 #include "basis/spherical.h"
 #include "dft/response_gmres.h"
 #include "io/logging.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "post_hf/orbital_hessian.h"
 
 std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::polarizability_from_response(

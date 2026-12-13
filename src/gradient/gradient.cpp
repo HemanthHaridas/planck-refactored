@@ -18,8 +18,6 @@
 #include "integrals/os.h"
 #include "integrals/shellpair.h"
 #include "io/logging.h"
-#include "post_hf/mp2.h"
-#include "post_hf/mp2_gradient.h"
 #include "post_hf/ri/ri_eri.h"
 #include "scf/scf.h"
 #include "symmetry/integral_symmetry.h"
@@ -85,7 +83,7 @@ static std::size_t idx_dm2_grad(int p, int q, int r, int s, int nbf)
     return ((static_cast<std::size_t>(p) * nbf + q) * nbf + r) * nbf + s;
 }
 
-static Eigen::MatrixXd compute_nuclear_repulsion_gradient(
+Eigen::MatrixXd HartreeFock::Gradient::compute_nuclear_repulsion_gradient(
     const HartreeFock::Calculator &calc)
 {
     const auto &mol = calc._molecule;
@@ -315,7 +313,7 @@ static std::expected<Eigen::MatrixXd, std::string> compute_closed_shell_gradient
             schwarz_q,
             two_electron,
             gamma_fn);
-    const Eigen::MatrixXd nuclear_repulsion = compute_nuclear_repulsion_gradient(calc);
+    const Eigen::MatrixXd nuclear_repulsion = HartreeFock::Gradient::compute_nuclear_repulsion_gradient(calc);
     const Eigen::MatrixXd total = core_pulay + two_electron + nuclear_repulsion;
     if (breakdown)
     {
@@ -896,42 +894,6 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uks_g
                 .total = grad};
     }
     return grad;
-}
-
-std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_rmp2_gradient(
-    HartreeFock::Calculator &calc,
-    const std::vector<HartreeFock::ShellPair> &shell_pairs)
-{
-    if (calc._correlation != HartreeFock::PostHF::RMP2)
-        return std::unexpected(std::string("RMP2 gradient requested without correlation = RMP2"));
-    if (calc._scf._scf != HartreeFock::SCFType::RHF || calc._info._scf.is_uhf)
-        return std::unexpected(std::string("RMP2 gradient requires an RHF reference"));
-
-    auto mp2_res = HartreeFock::Correlation::rmp2_kernel(calc, shell_pairs, calc._mp2);
-    if (!mp2_res)
-        return std::unexpected(std::string("RMP2 gradient MP2 kernel failed: ") + mp2_res.error());
-    auto grad_res = HartreeFock::Correlation::build_rmp2_gradient_intermediates(calc, shell_pairs, *mp2_res);
-    if (!grad_res)
-        return std::unexpected(std::string("RMP2 gradient build failed: ") + grad_res.error());
-    return grad_res->electronic_gradient + compute_nuclear_repulsion_gradient(calc);
-}
-
-std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_ump2_gradient(
-    HartreeFock::Calculator &calc,
-    const std::vector<HartreeFock::ShellPair> &shell_pairs)
-{
-    if (calc._correlation != HartreeFock::PostHF::UMP2)
-        return std::unexpected(std::string("UMP2 gradient requested without correlation = UMP2"));
-    if (calc._scf._scf != HartreeFock::SCFType::UHF || !calc._info._scf.is_uhf)
-        return std::unexpected(std::string("UMP2 gradient requires a UHF reference"));
-
-    auto mp2_res = HartreeFock::Correlation::ump2_kernel(calc, shell_pairs, calc._mp2);
-    if (!mp2_res)
-        return std::unexpected(std::string("UMP2 gradient MP2 kernel failed: ") + mp2_res.error());
-    auto grad_res = HartreeFock::Correlation::build_ump2_gradient_intermediates(calc, shell_pairs, *mp2_res);
-    if (!grad_res)
-        return std::unexpected(std::string("UMP2 gradient build failed: ") + grad_res.error());
-    return grad_res->electronic_gradient + compute_nuclear_repulsion_gradient(calc);
 }
 
 std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::pcm_gradient(

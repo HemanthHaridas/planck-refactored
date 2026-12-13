@@ -1,5 +1,5 @@
-#ifndef HF_POPULATIONS_MULTIPOLE_H
-#define HF_POPULATIONS_MULTIPOLE_H
+#ifndef HF_INTEGRALS_MULTIPOLE_H
+#define HF_INTEGRALS_MULTIPOLE_H
 
 #include <Eigen/Core>
 
@@ -39,4 +39,4 @@ namespace HartreeFock::ObaraSaika
         const Eigen::Vector3d &origin = Eigen::Vector3d::Zero());
 } // namespace HartreeFock::ObaraSaika
 
-#endif // HF_POPULATIONS_MULTIPOLE_H
+#endif // HF_INTEGRALS_MULTIPOLE_H

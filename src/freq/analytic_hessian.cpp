@@ -12,7 +12,7 @@
 #include "io/logging.h"
 #include "basis/spherical.h"
 #include "integrals/ecp.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "populations/polarizability.h"
 #include "integrals/hgp_block_eri.h"
 #include "post_hf/orbital_hessian.h"

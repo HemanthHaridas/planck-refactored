@@ -5513,7 +5513,7 @@ driver.cpp
           if SOSCF window active (RHF or UHF, §7):
               g, A = build orbital gradient/Hessian from PREVIOUS C, THIS F
                      (OrbitalHessian, orbital_hessian.cpp — applied, never formed)
-              solve_augmented_hessian(g, A) → κ  (aug-hessian.h, shared with CASSCF)
+              solve_augmented_hessian(g, A) → κ  (scf/aug_hessian.h, shared with CASSCF)
               C = apply_orbital_rotation(C_prev, κ)   → new C directly (per spin for UHF)
           else:
               F&#x27; = X^T F X
@@ -5656,7 +5656,7 @@ driver.cpp
 <tr><td>CASSCF root tracking, SA helpers</td><td><code>src/post_hf/casscf/casscf_driver_internal.cpp</code></td><td><code>build_weighted_root_orbital_gradient</code>, candidate-step assembly</td></tr>
 <tr><td>Orbital gradient (generalized Fock)</td><td><code>src/post_hf/casscf/orbital.cpp</code></td><td><code>compute_orbital_gradient</code>, <code>build_inactive_fock_mo</code>, <code>build_active_fock_mo</code>, <code>compute_Q_matrix</code></td></tr>
 <tr><td>Orbital Hessian action</td><td><code>src/post_hf/casscf/orbital.cpp</code></td><td><code>hessian_action</code>, <code>fixed_ci_orbital_gradient</code></td></tr>
-<tr><td>Augmented-Hessian orbital step</td><td><code>src/post_hf/casscf/aug-hessian.cpp</code>, <code>src/post_hf/casscf/aug-hessian-orbital.cpp</code></td><td><code>solve_augmented_hessian</code>, <code>solve_orbital_augmented_hessian_step</code></td></tr>
+<tr><td>Augmented-Hessian orbital step</td><td><code>src/scf/aug_hessian.cpp</code>, <code>src/post_hf/casscf/aug-hessian-orbital.cpp</code></td><td><code>solve_augmented_hessian</code>, <code>solve_orbital_augmented_hessian_step</code></td></tr>
 <tr><td>SA coupled orbital/CI solve</td><td><code>src/post_hf/casscf/response.cpp</code></td><td><code>solve_sa_coupled_orbital_ci_step</code></td></tr>
 <tr><td>RHF gradient</td><td><code>src/gradient/gradient.cpp</code></td><td><code>compute_rhf_gradient</code></td></tr>
 <tr><td>UHF gradient</td><td><code>src/gradient/gradient.cpp</code></td><td><code>compute_uhf_gradient</code></td></tr>
