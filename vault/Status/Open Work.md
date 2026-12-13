@@ -289,13 +289,14 @@ Why this order:
   ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): order of work, each
   finding's evidence and gates). Delivered milestones are in Completion. Open, in
   order:
-  - **A1, build ownership.** RI ERI and the DFT/post-HF boundary stack merged
-    (#203–#215, 2026-12-12); confirm their first hosted run on `devel`
-    (48952606143). The DFT libraries (`a1/dft-libraries`, 171 → 46) are locally
-    qualified, not merged. Next, the compile consolidation of `post_hf/cc/` and
-    `opt/`/`freq/` (about 97 → 50; CASSCF/CI not worth a library), consumer
-    cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
-    header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
+  - **A1, build ownership.** The DFT libraries merged (#218, 2026-12-12);
+    confirm their first hosted run on `devel` (48991747043). The CC core and
+    integral caches (61 → 19) and opt/freq (20 → 12) are locally qualified on
+    `a1/cc-libraries`, not merged. The CC drivers and CASSCF/CI stay with the
+    executables by decision. Then the consumer cleanup, scoped in four steps:
+    header-only globs out and a positive list of what stays, one consumer helper
+    for policy and links, the `CMAKE_OSX_ARCHITECTURES` pin, and the two
+    header-only DFT headers ([answer](../../docs/BUILD_SHARED_OBJECTS.md#not-done)).
   - A2 state ownership, B3 driver/source-policy tests, A3 driver extraction, B1
     tensor/spin types, B2 capability representation.
   - B5: fork-PR qualification and required checks (`devel` has no branch

@@ -6,11 +6,12 @@ import unittest
 
 from check_build_contracts import CLIENT, ROOT, check_policy_ownership
 import test_mp2_build_ownership as mp2
+import test_opt_freq_build_ownership as opt_freq
 import test_population_build_ownership as population
 import test_scf_build_ownership as scf
 
 
-MODULES = (*scf.MODULES, "gradient", "ESP", "polarizability", "bsse", "MP2 T2 storage", "MP2",
+MODULES = (*scf.MODULES, "gradient", "ESP", "polarizability", "bsse", "MP2 T2 storage", "MP2", "opt/freq",
            "DFT support", "DFT XC", "DFT core", "DFT workflow")
 
 PROJECT = scf.PROJECT.split("foreach(policy serial")[0].replace("include(", r'''
@@ -63,6 +64,7 @@ endif()
 CALLS = {
     **population.CALLS,
     **mp2.CALLS,
+    **{k: v for k, v in opt_freq.CALLS.items() if k.startswith(("src/opt/", "src/freq/"))},
     "src/dft/response_packing.cpp": (),
     "src/dft/udh_pt2_gradient.cpp": (),
     "src/dft/uks_level_shift.cpp": (),
@@ -85,12 +87,18 @@ CALLS = {
                                "udh_two_particle_density", "udh_xc_ii", "udh_xc_ii_gga", "integrals"),
     "src/dft/driver.cpp": ("dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
                            "udh_driver", "dispersion", "scf", "mp2", "mp2_gradient", "counterpoise",
-                           "esp", "polarizability", "gradient", "checkpoint", "symmetry", "os_symm"),
+                           "esp", "polarizability", "gradient", "checkpoint", "symmetry", "os_symm",
+                           "geomopt", "freq_analytic_hessian"),
 }
 
 
 def symbol(stem):
     return stem.replace("-", "_") + "_value"
+
+
+def stub_symbol(relative):
+    # dft/ and freq/ both have an analytic_hessian.cpp; the real symbols differ.
+    return symbol("freq_analytic_hessian" if relative == "src/freq/analytic_hessian.cpp" else Path(relative).stem)
 
 
 class DFTOwnershipTests(unittest.TestCase):
@@ -109,7 +117,7 @@ class DFTOwnershipTests(unittest.TestCase):
             calls = CALLS.get(relative, ())
             declarations = "".join(f"int {symbol(c)}(); " for c in calls)
             body = " * ".join(f"{symbol(c)}()" for c in calls) or "1"
-            path.write_text(f"{declarations}\nint {symbol(path.stem)}() {{ return {body}; }}\n")
+            path.write_text(f"{declarations}\nint {stub_symbol(relative)}() {{ return {body}; }}\n")
         for name in ("boys", "ecpint", "element", "msym", "xc", "dftd3"):
             (source / (name + ".cpp")).write_text(f"int {name}_value() {{ return 1; }}\n")
         (source / "unrelated.cpp").write_text("int unrelated() { return 0; }\n")
