@@ -174,7 +174,7 @@ slices are merged (#199–#202) and passed hosted Ubuntu CI on `devel`
 both licensed builds included; RI ERI passed its hosted PR run
 ([48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)).
 RI ERI and the boundary slices merged on 2026-12-12 (#203–#215, `429c8e6f`);
-the boundary slices passed their first hosted run, the `devel` push [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143). The DFT slice merged the same day (#218, `dee63d49`); its first hosted run is the `devel` push [48991747043](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48991747043). Their
+the boundary slices passed their first hosted run, the `devel` push [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143). The DFT slice merged the same day (#218, `dee63d49`); it passed its first hosted run, the `devel` push [48991747043](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48991747043). Their
 local gates are in
 [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md#evidence).
 
@@ -239,13 +239,32 @@ The analysis also found:
   `CMakeFiles/<target>.dir`; a symbol graph read from the directories shows edges
   that no longer exist.
 
+## The executables' own sources
+
+Every implementation source is owned by a library or listed as staying with the
+executables (#221, 2026-12-13). The header-only globs (`BASE_SRC`, `SCF_SRC`,
+`POPULATIONS_SRC`, `OPT_SRC`, `FREQ_SRC`, `BSSE_SRC`, `DFT_LIB_SRC`) are gone,
+and `POSTHF_SRC` is a positive list (CASSCF, CI, FCI, FCIQMC and the eight CC
+drivers; `CASSCF_CORE_SRC` is shared with `planck-casscf-internal`), so a new
+`post_hf/` source is no longer compiled into `hartree-fock` and `planck-mpi`
+unasked. `check_executable_sources` fails on any `src/` source an executable
+compiles outside `EXECUTABLE_SOURCES` (23 files). The header-only GMRES and
+Lebedev headers moved from `dft/` to `base/`, where their post-HF, freq,
+polarizability and PCM includers stand ([POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)).
+All 997 compile commands were identical before and after; the full gate chain
+passed (built contract, both native subsets, 303 strict Python tests, 101
+CTests and 297 core cases at one and four threads, eleven generated-CC cases, 29
+MP2 cases, three MPI smoke cases).
+
 ## Environment caveats
 
 - **`-arch arm64`.** CMake 4.2 adds the host architecture when
   `sysctl -q hw.optional.arm64` succeeds at configure time
-  (`Platform/Darwin-Initialize.cmake`). It is a no-op on this host but forces a
-  full rebuild whenever the configure environment changes. Pinning
-  `CMAKE_OSX_ARCHITECTURES` would make it stable.
+  (`Platform/Darwin-Initialize.cmake`), so a configure from a sandbox flipped
+  every compile command and forced a full rebuild. `CMakeLists.txt` now pins
+  `CMAKE_OSX_ARCHITECTURES` to `arm64` when that probe succeeds (FORCE only over
+  the empty default, so a value you set is kept); the commands are unchanged on
+  this host.
 - **Sandboxed runs.** OpenMPI needs local socket binding and `/usr/bin/time -l`
   needs resource counters, so MPI gates and replays run unsandboxed.
 
@@ -307,40 +326,24 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
     `hartree-fock` and `planck-mpi` and a serial subset compile them, and a copy
     per policy would be more.
   - The entry points and the HF driver (5 compiles of 4 files).
-- **The consumer cleanup,** scoped 2026-12-12 on `a1/cc-libraries`. What is left
-  in `CMakeLists.txt` (3,521 lines):
+- **The consumer helper** (the one cleanup step left). Steps 1, 3 and 4 are done
+  (#221, below). What still repeats in `CMakeLists.txt`:
 
   | Repetition | Count |
   | --- | --- |
-  | Header-only globs in executable source lists (`BASE_SRC`, `SCF_SRC`, `POPULATIONS_SRC`, `OPT_SRC`, `FREQ_SRC`, `BSSE_SRC`, `DFT_LIB_SRC`); none holds a `.cpp` | 7 variables, 5 targets |
-  | `POSTHF_SRC` as a glob minus four `REMOVE_ITEM` lists: a new `post_hf/cc|casscf|ci` source is compiled into `hartree-fock` and `planck-mpi` unasked | 2 executables |
   | `target_include_directories(... ${SRC_DIR})`, though every policy library exports `SRC_DIR` | 92 |
   | Consumer `if(USE_OPENMP AND OpenMP_CXX_FOUND)` blocks repeating the policy the same target passes to its `planck_link_*` calls | 40 |
   | `planck_link_*` calls, the policy repeated on each; 56 link lines print "ignoring duplicate libraries" for 150 Planck archives already reached transitively | 311 |
 
-  In order:
-  1. Delete the header-only globs; replace the `POSTHF_SRC` subtraction with a
-     positive list of what stays (the CC drivers, CASSCF/CI/FCI/FCIQMC), shared
-     with `planck-casscf-internal`; the ownership contract fails on an unowned
-     `src/**/*.cpp` in an executable. Gate: `compile_commands.json` identical,
-     contract, strict Python.
-  2. One consumer helper, `planck_consumer(<target> <policy> <modules...>)`: sets
-     the target's own compile policy (OpenMP and `USE_OPENMP`, or MPI), links
-     each module at that policy and leaves out the transitively reached ones. It
-     replaces the include lines, the OpenMP blocks and most link calls; this is
-     the test-target helper the repetition warrants, and the only one. Gate:
-     every consumer compile command identical apart from removed duplicate
-     `-I`; link lines differ only by the dropped duplicates; the full gate chain;
-     hosted Linux CI before merge, since GNU ld is order-sensitive where macOS
-     ld is not (the multicharge → mctc-lib case).
-  3. Pin `CMAKE_OSX_ARCHITECTURES` to the host architecture on Apple when unset
-     (one full rebuild, then stable configures).
-  4. Move the header-only `dft/response_gmres.h` and `dft/base/angular.h` below
-     `dft/`, where their non-DFT includers decide.
-
-  Steps 1, 3 and 4 are mechanical and can share a PR; step 2 is its own. Not
-  moved: the test declarations into `tests/CMakeLists.txt`.
-- The `-arch arm64` decision is step 3 above.
+  One helper, `planck_consumer(<target> <policy> <modules...>)`, sets the target's
+  own compile policy (OpenMP and `USE_OPENMP`, or MPI), links each module at that
+  policy and leaves out the transitively reached ones. It replaces the include
+  lines, the OpenMP blocks and most link calls; it is the test-target helper the
+  repetition warrants, and the only one. Gate: every consumer compile command
+  identical apart from removed duplicate `-I`; link lines differ only by the
+  dropped duplicates; the full gate chain; hosted Linux CI before merge, since
+  GNU ld is order-sensitive where macOS ld is not (the multicharge → mctc-lib
+  case). Not moved: the test declarations into `tests/CMakeLists.txt`.
 - Coverage: hosted platforms other than Ubuntu/GCC, a full molecular suite with
   `USE_OPENMP=OFF` (only the 13-test subset runs serially), MPI beyond the smoke
   cases, `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.

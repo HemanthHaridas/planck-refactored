@@ -375,8 +375,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     (34 → 12); MP2 and the CPHF solvers in two (42 → 22). `POSTHF_DFT_SRC` is
     deleted: `check_dft_boundary` forbids the DFT targets any CASSCF, CI or CC
     source and `planck_cc_generated` in their build graph.
-  - Merged 2026-12-12 (#218, `dee63d49`; first hosted run is the `devel` push
-    48991747043): the DFT sources (171 → 46) in four layers. `planck_dft_support` is one copy; `planck_dft_xc_*` (grid,
+  - Merged 2026-12-12 (#218, `dee63d49`; green on hosted Ubuntu in the `devel`
+    push 48991747043): the DFT sources (171 → 46) in four layers. `planck_dft_support` is one copy; `planck_dft_xc_*` (grid,
     XC kernel and gradient) calls no engine, so MPI folds into OpenMP;
     `planck_dft_core_*` builds J/K and follows the engines; `planck_dft_workflow_*`
     holds the drivers and dispersion, and alone reaches D3/D4.
@@ -384,6 +384,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     policy-free library and the CC integral caches in three (61 → 19), and
     geometry optimization with both Hessians in three (20 → 12); 282 configured
     actions in all. The CC drivers and CASSCF/CI stay with the executables.
+  - Locally qualified, not merged (#221, on #219): every implementation source
+    is owned by a library or listed as staying with the executables, checked by
+    `check_executable_sources`; the header-only globs are gone; the macOS
+    architecture is pinned; the GMRES and Lebedev headers moved from `dft/` to
+    `base/`. All 997 compile commands identical before and after.
   - Each slice passed, sequentially on one build: the full build and contracts,
     the strict Python selection, both unlicensed native subsets (library slices),
     102 CTests (101 plus the PySCF equivalence run by hand on the CC slice) and
