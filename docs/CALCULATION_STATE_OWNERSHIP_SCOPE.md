@@ -3,22 +3,23 @@
 A2 in [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md). Done and
 open work are tracked in [Open Work](../vault/Status/Open%20Work.md).
 
-## Status (2026-12-12)
+## Status (2026-12-13)
 
-Stage 0 implemented; stage 1 (with stage 4 inside it) implemented and built, not
-qualified; stages 2 and 3 scoped. Measured on `a1/fock-build` (`cd7e8885`);
-stages 1 and 2 on `a2/geometry-transition` (`devel` at `dee63d49` merged in).
+Stages 0–4 implemented; 1, 2a, 2b, 3 and 4 locally qualified on
+`a2/geometry-transition` (`devel` at `dee63d49` merged in), not merged. 2c is
+deferred to A3. Stage 0 merged with #211. What is left is in
+[INFRASTRUCTURE_HANDOFF.md](INFRASTRUCTURE_HANDOFF.md).
 
 | Stage | What it does | State |
 | --- | --- | --- |
-| 0 | Fix the double-hybrid JSON energies | implemented and locally qualified, `c1bb8391`, [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211) |
-| 1 | One geometry transition, replacing five hand-written sequences | implemented and built on `a2/geometry-transition`; gates not run |
-| 2 | A working-state owner with a full cache identity | scoped: 2a keys on `_eri` and RI, 2b group-operations check, 2c field grouping deferred |
-| 3 | Published results, reset by the transition | proposed; after 1 |
-| 4 | Density reuse checked by provenance, not dimensions | implemented inside 1, without the frame; gates not run |
+| 0 | Fix the double-hybrid JSON energies | merged, `c1bb8391`, [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211) |
+| 1 | One geometry transition, replacing five hand-written sequences | qualified on `a2/geometry-transition` |
+| 2a | Value keys on the two reused caches (`_eri`, RI) | qualified |
+| 2b | The Final Symmetry SCF's group operations | **defect found and fixed**: stale operations after a change of point group; qualified |
+| 2c | Grouping the working state behind accessors | deferred to A3 |
+| 3 | Published results, cleared by the transition | qualified |
+| 4 | Density reuse checked by provenance, not dimensions | qualified, inside 1, without the frame |
 | — | Immutable configuration after parsing | not proposed (see [Ruled out](#ruled-out)) |
-
-Stage 0 lands on its own, ahead of the rest of A2 (decided 2026-12-12).
 
 Order taken (2026-12-12): 1 with 4 inside it, then 2, then 3.
 
@@ -33,17 +34,21 @@ around. What changes is who may change its derived state, and when:
    move invalidates. Optimization, frequencies, the post-optimization symmetry
    SCF and the DFT displaced-geometry paths call it instead of repeating the
    sequence.
-2. **Geometry-derived state has one owner, keyed by its full identity.** `_overlap`,
-   `_hcore`, `_eri`, the full-symmetry skeleton, the SAO and group operations and
-   the RI caches move into a `WorkingState` that is mutated only through its
-   build and invalidate functions. Its key holds every dependency: coordinates,
-   orbital basis, spherical mode, auxiliary basis, `ri_lindep`, symmetry mode.
+2. **A cache that outlives its configuration carries the key it was built
+   for.** Only two do, `_eri` and the RI caches; each stores a `CacheKey`
+   (coordinates, orbital basis and type, working size, plus engine, `tol_eri`
+   and integral symmetry, or auxiliary basis and `ri_lindep`) and is rebuilt
+   when the current key differs. Frame-bound symmetry state (SAO basis, group
+   operations) is dropped by the transition and rebuilt in the new frame.
+   Grouping all of it into a `WorkingState` behind accessors waits for A3.
 3. **Results are published, not accumulated.** Energies, gradients and properties
-   that a run reports live in one results object that the transition clears and
-   the drivers fill. JSON and the log read the same values.
+   that a run reports live in `Calculator::Results`, which the transition clears
+   and the drivers fill. JSON and the log read the same values.
 
-Stages 1, 2 and 3 are behaviour-neutral refactors with bitwise-identical logs.
-Stage 0 corrected two JSON fields for double hybrids.
+No energy, gradient or frequency changed. Stage 0 corrected two JSON fields for
+double hybrids; stage 2b adds one log line where a defect was fixed; stage 3
+stops the JSON publishing values of a geometry the run has left (see
+[Evidence](#evidence-2026-12-13)).
 
 ## What was measured
 
@@ -155,11 +160,12 @@ As implemented (`src/scf/working_state.{h,cpp}`):
 - `SCF::move_to_geometry(calc, DensityReuse)` moves to the current
   `_molecule._standard` and takes no coordinates. The DFT energy-FD and Hessian
   restore sites set `_standard` and reach it through `prepare_current_geometry`.
-  Taking the coordinates is left for stage 2, when the geometry gets its owner.
-- In order: sync the frames, drop the SAO basis (`SCF::reset_sao_state`, moved
-  from the DFT driver), re-read the basis, swap in a fresh `DataSCF`, clear
-  `_is_converged` and `_eri`, recompute nuclear repulsion, rebuild the
-  one-electron state. It returns the shell pairs and whether the density carried
+  Taking the coordinates waits for the geometry to get its owner (2c, with A3).
+- In order: sync the frames, drop the SAO basis and the group operations
+  (`SCF::reset_sao_state`, moved from the DFT driver; the operations since 2b),
+  re-read the basis, swap in a fresh `DataSCF`, clear `_is_converged`, `_eri`
+  and the published results (since stage 3), recompute nuclear repulsion,
+  rebuild the one-electron state. It returns the shell pairs and whether the density carried
   over.
 - Routed: `Opt::run_scf_gradient` (optimization and the semi-numerical
   Hessian), DFT `prepare_current_geometry`, and the HF Final Symmetry SCF. The
@@ -169,9 +175,8 @@ As implemented (`src/scf/working_state.{h,cpp}`):
   arrays (they only turned blocking off), and the Final Symmetry SCF now syncs
   `_coordinates` to the reoriented frame. None of these is read before it is
   rebuilt.
-- Left with the callers: `run_scf_gradient`'s correlated-energy reset (results
-  are stage 3; the Final Symmetry SCF keeps the optimization's correlated total),
-  the DFT symmetry switch-off and KS guess fallback, PCM and grids.
+- Left with the callers: the DFT symmetry switch-off and KS guess fallback, PCM
+  and grids. (`run_scf_gradient`'s correlated-energy reset went with stage 3.)
 - The checkpoint restart sites run before the first setup, which is
   `initialize()`, so they are unchanged. `initialize()`'s `is_init` guard stays:
   the DFT driver calls `initialize()` twice on one path (`dft/driver.cpp` setup
@@ -182,19 +187,20 @@ As implemented (`src/scf/working_state.{h,cpp}`):
 its key; make the RI invalidation and the `_eri` reuse check the key instead of
 coordinates and non-emptiness. Callers read through accessors. Logs identical.
 
-Scoped 2026-12-12 on `a2/geometry-transition` (stage 1 applied). A key only
+Scoped 2026-12-12 on `a2/geometry-transition` (stage 1 applied); 2a and 2b done
+2026-12-13. A key only
 helps where a cache outlives the configuration it was built for, so the fields
 divide by whether anything reuses them later:
 
 | Field | Built by | Reused later by | Hazard today |
 | --- | --- | --- | --- |
 | `_overlap`, `_hcore` | `initialize` path (`hf_driver.cpp:801`), the transition, checkpoint load (`checkpoint.cpp:699`) | every SCF and property (94 + 49 references in 22 + 16 files) | none: rebuilt by every move |
-| `_eri` | conventional SCF (`scf.cpp:272`) | post-HF whenever non-empty (`post_hf/integrals.cpp:30`, `fciqmc_driver.cpp:323`) | key is non-emptiness; safe only because the transition clears it and the SCF mode is fixed per run |
+| `_eri` | conventional SCF (`scf.cpp:272`) | post-HF whenever non-empty (`post_hf/integrals.cpp:30`, `fciqmc_driver.cpp:323`) | was keyed on non-emptiness; now `CacheKey` (2a) |
 | `_symm_skeleton_eri` | each SCF loop, cleared first (`scf.cpp:664`, `:1267`, `:2086`) | the same SCF | none: built and used inside one SCF |
 | SAO arrays | driver setup, Final Symmetry SCF | SCF, gated on `_use_sao_blocking` | none since stage 1: the transition drops them |
 | `_integral_symmetry_ops` | `update_integral_symmetry`, at every one-electron rebuild | integrals | none |
-| `_group_operations`, `_use_full_symmetry` | once at setup (`hf_driver.cpp:896`) | full-symmetry SCF when SAO blocking is on (`scf.cpp:665`, `:721`) | **to check:** the Final Symmetry SCF rebuilds SAO in the reoriented frame but keeps the setup's group operations and flag |
-| RI caches (aux basis, `_ri_j2c`, `_ri_j3c`, factors, metric) | `ri_eri.cpp` only (11 writes) | every RI consumer (23 files with tests) | key is `_standard` only (`ri_eri.cpp:1028`) |
+| `_group_operations`, `_use_full_symmetry` | once at setup (`hf_driver.cpp:896`) | full-symmetry SCF when SAO blocking is on (`scf.cpp:665`, `:721`) | was live after a change of point group (2b); fixed: dropped by the transition, rebuilt with the SAO basis |
+| RI caches (aux basis, `_ri_j2c`, `_ri_j3c`, factors, metric) | `ri_eri.cpp` only (11 writes) | every RI consumer (23 files with tests) | was keyed on `_standard` only; now the full `CacheKey` (2a) |
 
 **2a. Value keys on the two reused caches.** A small `CacheKey` value (`coordinates`,
 orbital basis name and type, working size; plus engine, `tol_eri` and the
@@ -208,11 +214,54 @@ this. Gates: `ri_cache_invalidation.cpp` extended to aux basis, `ri_lindep`,
 spherical mode, orbital basis and coordinates (each invalidates, an unchanged key
 reuses); the same for `_eri` through the post-HF accessor; logs identical.
 
+As implemented: `CacheKey` in `types.h`, with `Calculator::eri_cache_key()` and
+`ri_cache_key()` building the current key. `build_conventional_eri` stores
+`_eri_key`; `ensure_eri` releases a tensor whose key differs before building
+afresh, and FCIQMC's "cached" label checks the key too.
+`ri_invalidate_if_key_changed` replaces `ri_invalidate_if_geometry_moved` and
+`_ri_cache_key` replaces `_ri_cache_geometry`. Tests: `working_state_rebuild`
+changes each `_eri` component (coordinates, basis name, basis type, engine,
+`tol_eri`, integral symmetry) and checks `ensure_eri` drops the stored tensor,
+and that an unchanged key returns it; `ri_cache_invalidation` does the same for
+the RI metric (aux basis, `ri_lindep`, orbital basis, basis type, coordinates).
+
 **2b. The group-operations check.** Run an HF optimization with full symmetry on
 (an Oh or D3h case that keeps its group) and one that changes group, and compare
 the Final Symmetry SCF with a fresh symmetric single point at the optimized
 geometry. If they differ, the Final Symmetry SCF rebuilds the group operations
 (or switches full symmetry off). If they agree, the reason goes into this doc.
+
+Result (2026-12-13), RHF/STO-3G, direct SCF, full symmetry on:
+
+- **Same group** (NH3, C3v → C3v, `nh3_c3v_fullsym_geomopt_direct`): the Final
+  Symmetry SCF and a fresh symmetric single point at the optimized geometry both
+  give −55.4554197897 Eh. The reoriented frame is the same standard frame, so the
+  setup's operations still applied.
+- **Changed group** (CH4 stretched along one bond, C3v → Td): **a defect.** The
+  Final Symmetry SCF kept the setup's six C3v operations in the Td frame and
+  stopped at iteration 1 ("initial density is not symmetry-adapted, max
+  |O P Oᵀ − P| = 7.4e-1"), so the run ended without its symmetric SCF. No wrong
+  energy was published: the density check caught it.
+
+Fix: the group operations are frame-bound like the SAO basis, so
+`reset_sao_state` (called by the transition) drops them, and one function,
+`enable_symmetry_blocking` in `hf_driver.cpp`, builds the SAO basis and the
+operations at setup and in the Final Symmetry SCF. The CH4 run now reaches Td
+with 24 operations at −39.7268636626 Eh, equal to a fresh symmetric single point
+at the optimized geometry; the NH3 run is unchanged. Every symmetric optimization
+log gains the one "Full Symmetry : N point-group operations enabled" line in its
+Final Symmetry SCF.
+
+Found alongside: the RI-JK refusal of full symmetry in `hf_driver.cpp` read
+`_use_full_symmetry` before anything set it, so it never fired (since
+`f7cb01fc`). RI-JK runs with symmetry kept the operations, which nothing used
+(every SCF loop takes the fitted Fock first), and a direct RI-JK SCF still built
+the exact full-symmetry skeleton ERI (1.0 MB on water / 6-31G*). RI-JK with
+symmetry is a supported, gated workflow (`water_rhf_rijk_analytic_hessian_631gd_symm`),
+so the refusal was deleted rather than revived, and `enable_symmetry_blocking`
+does not build the operations under RI-JK. The RI-JK symmetric logs lose their
+setup "Full Symmetry" line; the energy is unchanged. See
+[RI_JK_ROUTINE.md](RI_JK_ROUTINE.md).
 
 **2c. Grouping into `WorkingState`, deferred.** Moving every field behind
 accessors touches about 300 references in some 40 source files and 19 test files
@@ -223,6 +272,24 @@ up, or sooner if a third reused cache appears.
 **3. Results.** Group the published results; the transition clears them, so a
 failed or displaced run cannot publish the previous geometry's values. JSON reads
 the results object. `MP2Result` stays as it is.
+
+As implemented: `Calculator::Results` (`_results`) holds the SCF, dispersion,
+solvation, correlation and correlated totals, the gradient, the Hessian and
+vibrational results, the multipoles and the polarizability (152 references in 23
+files renamed). `move_to_geometry` clears it. Three callers carry results across
+on purpose:
+
+- the Final Symmetry SCF, which moves to the same geometry in another frame: it
+  keeps the optimization's results and its SCF replaces the SCF energy;
+- `Freq::compute_hessian` and the DFT energy-FD gradient, which rerun their
+  reference after the displacements: `Results::keep_properties_from` brings back
+  the multipoles and polarizability the rerun does not recompute.
+
+`run_scf_gradient`'s own correlated-energy reset is gone (the transition does
+it). What changed in output: after imaginary-mode following, the JSON no longer
+publishes the Hessian and frequencies of the starting geometry; after an HF
+optimization without a Final Symmetry SCF, it would no longer publish the
+starting geometry's dipole or polarizability (no gated case has one).
 
 **4. Density provenance** (inside stage 1). A carried-over density records its
 orbital basis, spherical mode, electron counts, multiplicity and frame; the
@@ -239,6 +306,35 @@ recorded:** no caller reuses a density across a reorientation (the Final
 Symmetry SCF starts fresh), and telling a rotation from a displacement needs a
 frame identity that does not exist yet.
 
+## Evidence (2026-12-13)
+
+On `a2/geometry-transition`, macOS/GCC 15, sequentially on one build:
+
+- **Logs.** The 161 gradient, optimization and frequency cases (322 runs, one and
+  four threads; `build/a2-validation/record_logs.py`) against a baseline built
+  from `ad05dfb9`, the commit before stage 1. Apart from timings, the only
+  differences are the 2b lines: 11 symmetric optimizations gain the Final Symmetry
+  SCF's "Full Symmetry" line, and `water_rhf_rijk_analytic_hessian_631gd_symm`
+  loses its setup one. No energy, gradient or frequency line differs. Only the
+  `*_rejected` cases exit non-zero, as in the baseline.
+- **JSON** of the same runs: 232 files, 4 differ, all imaginary-mode following
+  (`linear_water_imagfollow_{analytic,numerical}_sto3g`, both thread counts),
+  which drop the starting geometry's Hessian and frequencies.
+- **Build contracts** (built binding): pass. **CTests**: 102/102 at one and four
+  threads. `planck-dh-workflow-runner`'s source-text assertions were updated to
+  the transition (the cycle limit is resolved once, in `initialize`) and to
+  `_results`. At four threads `planck-hessian-terms` and
+  `planck-rys-box-invariance` timed out once (25–35× their one-thread times,
+  during a stretch of host sleep); rerun alone, they pass in 230 and 95 s.
+- **Core regressions**: 297/297 at one and at four threads. **MPI smoke**: 2/2.
+- **Unit tests**: `working_state_rebuild` (the transition clears `_eri`, the SAO
+  basis, the group operations, convergence and every published result; density
+  reuse refused for an equal-size basis, another charge or multiplicity;
+  the `_eri` key), `ri_cache_invalidation` (every RI key component).
+
+Not measured: peak memory on a large conventional and an RI case (gate below),
+and a failed SCF after a move (covered only by the clear-on-move test).
+
 ## Gates
 
 Every stage, sequentially on one build:
@@ -254,7 +350,8 @@ Every stage, sequentially on one build:
 - A transition test: after a move, no result of the previous geometry is
   readable, and a failed SCF publishes nothing.
 - Density reuse: a basis of equal size, a different multiplicity and a rotated
-  frame are each refused.
+  frame are each refused. (The rotated frame is not: the frame is not recorded,
+  stage 4.)
 - Peak memory on one large conventional and one RI case equal to the baseline
   (no new tensor copies).
 

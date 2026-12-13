@@ -63,44 +63,44 @@ namespace HartreeFock::IO
         // keeps the PCM solvation energy, which is part of the SCF functional.
         // Both are also reported on their own, zero when off.
         out << "  \"electronic_energy\": "
-            << num(calc._total_energy - calc._nuclear_repulsion - calc._dispersion_energy) << ",\n";
+            << num(calc._results.total_energy - calc._nuclear_repulsion - calc._results.dispersion_energy) << ",\n";
         out << "  \"nuclear_repulsion\": " << num(calc._nuclear_repulsion) << ",\n";
-        out << "  \"dispersion_energy\": " << num(calc._dispersion_energy) << ",\n";
-        out << "  \"solvation_energy\": " << num(calc._solvation_energy) << ",\n";
-        out << "  \"scf_total_energy\": " << num(calc._total_energy) << ",\n";
+        out << "  \"dispersion_energy\": " << num(calc._results.dispersion_energy) << ",\n";
+        out << "  \"solvation_energy\": " << num(calc._results.solvation_energy) << ",\n";
+        out << "  \"scf_total_energy\": " << num(calc._results.total_energy) << ",\n";
         out << "  \"total_energy\": " << num(calc.current_total_energy()) << ",\n";
-        out << "  \"has_correlation\": " << (calc._have_correlated_total_energy ? "true" : "false");
+        out << "  \"has_correlation\": " << (calc._results.have_correlated_total_energy ? "true" : "false");
         // Gradient (Ha/Bohr), natoms×3 — only present when a gradient ran.
-        if (calc._gradient.size() != 0)
-            out << ",\n  \"gradient\": " << mat_rows(calc._gradient);
+        if (calc._results.gradient.size() != 0)
+            out << ",\n  \"gradient\": " << mat_rows(calc._results.gradient);
         // Semi-numerical frequency results, in the same atom-major frame.
-        if (calc._hessian.size() != 0)
+        if (calc._results.hessian.size() != 0)
         {
-            out << ",\n  \"hessian\": " << mat_rows(calc._hessian);
+            out << ",\n  \"hessian\": " << mat_rows(calc._results.hessian);
             out << ",\n  \"hessian_step_bohr\": " << num(calc._hessian_step);
-            out << ",\n  \"frequencies_cm1\": " << vec(calc._frequencies);
-            out << ",\n  \"normal_modes\": " << mat_rows(calc._normal_modes);
-            out << ",\n  \"zpe_hartree\": " << num(calc._zpe);
-            if (calc._ir_intensities.size() != 0)
-                out << ",\n  \"ir_intensities_km_mol\": " << vec(calc._ir_intensities);
-            if (calc._raman_activities.size() != 0)
+            out << ",\n  \"frequencies_cm1\": " << vec(calc._results.frequencies);
+            out << ",\n  \"normal_modes\": " << mat_rows(calc._results.normal_modes);
+            out << ",\n  \"zpe_hartree\": " << num(calc._results.zpe);
+            if (calc._results.ir_intensities.size() != 0)
+                out << ",\n  \"ir_intensities_km_mol\": " << vec(calc._results.ir_intensities);
+            if (calc._results.raman_activities.size() != 0)
             {
-                out << ",\n  \"raman_activities_A4_amu\": " << vec(calc._raman_activities);
-                out << ",\n  \"depolarization_ratios\": " << vec(calc._depolarization_ratios);
-                if (calc._raman_cross_sections.size() != 0)
-                    out << ",\n  \"raman_cross_sections_1e-30_cm2_sr\": " << vec(calc._raman_cross_sections);
+                out << ",\n  \"raman_activities_A4_amu\": " << vec(calc._results.raman_activities);
+                out << ",\n  \"depolarization_ratios\": " << vec(calc._results.depolarization_ratios);
+                if (calc._results.raman_cross_sections.size() != 0)
+                    out << ",\n  \"raman_cross_sections_1e-30_cm2_sr\": " << vec(calc._results.raman_cross_sections);
             }
         }
         // Multipole moments (au), only when the multipole report ran. Dipole is
         // a length-3 vector; quadrupole the traceless 3×3 Cartesian tensor.
-        if (calc._have_multipole)
+        if (calc._results.have_multipole)
         {
-            const auto &m = calc._multipole;
+            const auto &m = calc._results.multipole;
             out << ",\n  \"dipole_au\": " << vec(m.total_dipole);
             out << ",\n  \"quadrupole_au\": " << mat_rows(m.total_quadrupole);
         }
-        if (calc._have_polarizability)
-            out << ",\n  \"polarizability_au\": " << mat_rows(calc._polarizability);
+        if (calc._results.have_polarizability)
+            out << ",\n  \"polarizability_au\": " << mat_rows(calc._results.polarizability);
         out << "\n}\n";
 
         if (!out)

@@ -789,7 +789,7 @@ namespace HartreeFock::Correlation::CC
 
             const double electronic_energy = bar_h_ref(det_space.reference_index);
             const double corr_energy =
-                electronic_energy + calculator._nuclear_repulsion - calculator._total_energy;
+                electronic_energy + calculator._nuclear_repulsion - calculator._results.total_energy;
             const Eigen::VectorXd residuals = build_projected_residuals(bar_h_ref, excitations);
             const double residual_rms = rms_norm(residuals);
 

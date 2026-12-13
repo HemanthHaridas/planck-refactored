@@ -35,8 +35,6 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
     if (!move)
         return std::unexpected("Gradient step: " + move.error());
     std::vector<HartreeFock::ShellPair> shell_pairs = std::move(move->shell_pairs);
-    calc._correlated_total_energy = 0.0;
-    calc._have_correlated_total_energy = false;
 
     // A carried-over density is the guess. Save and restore _scf._guess so this
     // warm start doesn't leak into later SCFs (Hessian, post-opt symmetry SCF).
@@ -74,8 +72,8 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
             return std::unexpected("Gradient step: RMP2 failed: " + mp2_res.error());
         if (auto corr_res = HartreeFock::Correlation::apply_rmp2_result(calc, *mp2_res); !corr_res)
             return std::unexpected("Gradient step: RMP2 failed: " + corr_res.error());
-        calc._correlated_total_energy = calc._total_energy + calc._correlation_energy;
-        calc._have_correlated_total_energy = true;
+        calc._results.correlated_total_energy = calc._results.total_energy + calc._results.correlation_energy;
+        calc._results.have_correlated_total_energy = true;
         auto grad_res = HartreeFock::Gradient::compute_rmp2_gradient(calc, shell_pairs);
         if (!grad_res)
             return std::unexpected("Gradient step: RMP2 gradient failed: " + grad_res.error());
@@ -88,8 +86,8 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
             return std::unexpected("Gradient step: UMP2 failed: " + mp2_res.error());
         if (auto corr_res = HartreeFock::Correlation::apply_ump2_result(calc, *mp2_res); !corr_res)
             return std::unexpected("Gradient step: UMP2 failed: " + corr_res.error());
-        calc._correlated_total_energy = calc._total_energy + calc._correlation_energy;
-        calc._have_correlated_total_energy = true;
+        calc._results.correlated_total_energy = calc._results.total_energy + calc._results.correlation_energy;
+        calc._results.have_correlated_total_energy = true;
         auto grad_res = HartreeFock::Gradient::compute_ump2_gradient(calc, shell_pairs);
         if (!grad_res)
             return std::unexpected("Gradient step: UMP2 gradient failed: " + grad_res.error());
@@ -129,7 +127,7 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
         return std::unexpected("Gradient step: PCM gradient failed: " + pcm_grad.error());
     grad_mat += *pcm_grad;
 
-    calc._gradient = grad_mat;
+    calc._results.gradient = grad_mat;
     return grad_mat;
 }
 
@@ -453,7 +451,7 @@ std::expected<HartreeFock::Opt::GeomOptResult, std::string> HartreeFock::Opt::ru
     result.iterations = static_cast<int>(result.energies.size()) - 1;
     result.grad_max = gmax;
     result.grad_rms = std::sqrt(g.squaredNorm() / static_cast<double>(g.size()));
-    result.gradient = calc._gradient;
+    result.gradient = calc._results.gradient;
 
     // Store final coordinates (natoms × 3)
     result.final_coords = calc._molecule._standard;
@@ -793,7 +791,7 @@ std::expected<HartreeFock::Opt::GeomOptResult, std::string> HartreeFock::Opt::ru
     result.grad_max = gmax;
     result.grad_rms = std::sqrt(g_cart.squaredNorm() /
                                 static_cast<double>(natoms * 3));
-    result.gradient = calc._gradient;
+    result.gradient = calc._results.gradient;
     result.final_coords = calc._molecule._standard;
 
     return result;

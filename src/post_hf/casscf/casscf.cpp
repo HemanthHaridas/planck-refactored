@@ -1392,7 +1392,7 @@ namespace HartreeFock::Correlation::CASSCF
         const NaturalOrbitalData natural_orbitals = diagonalize_natural_orbitals(fst.gamma);
         calc._cas_nat_occ = natural_orbitals.occupations;
         calc._cas_mo_coefficients = C;
-        calc._total_energy = fst.E_cas;
+        calc._results.total_energy = fst.E_cas;
 
         if (nroots > 1)
         {

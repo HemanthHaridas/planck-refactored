@@ -270,6 +270,7 @@ namespace
                               HartreeFock::ERIKernel::Coulomb, 0.0,
                               calculator._integral._tol_eri, sym_ops);
         calculator._eri = std::move(eri);
+        calculator._eri_key = calculator.eri_cache_key();
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "2e Integrals :", "ERI tensor ready");
         HartreeFock::Logger::blank();
         return {};
@@ -457,7 +458,7 @@ void HartreeFock::SCF::store_restricted_iteration(
     calculator._info._delta_energy = metrics.delta_energy;
     calculator._info._delta_density_max = metrics.delta_density_max;
     calculator._info._delta_density_rms = metrics.delta_density_rms;
-    calculator._total_energy = iteration.total_energy;
+    calculator._results.total_energy = iteration.total_energy;
 }
 
 void HartreeFock::SCF::store_unrestricted_iteration(
@@ -477,7 +478,7 @@ void HartreeFock::SCF::store_unrestricted_iteration(
     calculator._info._delta_energy = metrics.delta_energy;
     calculator._info._delta_density_max = metrics.delta_density_max;
     calculator._info._delta_density_rms = metrics.delta_density_rms;
-    calculator._total_energy = iteration.total_energy;
+    calculator._results.total_energy = iteration.total_energy;
 }
 
 // ─── SCF iteration ───────────────────────────────────────────────────────────
@@ -775,7 +776,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
         // ── Electronic energy  E = E_gas + G_pcm ────────────────────────────
         const double E_gas = 0.5 * (P.array() * (H + F_gas).array()).sum();
         const double E_elec = E_gas + pcm_energy;
-        calculator._solvation_energy = pcm_energy; // reported by the results JSON
+        calculator._results.solvation_energy = pcm_energy; // reported by the results JSON
         const double E_total = E_elec + calculator._nuclear_repulsion;
 
         // ── DIIS: compute Pulay error and push to subspace ────────────────────
@@ -1367,7 +1368,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
         // ── Electronic energy — always from the bare gas-phase Fock plus PCM ──
         const double E_gas = 0.5 * ((Pa.array() * (H + Fa_gas).array()).sum() + (Pb.array() * (H + Fb_gas).array()).sum());
         const double E_elec = E_gas + pcm_energy;
-        calculator._solvation_energy = pcm_energy; // reported by the results JSON
+        calculator._results.solvation_energy = pcm_energy; // reported by the results JSON
         const double E_total = E_elec + calculator._nuclear_repulsion;
 
         // ── Level shift: build Fa_s/Fb_s before DIIS ─────────────────────────

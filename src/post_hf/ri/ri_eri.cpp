@@ -1018,20 +1018,18 @@ namespace HartreeFock::Correlation::RI
         return out;
     }
 
-    // Single invalidation point for every RI cache. All four (aux basis,
-    // 2-center metric, its factorization, 3-center tensor) depend on the atom
-    // positions, so when _molecule._standard no longer matches the geometry the
-    // caches were built against, clear them all and restamp. ensure_ri_3c_ready
-    // calls ensure_ri_metric_ready first, so placing this at the top of the
-    // metric path covers both entry points. In the common case (geometry
-    // unchanged) it is a cheap matrix compare and a no-op.
-    void ri_invalidate_if_geometry_moved(HartreeFock::Calculator &calculator)
+    // Single invalidation point for every RI cache. All of them (aux basis,
+    // 2-center metric, its factorization, 3-center tensor, fitted factors)
+    // depend on the geometry, the orbital basis, the auxiliary basis and
+    // ri_lindep, so when the key they were built for no longer matches
+    // (Calculator::ri_cache_key), clear them all and restamp.
+    // ensure_ri_3c_ready calls ensure_ri_metric_ready first, so placing this at
+    // the top of the metric path covers both entry points. In the common case
+    // (nothing changed) it is a cheap compare and a no-op.
+    void ri_invalidate_if_key_changed(HartreeFock::Calculator &calculator)
     {
-        const Eigen::MatrixXd &geom = calculator._molecule._standard;
-        const Eigen::MatrixXd &stamp = calculator._ri_cache_geometry;
-        const bool same = stamp.rows() == geom.rows() &&
-                          stamp.cols() == geom.cols() && stamp == geom;
-        if (same)
+        CacheKey key = calculator.ri_cache_key();
+        if (key == calculator._ri_cache_key)
             return;
 
         calculator._ri_aux_basis.reset();
@@ -1040,7 +1038,7 @@ namespace HartreeFock::Correlation::RI
         calculator._ri_j3c.resize(0, 0);
         calculator._ri_pair_factors.resize(0, 0);
         calculator._ri_pair_factors_attenuated.clear();
-        calculator._ri_cache_geometry = geom;
+        calculator._ri_cache_key = std::move(key);
     }
 
     std::expected<void, std::string> ensure_ri_metric_ready(
@@ -1055,7 +1053,7 @@ namespace HartreeFock::Correlation::RI
         if (opts.ri_basis_name.empty())
             return std::unexpected("ensure_ri_metric_ready: mp2_ri_basis must be set when mp2_use_ri or scf_ri_jk is true.");
 
-        ri_invalidate_if_geometry_moved(calculator);
+        ri_invalidate_if_key_changed(calculator);
 
         if (!calculator._ri_aux_basis)
         {

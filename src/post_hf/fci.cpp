@@ -211,11 +211,11 @@ namespace HartreeFock::Correlation
 
         // ── Energies ───────────────────────────────────────────────────────────
         const double e_ground = ci.energies(0) + calc._nuclear_repulsion;
-        const double e_corr = e_ground - calc._total_energy;
+        const double e_corr = e_ground - calc._results.total_energy;
 
-        calc._correlation_energy = e_corr;
-        calc._correlated_total_energy = e_ground;
-        calc._have_correlated_total_energy = true;
+        calc._results.correlation_energy = e_corr;
+        calc._results.correlated_total_energy = e_ground;
+        calc._results.have_correlated_total_energy = true;
 
         if (nroots_avail > 1)
         {

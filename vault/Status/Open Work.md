@@ -297,13 +297,10 @@ Why this order:
     cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
     header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
   - A2 state ownership ([scope](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)):
-    stage 0, the double-hybrid JSON energies, in #211. Stage 1, one geometry
-    transition (`SCF::move_to_geometry`) with stage 4's density provenance, is
-    implemented and built on `a2/geometry-transition`; its gates (the rebuild
-    test, the 158 gradient/optimization/frequency logs against a baseline, core,
-    MPI) have not run. Stage 2 is scoped: value keys on `_eri` and RI, a check of
-    the Final Symmetry SCF's group operations, field grouping deferred. Stage 3
-    open.
+    stages 1, 2a, 2b, 3 and 4 locally qualified on `a2/geometry-transition`, not
+    merged (see Completion). Left: the PR and its hosted run, the peak-memory gate,
+    the density frame, and 2c (the `WorkingState` grouping) with A3. Order in
+    [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2
     capability representation.
   - B5: fork-PR qualification and required checks (`devel` has no branch
@@ -429,6 +426,5 @@ None of these blocks correctness. Take each up only with a current profile.
   `mo_symmetry.cpp`).
 - Audit reversed-shell-pair reconstruction in the explicit-engine and
   screened gradient fallbacks.
-- Geometry-derived working-state ownership and complete cache identities under
-  A2 of `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`, including the documented
-  invalidation and frame/density-reuse discrepancies.
+- Grouping the geometry-derived working state behind accessors (A2 2c, with A3)
+  and recording the frame in the density provenance (A2 stage 4).

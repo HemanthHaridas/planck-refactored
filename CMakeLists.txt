@@ -2186,6 +2186,7 @@ if(BUILD_TESTING)
     planck_link_ecp(planck-working-state-rebuild serial)
     planck_link_symmetry(planck-working-state-rebuild)
     planck_link_scf_operators(planck-working-state-rebuild serial)
+    planck_link_transforms(planck-working-state-rebuild serial)
     target_link_libraries(planck-working-state-rebuild planck_eigen planck_lookup)
 
     add_executable(planck-group-operations

@@ -27,9 +27,9 @@ namespace HartreeFock::Correlation
     // Reads from calc._active_space (ci_max_dim) and calc._fciqmc.
     //
     // Writes to:
-    //   calc._correlation_energy         — E_FCIQMC - E_reference
-    //   calc._correlated_total_energy    — E_FCIQMC
-    //   calc._have_correlated_total_energy
+    //   calc._results.correlation_energy         — E_FCIQMC - E_reference
+    //   calc._results.correlated_total_energy    — E_FCIQMC
+    //   calc._results.have_correlated_total_energy
     std::expected<void, std::string> run_fciqmc(
         HartreeFock::Calculator &calc,
         const std::vector<HartreeFock::ShellPair> &shell_pairs);

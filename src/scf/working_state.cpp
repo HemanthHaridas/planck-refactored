@@ -64,6 +64,9 @@ void HartreeFock::SCF::reset_sao_state(HartreeFock::Calculator &calc)
     calc._sao_block_sizes.clear();
     calc._sao_block_offsets.clear();
     calc._use_sao_blocking = false;
+    // The group operations are AO matrices in the same frame as the SAO basis.
+    calc._group_operations = {};
+    calc._use_full_symmetry = false;
 }
 
 std::expected<HartreeFock::SCF::GeometryMove, std::string>
@@ -88,6 +91,8 @@ HartreeFock::SCF::move_to_geometry(HartreeFock::Calculator &calc, DensityReuse r
     calc._info._is_converged = false;
     // Post-HF reuses _eri whenever it is non-empty; a tensor of the last geometry must not survive.
     calc._eri.clear();
+    // Nothing published at the last geometry may be read at this one (stage 3).
+    calc._results = {};
 
     if (auto nuclear_repulsion = calc.recompute_nuclear_repulsion(); !nuclear_repulsion)
         return std::unexpected(nuclear_repulsion.error());

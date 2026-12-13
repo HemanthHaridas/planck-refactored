@@ -740,7 +740,7 @@ namespace HartreeFock::SCF
             if (!res)
                 return std::unexpected(std::format(
                     "follow_instability_and_rerun: UHF restart failed: {}", res.error()));
-            return calculator._total_energy; // _info._energy is the electronic energy
+            return calculator._results.total_energy; // _info._energy is the electronic energy
         }
 
         // Internal instability (RHF→RHF or UHF→UHF): rotate within the same
@@ -764,7 +764,7 @@ namespace HartreeFock::SCF
         if (!res)
             return std::unexpected(std::format(
                 "follow_instability_and_rerun: restart failed: {}", res.error()));
-        return calculator._total_energy;
+        return calculator._results.total_energy;
     }
 
 } // namespace HartreeFock::SCF

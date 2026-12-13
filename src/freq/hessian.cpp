@@ -483,6 +483,8 @@ HartreeFock::Freq::compute_hessian(
     // restored before each call. Never chain from the previous displacement:
     // the +h and -h SCFs must start from the same density, and under MPI each
     // rank sees a different sequence of displacements.
+    // Published at the reference before the displacements, which clear it.
+    const HartreeFock::Calculator::Results reference_results = calc._results;
     const Eigen::MatrixXd reference_alpha = calc._info._scf.alpha.density;
     const Eigen::MatrixXd reference_beta = calc._info._scf.beta.density;
     auto run_from_reference = [&]()
@@ -578,6 +580,7 @@ HartreeFock::Freq::compute_hessian(
     calc.sync_coordinate_frames_from_standard();
     if (auto reference = run_from_reference(); !reference)
         return std::unexpected("Hessian reference restoration failed: " + reference.error());
+    calc._results.keep_properties_from(reference_results);
 
     // Run vibrational analysis, then the intensities on its normal modes.
     vibrational_analysis(result, calc);

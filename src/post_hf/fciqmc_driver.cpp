@@ -320,7 +320,7 @@ namespace HartreeFock::Correlation
         const auto &opt = calc._fciqmc;
         using Clock = std::chrono::steady_clock;
         using Seconds = std::chrono::duration<double>;
-        const bool had_ao_eri = !calc._eri.empty();
+        const bool had_ao_eri = !calc._eri.empty() && calc._eri_key == calc.eri_cache_key();
         const auto setup_start = opt.profile ? Clock::now() : Clock::time_point{};
         CIIntegralTimings integral_timings;
         const auto &as = calc._active_space;
@@ -961,9 +961,9 @@ namespace HartreeFock::Correlation
         // The shift energy is the reported value: it is the estimator population
         // control produces directly, and unlike the projected energy it carries no
         // finite-population ratio bias.
-        calc._correlation_energy = e_shift - calc._total_energy;
-        calc._correlated_total_energy = e_shift;
-        calc._have_correlated_total_energy = true;
+        calc._results.correlation_energy = e_shift - calc._results.total_energy;
+        calc._results.correlated_total_energy = e_shift;
+        calc._results.have_correlated_total_energy = true;
         return {};
     }
 

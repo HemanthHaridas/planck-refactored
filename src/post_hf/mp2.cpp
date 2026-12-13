@@ -15,7 +15,7 @@ namespace HartreeFock::Correlation
         // though RHF and UHF store amplitudes differently. This helper is the
         // normalization point that copies the RHF view in and clears any stale
         // unrestricted tensors from prior jobs.
-        calculator._correlation_energy = result.e_corr;
+        calculator._results.correlation_energy = result.e_corr;
         calculator._mp2_result.e_corr_ss = result.e_corr_ss;
         calculator._mp2_result.e_corr_os = result.e_corr_os;
         calculator._mp2_result.converged = result.converged;
@@ -40,7 +40,7 @@ namespace HartreeFock::Correlation
         // UMP2 mirrors the same Calculator-level bookkeeping. Its aa/ab/bb
         // amplitudes are not copied: gradient callers hold the UMP2Result
         // locally, and nothing reads a Calculator copy.
-        calculator._correlation_energy = result.e_corr;
+        calculator._results.correlation_energy = result.e_corr;
         calculator._mp2_result.e_corr_ss = result.e_corr_ss;
         calculator._mp2_result.e_corr_os = result.e_corr_os;
         calculator._mp2_result.converged = result.converged;
