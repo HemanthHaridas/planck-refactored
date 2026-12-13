@@ -295,8 +295,10 @@ Why this order:
     CASSCF/CI stay with the executables by decision. Left: the consumer helper,
     its own PR with a hosted Linux run before merge
     ([answer](../../docs/BUILD_SHARED_OBJECTS.md#not-done)).
-  - A2 state ownership, B3 driver/source-policy tests, A3 driver extraction, B1
-    tensor/spin types, B2 capability representation.
+  - A2 state ownership ([scope](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)):
+    stage 0, the double-hybrid JSON energies, in #211; stages 1–4 open.
+  - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2
+    capability representation.
   - B5: fork-PR qualification and required checks (`devel` has no branch
     protection); B7 provisioning; B8 structured results.
   - A4 follow-up: public tensor fields and raw-pointer view lifetimes still
