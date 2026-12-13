@@ -18,7 +18,7 @@ Sources: [CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOP
 | --- | --- | --- |
 | A1 through the DFT libraries | merged (#203–#215, #218) | hosted green: `devel` runs 48952606143 and 48991747043 |
 | A1 CC and opt/freq libraries | `a1/cc-libraries`, [#219](https://github.com/HemanthHaridas/planck-refactored/pull/219) | locally qualified, hosted checks green, mergeable; **waits for the owner's merge** |
-| A1 consumer cleanup, steps 1, 3, 4 | `a1/consumer-cleanup` (worktree `../planck-cc`), on top of #219 | written and committed; configure-level gates pass; **not built** |
+| A1 consumer cleanup, steps 1, 3, 4 | `a1/consumer-cleanup` (worktree `../planck-cc`), [#221](https://github.com/HemanthHaridas/planck-refactored/pull/221), stacked on #219 | configure-level gates pass; **not built** (checklist in the PR) |
 | A1 consumer cleanup, step 2 | — | not started |
 | A2 stage 0, scope | [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211), #212 (stacked) | open; `devel` merged into both on 2026-12-13 so the stack's diffs stay clean |
 | A2 stages 1, 2a, 2b, 3, 4 | `a2/geometry-transition`, [#220](https://github.com/HemanthHaridas/planck-refactored/pull/220), stacked on #212 | locally qualified; hosted run pending |
@@ -86,7 +86,7 @@ Deferred, with a trigger each:
      `-arch arm64` caveat resolved), POSTHF_DFT_BOUNDARY "Not done" (the
      header-only edges), the teaching and architecture sites
      (`docs/build_teaching_site.py`, `docs/build_architecture_site.py`; the guide
-     cites the moved path), `vault/Status/`. Then the PR, stacked on #219.
+     cites the moved path), `vault/Status/`, on #221.
 3. **Step 2, one consumer helper**, its own PR: `planck_consumer(<target>
    <policy> <modules...>)` sets the target's compile policy and links each module
    at that policy, dropping the transitively reached ones. It replaces 92
