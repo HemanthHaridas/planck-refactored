@@ -386,8 +386,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     SOSCF/CASSCF/RASSCF/FCI logs, identical to their baseline, and the MP2
     gradient cases.
 - **Calculation-state ownership** (A2,
-  [answer](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)): locally qualified on
-  `a2/geometry-transition`, not merged.
+  [answer](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)): locally qualified in
+  #220 (on #212 and #211), not merged.
   - One geometry transition, `SCF::move_to_geometry`, for optimization, the
     semi-numerical Hessian, the DFT displaced-geometry paths and the Final
     Symmetry SCF. It drops the SAO basis and group operations, `_eri` and the

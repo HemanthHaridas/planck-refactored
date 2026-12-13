@@ -20,16 +20,19 @@ Sources: [CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOP
 | A1 CC and opt/freq libraries | `a1/cc-libraries`, [#219](https://github.com/HemanthHaridas/planck-refactored/pull/219) | locally qualified, hosted checks green, mergeable; **waits for the owner's merge** |
 | A1 consumer cleanup, steps 1, 3, 4 | `a1/consumer-cleanup` (worktree `../planck-cc`), on top of #219 | written and committed; configure-level gates pass; **not built** |
 | A1 consumer cleanup, step 2 | — | not started |
-| A2 stages 1, 2a, 2b, 3, 4 | `a2/geometry-transition` (this worktree) | locally qualified; **no PR yet** |
+| A2 stage 0, scope | [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211), #212 (stacked) | open; `devel` merged into both on 2026-12-13 so the stack's diffs stay clean |
+| A2 stages 1, 2a, 2b, 3, 4 | `a2/geometry-transition`, [#220](https://github.com/HemanthHaridas/planck-refactored/pull/220), stacked on #212 | locally qualified; hosted run pending |
 | A2 2c, density frame | — | deferred (A3; no consumer) |
 | B3, A3, B1, B2 | — | not started |
 
 ## A2: finish
 
-1. **Push `a2/geometry-transition` and open the PR to `devel`.** It holds stage 1
-   (`60df101b`) and the commit recording 2a, 2b, 3 and the qualification. The
-   evidence is in the scope doc's [Evidence](CALCULATION_STATE_OWNERSHIP_SCOPE.md#evidence-2026-12-13)
-   section. The hosted run is its first Linux qualification. Merge order against
+1. **Merge the A2 stack in order: #211, #212, #220** (owner). #220 holds stage 1
+   (`60df101b`) and 2a, 2b, 3 with the qualification (`d8faea4c`); the evidence
+   is in the scope doc's [Evidence](CALCULATION_STATE_OWNERSHIP_SCOPE.md#evidence-2026-12-13)
+   section. Stacked PRs get no hosted run (CI runs on PRs to `devel`), so the
+   first Linux qualification is the `devel` push after the merge, as for the A1
+   stack. Merge order against
    A1 does not matter: A2 touches sources, A1 touches CMake; the one shared line
    is `planck_link_transforms(planck-working-state-rebuild serial)` in
    `CMakeLists.txt`, which `a1/consumer-cleanup` step 2 will fold into the helper.

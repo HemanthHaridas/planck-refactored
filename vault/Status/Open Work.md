@@ -297,8 +297,8 @@ Why this order:
     cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
     header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
   - A2 state ownership ([scope](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)):
-    stages 1, 2a, 2b, 3 and 4 locally qualified on `a2/geometry-transition`, not
-    merged (see Completion). Left: the PR and its hosted run, the peak-memory gate,
+    stage 0 in #211, the scope in #212, stages 1, 2a, 2b, 3 and 4 locally
+    qualified in #220 (stacked, none merged; see Completion). Left: the PR and its hosted run, the peak-memory gate,
     the density frame, and 2c (the `WorkingState` grouping) with A3. Order in
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2

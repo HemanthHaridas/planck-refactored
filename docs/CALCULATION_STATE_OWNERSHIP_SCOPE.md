@@ -5,15 +5,16 @@ open work are tracked in [Open Work](../vault/Status/Open%20Work.md).
 
 ## Status (2026-12-13)
 
-Stages 0–4 implemented; 1, 2a, 2b, 3 and 4 locally qualified on
-`a2/geometry-transition` (`devel` at `dee63d49` merged in), not merged. 2c is
-deferred to A3. Stage 0 merged with #211. What is left is in
+Stages 0–4 implemented, none merged: stage 0 in [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211),
+this scope in #212, stages 1, 2a, 2b, 3 and 4 locally qualified in
+[#220](https://github.com/HemanthHaridas/planck-refactored/pull/220) (`a2/geometry-transition`,
+stacked on #212 on #211). 2c is deferred to A3. What is left is in
 [INFRASTRUCTURE_HANDOFF.md](INFRASTRUCTURE_HANDOFF.md).
 
 | Stage | What it does | State |
 | --- | --- | --- |
-| 0 | Fix the double-hybrid JSON energies | merged, `c1bb8391`, [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211) |
-| 1 | One geometry transition, replacing five hand-written sequences | qualified on `a2/geometry-transition` |
+| 0 | Fix the double-hybrid JSON energies | locally qualified, `c1bb8391`, [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211) |
+| 1 | One geometry transition, replacing five hand-written sequences | locally qualified, #220 |
 | 2a | Value keys on the two reused caches (`_eri`, RI) | qualified |
 | 2b | The Final Symmetry SCF's group operations | **defect found and fixed**: stale operations after a change of point group; qualified |
 | 2c | Grouping the working state behind accessors | deferred to A3 |
