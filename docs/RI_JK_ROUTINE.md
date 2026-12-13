@@ -55,7 +55,7 @@ AO pair density (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`).
 | RI-MP2 gradients at the FD floor; spherical RI-MP2 gradients | **Done** (`docs/RI_MP2_GRADIENT_RESPONSE.md`): 1.1–1.5e-7 against its own energy FD, Cartesian and spherical |
 | `planck-dft` range-separated energies (attenuated fits) | **Done**, = PySCF (step 17) |
 | `planck-dft` range-separated gradients, geomopt, SOSCF, stability | **Done** (step 18): erfc = PySCF to 3e-11; erf fit = own energy FD to 4e-10, PySCF within 3e-9 |
-| Full point-group ERI reduction | Not enabled under RI-JK (SAO blocking and symmetry otherwise work). The refusal meant for it was dead code, read before the flag was set, and a direct SCF built the exact skeleton ERI for nothing; fixed in A2 stage 2b (`docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md`) |
+| Full point-group ERI reduction | Not enabled under RI-JK (SAO blocking and symmetry otherwise work). The refusal meant for it was dead code, read before the flag was set, and a direct SCF built the exact skeleton ERI for nothing; fixed with the A2 transition ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md)) |
 
 ## How `scf_ri_jk` is wired
 

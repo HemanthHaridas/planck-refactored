@@ -67,7 +67,7 @@ namespace HartreeFock
         // one-electron state (rebuild_basis_dependent_state). With IfCompatible
         // the previous density carries over only when its DensityProvenance
         // matches the new state's. Symmetry policy, PCM and grids stay with the
-        // callers (docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md).
+        // callers (docs/CALCULATION_STATE_OWNERSHIP.md).
         std::expected<GeometryMove, std::string>
         move_to_geometry(HartreeFock::Calculator &calc, DensityReuse reuse);
 

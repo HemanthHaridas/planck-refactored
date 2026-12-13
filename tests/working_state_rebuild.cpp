@@ -19,11 +19,11 @@
 //      the S_cart-based normalization, s through h (cc-pV5Z), and the C read
 //      at one geometry must give diag(C S Cᵀ) = 1 at another.
 //   5. move_to_geometry (A2 stage 1): it clears _eri, the SAO basis, the group
-//      operations (stage 2b), the published results (stage 3) and the
+//      operations, the published results and the
 //      convergence flag, and carries the density over only when its provenance
 //      matches: a basis of equal size (3-21G against 6-31G on water), another
 //      charge or multiplicity, or DensityReuse::None each start fresh.
-//   6. The _eri cache key (A2 stage 2a): ensure_eri returns the cached tensor
+//   6. The _eri cache key (CacheKey): ensure_eri returns the cached tensor
 //      only while eri_cache_key() equals the key it was stored with; a change of
 //      coordinates, basis name or type, engine, tol_eri or the integral-symmetry
 //      flag drops it and builds afresh.
@@ -310,7 +310,7 @@ namespace
             calc._use_sao_blocking = true;
             calc._use_full_symmetry = true;
             calc._group_operations.order = 6;
-            // Results of the last geometry (stage 3).
+            // Results of the last geometry.
             calc._results.total_energy = -1.0;
             calc._results.have_correlated_total_energy = true;
             calc._results.gradient = Eigen::MatrixXd::Ones(3, 3);

@@ -91,7 +91,7 @@ HartreeFock::SCF::move_to_geometry(HartreeFock::Calculator &calc, DensityReuse r
     calc._info._is_converged = false;
     // Post-HF reuses _eri whenever it is non-empty; a tensor of the last geometry must not survive.
     calc._eri.clear();
-    // Nothing published at the last geometry may be read at this one (stage 3).
+    // Nothing published at the last geometry may be read at this one.
     calc._results = {};
 
     if (auto nuclear_repulsion = calc.recompute_nuclear_repulsion(); !nuclear_repulsion)

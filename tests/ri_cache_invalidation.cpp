@@ -18,7 +18,7 @@
 // It must reuse the same Calculator across both geometries (mutate in place); a
 // fresh Calculator would rebuild for the wrong reason and pass spuriously.
 //
-// A2 stage 2a: the key is not just the geometry. A change of the auxiliary
+// CacheKey (docs/CALCULATION_STATE_OWNERSHIP.md): the key is not just the geometry. A change of the auxiliary
 // basis, ri_lindep, the orbital basis name or type, or the coordinates each
 // rebuild the metric (a new factorization object); an unchanged key reuses it.
 

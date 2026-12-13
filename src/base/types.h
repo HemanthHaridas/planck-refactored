@@ -1101,7 +1101,7 @@ namespace HartreeFock
 
     // What a reused cache (_eri, the RI caches) was built for. Stored with the
     // cache when it is built and compared where it is reused: any difference
-    // means a rebuild (docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md stage 2a).
+    // means a rebuild (docs/CALCULATION_STATE_OWNERSHIP.md).
     // Fields a cache does not depend on stay at their defaults on both sides.
     struct CacheKey
     {
@@ -1459,7 +1459,7 @@ namespace HartreeFock
         // What a run publishes for its current geometry: the log and the results
         // JSON read these. SCF::move_to_geometry clears them, so a displaced or
         // failed run cannot publish the previous geometry's values
-        // (docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md stage 3).
+        // (docs/CALCULATION_STATE_OWNERSHIP.md).
         struct Results
         {
             double total_energy = 0.0;            // SCF total (SCF + nuclear repulsion)

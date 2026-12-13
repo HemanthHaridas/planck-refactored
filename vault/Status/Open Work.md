@@ -296,7 +296,7 @@ Why this order:
     `opt/`/`freq/` (about 97 → 50; CASSCF/CI not worth a library), consumer
     cleanup and the `-arch arm64` decision ([answer](../../docs/BUILD_SHARED_OBJECTS.md)). Also: move the
     header-only `dft/response_gmres.h` and `dft/base/angular.h` below `dft/`.
-  - A2 state ownership ([scope](../../docs/CALCULATION_STATE_OWNERSHIP_SCOPE.md)):
+  - A2 state ownership ([answer](../../docs/CALCULATION_STATE_OWNERSHIP.md)):
     stage 0 in #211, the scope in #212, stages 1, 2a, 2b, 3 and 4 locally
     qualified in #220 (stacked, none merged; see Completion). Left: the PR and its hosted run, the peak-memory gate,
     the density frame, and 2c (the `WorkingState` grouping) with A3. Order in

@@ -7,7 +7,7 @@ design, measurements and ruled-out routes; this file holds only the order and
 the state of the branches. Delete it once the steps below are done or moved into
 their docs. Status of record stays in `vault/Status/`.
 
-Sources: [CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOPE.md),
+Sources: [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md),
 [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md),
 [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md),
 [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md).
@@ -29,7 +29,7 @@ Sources: [CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOP
 
 1. **Merge the A2 stack in order: #211, #212, #220** (owner). #220 holds stage 1
    (`60df101b`) and 2a, 2b, 3 with the qualification (`d8faea4c`); the evidence
-   is in the scope doc's [Evidence](CALCULATION_STATE_OWNERSHIP_SCOPE.md#evidence-2026-12-13)
+   is in the answer doc's [Evidence](CALCULATION_STATE_OWNERSHIP.md#evidence)
    section. Stacked PRs get no hosted run (CI runs on PRs to `devel`), so the
    first Linux qualification is the `devel` push after the merge, as for the A1
    stack. Merge order against
@@ -56,7 +56,7 @@ Deferred, with a trigger each:
 - **The frame in `DensityProvenance`**: when a caller wants to reuse a density
   across a reorientation. Today none does (the Final Symmetry SCF starts fresh).
 - **Immutable configuration**: ruled out until after A3 (the scope's
-  [Ruled out](CALCULATION_STATE_OWNERSHIP_SCOPE.md#ruled-out)).
+  [Ruled out](CALCULATION_STATE_OWNERSHIP.md#ruled-out)).
 
 ## A1: finish
 

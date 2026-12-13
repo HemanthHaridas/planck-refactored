@@ -141,12 +141,13 @@ smoke cases, and `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.
 
 ### A2 Implicit calculation state lifetimes
 
-**State.** Scoped in
-[CALCULATION_STATE_OWNERSHIP_SCOPE.md](CALCULATION_STATE_OWNERSHIP_SCOPE.md),
-which re-measured the audit's findings on today's code and holds the design,
-stages and gates. Stage 0, a live double-hybrid JSON defect, is fixed in #211;
-stages 1, 2a, 2b, 3 and 4 are locally qualified in #220 (stacked on #212 on #211,
-none merged); 2c waits for A3.
+**State.** Answered in
+[CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md), which
+re-measured the audit's findings and holds the design and evidence: one geometry
+transition, keys on the two reused caches, results cleared by every move. The
+double-hybrid JSON fix is #211, the rest #220 (stacked on #212 on #211; locally
+qualified, none merged). Grouping the working state behind accessors waits for
+A3.
 
 **Problem.** [Calculator](../src/base/types.h) combines parsed options, molecule
 and basis data, working matrices, geometry-dependent caches, convergence state
