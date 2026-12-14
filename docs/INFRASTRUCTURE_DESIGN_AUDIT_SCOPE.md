@@ -47,7 +47,7 @@ were kept. The first hosted run on the merged `devel`
 every job: Python contracts, generated UCC compiler checks, both unlicensed
 native subsets (OpenMP on and off) and both licensed Ubuntu/GCC builds (CC max
 order 3 and 4). That qualifies the stack on hosted Ubuntu for a push to `devel`;
-fork PRs and required checks are still unqualified (see [B5](#b5-hosted-qualification-and-broader-ci-coverage)).
+required checks and the fork-PR gate followed in B5 (see [B5](#b5-hosted-qualification-and-broader-ci-coverage)).
 
 | Milestone | Commit, PR | What changed | Design and evidence |
 | --- | --- | --- | --- |
@@ -311,7 +311,19 @@ and same-repository PRs (#203,
 [48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)) run the same set. `devel` has **no branch
 protection** (GitHub API 404 on 2026-12-10), so no check is required to merge.
 
-**Problem.** Fork PR execution without secrets is still unexercised, and nothing
+**Delivered (2026-12-14).** `devel` requires the four early jobs, both licensed
+builds and a new "Licensed validation" job, which fails unless the licensed
+matrix succeeded: a fork PR's skipped matrix would otherwise count as passed.
+Admins are exempt and PRs need not be up to date. The rank-3 licensed job builds
+`planck-mpi` against OpenMPI and runs five MPI smoke cases, failing rather than
+skipping when MPI is missing. Fork PRs are validated by a maintainer pushing the
+branch here ([CI.md](CI.md#required-checks-and-fork-pull-requests)).
+
+**Left.** A real fork PR is unexercised (the owner cannot fork their own
+repository; it needs a second account). No macOS, Windows or alternate compiler
+runs; `callgraph.yml` is disabled.
+
+**Problem (as scoped).** Fork PR execution without secrets is still unexercised, and nothing
 enforces the checks before a merge. The matrix covers no alternate platform or
 MPI; `callgraph.yml` is disabled.
 

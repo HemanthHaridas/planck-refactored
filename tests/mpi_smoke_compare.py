@@ -14,13 +14,14 @@ same replicated result. This is the gate Tier 1 (distributed Fock build)
 must not break.
 
 planck-mpi is opt-in (`cmake -DBUILD_MPI=ON`). When the binary or `mpirun`
-is absent the test SKIPs green rather than failing, so the default
-BUILD_MPI=OFF CI run stays clean. Mirrors tests/engine_scf_energy_compare.py.
+is absent the test SKIPs green rather than failing, unless
+PLANCK_REQUIRE_MPI=1 (set by the licensed CI job that builds planck-mpi). Mirrors tests/engine_scf_energy_compare.py.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -120,6 +121,10 @@ def main(argv: Iterable[str] | None = None) -> int:
     mpirun = shutil.which("mpirun")
     if not mpi_bin.exists() or mpirun is None:
         why = "planck-mpi not built (cmake -DBUILD_MPI=ON)" if not mpi_bin.exists() else "mpirun not found"
+        # CI sets PLANCK_REQUIRE_MPI=1: a skip there is not MPI coverage.
+        if os.environ.get("PLANCK_REQUIRE_MPI") == "1":
+            print(f"FAIL: {why} (PLANCK_REQUIRE_MPI=1)")
+            return 1
         print(f"SKIP: {why}")
         return 0
 
