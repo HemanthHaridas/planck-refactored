@@ -190,14 +190,17 @@ int main()
                 fail("ensure_ri_metric_ready (" + name + ") failed: " + r.error());
                 continue;
             }
-            const auto *before = c._ri_metric_factor.get();
+            // Hold a reference, not a raw pointer: if the old factor were freed,
+            // glibc can hand its address to the rebuilt one and a rebuild would
+            // compare equal.
+            const auto before = c._ri_metric_factor;
             mutate(c);
             if (auto r = ensure_ri_metric_ready(c); !r)
             {
                 fail("ensure_ri_metric_ready after " + name + " failed: " + r.error());
                 continue;
             }
-            const bool reused = c._ri_metric_factor.get() == before;
+            const bool reused = c._ri_metric_factor == before;
             if (reused != (name == "unchanged"))
                 fail("RI key: " + name + (reused ? " change reused the stale metric" : " key rebuilt the metric"));
         }
