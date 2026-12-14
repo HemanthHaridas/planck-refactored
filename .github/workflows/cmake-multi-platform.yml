@@ -1,5 +1,6 @@
 # Early unlicensed checks also run on fork PRs. The licensed rank-3/rank-4
-# builds retain the full numerical gate; docs/CI.md records the coverage split.
+# builds retain the full numerical gate, and "Licensed validation" fails when
+# they did not run; docs/CI.md records the coverage split and the required checks.
 name: CMake on multiple platforms
 
 on:
@@ -132,6 +133,12 @@ jobs:
       fail-fast: false
       matrix:
         cc_maxorder: [3, 4]
+        include:
+        # The rank-3 job also builds planck-mpi and runs the MPI smoke cases.
+        - cc_maxorder: 3
+          mpi: 'ON'
+        - cc_maxorder: 4
+          mpi: 'OFF'
 
     env:
       BUILD_DIR: ${{ github.workspace }}/build
@@ -153,7 +160,9 @@ jobs:
       # OpenSSL verifies and decrypts the licensed Boys core. BLAS and LAPACK
       # are required (Accelerate on macOS). The OpenMP OpenBLAS runs serially
       # inside Planck's parallel regions; the default pthreads one oversubscribes.
-      run: sudo apt-get update && sudo apt-get install -y gfortran libssl-dev libopenblas-openmp-dev
+      run: |
+        sudo apt-get update && sudo apt-get install -y gfortran libssl-dev libopenblas-openmp-dev
+        if [ "${{ matrix.mpi }}" = ON ]; then sudo apt-get install -y libopenmpi-dev openmpi-bin; fi
 
     - name: Write license
       # Uninstalled binaries use their build-owned runtime directory.
@@ -176,6 +185,8 @@ jobs:
         -DCMAKE_CXX_STANDARD=23
         -DCMAKE_BUILD_TYPE=Release
         -DPLANCK_CC_MAXORDER=${{ matrix.cc_maxorder }}
+        -DBUILD_MPI=${{ matrix.mpi }}
+        -DCMAKE_REQUIRE_FIND_PACKAGE_MPI=${{ matrix.mpi }}
 
     - name: Build
       run: cmake --build "$BUILD_DIR" --config Release -j$(nproc)
@@ -197,3 +208,40 @@ jobs:
       env:
         BASIS_PATH: ${{ github.workspace }}/basis-sets
       run: python3 tests/run_regressions.py --build-dir build --suite core
+
+    - name: MPI smoke cases
+      # planck-mpi at 2 and 3 ranks against the serial binaries, to every
+      # printed digit or the case's tolerance. A missing planck-mpi or mpirun
+      # fails here instead of skipping.
+      if: matrix.mpi == 'ON'
+      env:
+        BASIS_PATH: ${{ github.workspace }}/basis-sets
+        PLANCK_REQUIRE_MPI: '1'
+        OMP_NUM_THREADS: '1'
+        OPENBLAS_NUM_THREADS: '1'
+      run: >
+        python3 tests/run_regressions.py --build-dir build --suite all
+        --case water_rhf_mpi_smoke
+        --case water_dft_mpi_smoke
+        --case water_rhf_631gd_conventional_auto_mpi_smoke
+        --case water_rhf_rijk_631gd_mpi_smoke
+        --case water_rccsd_t_631g_mpi_smoke
+
+  licensed-gate:
+    # The one check branch protection relies on for numerical validation. A
+    # skipped licensed matrix (a fork PR, which cannot read PLANCK_LICENSE)
+    # counts as passed for a required check, so this job turns it into a failure.
+    name: Licensed validation
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Require the licensed builds to have run and passed
+      env:
+        RESULT: ${{ needs.build.result }}
+      run: |
+        if [ "$RESULT" != success ]; then
+          echo "::error::The licensed builds did not pass (result: $RESULT). Pull requests from forks cannot read PLANCK_LICENSE, so their licensed builds are skipped; a maintainer validates such a PR by pushing its branch to this repository and opening a pull request from there."
+          exit 1
+        fi
