@@ -19,7 +19,8 @@ numerical-validation evidence. No `pull_request_target` execution is introduced.
 | Generated UCC compiler checks | Python 3.12, C++23 g++, system Eigen headers | Spin bounds/shapes and actual syntax compilation of generated rank-2/rank-3 UCC translation units. No CMake configure, license, NumPy, or PySCF. |
 | Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake 3.24+, git, Python, g++, OpenSSL, BLAS/LAPACK, cached dependency sources | Lookup source-ownership checks and configured graph/registration checks for 11 detached oracles, then the same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
 | Extended generator checks | Compiler/Eigen plus NumPy, opt_einsum and PySCF | Manual opt-in: rank-4 spin-adapted translation-unit compilation and two PySCF-backed CCSD residual checks. |
-| Licensed build matrix (`CC_MAXORDER=3` and `4`) | Full native dependencies and `PLANCK_LICENSE` | Builds every enabled target and runs existing unit/numerical gates plus built oracle/CTest binding checks. Starts after the early Python job passes. |
+| Licensed build matrix (`CC_MAXORDER=3` and `4`) | Full native dependencies and `PLANCK_LICENSE` | Builds every enabled target and runs existing unit/numerical gates plus built oracle/CTest binding checks. Starts after the early Python job passes. The rank-3 job also builds `planck-mpi` against OpenMPI (MPI required at configure) and runs five MPI smoke cases. |
+| Licensed validation | none | Passes only when the whole licensed matrix succeeded. A skipped matrix (a fork PR) fails it, since a skipped required check counts as passed. |
 
 The exact selected Python tests and native target/test names live in
 [run_unlicensed_checks.py](../tests/run_unlicensed_checks.py). This is deliberately
@@ -56,6 +57,26 @@ installs `libeigen3-dev` and uses `/usr/include/eigen3`; it does not rely on a
 developer's preconfigured `build/_deps/eigen-src` directory. An invalid explicit
 path does not fall back to an unrelated local installation.
 
+## Required checks and fork pull requests
+
+`devel` is protected: a merge needs these checks green on the PR's head commit
+(the job names above):
+
+- Python contracts and generator oracles
+- Generated UCC compiler checks
+- Unlicensed C++ (OpenMP=ON) and (OpenMP=OFF)
+- build (ubuntu, gcc, CC_MAXORDER=3) and (CC_MAXORDER=4)
+- Licensed validation
+
+Admins are exempt, and a PR need not be up to date with `devel` (each update
+would rerun the ~80 min licensed builds). A stacked PR targets another branch,
+so it gets no run; once retargeted to `devel` it needs a push before it can merge.
+
+A fork PR runs the early jobs without secrets and fails Licensed validation.
+To validate it, a maintainer pushes its head to a branch of this repository and
+opens a PR from that branch, where the licensed jobs run; the fork PR is then
+closed in favour of it or merged once that run is green.
+
 ## Full numerical gate
 
 Both licensed jobs use `ubuntu-latest`, g++ and gfortran, Release. The following
@@ -79,6 +100,11 @@ gfortran and OpenSSL, write the licence, configure, build, report disk use,
   requires a prototype banner is not suitable for a generated-backend build.
 - `BASIS_PATH` points at the source tree's `basis-sets/`, for ctest and the
   runner alike.
+- MPI (rank-3 job): `water_rhf_mpi_smoke`, `water_dft_mpi_smoke`,
+  `water_rhf_631gd_conventional_auto_mpi_smoke`, `water_rhf_rijk_631gd_mpi_smoke`
+  and `water_rccsd_t_631g_mpi_smoke`, at 2 and 3 ranks with one thread each.
+  `PLANCK_REQUIRE_MPI=1` turns `mpi_smoke_compare.py`'s skip on a missing
+  `planck-mpi` or `mpirun` into a failure.
 
 ## Running the early checks locally
 
@@ -165,9 +191,9 @@ April 2026 ran out of disk was not investigated.
 ## Not covered
 
 Callgraph Profiling (`callgraph.yml`) is disabled. The workflow does not cover
-macOS or Windows runners, MPI, sanitizers, performance, the full `ccgen` suite or
-the molecular smoke and extended suites. Hosted Ubuntu ran every job green on the
-merged `devel` (run 48341943202, `4e328744`, 2026-12-09), and same-repository PRs
-run the same set; a fork PR has not been exercised, and `devel` has no branch
-protection, so no check is required to merge. Required-check settings must name
-the early jobs separately from the licensed matrix.
+macOS or Windows runners, MPI beyond the five smoke cases, sanitizers,
+performance, the full `ccgen` suite or the molecular smoke and extended suites.
+A real fork PR has not been exercised: GitHub does not let the owner fork their
+own repository, so it needs a second account. What it would show follows from
+the workflow: the `build` condition skips the licensed matrix for a head
+repository other than this one, and Licensed validation then fails.

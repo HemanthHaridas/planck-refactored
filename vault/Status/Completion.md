@@ -443,8 +443,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   generator checks, the generated-UCC compiler checks, serial and OpenMP native
   subsets) behind a strict runner that rejects skips (B5, #194), and two licensed
   Linux builds (`PLANCK_CC_MAXORDER` 3 and 4) that build every target and run the
-  unit tests, the rank-3 job also the core suite. All green on `devel` since
-  2026-12-09; fork PRs and required checks are not qualified.
+  unit tests, the rank-3 job also the core suite and five MPI smoke cases
+  against OpenMPI. `devel` requires all six plus "Licensed validation", which
+  fails a fork PR's skipped licensed matrix (B5, 2026-12-14). A real fork PR is
+  not yet exercised.
 
 ## Deliberately not pursued
 
