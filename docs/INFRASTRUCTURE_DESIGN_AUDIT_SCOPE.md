@@ -6,7 +6,7 @@ buckets: **A**, unmaintainable liabilities that need replacement or containment;
 good designs to preserve. As of 2026-12-14, build ownership (A1), calculation-state
 ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
-(A3) is scoped and next. This document lists what remains, in dependency order,
+(A3) is scoped; its first step, S0, is #228. This document lists what remains, in dependency order,
 with each open finding's evidence, solution, blast radius and acceptance gates.
 
 The governing objectives are maintainability, explicit ownership, testability,
@@ -53,13 +53,13 @@ hosted Ubuntu. The state column says whether it is merged into `devel`.
 | A1 DFT libraries | #218 | merged 2026-12-12 | Support, XC, core and workflow layers; 171 → 46 | [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md) |
 | A1 CC and opt/freq libraries | #219 | merged 2026-12-13 | CC core one copy, CC integral caches 61 → 19, opt/freq 20 → 12; 282 configured actions in all (1,715 at the baseline) | same |
 | A1 executable sources | #221 | merged 2026-12-13 | Every source owned or listed (`check_executable_sources`); header-only globs gone; macOS architecture pinned; two headers moved below `dft/` | same |
-| A1 consumer helper | #224 | done; hosted green | `planck_consumer(<target> <policy> <modules...>)` replaces 311 `planck_link_*` calls, the consumer OpenMP blocks and the `SRC_DIR` includes; compile lines unchanged, link lines without duplicate archives | same, "The consumer helper" |
+| A1 consumer helper | #224 | merged 2026-12-14 | `planck_consumer(<target> <policy> <modules...>)` replaces 311 `planck_link_*` calls, the consumer OpenMP blocks and the `SRC_DIR` includes; compile lines unchanged, link lines without duplicate archives | same, "The consumer helper" |
 | A2 calculation-state ownership | #211, #212, #220 | merged 2026-12-13 | One geometry transition (`SCF::move_to_geometry`); `_eri` and RI caches keyed; `Calculator::Results` cleared by every move | [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md) |
 | Hosted qualification of A1/A2 | #222 | merged 2026-12-14 | The RI cache test compared a freed pointer, which glibc reuses; with it fixed, `devel` run [49206403235](https://github.com/HemanthHaridas/planck-refactored/actions/runs/49206403235) passed every job | — |
-| A2 peak memory | #226 | done | Unchanged against the pre-transition binaries: conventional 489.0 → 487.7 MB, RI 101.30 → 101.29 MB, identical energies | [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#peak-memory-2026-12-14) |
-| B5 required checks and MPI in CI | #223 | done; hosted green | A "Licensed validation" job that fails a skipped licensed matrix (a fork PR); the rank-3 job builds `planck-mpi` against OpenMPI and runs five MPI smoke cases; `devel` protection to apply on merge | [CI.md](CI.md#required-checks-and-fork-pull-requests) |
-| B3 workflow routing (slice 1) | #225 | done; locally qualified, stacked | Controlled-runner seam tests for `compute_hessian` and the IC fallback, `max_cycles` across moves, an RKS DH optimization-plus-frequency case and three refusals; seven mutations caught | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#workflow-routing-by-behaviour-b3-slice-1-2026-12-14) |
-| B3 DH and UDH source policies (slice 2) | `b3/source-policies` | done; locally qualified | 16 of 19 source-reading modules removed, formulas proven by the C++ oracles under 12 mutations; absence properties kept as named policies (`test_dh_static_policies.py`, 6 mutations); two UKS DH refusals; the UKS DH gradient case in `core` | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#dh-and-udh-source-policies-b3-slice-2-2026-12-14) |
+| A2 peak memory | #226 | merged 2026-12-14 | Unchanged against the pre-transition binaries: conventional 489.0 → 487.7 MB, RI 101.30 → 101.29 MB, identical energies | [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#peak-memory-2026-12-14) |
+| B5 required checks and MPI in CI | #223 | merged 2026-12-14; `devel` protected | A "Licensed validation" job that fails a skipped licensed matrix (a fork PR); the rank-3 job builds `planck-mpi` against OpenMPI and runs five MPI smoke cases; `devel` protection to apply on merge | [CI.md](CI.md#required-checks-and-fork-pull-requests) |
+| B3 workflow routing (slice 1) | #225 | done; hosted run in progress | Controlled-runner seam tests for `compute_hessian` and the IC fallback, `max_cycles` across moves, an RKS DH optimization-plus-frequency case and three refusals; seven mutations caught | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#workflow-routing-by-behaviour-b3-slice-1-2026-12-14) |
+| B3 DH and UDH source policies (slice 2) | #227 | done; locally qualified, stacked | 16 of 19 source-reading modules removed, formulas proven by the C++ oracles under 12 mutations; absence properties kept as named policies (`test_dh_static_policies.py`, 6 mutations); two UKS DH refusals; the UKS DH gradient case in `core` | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#dh-and-udh-source-policies-b3-slice-2-2026-12-14) |
 
 ## Closed findings
 
@@ -127,7 +127,7 @@ variants, numerical outputs, resource use and clean build costs.
 **State.** Scoped in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md): eight
 DFT services lowest layer first (the first breaks the `driver.cpp` ↔
 `udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
-before/after log comparison. Not started; S0 is next.
+before/after log comparison (`tests/log_gate.py`). S0 is #228; S1 is next.
 
 **Problem.** Large drivers mix orchestration, algorithms and presentation. The
 DFT driver (6,055 lines) holds the KS SCF, Davidson and response, support

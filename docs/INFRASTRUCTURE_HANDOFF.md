@@ -10,36 +10,37 @@ moved into their docs. Status of record stays in `vault/Status/`.
 
 | Item | Branch / PR | State |
 | --- | --- | --- |
-| A1 build ownership, all libraries and the cleanup steps 1, 3, 4 | merged (#199–#221) | hosted green |
-| RI cache test fix (freed-pointer comparison, glibc reuses the address) | merged ([#222](https://github.com/HemanthHaridas/planck-refactored/pull/222)) | `devel` run 49206403235 green on every job: the merged A1/A2 stack is qualified on hosted Linux |
-| A2 calculation-state ownership, stages 0–4 | merged (#211, #212, #220) | hosted green with #222 |
-| A2 peak-memory gate | [#226](https://github.com/HemanthHaridas/planck-refactored/pull/226) `a2/peak-memory` | docs only; unchanged (conventional 489.0 → 487.7 MB, RI 101.30 → 101.29 MB, identical energies) |
-| B5 licensed-validation gate and MPI smoke cases in CI | [#223](https://github.com/HemanthHaridas/planck-refactored/pull/223) `b5/required-checks` | hosted green, including the gate and the MPI steps; ready to merge |
-| A1 step 2, the consumer helper `planck_consumer` | [#224](https://github.com/HemanthHaridas/planck-refactored/pull/224) `a1/consumer-helper` | hosted green; ready to merge |
-| B3 slice 1, workflow routing by behaviour | [#225](https://github.com/HemanthHaridas/planck-refactored/pull/225) `b3/workflow-seams`, stacked on #224 | locally qualified; no hosted run until retargeted |
-| B3 slice 2, DH and UDH source policies | `b3/source-policies`, stacked on #225 | 12 + 6 mutations caught; local gate chain in progress; not pushed |
-| A3 driver services | scope only: [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) | not started; S0 next |
+| A1 build ownership, all libraries, cleanup steps 1–4 | merged (#199–#221, [#224](https://github.com/HemanthHaridas/planck-refactored/pull/224) on 2026-12-14) | complete |
+| A2 calculation-state ownership, stages 0–4 and the peak-memory gate | merged (#211, #212, #220, [#226](https://github.com/HemanthHaridas/planck-refactored/pull/226)) | complete apart from the deferred items below |
+| RI cache test fix | merged ([#222](https://github.com/HemanthHaridas/planck-refactored/pull/222)) | `devel` run 49206403235 green on every job |
+| B5 licensed-validation gate, MPI smoke cases in CI | merged ([#223](https://github.com/HemanthHaridas/planck-refactored/pull/223)) | `devel` protected 2026-12-14 (below) |
+| B3 slice 1, workflow routing by behaviour | [#225](https://github.com/HemanthHaridas/planck-refactored/pull/225) `b3/workflow-seams`, retargeted to `devel` | merged `devel` in (one `Open Work.md` conflict, both sides kept); hosted run in progress |
+| B3 slice 2 and the A3 scope / audit / handoff docs | [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) `b3/source-policies`, stacked on #225 | locally qualified (92 CTests, 242 Python, core 304/304) |
+| A3 S0 | [#228](https://github.com/HemanthHaridas/planck-refactored/pull/228) `a3/s0`, stacked on #227 | locally qualified: log gate identical (478 logs, 370 JSON), core 304/304 |
+| A3 S1–S8, H1–H4 | — | S1 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
 | A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
 | B1, B2, B7, B8, A4 follow-up | — | not started |
 
+**Branch protection on `devel`** (applied 2026-12-14): required checks are
+Python contracts and generator oracles, Generated UCC compiler checks,
+Unlicensed C++ (OpenMP=ON) and (OpenMP=OFF), both licensed builds and Licensed
+validation; admins exempt; PRs need not be up to date
+([CI.md](CI.md#required-checks-and-fork-pull-requests)). A PR whose last run
+predates a required check has to run again: `gh pr update-branch <n>` starts it.
+
+Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
+(#206) is open and outside this work; `main` is kept.
+
 ## Merge order
 
-1. **#223 (B5).** Then protect `devel`: require Python contracts and generator
-   oracles, Generated UCC compiler checks, Unlicensed C++ (OpenMP=ON) and
-   (OpenMP=OFF), both licensed builds and Licensed validation; admins exempt; PRs
-   need not be up to date ([CI.md](CI.md#required-checks-and-fork-pull-requests)).
-   Not before #223 merges: requiring a check `devel` does not yet run would block
-   every open PR.
-2. **#224 (A1 step 2).**
-3. **#226 (A2 peak memory).** It edits this file's former A2 section; on a
-   conflict keep this version, which already records the result.
-4. **#225 (B3 slice 1):** retarget to `devel` once #224 is in, push once so the
-   hosted run starts, merge when green.
-5. **B3 slice 2:** finish its local gates, commit (A3's scope doc goes in its own
-   commit), push, open stacked on #225, then retarget and run as in 4.
+1. **#225:** merge when its run is green.
+2. **#227:** `gh pr edit 227 --base devel`, then bring `devel` in (from a
+   worktree if the main checkout is busy; the `../planck-b3s1` worktree holds
+   `b3/workflow-seams`). Expect a conflict in `vault/Status/Open Work.md` and in
+   this file: keep the newer text from `a3/s0`. Merge when green.
+3. **#228:** the same, after #227.
 
-Under protection a stacked PR cannot merge without a green run against `devel`,
-which is the intent.
+Each needs its own hosted run (~70–80 min).
 
 ## A3: next
 
