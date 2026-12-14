@@ -303,8 +303,8 @@ Why this order:
     left, slice 2, the DH/UDH source-policy modules
     ([answer](../../docs/BUILD_CONTRACTS.md#not-done)). Then A3 driver
     extraction, B1 tensor/spin types, B2 capability representation.
-  - B5: fork-PR qualification and required checks (`devel` has no branch
-    protection); B7 provisioning; B8 structured results.
+  - B5 left: exercise a real fork PR (needs a second GitHub account) and any
+    macOS or alternate-compiler runs; B7 provisioning; B8 structured results.
   - A4 follow-up: public tensor fields and raw-pointer view lifetimes still
     require caller discipline; checked APIs do not make invalid unchecked access
     safe.
