@@ -272,8 +272,12 @@ Cartesian product in CI.
 
 ### B3 Source-layout assertions substitute for behavioral contracts
 
-**State.** The CMake portion is delivered (#198). Driver/workflow and other C++
-source-policy assertions remain; they are the prerequisite for A3.
+**State.** The CMake portion is delivered (#198). The driver workflow routing
+(slice 1) moved to behaviour on 2026-12-14
+([BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#workflow-routing-by-behaviour-b3-slice-1-2026-12-14)):
+controlled-runner seam tests, an RKS double-hybrid optimization-plus-frequency
+case and three refusals, each proven by a mutation. Left: the DH/UDH
+source-policy modules (slice 2).
 
 **Problem.** Literal callback names, ordering markers and file/function boundaries
 stand in for executable workflow contracts: refactoring breaks a correct test,

@@ -23,6 +23,8 @@
 //      convergence flag, and carries the density over only when its provenance
 //      matches: a basis of equal size (3-21G against 6-31G on water), another
 //      charge or multiplicity, or DensityReuse::None each start fresh.
+//      The user's SCF cycle limit survives every move: initialize() resolves
+//      0 to the size-based default once, and only 0.
 //   6. The _eri cache key (CacheKey): ensure_eri returns the cached tensor
 //      only while eri_cache_key() equals the key it was stored with; a change of
 //      coordinates, basis name or type, engine, tol_eri or the integral-symmetry
@@ -295,6 +297,15 @@ namespace
         }
         HartreeFock::Calculator calc = std::move(*calc_res);
         const auto n = static_cast<Eigen::Index>(calc.working_nbasis());
+        if (calc._scf._max_cycles != HartreeFock::OptionsSCF::max_cycles_for_nbasis(calc._shells.nbasis()))
+            fail("initialize: an unset max_cycles was not resolved to the size-based default");
+        {
+            HartreeFock::Calculator user = *other_res;
+            user._info._scf.is_init = false;
+            user._scf._max_cycles = 7;
+            if (auto r = user.initialize(); !r || user._scf._max_cycles != 7)
+                fail("initialize: a user max_cycles was replaced");
+        }
         if (other_res->working_nbasis() != calc.working_nbasis())
         {
             fail("move: fixture needs 3-21G and 6-31G of equal size on water");
@@ -310,6 +321,7 @@ namespace
             calc._use_sao_blocking = true;
             calc._use_full_symmetry = true;
             calc._group_operations.order = 6;
+            calc._scf._max_cycles = 7; // a user's limit
             // Results of the last geometry.
             calc._results.total_energy = -1.0;
             calc._results.have_correlated_total_energy = true;
@@ -342,6 +354,8 @@ namespace
                 fail("move (" + what + "): a result of the last geometry is still published");
             if (moved->shell_pairs.empty() || calc._overlap.rows() != n)
                 fail("move (" + what + "): working state not rebuilt");
+            if (calc._scf._max_cycles != 7)
+                fail("move (" + what + "): the user's max_cycles changed");
         };
 
         const double e_nuc = calc._nuclear_repulsion;

@@ -122,8 +122,44 @@ Other C++ text assertions are retained, including DH main-to-oracle calls,
 independent-reference policies, driver non-enablement checks, and the U9 warning
 that its synthetic transfer fixture is not molecular acceptance. These are not
 claimed as migrated behavioral coverage. `test_ucc_eri_symmetry.py` does not scrape
-CMake and is unchanged. Driver callback/correction/restoration mutation checks
-remain part of the later B3 gate before A3.
+CMake and is unchanged. The driver callback, correction and restoration checks
+moved to behaviour in B3 slice 1 (next section).
+
+## Workflow routing by behaviour (B3 slice 1, 2026-12-14)
+
+`test_dh_workflow_audit.py`'s six `WorkflowRoutingTests` read `dft/driver.cpp`,
+`freq/hessian.cpp`, `opt/geomopt.cpp`, `scf/working_state.cpp` and `types.h` for
+call names and their order. Each became a requirement with a test that runs code;
+the module keeps its four tests of the audit's own oracle.
+
+| Removed assertion | Requirement | Replacement |
+| --- | --- | --- |
+| Frequency and optimization call `run_analytic_gradient_current_geometry`, never `compute_analytic_ks_gradient` | DH frequencies and optimizations use the DH gradient | `water_rks_b2plyp_geomoptfreq_sto3g` (new, `core`) and `ho2_uks_b2plyp_v4_geomoptfreq_sto3g` |
+| Prepare → SCF → PT2 correction → DH gradient → publish, in that order; one `build_dh_gradient_driver_contract` call | Each gradient uses the PT2 result of its own geometry | `water_rks_b2plyp_geomoptfreq_sto3g` and the DH gradient cases |
+| Frequencies restore the geometry before publishing; `compute_hessian` restores both densities before each displacement and rebuilds the reference before the vibrational analysis | No state leaks from the displacements | `planck-workflow-seams` (controlled runner on a quadratic potential: Hessian to 9e-15, densities at every call, last call at the reference, coordinates and published state, failures in a displacement and in the rebuild) |
+| `set_max_cycles_auto` once, only in `initialize`; never in `prepare_current_geometry` or `working_state.cpp` | A geometry move keeps the user's SCF cycle limit | `planck-working-state-rebuild` (every `move_to_geometry` keeps a user value; `initialize` resolves only 0) |
+| The DH scope names Gradient, GeomOpt, Frequency and GeomOptFrequency and refuses solvent, range separation and UHF on this branch | Unsupported DH workflows are refused by name | `water_rks_wb2plyp_gradient_rejected_sto3g`, `water_rks_b2plyp_pcm_gradient_rejected_sto3g`, `water_rks_b2plyp_tddft_rejected_sto3g` (new, `core`), and the existing spherical, frozen-core and RI refusals; UHF goes to the UKS path, covered by its own cases |
+| The internal-coordinate fallback returns `run_geomopt(calc, gradient_runner)` | The fallback keeps the caller's gradient | `planck-workflow-seams` (one atom, a counting runner) |
+
+The RKS case was qualified with `tests/dh_workflow_audit.py` before it was pinned:
+callback Hessian against 18 independent gradients 4.1e-10, energy finite
+difference against the gradient at the optimum 1.2e-9 Ha/Bohr.
+
+Disposable mutations, each built and run, then reverted; every one failed its
+test:
+
+| Mutation | Caught by |
+| --- | --- |
+| `compute_hessian` skips the density restore | `planck-workflow-seams` |
+| `compute_hessian` skips the reference rebuild | `planck-workflow-seams` |
+| The IC fallback calls `run_geomopt(calc)` | `planck-workflow-seams` |
+| `move_to_geometry` calls `set_max_cycles_auto` | `planck-working-state-rebuild` |
+| DFT frequencies run with the PT2 flag off (KS gradient) | `water_rks_b2plyp_geomoptfreq_sto3g` |
+| DFT optimization runs with the PT2 flag off | `water_rks_b2plyp_geomoptfreq_sto3g` |
+| The RKS gradient keeps the first geometry's PT2 result | `water_rks_b2plyp_geomoptfreq_sto3g` |
+
+None of the replacements names a function, file or call order, so renaming,
+reformatting or extracting the drivers (A3) leaves them intact.
 
 ## Blast radius of the B3 migration
 
@@ -206,10 +242,12 @@ Build/test jobs ran sequentially. Logs are retained locally under
 
 ## Not done
 
-- **B3 workflow and source-policy migration** (prerequisite for A3): replace the
-  callback/ordering text checks in `test_dh_workflow_audit.py` and the UDH C++
-  text assertions with behavioural tests through controlled evaluators
+- **B3 slice 2, the DH and UDH source-policy modules:** the DH O2–O5, UDH U1–U9,
+  G4 ledger, UDH angular-grid, UDH molecular-audit and grid sigma-hoist modules
+  (about 400 assertions). Each assertion goes to its numerical oracle (deleted
+  with a mapping), stays as a named static policy, or is deleted as stale
   ([the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b3-source-layout-assertions-substitute-for-behavioral-contracts)).
+  Slice 1, the workflow routing, is done (above).
 - **A module entry for each further A1 library,** through `POLICY_MODULES`.
   Modules in a partly owned directory set `partial_directory`; once a directory
   is fully owned, its modules should claim it again.
