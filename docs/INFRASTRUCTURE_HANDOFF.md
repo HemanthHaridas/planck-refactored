@@ -17,7 +17,7 @@ moved into their docs. Status of record stays in `vault/Status/`.
 | B3 slice 1, workflow routing by behaviour | [#225](https://github.com/HemanthHaridas/planck-refactored/pull/225) `b3/workflow-seams`, retargeted to `devel` | merged `devel` in (one `Open Work.md` conflict, both sides kept); hosted run in progress |
 | B3 slice 2 and the A3 scope / audit / handoff docs | [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) `b3/source-policies`, stacked on #225 | locally qualified (92 CTests, 242 Python, core 304/304) |
 | A3 S0 | [#228](https://github.com/HemanthHaridas/planck-refactored/pull/228) `a3/s0`, stacked on #227 | locally qualified: log gate identical (478 logs, 370 JSON), core 304/304 |
-| A3 S1 | `a3/s1`, stacked on #228 | locally qualified: log gate identical (478 logs, 370 JSON), 92 CTests |
+| A3 S1 and the MP2/CC results-JSON fix | `a3/s1`, stacked on #228 | locally qualified: log gate identical (478 logs, 370 JSON), 92 CTests, 246 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
 | A3 S2–S8, H1–H4 | — | S2 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
 | A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
 | B1, B2, B7, B8, A4 follow-up | — | not started |
