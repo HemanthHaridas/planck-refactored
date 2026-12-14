@@ -44,17 +44,11 @@ which is the intent.
 ## A3: next
 
 Order, decisions and gates are in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md):
-eight DFT services lowest layer first, then four HF steps, each a pure move. Start
-with **S0**:
-
-- `planck-ri-cphf-matrix` links what it includes (today all of `dft_workflow`);
-- the four `driver.h` exports nothing outside `driver.cpp` calls become file-local;
-- the before/after log gate moves into `tests/`. It lives outside git in
-  `build/a2-validation/`: `record_logs.py <bin dir> <out dir>` (the 161
-  gradient/optimization/frequency cases at one and four threads, logs and
-  `--json`; `ONLY=<regex>` filters by input text), `compare_logs.py`,
-  `compare_json.py`; baseline logs in `logs-baseline/`. A3 extends the case list
-  with the DFT TDDFT, stability, polarizability and DH cases.
+eight DFT services lowest layer first, then four HF steps, each a pure move.
+**S0** is done on `a3/s0` (stacked on `b3/source-policies`): the RI CPHF test
+links only what it includes, four `driver.h` exports are file-local, and the
+before/after gate is `tests/log_gate.py` (`record`, `compare`; 239 cases).
+Its pre-S0 baseline binaries are in `build/RelWithDebInfo/`.
 
 S1 (the KS potential and the DH integrals out of `driver.cpp`) then breaks the
 `driver.cpp` ↔ `udh_driver.cpp` cycle.
