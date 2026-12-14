@@ -578,7 +578,7 @@ endfunction()
 # The drivers read USE_MPI and call the SCF loops, MP2, bsse and the property
 # code, so mpi is distinct. Dispersion keeps D3/D4 out of the core; oracle tests
 # link the core, never this library.
-function(planck_link_dft_workflow consumer policy)
+function(_planck_dft_workflow_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_dft_core_library(core ${policy})
     _planck_dft_xc_library(xc ${policy})
@@ -608,7 +608,12 @@ function(planck_link_dft_workflow consumer policy)
             ${scf} ${operators} planck_scf_solvers ${gradient} ${transforms} ${solvation}
             ${symmetry_integrals} ${integrals} ${ri} ${ecp} ${basis} planck_io planck_symmetry
         PRIVATE planck_dispersion planck_elements)
-    target_link_libraries(${consumer} planck_dft_workflow_${policy})
+    set(${out} planck_dft_workflow_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_dft_workflow consumer policy)
+    _planck_dft_workflow_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
 endfunction()
 
 # CC tensors, amplitudes, DIIS, the arbitrary-order solver and runtime, the
@@ -642,7 +647,7 @@ endfunction()
 # determinant_space, the generated kernel registry, rccgen, uccgen,
 # tensor_backend) stay compiled by hartree-fock and planck-mpi: each already
 # compiles once per front end, and three read the CC feature definitions.
-function(planck_link_cc_blocks consumer policy)
+function(_planck_cc_blocks_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_cc_core_library()
     _planck_transforms_library(transforms ${policy})
@@ -653,5 +658,39 @@ function(planck_link_cc_blocks consumer policy)
             ${SRC_DIR}/post_hf/cc/tensor_backend_state.cpp
             ${SRC_DIR}/post_hf/cc/ucc_blocks.cpp
         PUBLIC planck_cc_core ${transforms})
-    target_link_libraries(${consumer} planck_cc_blocks_${policy})
+    set(${out} planck_cc_blocks_${policy} PARENT_SCOPE)
+endfunction()
+
+function(planck_link_cc_blocks consumer policy)
+    _planck_cc_blocks_library(library ${policy})
+    target_link_libraries(${consumer} ${library})
+endfunction()
+
+# Modules with one copy for every policy (their builders take no policy).
+set(_PLANCK_POLICY_FREE_MODULES
+    rys_roots symmetry io scf_solvers populations mp2_t2_storage dft_support cc_core)
+
+# planck_consumer(<target> <policy> <module>...)
+# Compiles <target> with <policy> (openmp: compiler OpenMP and USE_OPENMP;
+# openmp_runtime: compiler OpenMP only; mpi: the openmp policy, with USE_MPI and
+# MPI left to the target, which finds MPI later) and links each module's library
+# at that policy. List only modules no other listed module reaches: a reached one
+# is linked twice ("ignoring duplicate libraries"). Every library exports
+# SRC_DIR, so the target needs no include of it.
+function(planck_consumer consumer policy)
+    foreach(module IN LISTS ARGN)
+        if(module IN_LIST _PLANCK_POLICY_FREE_MODULES)
+            cmake_language(CALL _planck_${module}_library)
+            target_link_libraries(${consumer} planck_${module})
+        else()
+            cmake_language(CALL _planck_${module}_library library ${policy})
+            target_link_libraries(${consumer} ${library})
+        endif()
+    endforeach()
+    if(USE_OPENMP AND OpenMP_CXX_FOUND AND NOT policy STREQUAL "serial")
+        target_link_libraries(${consumer} OpenMP::OpenMP_CXX)
+        if(NOT policy STREQUAL "openmp_runtime")
+            target_compile_definitions(${consumer} PRIVATE USE_OPENMP)
+        endif()
+    endif()
 endfunction()

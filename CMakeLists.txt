@@ -571,24 +571,7 @@ add_executable(hartree-fock
     ${HF_MAIN_SRC}
     ${POSTHF_SRC}
 )
-planck_link_basis(hartree-fock openmp)
-planck_link_ri_eri(hartree-fock openmp)
-planck_link_transforms(hartree-fock openmp)
-planck_link_solvation(hartree-fock openmp)
-planck_link_gradient(hartree-fock openmp)
-planck_link_integrals(hartree-fock openmp)
-planck_link_ecp(hartree-fock openmp)
-planck_link_symmetry(hartree-fock)
-planck_link_io(hartree-fock)
-planck_link_scf(hartree-fock openmp)
-planck_link_populations(hartree-fock)
-planck_link_esp(hartree-fock openmp)
-planck_link_polarizability(hartree-fock openmp)
-planck_link_bsse(hartree-fock openmp)
-planck_link_mp2(hartree-fock openmp)
-planck_link_symmetry_integrals(hartree-fock openmp)
-planck_link_opt_freq(hartree-fock openmp)
-planck_link_cc_blocks(hartree-fock openmp)
+planck_consumer(hartree-fock openmp populations esp bsse opt_freq cc_blocks)
 target_link_libraries(hartree-fock planck_eigen planck_lookup)
 
 target_include_directories(hartree-fock PUBLIC
@@ -600,11 +583,6 @@ target_link_libraries(hartree-fock
     planck_msym
 )
 
-# OpenMP linkage
-if(USE_OPENMP AND OpenMP_CXX_FOUND)
-    target_link_libraries(hartree-fock OpenMP::OpenMP_CXX)
-    target_compile_definitions(hartree-fock PRIVATE USE_OPENMP)
-endif()
 # Normalize the arbitrary-lower-ranks option to a 0/1 macro so the registry can
 # guard its #include of the companion TU on it.
 if(PLANCK_CC_ARBITRARY_LOWER_RANKS)
@@ -637,24 +615,7 @@ target_compile_definitions(hartree-fock PRIVATE ${_planck_posthf_cc_defs})
 add_executable(planck-dft
     ${DFT_SRC}
 )
-planck_link_basis(planck-dft openmp)
-planck_link_ri_eri(planck-dft openmp)
-planck_link_transforms(planck-dft openmp)
-planck_link_solvation(planck-dft openmp)
-planck_link_gradient(planck-dft openmp)
-planck_link_integrals(planck-dft openmp)
-planck_link_ecp(planck-dft openmp)
-planck_link_symmetry(planck-dft)
-planck_link_io(planck-dft)
-planck_link_scf(planck-dft openmp)
-planck_link_populations(planck-dft)
-planck_link_esp(planck-dft openmp)
-planck_link_polarizability(planck-dft openmp)
-planck_link_bsse(planck-dft openmp)
-planck_link_mp2(planck-dft openmp)
-planck_link_symmetry_integrals(planck-dft openmp)
-planck_link_opt_freq(planck-dft openmp)
-planck_link_dft_workflow(planck-dft openmp)
+planck_consumer(planck-dft openmp populations dft_workflow)
 target_link_libraries(planck-dft planck_eigen planck_dispersion planck_lookup)
 
 # Generated CC TUs are compiled in shards into planck_cc_generated (below):
@@ -1026,11 +987,6 @@ if(Python3_Interpreter_FOUND)
 endif()
 target_compile_definitions(planck-dft PRIVATE USING_Libxc PLANCK_CC_MAXORDER=${PLANCK_CC_MAXORDER} PLANCK_CC_ARBITRARY_LOWER_RANKS=${_planck_cc_arb_lower} PLANCK_CC_DRESS_OPERATORS=${_planck_cc_dressed})
 
-if(USE_OPENMP AND OpenMP_CXX_FOUND)
-    target_link_libraries(planck-dft OpenMP::OpenMP_CXX)
-    target_compile_definitions(planck-dft PRIVATE USE_OPENMP)
-endif()
-
 # Install executable
 install(TARGETS hartree-fock DESTINATION bin)
 # libecpint is linked statically, so its MIT notice ships with the binaries.
@@ -1050,25 +1006,7 @@ if(BUILD_MPI)
         ${HF_DRIVER_SRC}
         ${POSTHF_SRC}
     )
-    planck_link_basis(planck-mpi openmp)
-    planck_link_ri_eri(planck-mpi mpi)
-    planck_link_transforms(planck-mpi mpi)
-    planck_link_solvation(planck-mpi mpi)
-    planck_link_gradient(planck-mpi mpi)
-    planck_link_integrals(planck-mpi mpi)
-    planck_link_ecp(planck-mpi mpi)
-    planck_link_symmetry(planck-mpi)
-    planck_link_io(planck-mpi)
-    planck_link_scf(planck-mpi mpi)
-    planck_link_populations(planck-mpi)
-    planck_link_esp(planck-mpi mpi)
-    planck_link_polarizability(planck-mpi mpi)
-    planck_link_bsse(planck-mpi mpi)
-    planck_link_mp2(planck-mpi mpi)
-    planck_link_symmetry_integrals(planck-mpi mpi)
-    planck_link_opt_freq(planck-mpi mpi)
-    planck_link_cc_blocks(planck-mpi mpi)
-    planck_link_dft_workflow(planck-mpi mpi)
+    planck_consumer(planck-mpi mpi populations cc_blocks dft_workflow)
     target_link_libraries(planck-mpi planck_eigen planck_dispersion planck_lookup)
 
     target_include_directories(planck-mpi PUBLIC
@@ -1087,11 +1025,6 @@ if(BUILD_MPI)
     endif()
     # USING_Libxc enables the libxc-backed XC path (same as planck-dft).
     target_compile_definitions(planck-mpi PRIVATE USING_Libxc ${_planck_posthf_cc_defs})
-
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-mpi OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-mpi PRIVATE USE_OPENMP)
-    endif()
 
     find_package(MPI QUIET)
     if(MPI_CXX_FOUND)
@@ -1141,24 +1074,7 @@ if(BUILD_TESTING)
     add_executable(planck-udh-validation
         ${CMAKE_SOURCE_DIR}/tests/udh_gradient_main.cpp
     )
-    planck_link_basis(planck-udh-validation openmp)
-    planck_link_ri_eri(planck-udh-validation openmp)
-    planck_link_transforms(planck-udh-validation openmp)
-    planck_link_solvation(planck-udh-validation openmp)
-    planck_link_gradient(planck-udh-validation openmp)
-    planck_link_integrals(planck-udh-validation openmp)
-    planck_link_ecp(planck-udh-validation openmp)
-    planck_link_symmetry(planck-udh-validation)
-    planck_link_io(planck-udh-validation)
-    planck_link_scf(planck-udh-validation openmp)
-    planck_link_populations(planck-udh-validation)
-    planck_link_esp(planck-udh-validation openmp)
-    planck_link_polarizability(planck-udh-validation openmp)
-    planck_link_bsse(planck-udh-validation openmp)
-    planck_link_mp2(planck-udh-validation openmp)
-    planck_link_symmetry_integrals(planck-udh-validation openmp)
-    planck_link_opt_freq(planck-udh-validation openmp)
-    planck_link_dft_workflow(planck-udh-validation openmp)
+    planck_consumer(planck-udh-validation openmp populations dft_workflow)
     target_link_libraries(planck-udh-validation planck_eigen planck_dispersion)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
          )
@@ -1170,10 +1086,6 @@ if(BUILD_TESTING)
         add_dependencies(planck-udh-validation ccgen-planck-kernels)
         add_test(NAME planck-udh-molecular-runner
             COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_molecular_audit.py -v)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-validation OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-validation PRIVATE USE_OPENMP)
     endif()
     target_link_libraries(planck-udh-validation planck_lookup)
 
@@ -1191,9 +1103,8 @@ if(BUILD_TESTING)
     add_executable(planck-uks-level-shift
         ${CMAKE_SOURCE_DIR}/tests/uks_level_shift.cpp
     )
-    planck_link_dft_support(planck-uks-level-shift)
+    planck_consumer(planck-uks-level-shift serial dft_support)
     target_link_libraries(planck-uks-level-shift planck_eigen)
-    target_include_directories(planck-uks-level-shift PRIVATE ${SRC_DIR})
     add_test(NAME planck-uks-level-shift COMMAND planck-uks-level-shift)
 
     # R0: exact-exchange B-block indexing shared by the RKS and UKS Casida
@@ -1210,19 +1121,15 @@ if(BUILD_TESTING)
     add_executable(planck-udh-pt2-energy-contract
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_energy_contract.cpp
     )
-    planck_link_dft_support(planck-udh-pt2-energy-contract)
+    planck_consumer(planck-udh-pt2-energy-contract serial dft_support)
     target_link_libraries(planck-udh-pt2-energy-contract planck_eigen)
-    target_include_directories(planck-udh-pt2-energy-contract PRIVATE
-        ${SRC_DIR}
-   )
     add_test(NAME planck-udh-pt2-energy-contract COMMAND planck-udh-pt2-energy-contract)
     # U1 detached off-shell stationary functional; no UKS gradient enablement.
     add_executable(planck-udh-pt2-stationary
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_stationary.cpp
     )
-    planck_link_dft_support(planck-udh-pt2-stationary)
+    planck_consumer(planck-udh-pt2-stationary serial dft_support)
     target_link_libraries(planck-udh-pt2-stationary planck_eigen)
-    target_include_directories(planck-udh-pt2-stationary PRIVATE ${SRC_DIR})
     add_test(NAME planck-udh-pt2-stationary COMMAND planck-udh-pt2-stationary)
     if(Python3_Interpreter_FOUND)
         add_test(NAME planck-dh-o5-backtransform-contract
@@ -1270,27 +1177,14 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dh_grid_sigma.cpp
         ${CMAKE_SOURCE_DIR}/tests/dh_zvector.cpp
     )
-    planck_link_dft_core(planck-dh-pt2-amplitude-density openmp)
-    planck_link_mp2_t2_storage(planck-dh-pt2-amplitude-density)
-    planck_link_basis(planck-dh-pt2-amplitude-density openmp)
-    planck_link_integrals(planck-dh-pt2-amplitude-density openmp)
-    planck_link_ecp(planck-dh-pt2-amplitude-density openmp)
+    planck_consumer(planck-dh-pt2-amplitude-density openmp dft_core mp2_t2_storage ecp)
     target_link_libraries(planck-dh-pt2-amplitude-density planck_eigen planck_lookup)
-    target_include_directories(planck-dh-pt2-amplitude-density PRIVATE
-        ${SRC_DIR}
-   )
     add_executable(planck-casscf-internal
         ${CMAKE_SOURCE_DIR}/tests/casscf_internal.cpp
         ${CASSCF_CORE_SRC}
     )
-    planck_link_basis(planck-casscf-internal serial)
-    planck_link_ri_eri(planck-casscf-internal serial)
-    planck_link_transforms(planck-casscf-internal serial)
-    planck_link_integrals(planck-casscf-internal serial)
-    planck_link_ecp(planck-casscf-internal serial)
-    planck_link_symmetry(planck-casscf-internal)
-    planck_link_symmetry_integrals(planck-casscf-internal serial)
-    planck_link_scf_solvers(planck-casscf-internal)
+    planck_consumer(planck-casscf-internal serial
+        transforms ecp symmetry_integrals scf_solvers)
     target_link_libraries(planck-casscf-internal planck_eigen planck_lookup)
 
     add_executable(planck-dft-grid-invariants
@@ -1353,7 +1247,7 @@ if(BUILD_TESTING)
     add_executable(planck-dft-hessian-vector-packing
         ${CMAKE_SOURCE_DIR}/tests/dft_hessian_vector_packing.cpp
     )
-    planck_link_dft_support(planck-dft-hessian-vector-packing)
+    planck_consumer(planck-dft-hessian-vector-packing serial dft_support)
     target_link_libraries(planck-dft-hessian-vector-packing planck_eigen)
 
     # D2.0 (docs/SOSCF_UHF_DFT_SCOPE.md): verifies
@@ -1365,7 +1259,7 @@ if(BUILD_TESTING)
     add_executable(planck-dft-analytic-hessian-production
         ${CMAKE_SOURCE_DIR}/tests/dft_analytic_hessian_production.cpp
     )
-    planck_link_dft_xc(planck-dft-analytic-hessian-production openmp)
+    planck_consumer(planck-dft-analytic-hessian-production openmp dft_xc)
     target_link_libraries(planck-dft-analytic-hessian-production planck_eigen)
 
     add_executable(planck-dh-eq41-xc-response
@@ -1373,10 +1267,7 @@ if(BUILD_TESTING)
         # dh_pt2_gradient's complete XC-II routines call the AO-center and
         # Becke-partition helpers defined in this translation unit.
     )
-    planck_link_dft_core(planck-dh-eq41-xc-response openmp)
-    planck_link_basis(planck-dh-eq41-xc-response openmp)
-    planck_link_integrals(planck-dh-eq41-xc-response openmp)
-    planck_link_ecp(planck-dh-eq41-xc-response openmp)
+    planck_consumer(planck-dh-eq41-xc-response openmp dft_core ecp)
     target_link_libraries(planck-dh-eq41-xc-response planck_eigen planck_lookup)
 
     # D3.0 (docs/SOSCF_UHF_DFT_SCOPE.md): the polarized (UKS) sibling of the
@@ -1387,7 +1278,7 @@ if(BUILD_TESTING)
     add_executable(planck-dft-analytic-hessian-polarized-production
         ${CMAKE_SOURCE_DIR}/tests/dft_analytic_hessian_polarized_production.cpp
     )
-    planck_link_dft_xc(planck-dft-analytic-hessian-polarized-production openmp)
+    planck_consumer(planck-dft-analytic-hessian-polarized-production openmp dft_xc)
     target_link_libraries(planck-dft-analytic-hessian-polarized-production planck_eigen)
 
     # F2 (docs/SOSCF_DFT_ANALYTIC_FXC_SCOPE.md): confirms the existing
@@ -1398,33 +1289,29 @@ if(BUILD_TESTING)
     add_executable(planck-dft-density-response-linearity
         ${CMAKE_SOURCE_DIR}/tests/dft_density_response_linearity.cpp
     )
-    planck_link_dft_xc(planck-dft-density-response-linearity openmp)
+    planck_consumer(planck-dft-density-response-linearity openmp dft_xc)
     target_link_libraries(planck-dft-density-response-linearity planck_eigen)
 
     add_executable(planck-eri-derivative-kernels
         ${CMAKE_SOURCE_DIR}/tests/eri_derivative_kernels.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-eri-derivative-kernels serial)
-    planck_link_integrals(planck-eri-derivative-kernels serial)
+    planck_consumer(planck-eri-derivative-kernels serial basis integrals)
     target_link_libraries(planck-eri-derivative-kernels planck_eigen planck_lookup)
 
     # Keep this unit test independent of polarizability's SCF response dependencies.
     add_executable(planck-multipole-integrals
         ${CMAKE_SOURCE_DIR}/tests/multipole_integrals.cpp
     )
-    planck_link_basis(planck-multipole-integrals openmp)
-    planck_link_integrals(planck-multipole-integrals openmp)
-    planck_link_ecp(planck-multipole-integrals openmp)
+    planck_consumer(planck-multipole-integrals openmp basis integrals ecp)
     target_link_libraries(planck-multipole-integrals planck_eigen planck_lookup)
 
     # Rys rules against independent quadrature moments (n = 1..11, T to 2000).
     add_executable(planck-rys-roots
         ${CMAKE_SOURCE_DIR}/tests/rys_roots.cpp
     )
-    planck_link_rys_roots(planck-rys-roots)
+    planck_consumer(planck-rys-roots serial rys_roots)
     target_link_libraries(planck-rys-roots planck_eigen)
-    target_include_directories(planck-rys-roots PRIVATE ${SRC_DIR})
 
     # boys_vec vs scalar boys bitwise-equality gate.
     add_executable(planck-boys-vec
@@ -1438,9 +1325,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/hgp_engine_smoke.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-hgp-engine-smoke openmp)
-    planck_link_integrals(planck-hgp-engine-smoke openmp)
-    planck_link_ecp(planck-hgp-engine-smoke openmp)
+    planck_consumer(planck-hgp-engine-smoke openmp basis integrals ecp)
     target_link_libraries(planck-hgp-engine-smoke planck_eigen planck_lookup)
 
     # Characterization test for the one-shot full ERI tensor build
@@ -1450,9 +1335,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/compute_2e_unit.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-compute-2e openmp)
-    planck_link_integrals(planck-compute-2e openmp)
-    planck_link_ecp(planck-compute-2e openmp)
+    planck_consumer(planck-compute-2e openmp basis integrals ecp)
     target_link_libraries(planck-compute-2e planck_eigen planck_lookup)
 
     # E0 gate for the fused electronic-ESP sweep. Needs only the integral and
@@ -1463,20 +1346,14 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/esp_points.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_esp(planck-esp-points openmp)
-    planck_link_basis(planck-esp-points openmp)
-    planck_link_integrals(planck-esp-points openmp)
-    planck_link_ecp(planck-esp-points openmp)
+    planck_consumer(planck-esp-points openmp esp ecp)
     target_link_libraries(planck-esp-points planck_eigen planck_lookup)
 
     add_executable(planck-fock-accumulate
         ${CMAKE_SOURCE_DIR}/tests/fock_accumulate.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-fock-accumulate openmp)
-    planck_link_integrals(planck-fock-accumulate openmp)
-    planck_link_ecp(planck-fock-accumulate openmp)
-    planck_link_symmetry(planck-fock-accumulate)
+    planck_consumer(planck-fock-accumulate openmp basis integrals ecp symmetry)
     target_link_libraries(planck-fock-accumulate planck_eigen planck_lookup)
 
     # D2.2.1 (docs/SOSCF_UHF_DFT_SCOPE.md): the Coulomb-response piece of the
@@ -1493,11 +1370,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dft_coulomb_response.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_dft_core(planck-dft-coulomb-response openmp)
-    planck_link_mp2_t2_storage(planck-dft-coulomb-response)
-    planck_link_basis(planck-dft-coulomb-response openmp)
-    planck_link_integrals(planck-dft-coulomb-response openmp)
-    planck_link_ecp(planck-dft-coulomb-response openmp)
+    planck_consumer(planck-dft-coulomb-response openmp dft_core mp2_t2_storage ecp)
     target_link_libraries(planck-dft-coulomb-response planck_eigen planck_lookup)
 
     # Detached U2 physical two-spin AO response. No UKS gradient driver.
@@ -1505,38 +1378,20 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/udh_ks_response.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_dft_core(planck-udh-ks-response openmp)
-    planck_link_basis(planck-udh-ks-response openmp)
-    planck_link_integrals(planck-udh-ks-response openmp)
-    planck_link_ecp(planck-udh-ks-response openmp)
+    planck_consumer(planck-udh-ks-response openmp dft_core ecp)
     target_link_libraries(planck-udh-ks-response planck_eigen planck_lookup)
-    target_include_directories(planck-udh-ks-response PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-ks-response planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-ks-response OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-ks-response PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-ks-response COMMAND planck-udh-ks-response)
 
     # U3 detached literal orbital RHS; uses U1 and U2, no UKS driver routing.
     add_executable(planck-udh-pt2-orbital
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_orbital.cpp
     )
-    planck_link_dft_core(planck-udh-pt2-orbital openmp)
-    planck_link_basis(planck-udh-pt2-orbital openmp)
-    planck_link_integrals(planck-udh-pt2-orbital openmp)
-    planck_link_ecp(planck-udh-pt2-orbital openmp)
+    planck_consumer(planck-udh-pt2-orbital openmp dft_core ecp)
     target_link_libraries(planck-udh-pt2-orbital planck_eigen planck_lookup)
-    target_include_directories(planck-udh-pt2-orbital PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-pt2-orbital planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-pt2-orbital OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-pt2-orbital PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-pt2-orbital COMMAND planck-udh-pt2-orbital)
 
     # U4 detached dense reference solve and co-moving Fock FD oracle.
@@ -1544,57 +1399,30 @@ if(BUILD_TESTING)
     add_executable(planck-udh-zvector
         ${CMAKE_SOURCE_DIR}/tests/udh_zvector.cpp
     )
-    planck_link_dft_core(planck-udh-zvector openmp)
-    planck_link_basis(planck-udh-zvector openmp)
-    planck_link_integrals(planck-udh-zvector openmp)
-    planck_link_ecp(planck-udh-zvector openmp)
+    planck_consumer(planck-udh-zvector openmp dft_core ecp)
     target_link_libraries(planck-udh-zvector planck_eigen planck_lookup)
-    target_include_directories(planck-udh-zvector PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-zvector planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-zvector OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-zvector PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-zvector COMMAND planck-udh-zvector)
 
     # U5 detached relaxed spin densities, U4 handoff and RKS reduction.
     add_executable(planck-udh-relaxed-density
         ${CMAKE_SOURCE_DIR}/tests/udh_relaxed_density.cpp
     )
-    planck_link_dft_core(planck-udh-relaxed-density openmp)
-    planck_link_basis(planck-udh-relaxed-density openmp)
-    planck_link_integrals(planck-udh-relaxed-density openmp)
-    planck_link_ecp(planck-udh-relaxed-density openmp)
+    planck_consumer(planck-udh-relaxed-density openmp dft_core ecp)
     target_link_libraries(planck-udh-relaxed-density planck_eigen planck_lookup)
-    target_include_directories(planck-udh-relaxed-density PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-relaxed-density planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-relaxed-density OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-relaxed-density PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-relaxed-density COMMAND planck-udh-relaxed-density)
 
     # U6 detached pair/nonpair metric W and fixed-AO scalar oracles.
     add_executable(planck-udh-overlap-density
         ${CMAKE_SOURCE_DIR}/tests/udh_overlap_density.cpp
     )
-    planck_link_dft_core(planck-udh-overlap-density openmp)
-    planck_link_basis(planck-udh-overlap-density openmp)
-    planck_link_integrals(planck-udh-overlap-density openmp)
-    planck_link_ecp(planck-udh-overlap-density openmp)
+    planck_consumer(planck-udh-overlap-density openmp dft_core ecp)
     target_link_libraries(planck-udh-overlap-density planck_eigen planck_lookup)
-    target_include_directories(planck-udh-overlap-density PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-overlap-density planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-overlap-density OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-overlap-density PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-overlap-density COMMAND planck-udh-overlap-density)
 
     # U7 detached spin-resolved ERI tensors and fixed-contract non-XC oracles.
@@ -1602,19 +1430,10 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/udh_two_particle_density.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_dft_core(planck-udh-two-particle-density openmp)
-    planck_link_basis(planck-udh-two-particle-density openmp)
-    planck_link_integrals(planck-udh-two-particle-density openmp)
-    planck_link_ecp(planck-udh-two-particle-density openmp)
+    planck_consumer(planck-udh-two-particle-density openmp dft_core ecp)
     target_link_libraries(planck-udh-two-particle-density planck_eigen planck_lookup)
-    target_include_directories(planck-udh-two-particle-density PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-two-particle-density planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-two-particle-density OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-two-particle-density PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-two-particle-density COMMAND planck-udh-two-particle-density)
 
     # U8a detached complete polarized LDA XC-II, four geometry channels.
@@ -1622,19 +1441,10 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/udh_xc_ii_lda.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_dft_core(planck-udh-xc-ii-lda openmp)
-    planck_link_basis(planck-udh-xc-ii-lda openmp)
-    planck_link_integrals(planck-udh-xc-ii-lda openmp)
-    planck_link_ecp(planck-udh-xc-ii-lda openmp)
+    planck_consumer(planck-udh-xc-ii-lda openmp dft_core ecp)
     target_link_libraries(planck-udh-xc-ii-lda planck_eigen planck_lookup)
-    target_include_directories(planck-udh-xc-ii-lda PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-xc-ii-lda planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-xc-ii-lda OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-xc-ii-lda PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-xc-ii-lda COMMAND planck-udh-xc-ii-lda)
 
     # X3: the KS XC nuclear gradient is bitwise identical at any thread count.
@@ -1642,18 +1452,11 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dft_xc_gradient_threads.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_dft_xc(planck-dft-xc-gradient-threads openmp)
-    planck_link_basis(planck-dft-xc-gradient-threads openmp)
-    planck_link_integrals(planck-dft-xc-gradient-threads openmp)
-    planck_link_ecp(planck-dft-xc-gradient-threads openmp)
+    planck_consumer(planck-dft-xc-gradient-threads openmp dft_xc basis integrals ecp)
     target_link_libraries(planck-dft-xc-gradient-threads planck_eigen planck_lookup)
-    target_include_directories(planck-dft-xc-gradient-threads PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-dft-xc-gradient-threads planck_xc)
 
     if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-dft-xc-gradient-threads OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-dft-xc-gradient-threads PRIVATE USE_OPENMP)
         add_test(NAME planck-dft-xc-gradient-threads COMMAND planck-dft-xc-gradient-threads)
     endif()
 
@@ -1662,19 +1465,10 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/udh_xc_ii_gga.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_dft_core(planck-udh-xc-ii-gga openmp)
-    planck_link_basis(planck-udh-xc-ii-gga openmp)
-    planck_link_integrals(planck-udh-xc-ii-gga openmp)
-    planck_link_ecp(planck-udh-xc-ii-gga openmp)
+    planck_consumer(planck-udh-xc-ii-gga openmp dft_core ecp)
     target_link_libraries(planck-udh-xc-ii-gga planck_eigen planck_lookup)
-    target_include_directories(planck-udh-xc-ii-gga PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-xc-ii-gga planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-xc-ii-gga OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-xc-ii-gga PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-xc-ii-gga COMMAND planck-udh-xc-ii-gga)
 
     # U9 common stationary functional, noncanonical amplitudes and Z transfer.
@@ -1682,71 +1476,50 @@ if(BUILD_TESTING)
     add_executable(planck-udh-stationary-transfer
         ${CMAKE_SOURCE_DIR}/tests/udh_stationary_transfer.cpp
     )
-    planck_link_dft_core(planck-udh-stationary-transfer openmp)
-    planck_link_basis(planck-udh-stationary-transfer openmp)
-    planck_link_integrals(planck-udh-stationary-transfer openmp)
-    planck_link_ecp(planck-udh-stationary-transfer openmp)
+    planck_consumer(planck-udh-stationary-transfer openmp dft_core ecp)
     target_link_libraries(planck-udh-stationary-transfer planck_eigen planck_lookup)
-    target_include_directories(planck-udh-stationary-transfer PRIVATE
-        ${SRC_DIR})
     target_link_libraries(planck-udh-stationary-transfer planck_xc)
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-udh-stationary-transfer OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-udh-stationary-transfer PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-udh-stationary-transfer COMMAND planck-udh-stationary-transfer)
 
     add_executable(planck-hgp-quartet-validation
         ${CMAKE_SOURCE_DIR}/tests/hgp_quartet_validation.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-hgp-quartet-validation openmp)
-    planck_link_integrals(planck-hgp-quartet-validation openmp)
-    planck_link_ecp(planck-hgp-quartet-validation openmp)
+    planck_consumer(planck-hgp-quartet-validation openmp basis integrals ecp)
     target_link_libraries(planck-hgp-quartet-validation planck_eigen planck_lookup)
 
     add_executable(planck-os-block-kernel
         ${CMAKE_SOURCE_DIR}/tests/os_block_kernel.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-os-block-kernel openmp)
-    planck_link_integrals(planck-os-block-kernel openmp)
-    planck_link_ecp(planck-os-block-kernel openmp)
+    planck_consumer(planck-os-block-kernel openmp basis integrals ecp)
     target_link_libraries(planck-os-block-kernel planck_eigen planck_lookup)
 
     add_executable(planck-hgp-triangular-contract
         ${CMAKE_SOURCE_DIR}/tests/hgp_triangular_contract.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-hgp-triangular-contract openmp)
-    planck_link_integrals(planck-hgp-triangular-contract openmp)
-    planck_link_ecp(planck-hgp-triangular-contract openmp)
+    planck_consumer(planck-hgp-triangular-contract openmp basis integrals ecp)
     target_link_libraries(planck-hgp-triangular-contract planck_eigen planck_lookup)
 
     add_executable(planck-rys-box-invariance
         ${CMAKE_SOURCE_DIR}/tests/rys_box_invariance.cpp
     )
-    planck_link_basis(planck-rys-box-invariance openmp)
-    planck_link_integrals(planck-rys-box-invariance openmp)
-    planck_link_ecp(planck-rys-box-invariance openmp)
+    planck_consumer(planck-rys-box-invariance openmp basis integrals ecp)
     target_link_libraries(planck-rys-box-invariance planck_eigen planck_lookup)
 
     add_executable(planck-hgp-benchmark
         ${CMAKE_SOURCE_DIR}/tests/hgp_benchmark.cpp
     )
-    planck_link_basis(planck-hgp-benchmark openmp)
-    planck_link_integrals(planck-hgp-benchmark openmp)
-    planck_link_ecp(planck-hgp-benchmark openmp)
+    planck_consumer(planck-hgp-benchmark openmp basis integrals ecp)
     target_link_libraries(planck-hgp-benchmark planck_eigen planck_lookup)
 
     add_executable(planck-auto-dispatch-benchmark
         ${CMAKE_SOURCE_DIR}/tests/auto_dispatch_benchmark.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-auto-dispatch-benchmark openmp)
-    planck_link_integrals(planck-auto-dispatch-benchmark openmp)
-    planck_link_ecp(planck-auto-dispatch-benchmark openmp)
+    planck_consumer(planck-auto-dispatch-benchmark openmp basis integrals ecp)
     target_link_libraries(planck-auto-dispatch-benchmark planck_eigen planck_lookup)
 
     # Per-angular-momentum-class share of the direct Fock build (C0 of
@@ -1755,23 +1528,20 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/eri_class_share_benchmark.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-eri-class-share openmp)
-    planck_link_integrals(planck-eri-class-share openmp)
-    planck_link_ecp(planck-eri-class-share openmp)
-    planck_link_symmetry(planck-eri-class-share)
+    planck_consumer(planck-eri-class-share openmp basis integrals ecp symmetry)
     target_link_libraries(planck-eri-class-share planck_eigen planck_lookup)
 
     # Only the population analyses, which call nothing else in the project.
     add_executable(planck-population-analysis
         ${CMAKE_SOURCE_DIR}/tests/population_analysis.cpp
     )
-    planck_link_populations(planck-population-analysis)
+    planck_consumer(planck-population-analysis serial populations)
     target_link_libraries(planck-population-analysis planck_eigen)
 
     add_executable(planck-symmetry-units
         ${CMAKE_SOURCE_DIR}/tests/symmetry_units.cpp
     )
-    planck_link_symmetry(planck-symmetry-units)
+    planck_consumer(planck-symmetry-units serial symmetry)
     target_link_libraries(planck-symmetry-units planck_eigen)
 
     add_executable(planck-diis-conditioning
@@ -1782,7 +1552,7 @@ if(BUILD_TESTING)
     add_executable(planck-semicanonical-rohf
         ${CMAKE_SOURCE_DIR}/tests/semicanonical_rohf.cpp
     )
-    planck_link_scf_solvers(planck-semicanonical-rohf)
+    planck_consumer(planck-semicanonical-rohf serial scf_solvers)
     target_link_libraries(planck-semicanonical-rohf planck_eigen)
 
     add_executable(planck-fciqmc-walkers
@@ -1810,13 +1580,13 @@ if(BUILD_TESTING)
     add_executable(planck-cc-arbitrary-solver
         ${CMAKE_SOURCE_DIR}/tests/cc_arbitrary_solver.cpp
     )
-    planck_link_cc_core(planck-cc-arbitrary-solver)
+    planck_consumer(planck-cc-arbitrary-solver serial cc_core)
     target_link_libraries(planck-cc-arbitrary-solver planck_eigen)
 
     add_executable(planck-cc-tensor-index
         ${CMAKE_SOURCE_DIR}/tests/cc_tensor_index.cpp
     )
-    planck_link_cc_core(planck-cc-tensor-index)
+    planck_consumer(planck-cc-tensor-index serial cc_core)
     target_link_libraries(planck-cc-tensor-index planck_eigen)
 
     # Exercise the production Release contract even in a Debug build. Unlike
@@ -1825,9 +1595,8 @@ if(BUILD_TESTING)
     add_executable(planck-cc-tensor-validation
         ${CMAKE_SOURCE_DIR}/tests/cc_tensor_validation.cpp
     )
-    planck_link_cc_core(planck-cc-tensor-validation)
+    planck_consumer(planck-cc-tensor-validation serial cc_core)
     target_link_libraries(planck-cc-tensor-validation planck_eigen)
-    target_include_directories(planck-cc-tensor-validation PRIVATE ${SRC_DIR})
     target_compile_definitions(planck-cc-tensor-validation PRIVATE NDEBUG)
     set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/cc_tensor_validation.cpp
         PROPERTIES COMPILE_OPTIONS -DNDEBUG)
@@ -1839,13 +1608,13 @@ if(BUILD_TESTING)
     add_executable(planck-cc-gemm-contract
         ${CMAKE_SOURCE_DIR}/tests/cc_gemm_contract.cpp
     )
-    planck_link_cc_core(planck-cc-gemm-contract)
+    planck_consumer(planck-cc-gemm-contract serial cc_core)
     target_link_libraries(planck-cc-gemm-contract planck_eigen)
 
     add_executable(planck-cc-ucc-denominator
         ${CMAKE_SOURCE_DIR}/tests/cc_ucc_denominator.cpp
     )
-    planck_link_cc_core(planck-cc-ucc-denominator)
+    planck_consumer(planck-cc-ucc-denominator serial cc_core)
     target_link_libraries(planck-cc-ucc-denominator planck_eigen)
 
     # U3.1 spin-blocked ERI cache. ucc_blocks.cpp needs only transform_eri, but
@@ -1856,23 +1625,13 @@ if(BUILD_TESTING)
     add_executable(planck-cc-ucc-spin-blocks
         ${CMAKE_SOURCE_DIR}/tests/cc_ucc_spin_blocks.cpp
     )
-    planck_link_cc_blocks(planck-cc-ucc-spin-blocks serial)
-    planck_link_basis(planck-cc-ucc-spin-blocks serial)
-    planck_link_ri_eri(planck-cc-ucc-spin-blocks serial)
-    planck_link_transforms(planck-cc-ucc-spin-blocks serial)
-    planck_link_integrals(planck-cc-ucc-spin-blocks serial)
-    planck_link_ecp(planck-cc-ucc-spin-blocks serial)
+    planck_consumer(planck-cc-ucc-spin-blocks serial cc_blocks ecp)
     target_link_libraries(planck-cc-ucc-spin-blocks planck_eigen planck_lookup)
 
     add_executable(planck-cc-all-sectors-bundle
         ${CMAKE_SOURCE_DIR}/tests/cc_all_sectors_bundle.cpp
     )
-    planck_link_cc_blocks(planck-cc-all-sectors-bundle serial)
-    planck_link_basis(planck-cc-all-sectors-bundle serial)
-    planck_link_ri_eri(planck-cc-all-sectors-bundle serial)
-    planck_link_transforms(planck-cc-all-sectors-bundle serial)
-    planck_link_integrals(planck-cc-all-sectors-bundle serial)
-    planck_link_ecp(planck-cc-all-sectors-bundle serial)
+    planck_consumer(planck-cc-all-sectors-bundle serial cc_blocks ecp)
     target_link_libraries(planck-cc-all-sectors-bundle planck_eigen planck_lookup)
 
     # C0: seed_arbitrary_order_amplitudes must apply a seed's higher Sz
@@ -1882,36 +1641,31 @@ if(BUILD_TESTING)
     add_executable(planck-cc-amplitude-sector-seed
         ${CMAKE_SOURCE_DIR}/tests/cc_amplitude_sector_seed.cpp
     )
-    planck_link_cc_blocks(planck-cc-amplitude-sector-seed serial)
-    planck_link_basis(planck-cc-amplitude-sector-seed serial)
-    planck_link_ri_eri(planck-cc-amplitude-sector-seed serial)
-    planck_link_transforms(planck-cc-amplitude-sector-seed serial)
-    planck_link_integrals(planck-cc-amplitude-sector-seed serial)
-    planck_link_ecp(planck-cc-amplitude-sector-seed serial)
+    planck_consumer(planck-cc-amplitude-sector-seed serial cc_blocks ecp)
     target_link_libraries(planck-cc-amplitude-sector-seed planck_eigen planck_lookup)
 
     add_executable(planck-cc-amplitude-checkpoint
         ${CMAKE_SOURCE_DIR}/tests/cc_amplitude_checkpoint.cpp
     )
-    planck_link_cc_core(planck-cc-amplitude-checkpoint)
+    planck_consumer(planck-cc-amplitude-checkpoint serial cc_core)
     target_link_libraries(planck-cc-amplitude-checkpoint planck_eigen)
 
     add_executable(planck-cc-spatial-amplitude-projection
         ${CMAKE_SOURCE_DIR}/tests/cc_spatial_amplitude_projection.cpp
     )
-    planck_link_cc_core(planck-cc-spatial-amplitude-projection)
+    planck_consumer(planck-cc-spatial-amplitude-projection serial cc_core)
     target_link_libraries(planck-cc-spatial-amplitude-projection planck_eigen)
 
     add_executable(planck-spherical-transform
         ${CMAKE_SOURCE_DIR}/tests/spherical_transform.cpp
     )
-    planck_link_basis(planck-spherical-transform serial)
+    planck_consumer(planck-spherical-transform serial basis)
     target_link_libraries(planck-spherical-transform planck_eigen)
 
     add_executable(planck-spherical-density-lift
         ${CMAKE_SOURCE_DIR}/tests/spherical_density_lift.cpp
     )
-    planck_link_basis(planck-spherical-density-lift serial)
+    planck_consumer(planck-spherical-density-lift serial basis)
     target_link_libraries(planck-spherical-density-lift planck_eigen)
 
     # Characterization test for the whole-ERI Cartesian→spherical transform.
@@ -1919,7 +1673,7 @@ if(BUILD_TESTING)
     add_executable(planck-transform-eri-sph
         ${CMAKE_SOURCE_DIR}/tests/transform_eri_sph_unit.cpp
     )
-    planck_link_basis(planck-transform-eri-sph openmp)
+    planck_consumer(planck-transform-eri-sph openmp basis)
     target_link_libraries(planck-transform-eri-sph planck_eigen)
 
     # Characterization test for the AO→MO four-index transform (transform_eri).
@@ -1928,11 +1682,7 @@ if(BUILD_TESTING)
     add_executable(planck-transform-eri
         ${CMAKE_SOURCE_DIR}/tests/transform_eri_unit.cpp
     )
-    planck_link_basis(planck-transform-eri openmp)
-    planck_link_ri_eri(planck-transform-eri openmp)
-    planck_link_transforms(planck-transform-eri openmp)
-    planck_link_integrals(planck-transform-eri openmp)
-    planck_link_ecp(planck-transform-eri openmp)
+    planck_consumer(planck-transform-eri openmp transforms ecp)
     target_link_libraries(planck-transform-eri planck_eigen planck_lookup)
 
     # Structural test for the RI auxiliary basis loader (no PySCF reference
@@ -1941,7 +1691,7 @@ if(BUILD_TESTING)
     add_executable(planck-aux-basis-load
         ${CMAKE_SOURCE_DIR}/tests/aux_basis_load.cpp
     )
-    planck_link_basis(planck-aux-basis-load serial)
+    planck_consumer(planck-aux-basis-load serial basis)
     target_link_libraries(planck-aux-basis-load planck_eigen)
     target_link_libraries(planck-aux-basis-load planck_elements)
 
@@ -1952,9 +1702,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_2c_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-2c-eri serial)
-    planck_link_ri_eri(planck-ri-2c-eri serial)
-    planck_link_integrals(planck-ri-2c-eri serial)
+    planck_consumer(planck-ri-2c-eri serial ri_eri integrals)
     target_link_libraries(planck-ri-2c-eri planck_eigen planck_lookup)
 
     # Native RI 3-center (mu nu | P) gate, validated against local PySCF.
@@ -1962,9 +1710,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_3c_eri.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-3c-eri serial)
-    planck_link_ri_eri(planck-ri-3c-eri serial)
-    planck_link_integrals(planck-ri-3c-eri serial)
+    planck_consumer(planck-ri-3c-eri serial ri_eri integrals)
     target_link_libraries(planck-ri-3c-eri planck_eigen planck_lookup)
 
     # Step 2 seam: transform_eri_ri must reproduce the dense transform_eri.
@@ -1973,10 +1719,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_transform_equivalence.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-transform-equivalence serial)
-    planck_link_ri_eri(planck-ri-transform-equivalence serial)
-    planck_link_transforms(planck-ri-transform-equivalence serial)
-    planck_link_integrals(planck-ri-transform-equivalence serial)
+    planck_consumer(planck-ri-transform-equivalence serial transforms)
     target_link_libraries(planck-ri-transform-equivalence planck_eigen planck_lookup)
 
     # RG2.1: RI-MP2 gradient fitted 3-index density (Γ3) re-gram check.
@@ -1984,10 +1727,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_gamma3.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-gamma3 serial)
-    planck_link_ri_eri(planck-ri-gamma3 serial)
-    planck_link_transforms(planck-ri-gamma3 serial)
-    planck_link_integrals(planck-ri-gamma3 serial)
+    planck_consumer(planck-ri-gamma3 serial transforms)
     target_link_libraries(planck-ri-gamma3 planck_eigen planck_lookup)
 
     # RG3.3: RI Lagrangian imat vs dense imat.
@@ -1995,9 +1735,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_imat.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-imat serial)
-    planck_link_ri_eri(planck-ri-imat serial)
-    planck_link_integrals(planck-ri-imat serial)
+    planck_consumer(planck-ri-imat serial ri_eri integrals)
     target_link_libraries(planck-ri-imat planck_eigen planck_lookup)
 
     # RG3.1: RI-fitted RHF CPHF orbital Hessian vs dense A.
@@ -2005,24 +1743,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_cphf_matrix.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_ri_eri(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_transforms(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_solvation(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_gradient(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_integrals(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_ecp(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_symmetry(planck-ri-cphf-matrix)
-    planck_link_io(planck-ri-cphf-matrix)
-    planck_link_scf(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_populations(planck-ri-cphf-matrix)
-    planck_link_esp(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_polarizability(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_bsse(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_mp2(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_symmetry_integrals(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_opt_freq(planck-ri-cphf-matrix openmp_runtime)
-    planck_link_dft_workflow(planck-ri-cphf-matrix openmp_runtime)
+    planck_consumer(planck-ri-cphf-matrix openmp_runtime populations dft_workflow)
     target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
 
     # RG2.2: RI-MP2 gradient two-electron term vs dense two_e_terms.
@@ -2030,9 +1751,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_two_electron_gradient.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-two-electron-gradient serial)
-    planck_link_ri_eri(planck-ri-two-electron-gradient serial)
-    planck_link_integrals(planck-ri-two-electron-gradient serial)
+    planck_consumer(planck-ri-two-electron-gradient serial ri_eri integrals)
     target_link_libraries(planck-ri-two-electron-gradient planck_eigen planck_lookup)
 
     # Step J0: RI-JK builder harness. Same self-contained fixture; the RI J/K
@@ -2041,9 +1760,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_jk_equivalence.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-jk-equivalence serial)
-    planck_link_ri_eri(planck-ri-jk-equivalence serial)
-    planck_link_integrals(planck-ri-jk-equivalence serial)
+    planck_consumer(planck-ri-jk-equivalence serial ri_eri integrals)
     target_link_libraries(planck-ri-jk-equivalence planck_eigen planck_lookup)
 
     # G0/G1: RI caches must rebuild when the geometry moves.
@@ -2051,9 +1768,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_cache_invalidation.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-cache-invalidation serial)
-    planck_link_ri_eri(planck-ri-cache-invalidation serial)
-    planck_link_integrals(planck-ri-cache-invalidation serial)
+    planck_consumer(planck-ri-cache-invalidation serial ri_eri integrals)
     target_link_libraries(planck-ri-cache-invalidation planck_eigen planck_lookup)
 
     # RG0: finite-difference oracle for the 3-center derivative d/dR (μν|Q),
@@ -2062,9 +1777,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_3c_derivative_fd.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-3c-derivative-fd serial)
-    planck_link_ri_eri(planck-ri-3c-derivative-fd serial)
-    planck_link_integrals(planck-ri-3c-derivative-fd serial)
+    planck_consumer(planck-ri-3c-derivative-fd serial ri_eri integrals)
     target_link_libraries(planck-ri-3c-derivative-fd planck_eigen planck_lookup)
 
     # RI 3c/2c second derivatives against FD (docs/RI_JK_HESSIAN.md, second-derivative loops).
@@ -2072,9 +1785,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_derivative2_fd.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-derivative2-fd serial)
-    planck_link_ri_eri(planck-ri-derivative2-fd serial)
-    planck_link_integrals(planck-ri-derivative2-fd serial)
+    planck_consumer(planck-ri-derivative2-fd serial ri_eri integrals)
     target_link_libraries(planck-ri-derivative2-fd planck_eigen planck_lookup)
 
     # Explicit RI-JK Hessian against FD of the RI-JK gradient (docs/RI_JK_HESSIAN.md, explicit RI Hessian).
@@ -2082,9 +1793,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_jk_hessian_fd.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-ri-jk-hessian-fd serial)
-    planck_link_ri_eri(planck-ri-jk-hessian-fd serial)
-    planck_link_integrals(planck-ri-jk-hessian-fd serial)
+    planck_consumer(planck-ri-jk-hessian-fd serial ri_eri integrals)
     target_link_libraries(planck-ri-jk-hessian-fd planck_eigen planck_lookup)
 
     # Contract test for the working-state rebuild helper that will drive
@@ -2095,12 +1804,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/working_state_rebuild.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-working-state-rebuild serial)
-    planck_link_integrals(planck-working-state-rebuild serial)
-    planck_link_ecp(planck-working-state-rebuild serial)
-    planck_link_symmetry(planck-working-state-rebuild)
-    planck_link_scf_operators(planck-working-state-rebuild serial)
-    planck_link_transforms(planck-working-state-rebuild serial)
+    planck_consumer(planck-working-state-rebuild serial scf_operators transforms)
     target_link_libraries(planck-working-state-rebuild planck_eigen planck_lookup)
 
     add_executable(planck-group-operations
@@ -2110,10 +1814,7 @@ if(BUILD_TESTING)
         # integral engine.
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-group-operations serial)
-    planck_link_integrals(planck-group-operations serial)
-    planck_link_symmetry(planck-group-operations)
-    planck_link_symmetry_integrals(planck-group-operations serial)
+    planck_consumer(planck-group-operations serial symmetry_integrals)
     target_link_libraries(planck-group-operations planck_eigen planck_lookup)
 
     add_executable(planck-fock-symmetrization
@@ -2122,37 +1823,22 @@ if(BUILD_TESTING)
         # spherical O_R correction (Step 1').
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-fock-symmetrization serial)
-    planck_link_integrals(planck-fock-symmetrization serial)
-    planck_link_symmetry(planck-fock-symmetrization)
-    planck_link_symmetry_integrals(planck-fock-symmetrization serial)
+    planck_consumer(planck-fock-symmetrization serial symmetry_integrals)
     target_link_libraries(planck-fock-symmetrization planck_eigen planck_lookup)
 
     add_executable(planck-symm-fock-benchmark
         ${CMAKE_SOURCE_DIR}/tests/symm_fock_benchmark.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-symm-fock-benchmark openmp)
-    planck_link_integrals(planck-symm-fock-benchmark openmp)
-    planck_link_ecp(planck-symm-fock-benchmark openmp)
-    planck_link_symmetry(planck-symm-fock-benchmark)
-    planck_link_symmetry_integrals(planck-symm-fock-benchmark openmp)
+    planck_consumer(planck-symm-fock-benchmark openmp ecp symmetry_integrals)
     target_link_libraries(planck-symm-fock-benchmark planck_eigen planck_lookup)
 
     add_executable(planck-symm-fock-equivalence
         ${CMAKE_SOURCE_DIR}/tests/symm_fock_equivalence.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-symm-fock-equivalence openmp)
-    planck_link_integrals(planck-symm-fock-equivalence openmp)
-    planck_link_ecp(planck-symm-fock-equivalence openmp)
-    planck_link_symmetry(planck-symm-fock-equivalence)
-    planck_link_symmetry_integrals(planck-symm-fock-equivalence openmp)
+    planck_consumer(planck-symm-fock-equivalence openmp ecp symmetry_integrals)
     target_link_libraries(planck-symm-fock-equivalence planck_eigen planck_lookup)
-
-    target_include_directories(planck-casscf-internal PRIVATE
-        ${SRC_DIR}
-   )
 
     target_include_directories(planck-dft-grid-invariants PRIVATE
         ${SRC_DIR}
@@ -2182,95 +1868,7 @@ if(BUILD_TESTING)
         ${SRC_DIR}
    )
 
-    target_include_directories(planck-dft-hessian-vector-packing PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-dft-analytic-hessian-production PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-dh-eq41-xc-response PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-dft-analytic-hessian-polarized-production PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-dft-density-response-linearity PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-eri-derivative-kernels PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-multipole-integrals PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-hgp-engine-smoke PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-compute-2e PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-fock-accumulate PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-esp-points PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-dft-coulomb-response PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-hgp-quartet-validation PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-os-block-kernel PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-hgp-triangular-contract PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-rys-box-invariance PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-hgp-benchmark PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-auto-dispatch-benchmark PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-eri-class-share PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-population-analysis PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-symmetry-units PRIVATE
-        ${SRC_DIR}
-   )
-
     target_include_directories(planck-diis-conditioning PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-semicanonical-rohf PRIVATE
         ${SRC_DIR}
    )
 
@@ -2282,97 +1880,6 @@ if(BUILD_TESTING)
         ${SRC_DIR}
    )
 
-    target_include_directories(planck-cc-arbitrary-solver PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-cc-tensor-index PRIVATE
-        ${SRC_DIR}
-   )
-    target_include_directories(planck-cc-gemm-contract PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-cc-ucc-denominator PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-cc-ucc-spin-blocks PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-cc-all-sectors-bundle PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-cc-amplitude-sector-seed PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-cc-amplitude-checkpoint PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-cc-spatial-amplitude-projection PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-group-operations PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-fock-symmetrization PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-symm-fock-benchmark PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-symm-fock-equivalence PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-spherical-transform PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-spherical-density-lift PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-transform-eri-sph PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-transform-eri PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-aux-basis-load PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-2c-eri PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-3c-eri PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-transform-equivalence PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-gamma3 PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-imat PRIVATE
-        ${SRC_DIR}
-   )
-
     # Full stack: the orbital-Hessian operator goes through SCF::two_electron_fock.
     target_include_directories(planck-ri-cphf-matrix PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
          )
@@ -2380,37 +1887,6 @@ if(BUILD_TESTING)
 
     target_compile_definitions(planck-ri-cphf-matrix PRIVATE USING_Libxc PLANCK_CC_MAXORDER=${PLANCK_CC_MAXORDER}
         PLANCK_CC_ARBITRARY_LOWER_RANKS=${_planck_cc_arb_lower} PLANCK_CC_DRESS_OPERATORS=${_planck_cc_dressed})
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-ri-cphf-matrix OpenMP::OpenMP_CXX)
-    endif()
-
-    target_include_directories(planck-ri-two-electron-gradient PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-jk-equivalence PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-cache-invalidation PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-3c-derivative-fd PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-derivative2-fd PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-ri-jk-hessian-fd PRIVATE
-        ${SRC_DIR}
-   )
-
-    target_include_directories(planck-working-state-rebuild PRIVATE
-        ${SRC_DIR}
-   )
 
     set_target_properties(planck-casscf-internal PROPERTIES
         CXX_STANDARD 23
@@ -2711,61 +2187,6 @@ if(BUILD_TESTING)
         CXX_EXTENSIONS OFF
     )
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-multipole-integrals OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-multipole-integrals PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-hgp-engine-smoke OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-hgp-engine-smoke PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-compute-2e OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-compute-2e PRIVATE USE_OPENMP)
-        target_link_libraries(planck-fock-accumulate OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-fock-accumulate PRIVATE USE_OPENMP)
-        target_link_libraries(planck-esp-points OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-esp-points PRIVATE USE_OPENMP)
-        target_link_libraries(planck-dft-coulomb-response OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-dft-coulomb-response PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-hgp-quartet-validation OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-hgp-quartet-validation PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-os-block-kernel OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-os-block-kernel PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-hgp-triangular-contract OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-hgp-triangular-contract PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-rys-box-invariance OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-rys-box-invariance PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-hgp-benchmark OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-hgp-benchmark PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-auto-dispatch-benchmark OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-auto-dispatch-benchmark PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-eri-class-share OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-eri-class-share PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-transform-eri OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-transform-eri PRIVATE USE_OPENMP)
-    endif()
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-transform-eri-sph OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-transform-eri-sph PRIVATE USE_OPENMP)
-    endif()
-
     target_link_libraries(planck-casscf-internal
         planck_msym
     )
@@ -2790,19 +2211,9 @@ if(BUILD_TESTING)
         planck_msym
     )
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-symm-fock-benchmark OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-symm-fock-benchmark PRIVATE USE_OPENMP)
-    endif()
-
     target_link_libraries(planck-symm-fock-equivalence
         planck_msym
     )
-
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-symm-fock-equivalence OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-symm-fock-equivalence PRIVATE USE_OPENMP)
-    endif()
 
     target_link_libraries(planck-dft-functional-support
         planck_xc
@@ -2832,37 +2243,17 @@ if(BUILD_TESTING)
         planck_xc
     )
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-dft-density-response-linearity OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-dft-density-response-linearity PRIVATE USE_OPENMP)
-    endif()
-
     target_link_libraries(planck-dft-analytic-hessian-production
         planck_xc
     )
-
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-dft-analytic-hessian-production OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-dft-analytic-hessian-production PRIVATE USE_OPENMP)
-    endif()
 
     target_link_libraries(planck-dh-eq41-xc-response
         planck_xc
     )
 
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-dh-eq41-xc-response OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-dh-eq41-xc-response PRIVATE USE_OPENMP)
-    endif()
-
     target_link_libraries(planck-dh-pt2-amplitude-density
         planck_xc
     )
-
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-dh-pt2-amplitude-density OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-dh-pt2-amplitude-density PRIVATE USE_OPENMP)
-    endif()
 
     target_link_libraries(planck-dft-coulomb-response
         planck_xc
@@ -2871,11 +2262,6 @@ if(BUILD_TESTING)
     target_link_libraries(planck-dft-analytic-hessian-polarized-production
         planck_xc
     )
-
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-dft-analytic-hessian-polarized-production OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-dft-analytic-hessian-polarized-production PRIVATE USE_OPENMP)
-    endif()
 
     add_test(
         NAME planck-casscf-internal
@@ -3006,17 +2392,10 @@ if(BUILD_TESTING)
     add_executable(planck-ecp-gradient-fd
         ${CMAKE_SOURCE_DIR}/tests/ecp_gradient_fd.cpp
     )
-    planck_link_basis(planck-ecp-gradient-fd openmp)
-    planck_link_integrals(planck-ecp-gradient-fd openmp)
-    planck_link_ecp(planck-ecp-gradient-fd openmp)
+    planck_consumer(planck-ecp-gradient-fd openmp basis integrals ecp)
     target_link_libraries(planck-ecp-gradient-fd planck_eigen planck_lookup)
-    target_include_directories(planck-ecp-gradient-fd PRIVATE ${SRC_DIR})
     set_target_properties(planck-ecp-gradient-fd PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-ecp-gradient-fd OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-ecp-gradient-fd PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-ecp-gradient-fd COMMAND planck-ecp-gradient-fd)
 
     # Analytic Hessian 1e and ERI terms vs finite differences
@@ -3025,17 +2404,10 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/hessian_terms_fd.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-hessian-terms openmp)
-    planck_link_integrals(planck-hessian-terms openmp)
-    planck_link_ecp(planck-hessian-terms openmp)
+    planck_consumer(planck-hessian-terms openmp basis integrals ecp)
     target_link_libraries(planck-hessian-terms planck_eigen planck_lookup)
-    target_include_directories(planck-hessian-terms PRIVATE ${SRC_DIR})
     set_target_properties(planck-hessian-terms PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-hessian-terms OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-hessian-terms PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-hessian-terms COMMAND planck-hessian-terms)
 
     # PCM cavity-gradient terms vs finite differences
@@ -3043,18 +2415,10 @@ if(BUILD_TESTING)
     add_executable(planck-pcm-cavity-gradient-fd
         ${CMAKE_SOURCE_DIR}/tests/pcm_cavity_gradient_fd.cpp
     )
-    planck_link_basis(planck-pcm-cavity-gradient-fd openmp)
-    planck_link_integrals(planck-pcm-cavity-gradient-fd openmp)
-    planck_link_solvation(planck-pcm-cavity-gradient-fd openmp)
-    planck_link_ecp(planck-pcm-cavity-gradient-fd openmp)
+    planck_consumer(planck-pcm-cavity-gradient-fd openmp solvation ecp)
     target_link_libraries(planck-pcm-cavity-gradient-fd planck_eigen planck_lookup)
-    target_include_directories(planck-pcm-cavity-gradient-fd PRIVATE ${SRC_DIR})
     set_target_properties(planck-pcm-cavity-gradient-fd PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-pcm-cavity-gradient-fd OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-pcm-cavity-gradient-fd PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-pcm-cavity-gradient-fd COMMAND planck-pcm-cavity-gradient-fd)
 
     # PCM integral gradient term (grad_qv) vs finite differences
@@ -3063,18 +2427,10 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/pcm_qv_gradient_fd.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_link_basis(planck-pcm-qv-gradient-fd openmp)
-    planck_link_integrals(planck-pcm-qv-gradient-fd openmp)
-    planck_link_solvation(planck-pcm-qv-gradient-fd openmp)
-    planck_link_ecp(planck-pcm-qv-gradient-fd openmp)
+    planck_consumer(planck-pcm-qv-gradient-fd openmp solvation ecp)
     target_link_libraries(planck-pcm-qv-gradient-fd planck_eigen planck_lookup)
-    target_include_directories(planck-pcm-qv-gradient-fd PRIVATE ${SRC_DIR})
     set_target_properties(planck-pcm-qv-gradient-fd PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    if(USE_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(planck-pcm-qv-gradient-fd OpenMP::OpenMP_CXX)
-        target_compile_definitions(planck-pcm-qv-gradient-fd PRIVATE USE_OPENMP)
-    endif()
     add_test(NAME planck-pcm-qv-gradient-fd COMMAND planck-pcm-qv-gradient-fd)
 
     add_test(
