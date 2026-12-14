@@ -127,7 +127,7 @@ variants, numerical outputs, resource use and clean build costs.
 **State.** Scoped in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md): eight
 DFT services lowest layer first (the first breaks the `driver.cpp` ↔
 `udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
-before/after log comparison (`tests/log_gate.py`). S0 is #228; S1 (the cycle) is on `a3/s1`; S2 is next.
+before/after log comparison (`tests/log_gate.py`). S0 is #228; S1 (the cycle) is on `a3/s1`; S2 (the prepared system) is on `a3/s2`; S3 is next.
 
 **Problem.** Large drivers mix orchestration, algorithms and presentation. The
 DFT driver (6,055 lines) holds the KS SCF, Davidson and response, support

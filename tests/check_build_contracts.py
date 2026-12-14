@@ -264,6 +264,11 @@ POLICY_MODULES = {
                               "udh_zvector"),
                      partial_directory=True, libraries={"planck_dft_core_" + p: p for p in (*THREADING, "mpi")},
                      mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libxc", "libecpint_ep"}),
+    # The prepared system runs the HF guess and symmetry detection, so it sits
+    # above the core and may reach libmsym; the KS SCF joins it in S3.
+    "DFT SCF": dict(directory="src/dft", sources=("prepared_system",),
+                    partial_directory=True, libraries={"planck_dft_scf_" + p: p for p in (*THREADING, "mpi")},
+                    mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libxc", "libecpint_ep", "libmsym"}),
     "DFT workflow": dict(directory="src/dft", sources=("dispersion", "driver"),
                          partial_directory=True,
                          libraries={"planck_dft_workflow_" + p: p for p in (*THREADING, "mpi")},

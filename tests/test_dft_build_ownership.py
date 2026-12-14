@@ -12,7 +12,7 @@ import test_scf_build_ownership as scf
 
 
 MODULES = (*scf.MODULES, "gradient", "ESP", "polarizability", "bsse", "MP2 T2 storage", "MP2", "opt/freq",
-           "DFT support", "DFT XC", "DFT core", "DFT workflow")
+           "DFT support", "DFT XC", "DFT core", "DFT SCF", "DFT workflow")
 
 PROJECT = scf.PROJECT.split("foreach(policy serial")[0].replace("include(", r'''
 add_custom_target(libxc)
@@ -29,11 +29,14 @@ foreach(policy serial openmp openmp_runtime mpi)
     planck_link_dft_workflow(consumer_${policy} ${policy})
     consumer_policy(consumer_${policy} ${policy})
 endforeach()
-# The narrow tests: a DH oracle on the core, a grid test on the XC layer and a
+# The narrow tests: a prepared-system test on the DFT SCF layer, a DH oracle on the core, a grid test on the XC layer and a
 # serial helper test on the support library.
 add_executable(core_openmp core_main.cpp)
 planck_link_dft_core(core_openmp openmp)
 consumer_policy(core_openmp openmp)
+add_executable(dft_scf_openmp dft_scf_main.cpp)
+planck_link_dft_scf(dft_scf_openmp openmp)
+consumer_policy(dft_scf_openmp openmp)
 add_executable(xc_openmp xc_main.cpp)
 planck_link_dft_xc(xc_openmp openmp)
 consumer_policy(xc_openmp openmp)
@@ -51,6 +54,8 @@ elseif(MODE STREQUAL "mpi_on_openmp_core")
     planck_link_dft_core(mpi_on_openmp openmp)
     target_compile_definitions(mpi_on_openmp PRIVATE USE_MPI USE_OPENMP)
     target_link_libraries(mpi_on_openmp OpenMP::OpenMP_CXX)
+elseif(MODE STREQUAL "core_on_msym")
+    target_link_libraries(planck_dft_core_openmp PRIVATE planck_msym)
 elseif(MODE STREQUAL "core_on_dispersion")
     target_link_libraries(planck_dft_core_openmp PRIVATE planck_dispersion)
 elseif(MODE STREQUAL "xc_on_boys")
@@ -88,7 +93,9 @@ CALLS = {
     "src/dft/udh_driver.cpp": ("udh_zvector", "udh_overlap_density", "udh_pt2_orbital",
                                "udh_two_particle_density", "udh_xc_ii", "udh_xc_ii_gga", "integrals",
                                "ks_potential", "dh_integrals"),
-    "src/dft/driver.cpp": ("dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
+    "src/dft/prepared_system.cpp": ("xc_grid", "scf", "sad", "working_state", "checkpoint", "symmetry",
+                                    "mo_symmetry", "pcm"),
+    "src/dft/driver.cpp": ("prepared_system", "dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
                            "ks_potential", "dh_integrals",
                            "udh_driver", "dispersion", "scf", "mp2", "mp2_gradient", "counterpoise",
                            "esp", "polarizability", "gradient", "checkpoint", "symmetry", "os_symm",
@@ -128,6 +135,7 @@ class DFTOwnershipTests(unittest.TestCase):
         mains = {
             "main.cpp": ("driver",),
             "core_main.cpp": ("udh_zvector", "dh_pt2_gradient", "udh_driver"),
+            "dft_scf_main.cpp": ("prepared_system",),
             "xc_main.cpp": ("xc_grid", "analytic_hessian"),
             "support_main.cpp": ("uks_level_shift", "response_packing"),
         }
@@ -166,7 +174,7 @@ class DFTOwnershipTests(unittest.TestCase):
 
     def test_openmp_disabled_keeps_mpi_distinct_and_collapses_the_rest(self):
         build = self.check(openmp=False)
-        self.build_and_run(build, ["consumer_serial", "consumer_mpi", "core_openmp", "xc_openmp"])
+        self.build_and_run(build, ["consumer_serial", "consumer_mpi", "core_openmp", "dft_scf_openmp", "xc_openmp"])
 
     def test_executable_owned_driver_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "one DFT workflow owner per policy"):
@@ -183,6 +191,10 @@ class DFTOwnershipTests(unittest.TestCase):
     def test_mpi_consumer_on_openmp_core_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "incompatible DFT core library"):
             self.check("mpi_on_openmp_core", modules=("DFT core",))
+
+    def test_core_reaching_the_hf_scf_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unrelated DFT core dependencies"):
+            self.check("core_on_msym")
 
     def test_core_reaching_dispersion_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unrelated DFT core dependencies"):

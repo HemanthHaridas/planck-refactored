@@ -1353,6 +1353,15 @@ if(BUILD_TESTING)
 
     add_test(NAME planck-udh-ks-response COMMAND planck-udh-ks-response)
 
+    # A3 S2: the prepared system through planck_dft_scf_*, without the workflow.
+    add_executable(planck-dft-prepared-system
+        ${CMAKE_SOURCE_DIR}/tests/dft_prepared_system.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-dft-prepared-system openmp dft_scf)
+    target_link_libraries(planck-dft-prepared-system planck_eigen planck_lookup planck_xc planck_msym)
+    add_test(NAME planck-dft-prepared-system COMMAND planck-dft-prepared-system)
+
     # U3 detached literal orbital RHS; uses U1 and U2, no UKS driver routing.
     add_executable(planck-udh-pt2-orbital
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_orbital.cpp
