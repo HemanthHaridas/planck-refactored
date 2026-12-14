@@ -33,7 +33,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
 | Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI; Eigen products on BLAS |
-| CI | Licensed Linux rank-3/rank-4 gate; early unlicensed Python, compiler, and serial/OpenMP jobs; all green on hosted Ubuntu since the 2026-12-09 merge; fork PRs and required checks not yet qualified |
+| CI | Licensed Linux rank-3/rank-4 gate with MPI smoke cases; early unlicensed Python, compiler, and serial/OpenMP jobs; `devel` protected by required checks since 2026-12-14; a real fork PR not yet exercised |
 
 ## How things are validated
 
@@ -389,6 +389,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     `check_executable_sources`; the header-only globs are gone; the macOS
     architecture is pinned; the GMRES and Lebedev headers moved from `dft/` to
     `base/`. All 997 compile commands identical before and after.
+  - Merged 2026-12-14 (#224, `a1ed5800`): one consumer helper,
+    `planck_consumer(<target> <policy> <modules...>)`, in place of 311
+    `planck_link_*` calls, the consumer OpenMP blocks and the `SRC_DIR`
+    includes; compile lines unchanged, link lines without duplicate archives.
+    A1 is complete.
   - Each slice passed, sequentially on one build: the full build and contracts,
     the strict Python selection, both unlicensed native subsets (library slices),
     102 CTests (101 plus the PySCF equivalence run by hand on the CC slice) and
@@ -398,7 +403,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     gradient cases.
 - **Calculation-state ownership** (A2,
   [answer](../../docs/CALCULATION_STATE_OWNERSHIP.md)): merged 2026-12-13
-  (#211, #212, #220), locally qualified before merge.
+  (#211, #212, #220), locally qualified before merge; green on hosted Linux with
+  #222. Peak memory unchanged against the pre-transition binaries (#226: water
+  dimer aug-cc-pVDZ optimization, conventional 489.0 → 487.7 MB, RI 101.30 →
+  101.29 MB, identical energies).
   - One geometry transition, `SCF::move_to_geometry`, for optimization, the
     semi-numerical Hessian, the DFT displaced-geometry paths and the Final
     Symmetry SCF. It drops the SAO basis and group operations, `_eri` and the

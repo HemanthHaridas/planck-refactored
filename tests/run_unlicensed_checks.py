@@ -46,6 +46,7 @@ PYTHON_TESTS = (
     "test_udh_molecular_audit",
     "test_dh_workflow_audit",
     "test_dh_static_policies",
+    "test_log_gate",
     "test_udh_angular_grid",
     "test_udh_u0_fixtures",
     "ccgen.tests.test_canon_sign_bug",

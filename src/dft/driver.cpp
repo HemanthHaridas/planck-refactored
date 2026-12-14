@@ -969,13 +969,56 @@ namespace DFT::Driver
             return occupancy * occupied * occupied.transpose();
         }
 
-        // ResponseExcitationSpace, ResponseEigenpair, transition_density_matrix,
-        // build_unrestricted_xc_kernel_blocks,
-        // and build_closed_shell_xc_kernel_blocks moved to driver.h/below the
-        // anonymous namespace (F3.1, docs/DFT_ANALYTIC_FXC_HESSIAN.md) so
-        // F3's verification can call the kernel builders from a standalone
-        // test binary. driver.h is included at the top of this file, so their
-        // declarations are visible here unchanged.
+        // Defined further down in this anonymous namespace (A3 S0: no caller
+        // outside driver.cpp). ResponseExcitationSpace and ResponseEigenpair
+        // stay in driver.h for response_packing.h and its test.
+        Eigen::MatrixXd transition_density_matrix(
+            const Eigen::Ref<const Eigen::VectorXd> &occupied,
+            const Eigen::Ref<const Eigen::VectorXd> &virtual_orbital);
+
+        // TDDFT XC kernel blocks: the analytic f_xc (prepare_uks_xc_kernel) applied
+        // to each (occ,virt) transition density in `spaces`, projected onto every
+        // target space. Expects polarized functionals and Cartesian AO quantities.
+        // It used to be a central difference of V_xc, which broke on the
+        // discontinuous wPBEh (HSE) potential (docs/WPBEH_S_SCALING_SCOPE.md).
+        std::expected<std::vector<std::vector<Eigen::MatrixXd>>, std::string> build_unrestricted_xc_kernel_blocks(
+            const PreparedSystem &prepared,
+            const std::vector<ResponseExcitationSpace> &spaces,
+            const Eigen::Ref<const Eigen::MatrixXd> &ground_alpha_density,
+            const Eigen::Ref<const Eigen::MatrixXd> &ground_beta_density,
+            const XC::Functional &exchange_functional,
+            const XC::Functional &correlation_functional);
+
+        std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> build_closed_shell_xc_kernel_blocks(
+            const PreparedSystem &prepared,
+            const ResponseExcitationSpace &space,
+            const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
+            const XC::Functional &exchange_functional,
+            const XC::Functional &correlation_functional);
+
+        // Defined further down in this anonymous namespace.
+        // Restricted-KS Eq. (41)/(27) portion of the double-hybrid driver. The
+        // returned direct J/K callbacks borrow `prepared`'s shell pairs, so that
+        // storage must outlive the result; XC owns an immutable snapshot. This helper does not assemble derivative
+        // integrals or a final nuclear gradient.
+        struct DHEq41ZVectorProducts : Gradient::DHStationaryProducts
+        {
+            Gradient::DHEq41ResponseOperator response_operator;
+            Eigen::MatrixXd z_ai;
+            double residual_max_abs = 0.0;
+            Gradient::DHZVectorStatistics solver;
+        };
+
+        [[nodiscard]] std::expected<DHEq41ZVectorProducts, std::string>
+        build_dh_eq41_response_and_solve_zvector(
+            HartreeFock::Calculator &calculator,
+            const PreparedSystem &prepared,
+            const XC::Functional &exchange_functional,
+            const XC::Functional &correlation_functional,
+            double exact_exchange_coefficient,
+            const HartreeFock::Correlation::RMP2Result &pt2_result,
+            double c_pt2,
+            const Gradient::DHZVectorOptions &solver_options = {});
 
         std::string linear_response_method_label(HartreeFock::LinearResponseMethod method)
         {
@@ -4565,13 +4608,7 @@ namespace DFT::Driver
                 .converged = opt_result->converged};
         }
 
-    } // namespace
-
-    // Moved out of the anonymous namespace above (F3.1,
-    // docs/DFT_ANALYTIC_FXC_HESSIAN.md) so F3's own Hessian-vector-
-    // product verification can call the FD-kernel oracle directly from a
-    // standalone test binary. Declared in driver.h; bodies unchanged from
-    // their original internal-linkage form.
+        // Declared at the top of this anonymous namespace.
     Eigen::MatrixXd transition_density_matrix(
         const Eigen::Ref<const Eigen::VectorXd> &occupied,
         const Eigen::Ref<const Eigen::VectorXd> &virtual_orbital)
@@ -4673,8 +4710,6 @@ namespace DFT::Driver
             (*blocks)[0][1]);
     }
 
-    namespace
-    {
         // VV10 on its own grid for the total Cartesian density: the energy
         // into the XC totals and the GGA-shaped potential matrix (same for
         // both spins) into xc.nlc_matrix. Under MPI (sliced) each rank takes
@@ -5375,6 +5410,8 @@ namespace DFT::Driver
         return out;
     }
 
+    namespace
+    {
     std::expected<DHEq41ZVectorProducts, std::string>
     build_dh_eq41_response_and_solve_zvector(
         HartreeFock::Calculator &calculator,
@@ -5457,6 +5494,7 @@ namespace DFT::Driver
                 out.residual_max_abs,out.solver.krylov_matrix_bytes,out.solver.elapsed_seconds));
         return out;
     }
+    } // namespace
 
     std::expected<PreparedSystem, std::string>
     prepare(HartreeFock::Calculator &calculator, const Options &options)

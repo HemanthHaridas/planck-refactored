@@ -149,17 +149,18 @@ Each step is one PR. Common gate for every step (G):
 
 - full build and the build contracts; strict Python selection; every CTest;
   core suite at one and four threads; MPI smoke cases;
-- **the log gate:** the A2 tooling (`record_logs.py`, `compare_logs.py`,
-  `compare_json.py`, today outside git in `build/a2-validation/`) run on the 161
-  gradient, optimization and frequency cases plus the DFT TDDFT, stability,
-  polarizability and DH cases, before and after; outputs identical apart from
-  timing lines;
+- **the log gate:** `tests/log_gate.py record <bin dir> <out dir>` with the
+  build before and after the step, then `compare`: 239 cases (gradient,
+  optimization, frequency, TDDFT, stability, polarizability and double-hybrid
+  inputs) at one and four threads, logs and results JSON identical apart from
+  timings. Keep the "before" binaries in a `build/<config name>/` directory
+  (`RelWithDebInfo`, `MinSizeRel`), where they still find the build's runtime;
 - the B3 tests: `planck-workflow-seams`, `planck-working-state-rebuild`,
   `planck-dh-static-policies`, the DH and refusal cases.
 
 | Step | Moves | To | Its own gate |
 | --- | --- | --- | --- |
-| **S0** | `planck-ri-cphf-matrix` links what it includes; the log-gate scripts move into `tests/` with a fixed case list; the four unused `driver.h` exports become file-local again | — | the test still passes; the gate scripts reproduce A2's comparison |
+| **S0** (done, `a3/s0`) | `planck-ri-cphf-matrix` links what it includes (the SCF operators and transforms, no DFT, D3/D4 or libxc); the log gate is `tests/log_gate.py` with `tests/test_log_gate.py`; the XC kernel-block builders, `transition_density_matrix` and the Eq. 41 Z-vector are file-local again | — | the test passes on its own links; the log gate on S0 against its parent |
 | **S1** | KS potential (`evaluate_current_density_and_xc`, `assemble_current_ks_potential`, XC/VV10 assembly, MPI slicing) to `dft/ks_potential.{h,cpp}`; DH derivative integrals (Eq. 33 contractions, `build_dh_eq33_derivative_integrals`, `build_dh_eq40_mo_eri_blocks_direct`) to `dft/dh_integrals.{h,cpp}`; then `udh_driver.cpp` drops to the same layer | `planck_dft_core_*` | the File API graph shows no edge from `udh_driver` to `driver.cpp`; `planck-dft-coulomb-response` and the UDH oracles link without `dft_workflow` |
 | **S2** | `PreparedSystem` and its construction (grids, symmetry, SAO, `prepare`, `prepare_current_geometry`, `prepare_quadrature_for_calculator`) to `dft/prepared_system.{h,cpp}` | core | a test builds a prepared water system and checks grid size, AO blocks and the SAO basis without the workflow |
 | **S3** | KS SCF (`run_ks_scf_scaffold`, guess, restart, diagonalization) to `dft/ks_scf.{h,cpp}`; dispersion and DH stationarity become inputs (decisions 2, 3) | core or `planck_dft_scf_*` | a test converges RKS and UKS water PBE and B3LYP through the service alone and matches the regression energies |

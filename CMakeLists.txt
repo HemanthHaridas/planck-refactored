@@ -1712,8 +1712,10 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/ri_cphf_matrix.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_consumer(planck-ri-cphf-matrix openmp_runtime populations dft_workflow)
-    target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_dispersion planck_lookup)
+    # The orbital-Hessian operator goes through SCF::two_electron_fock (the SCF
+    # operators); nothing DFT (A3 S0: it linked all of dft_workflow before).
+    planck_consumer(planck-ri-cphf-matrix openmp_runtime scf_operators transforms)
+    target_link_libraries(planck-ri-cphf-matrix planck_eigen planck_lookup)
 
     # RG2.2: RI-MP2 gradient two-electron term vs dense two_e_terms.
     add_executable(planck-ri-two-electron-gradient
@@ -1854,14 +1856,6 @@ if(BUILD_TESTING)
     target_include_directories(planck-fciqmc-accumulator PRIVATE
         ${SRC_DIR}
    )
-
-    # Full stack: the orbital-Hessian operator goes through SCF::two_electron_fock.
-    target_include_directories(planck-ri-cphf-matrix PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
-         )
-    target_link_libraries(planck-ri-cphf-matrix planck_msym planck_xc)
-
-    target_compile_definitions(planck-ri-cphf-matrix PRIVATE USING_Libxc PLANCK_CC_MAXORDER=${PLANCK_CC_MAXORDER}
-        PLANCK_CC_ARBITRARY_LOWER_RANKS=${_planck_cc_arb_lower} PLANCK_CC_DRESS_OPERATORS=${_planck_cc_dressed})
 
     set_target_properties(planck-casscf-internal PROPERTIES
         CXX_STANDARD 23

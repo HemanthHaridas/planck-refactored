@@ -92,29 +92,6 @@ namespace DFT::Driver
         bool converged = false;
     };
 
-    // Restricted-KS Eq. (41)/(27) portion of the double-hybrid driver. The
-    // returned direct J/K callbacks borrow `prepared`'s shell pairs, so that
-    // storage must outlive the result; XC owns an immutable snapshot. This helper does not assemble derivative
-    // integrals or a final nuclear gradient.
-    struct DHEq41ZVectorProducts : Gradient::DHStationaryProducts
-    {
-        Gradient::DHEq41ResponseOperator response_operator;
-        Eigen::MatrixXd z_ai;
-        double residual_max_abs = 0.0;
-        Gradient::DHZVectorStatistics solver;
-    };
-
-    [[nodiscard]] std::expected<DHEq41ZVectorProducts, std::string>
-    build_dh_eq41_response_and_solve_zvector(
-        HartreeFock::Calculator &calculator,
-        const PreparedSystem &prepared,
-        const XC::Functional &exchange_functional,
-        const XC::Functional &correlation_functional,
-        double exact_exchange_coefficient,
-        const HartreeFock::Correlation::RMP2Result &pt2_result,
-        double c_pt2,
-        const Gradient::DHZVectorOptions &solver_options = {});
-
     // Correction-only Eq. (33) derivative producer. The normal production
     // result supplies direct h/S and ERI contractions rather than retaining
     // all-coordinate AO derivative arrays; dense arrays remain available to
@@ -134,14 +111,10 @@ namespace DFT::Driver
         const Eigen::Ref<const Eigen::MatrixXd> &c_occ_2,
         const Eigen::Ref<const Eigen::MatrixXd> &c_virt_2);
 
-    // TDDFT excitation-space and finite-difference XC kernel machinery
-    // (docs/DFT_ANALYTIC_FXC_HESSIAN.md, F3.1). These were originally
-    // internal-linkage helpers inside driver.cpp's anonymous namespace; moved
-    // here (definitions relocated in driver.cpp, unchanged otherwise) so F3's
-    // own verification can call the existing FD-kernel oracle
-    // (build_unrestricted_xc_kernel_blocks / build_closed_shell_xc_kernel_blocks)
-    // directly from a standalone test binary, instead of only from inside the
-    // TDDFT code path. ResponseExcitationSpace represents an arbitrary
+    // The excitation space and eigenpair of the TDDFT and SOSCF response
+    // (docs/DFT_ANALYTIC_FXC_HESSIAN.md, F3.1). The XC kernel-block builders
+    // that consume them are file-local in driver.cpp again (A3 S0): no test
+    // calls them. ResponseExcitationSpace represents an arbitrary
     // occ-virt subset -- nothing here is TDDFT-specific, which is exactly why
     // F1's own scoping reused it as the SOSCF orbital-Hessian excitation
     // space rather than inventing a new type.
@@ -174,30 +147,6 @@ namespace DFT::Driver
         Eigen::VectorXd x;
         Eigen::VectorXd y;
     };
-
-    Eigen::MatrixXd transition_density_matrix(
-        const Eigen::Ref<const Eigen::VectorXd> &occupied,
-        const Eigen::Ref<const Eigen::VectorXd> &virtual_orbital);
-
-    // TDDFT XC kernel blocks: the analytic f_xc (prepare_uks_xc_kernel) applied
-    // to each (occ,virt) transition density in `spaces`, projected onto every
-    // target space. Expects polarized functionals and Cartesian AO quantities.
-    // It used to be a central difference of V_xc, which broke on the
-    // discontinuous wPBEh (HSE) potential (docs/WPBEH_S_SCALING_SCOPE.md).
-    std::expected<std::vector<std::vector<Eigen::MatrixXd>>, std::string> build_unrestricted_xc_kernel_blocks(
-        const PreparedSystem &prepared,
-        const std::vector<ResponseExcitationSpace> &spaces,
-        const Eigen::Ref<const Eigen::MatrixXd> &ground_alpha_density,
-        const Eigen::Ref<const Eigen::MatrixXd> &ground_beta_density,
-        const XC::Functional &exchange_functional,
-        const XC::Functional &correlation_functional);
-
-    std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> build_closed_shell_xc_kernel_blocks(
-        const PreparedSystem &prepared,
-        const ResponseExcitationSpace &space,
-        const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
-        const XC::Functional &exchange_functional,
-        const XC::Functional &correlation_functional);
 
     // slice_begin/slice_end restrict the density/XC evaluation to this rank's
     // grid-point slice (MPI). slice_end < 0 (default) = whole grid; the
