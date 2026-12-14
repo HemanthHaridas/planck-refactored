@@ -112,6 +112,9 @@ receives the common graph, registration, and executable-binding checks above.
 | `test_dh_o4_contractions.py` | `tests/dh_o4_contractions.cpp` occurs somewhere in CMake | `dh-pt2-amplitude-density` calls the O4 oracle |
 | `test_dh_o5_backtransform.py` | `tests/dh_o5_backtransform.cpp` occurs somewhere in CMake | `dh-pt2-amplitude-density` calls the O5 oracle |
 
+B3 slice 2 later removed these modules' remaining source-text assertions
+(section "DH and UDH source policies").
+
 The eight UDH modules from orbital through stationary-transfer also asserted that
 `dft/driver.cpp` was absent from the direct target text. Those assertions are
 replaced by transitive graph checks; the same exclusion now covers all eleven
@@ -160,6 +163,66 @@ test:
 
 None of the replacements names a function, file or call order, so renaming,
 reformatting or extracting the drivers (A3) leaves them intact.
+
+## DH and UDH source policies (B3 slice 2, 2026-12-14)
+
+Nineteen Python modules read the double-hybrid gradient sources for formulas,
+call counts, error strings and test-file contents: about 400 assertions. Each
+went to one of four places:
+
+- **(A) A formula or call in production:** the C++ oracle that evaluates it
+  against an independent reference. Deleted; the mutations below show the
+  oracle fails when such a formula changes.
+- **(B) The oracle's own contents** (fixture lists, steps, ledger names): the
+  oracle runs them. Deleted, except that each reference must not call the
+  builder it checks, which no run can observe: kept as a policy.
+- **(C) "Not called from `dft/driver.cpp`":** stale since the UKS DH gradient
+  moved to `udh_driver.cpp` and was promoted. Deleted.
+- **(D) Properties that hold by absence:** kept, named, in
+  `test_dh_static_policies.py` (CTest `planck-dh-static-policies`).
+
+| Module (removed unless noted) | Where its requirements went |
+| --- | --- |
+| `test_udh_pt2_stationary_contract.py` (U1) | A: `udh-pt2-stationary`; B: independence policy; grid requirement: `ho2_uks_b2plyp_default_grid_gradient_rejected_sto3g` |
+| `test_udh_ks_response_contract.py` (U2) | A: `udh-ks-response`; grid requirement: the same refusal; PT2 options: the RKS frozen-core and RI refusals (one check serves both references) |
+| `test_udh_pt2_orbital_contract.py` (U3) | A: `udh-pt2-orbital`; no full MO transform: policy; B: independence policy; C |
+| `test_udh_zvector_contract.py` (U4) | A: `udh-zvector`; no dense Jacobian: policy; B: independence policy; C |
+| `test_udh_relaxed_density_contract.py` (U5) | A: `udh-relaxed-density`; B: independence policy; C |
+| `test_udh_overlap_density_contract.py` (U6) | A and its injected failure: `udh-overlap-density`; B: independence policy; C |
+| `test_udh_two_particle_density_contract.py` (U7) | A: `udh-two-particle-density`; no dense tensor: policy; B: independence policy; C |
+| `test_udh_xc_ii_lda_contract.py` (U8a) | A and its bad inputs: `udh-xc-ii-lda`; B: independence policy; C |
+| `test_udh_xc_ii_gga_contract.py` (U8b) | A and its bad inputs: `udh-xc-ii-gga`; B: independence policy; C |
+| `test_udh_stationary_transfer_contract.py` (U9) | B only: `udh-stationary-transfer` runs it; independence policy |
+| `test_dh_o2_workspace.py` | A: `dh-pt2-amplitude-density` and the DH gradient cases; factorized Gamma: policy |
+| `test_dh_o3_zvector.py` | A: `dh-pt2-amplitude-density` (`|z_gmres − z_dense| < 1e-11`); no dense solve and no environment switch: policies |
+| `test_dh_o4_contractions.py`, `test_dh_o5_backtransform.py` | A: the O4 and O5 oracles inside `dh-pt2-amplitude-density`; that its `main` runs the grid-sigma, O4, O5 and Z-vector gates, and no dense Eq. 47 tensor: policies |
+| `test_dh_grid_sigma_hoist.py` | |∇ρ|² once per grid: policy (`tests/dh_grid_sigma.cpp` measures it); its operation-count test checked only Python arithmetic |
+| `test_g4_fixed_xc_ledger_contract.py` (never in CI) | test-only options absent from production: policy; the rest named the audit's own options |
+| `test_udh_molecular_audit.py` (kept, trimmed) | its runner math stays; the six `U10WiringTests` (driver text: builders, SCF handoff, DIIS, SOSCF): `h2o2_cation_uks_b2plyp_v4_gradient_sto3g`, now in `core`, and `ho2_uks_b2plyp_v4_geomoptfreq_sto3g`; solvent: `ho2_uks_b2plyp_pcm_gradient_rejected_sto3g` |
+| `test_udh_angular_grid.py` (kept, trimmed, now in CI) | its input-rewriting and rotation tests stay; the two driver/grid-source tests were stale (one failed: the driver now resolves the grid spec in one place) and the DFT grid is gated against PySCF |
+
+Disposable mutations, each built and run against its oracle, then reverted;
+every one failed:
+
+| Mutation | Caught by |
+| --- | --- |
+| U1 stationary scalar: α Fock term × 1.0001 | `udh-pt2-stationary` |
+| U2 response: β exchange from the α channel | `udh-ks-response` |
+| U3 virtual projector factor 2 → 2.1 | `udh-pt2-orbital` |
+| U4 symmetrized trial × 1.01 on the transpose | `udh-zvector` |
+| U5 symmetric adapter 0.5 → 0.4 | `udh-relaxed-density` |
+| U6 occupied–virtual gauge × 0.9 | `udh-overlap-density` |
+| U7 opposite-spin factor 2 → 1.9 | `udh-two-particle-density` |
+| U8a LDA integrand: β kernel on the α difference | `udh-xc-ii-lda` |
+| U8b GGA chain-rule cross term × 0.9 | `udh-xc-ii-gga` |
+| U8b AO shape guard disabled | `udh-xc-ii-gga` |
+| O5 diagonal pair weight inverted | `dh-pt2-amplitude-density` |
+| O4 Eq. 37 tile orientation swapped | `dh-pt2-amplitude-density` |
+
+Coverage this added: two UKS DH refusals (`core`), the UKS DH gradient case in
+`core`, and `test_udh_angular_grid.py` in the strict selection. Not shown by a
+mutation: the U4 preconditioner's orbital-energy gaps, which change the GMRES
+path but not the converged answer, so no test should fail on them.
 
 ## Blast radius of the B3 migration
 
@@ -242,12 +305,9 @@ Build/test jobs ran sequentially. Logs are retained locally under
 
 ## Not done
 
-- **B3 slice 2, the DH and UDH source-policy modules:** the DH O2–O5, UDH U1–U9,
-  G4 ledger, UDH angular-grid, UDH molecular-audit and grid sigma-hoist modules
-  (about 400 assertions). Each assertion goes to its numerical oracle (deleted
-  with a mapping), stays as a named static policy, or is deleted as stale
-  ([the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b3-source-layout-assertions-substitute-for-behavioral-contracts)).
-  Slice 1, the workflow routing, is done (above).
+- **Other C++ source-text checks outside the DH code,** if any remain, and
+  `test_ucc_eri_symmetry.py`, which the scope leaves unchanged. B3's two slices
+  (workflow routing; DH and UDH source policies) are done (above).
 - **A module entry for each further A1 library,** through `POLICY_MODULES`.
   Modules in a partly owned directory set `partial_directory`; once a directory
   is fully owned, its modules should claim it again.

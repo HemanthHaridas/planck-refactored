@@ -8829,6 +8829,38 @@
    ]
   },
   {
+   "id": "ho2_uks_b2plyp_default_grid_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/ho2_uks_b2plyp_default_grid_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: UKS double-hybrid gradients are qualified only on the V4 grid; replaces the driver-text grid checks in test_udh_pt2_stationary_contract.py and test_udh_ks_response_contract.py.",
+   "expected_exit_code": 1,
+   "contains": [
+    "UKS double-hybrid gradients require grid_policy g4-3-v4, grid_radial_points 135, and no grid_angular_points override."
+   ]
+  },
+  {
+   "id": "ho2_uks_b2plyp_pcm_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/ho2_uks_b2plyp_pcm_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: the UKS double-hybrid gradient has no solvent response (the U10 runner's solvent rejection, now a regression case).",
+   "expected_exit_code": 1,
+   "contains": [
+    "UKS double-hybrid analytic gradients do not implement solvent response."
+   ]
+  },
+  {
    "id": "water_rks_b2plyp_geomoptfreq_sto3g",
    "input": "tests/inputs/regression/dft/water_rks_b2plyp_geomoptfreq_sto3g.hfinp",
    "executable": "planck-dft",
@@ -11523,7 +11555,9 @@
    "executable": "planck-dft",
    "_note": "Production UKS double-hybrid analytic gradient on the qualified V4 grid. Pinned to Planck's analytic gradient after tests/udh_molecular_audit.py fourth-order energy FD passed on this fixture (worst 4.3e-9 Ha/Bohr). PySCF is not a valid double-hybrid gradient reference.",
    "tags": [
-    "extended"
+    "core",
+    "extended",
+    "double_hybrid"
    ],
    "expected_exit_code": 0,
    "contains": [

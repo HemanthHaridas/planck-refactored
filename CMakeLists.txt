@@ -1093,12 +1093,11 @@ if(BUILD_TESTING)
         add_test(NAME planck-dh-workflow-runner
             COMMAND ${Python3_EXECUTABLE} -m unittest discover
                 -s ${CMAKE_SOURCE_DIR}/tests -p test_dh_workflow_audit.py -v)
-        add_test(NAME planck-dh-grid-sigma-hoist
+        # B3: the DH gradient's named static policies (matrix-free, streamed,
+        # no environment switch, test-only hooks, independent oracles).
+        add_test(NAME planck-dh-static-policies
             COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_dh_grid_sigma_hoist.py -v)
-        add_test(NAME planck-dh-o3-zvector-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_dh_o3_zvector.py -v)
+                -s ${CMAKE_SOURCE_DIR}/tests -p test_dh_static_policies.py -v)
     endif()
     add_executable(planck-uks-level-shift
         ${CMAKE_SOURCE_DIR}/tests/uks_level_shift.cpp
@@ -1132,42 +1131,12 @@ if(BUILD_TESTING)
     target_link_libraries(planck-udh-pt2-stationary planck_eigen)
     add_test(NAME planck-udh-pt2-stationary COMMAND planck-udh-pt2-stationary)
     if(Python3_Interpreter_FOUND)
-        add_test(NAME planck-dh-o5-backtransform-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_dh_o5_backtransform.py -v)
         add_test(NAME planck-build-contracts
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/check_build_contracts.py
                 --build-dir ${CMAKE_BINARY_DIR} --config "$<CONFIG>")
         add_test(NAME planck-udh-u0-fixtures
             COMMAND ${Python3_EXECUTABLE} -m unittest discover
                 -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_u0_fixtures.py -v)
-        add_test(NAME planck-udh-u1-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_pt2_stationary_contract.py -v)
-        add_test(NAME planck-udh-u2-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_ks_response_contract.py -v)
-        add_test(NAME planck-udh-u3-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_pt2_orbital_contract.py -v)
-        add_test(NAME planck-udh-u4-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_zvector_contract.py -v)
-        add_test(NAME planck-udh-u5-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_relaxed_density_contract.py -v)
-        add_test(NAME planck-udh-u6-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_overlap_density_contract.py -v)
-        add_test(NAME planck-udh-u7-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_two_particle_density_contract.py -v)
-        add_test(NAME planck-udh-u8a-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_xc_ii_lda_contract.py -v)
-        add_test(NAME planck-udh-u8b-contract
-            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_xc_ii_gga_contract.py -v)
     endif()
 
     add_executable(planck-dh-pt2-amplitude-density

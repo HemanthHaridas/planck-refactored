@@ -1,12 +1,12 @@
-"""U10/U11 no-build runner and integration-boundary checks."""
+"""U10/U11 molecular-audit runner math; no build. The driver wiring these tests
+once read from the C++ source is covered by the UKS DH regression cases (B3,
+docs/BUILD_CONTRACTS.md "DH and UDH source policies")."""
 import math
-from pathlib import Path
 import unittest
 
 from udh_molecular_audit import (bohr_separation, centered_fourth_order, continuity,
                                  eigenvalues_symmetric, matmul, maxdiff, requested_matrix, transpose)
 
-ROOT = Path(__file__).resolve().parents[1]
 
 
 class MolecularMathTests(unittest.TestCase):
@@ -67,83 +67,6 @@ class MolecularMathTests(unittest.TestCase):
         state = dict(coordinates_standard=standard, coordinates_requested=requested, gradient=gradient)
         self.assertLess(maxdiff(requested_matrix(state, "gradient"), matmul(gradient, rotation)), 1e-14)
         self.assertLess(maxdiff(matmul(rotation, transpose(rotation)), [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]), 1e-14)
-
-
-class U10WiringTests(unittest.TestCase):
-    def test_same_snapshot_all_paper_builders_and_no_callback_escape(self):
-        source = (ROOT/"src/dft/udh_driver.cpp").read_text()
-        for token in ("evaluate_current_density_and_xc", "assemble_current_ks_potential",
-                      "physical_fock_error>1e-8", "build_udh_pt2_stationary_contract",
-                      "make_udh_direct_ks_response_operator", "build_udh_orbital_rhs", "solve_udh_zvector",
-                      "build_udh_relaxed_difference_density", "build_udh_overlap_density",
-                      "build_udh_two_particle_density", "build_dh_eq33_derivative_integrals",
-                      "build_dh_eq33_direct_non_xc_gradient", "build_udh_gga_complete_xc_ii_gradient",
-                      "build_udh_lda_complete_xc_ii_gradient", "scaled_z_residual>1e-10"):
-            self.assertIn(token, source)
-        header = (ROOT/"src/dft/udh_driver.h").read_text()
-        self.assertNotIn("UDHKSResponseOperator response", header)
-        self.assertNotIn("getenv", source)
-        self.assertNotIn("XC_FAMILY_HYB_MGGA", source)
-        self.assertIn("scope.meta_gga=exchange.is_meta_gga_like() || (!combined && correlation.is_meta_gga_like())", source)
-
-    def test_test_only_gate_and_unmodified_normal_cli(self):
-        driver = (ROOT/"src/dft/driver.cpp").read_text()
-        self.assertIn("options.udh_gradient_validation && functionals.has_double_hybrid_pt2", driver)
-        self.assertIn("calculator._calculation==HartreeFock::CalculationType::Gradient", driver)
-        # 039bd2df promoted UKS DH gradients; the U11 rejection must stay gone.
-        self.assertNotIn("UKS double-hybrid gradients await U11 molecular acceptance", driver)
-        self.assertIn("correction->total = *ks + correction->correction", driver)
-        self.assertIn("calculator,correction->total,requested_gradient_frame_bohr", driver)
-        self.assertNotIn("udh_gradient_validation", (ROOT/"src/dft/main.cpp").read_text())
-        self.assertNotIn("udh_gradient_validation", (ROOT/"src/mpi/main.cpp").read_text())
-
-    def test_physical_residual_enters_both_dh_scf_handoffs(self):
-        driver = (ROOT/"src/dft/driver.cpp").read_text()
-        self.assertIn("std::abs(x_functional.perturbative_correlation_coefficient()) > 1e-14", driver)
-        self.assertIn("if (use_diis || requested_level_shift > 0.0 || require_pt2_stationarity)", driver)
-        # The DIIS residual gates every KS iteration (04173265), so it is set
-        # before the DH handoff branch in both the RKS and UKS loops.
-        for metrics_call in ("restricted_iteration_metrics(", "unrestricted_iteration_metrics("):
-            tail = driver.split("HartreeFock::SCF::" + metrics_call, 1)[1].split("const double iter_time", 1)[0]
-            self.assertIn("metrics.diis_error = diis_error", tail)
-        block = driver.split("if (requested_level_shift > 0.0 || require_pt2_stationarity)", 1)[1].split(
-            "const double iter_time", 1)[0]
-        self.assertIn("std::max(da.cwiseAbs().maxCoeff(), db.cwiseAbs().maxCoeff())", block)
-        self.assertIn("if(canonical_error>1e-9)", driver)
-        self.assertIn("iter <= max_iter", driver)
-
-    def test_uks_soscf_is_deferred_only_while_shift_is_active(self):
-        driver = (ROOT/"src/dft/driver.cpp").read_text()
-        self.assertIn("!sao_active_uks && !prepared.pcm && active_level_shift == 0.0", driver)
-        self.assertNotIn("!sao_active_uks && !prepared.pcm && requested_level_shift == 0.0", driver)
-        self.assertIn("const bool do_diis_uks = use_diis && !soscf_active;", driver)
-        self.assertNotIn("const bool do_diis_uks = use_diis && !soscf_active && !unshifted_polish;", driver)
-
-    def test_uks_uses_coupled_diis_without_relaxing_spin_residual(self):
-        driver = (ROOT/"src/dft/driver.cpp").read_text()
-        self.assertIn("HartreeFock::UHFDIISState diis", driver)
-        self.assertIn("diis.push(fock_alpha_iteration, fock_beta_iteration, error_alpha, error_beta)", driver)
-        self.assertNotIn("diis_alpha", driver)
-        self.assertNotIn("diis_beta", driver)
-        self.assertIn("std::max(error_alpha.norm(), error_beta.norm()) / static_cast<double>(nbasis)", driver)
-        shared = (ROOT/"src/base/diis_coefficients.h").read_text()
-        self.assertIn("G /= gram_scale", shared)
-        self.assertIn("errors[i]->array() / error_scale", shared)
-
-    def test_full_suite_and_unchanged_input_settings(self):
-        runner = (ROOT/"tests/udh_molecular_audit.py").read_text()
-        for token in ("[1e-4, 2e-4]", "range(len(symbols))", "range(3)", "cross_overlap_reference_current",
-                      '"ks_error"', '"pt2_error"', "5e-8", "6-31g", "closed_shell", "rejection",
-                      "h2o2_c1_b2plyp_gradient_fd.hfinp"):
-            self.assertIn(token, runner)
-        self.assertNotIn("max_cycles", runner)
-        self.assertNotIn("tol_density", runner)
-        self.assertIn("does not implement solvent response", runner)
-        self.assertIn("solvent water", runner)
-        main = (ROOT/"tests/udh_gradient_main.cpp").read_text()
-        self.assertIn("_compute_cross_overlap(ref._shells,c._shells)", main)
-        self.assertIn("dump_results_json(c,json)", main)
-        self.assertIn("--scale", main)
 
 
 if __name__ == "__main__":
