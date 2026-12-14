@@ -8781,6 +8781,98 @@
    ]
   },
   {
+   "id": "water_rks_wb2plyp_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_wb2plyp_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: a range-separated double hybrid (wB2PLYP) has single-point energies only; replaces the source-text scope check in test_dh_workflow_audit.py.",
+   "expected_exit_code": 1,
+   "contains": [
+    "analytic gradients currently supports only single-point energies for range-separated and double-hybrid functionals"
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_pcm_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_pcm_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: the RKS double-hybrid gradient has no solvent response; replaces the source-text scope check in test_dh_workflow_audit.py.",
+   "expected_exit_code": 1,
+   "contains": [
+    "DFT double-hybrid analytic gradients do not implement solvent response."
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_tddft_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_tddft_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: double-hybrid TDDFT is not implemented; replaces the source-text check that LinearResponse is outside the DH gradient scope.",
+   "expected_exit_code": 1,
+   "contains": [
+    "linear-response / TDDFT currently supports only single-point energies for range-separated and double-hybrid functionals"
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_geomoptfreq_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_geomoptfreq_sto3g.hfinp",
+   "executable": "planck-dft",
+   "_note": "B3: the RKS route of the DH-aware gradient callback through geometry optimization and frequencies (replaces the source-text routing checks in test_dh_workflow_audit.py). Pinned to Planck after tests/dh_workflow_audit.py passed on this input: callback Hessian vs 18 independent gradients 4.1e-10, energy FD vs gradient at the optimum 1.2e-9 Ha/Bohr, reference energy and gradient restored to 3e-14 and 7e-15. PySCF is not a valid double-hybrid gradient reference. ~30 s at 4 threads.",
+   "tags": [
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "timeout_s": 600,
+   "expected_exit_code": 0,
+   "contains": [
+    "Starting L-BFGS optimizer with analytic double-hybrid gradients",
+    "via analytic double-hybrid gradients",
+    "Geometry Optimization :       Converged in"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "geomopt_final_energy",
+     "expected": -75.219434744,
+     "atol": 1e-08
+    },
+    {
+     "type": "metric_close",
+     "metric": "vib_freq_1",
+     "expected": 2044.54,
+     "atol": 0.05
+    },
+    {
+     "type": "metric_close",
+     "metric": "vib_freq_2",
+     "expected": 3709.2,
+     "atol": 0.05
+    },
+    {
+     "type": "metric_close",
+     "metric": "vib_freq_3",
+     "expected": 3951.28,
+     "atol": 0.05
+    }
+   ]
+  },
+  {
    "id": "water_rks_b3lyp_projected_restart_spherical_631gd",
    "input": "tests/inputs/regression/spherical/water_rks_b3lyp_projected_restart_spherical_631gd.hfinp",
    "executable": "planck-dft",

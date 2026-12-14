@@ -1807,6 +1807,12 @@ if(BUILD_TESTING)
     planck_consumer(planck-working-state-rebuild serial scf_operators transforms)
     target_link_libraries(planck-working-state-rebuild planck_eigen planck_lookup)
 
+    # B3: the displaced-geometry seams (compute_hessian, the IC optimizer's
+    # fallback) driven by a controlled runner; no integrals.
+    add_executable(planck-workflow-seams ${CMAKE_SOURCE_DIR}/tests/workflow_seams.cpp)
+    planck_consumer(planck-workflow-seams serial opt_freq)
+    target_link_libraries(planck-workflow-seams planck_eigen planck_lookup)
+
     add_executable(planck-group-operations
         ${CMAKE_SOURCE_DIR}/tests/group_operations.cpp
         # group_operations.cpp now computes the Cartesian overlap to correct O_R into
@@ -2622,6 +2628,8 @@ if(BUILD_TESTING)
         NAME planck-working-state-rebuild
         COMMAND planck-working-state-rebuild
     )
+
+    add_test(NAME planck-workflow-seams COMMAND planck-workflow-seams)
 
     add_test(
         NAME planck-group-operations

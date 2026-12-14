@@ -299,8 +299,10 @@ Why this order:
     merged (#211, #212, #220, 2026-12-13); peak memory unchanged (2026-12-14).
     Left: the density frame, and the `WorkingState` grouping with A3. Order in
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
-  - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2
-    capability representation.
+  - B3: the workflow routing (slice 1) is behavioural on `b3/workflow-seams`;
+    left, slice 2, the DH/UDH source-policy modules
+    ([answer](../../docs/BUILD_CONTRACTS.md#not-done)). Then A3 driver
+    extraction, B1 tensor/spin types, B2 capability representation.
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
     macOS or alternate-compiler runs; B7 provisioning; B8 structured results.
   - A4 follow-up: public tensor fields and raw-pointer view lifetimes still
