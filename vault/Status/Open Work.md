@@ -296,7 +296,8 @@ Why this order:
     behavioural, locally qualified, merging in that order
     ([answer](../../docs/BUILD_CONTRACTS.md)).
   - A3 driver services ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)): S0 is
-    #228; S1, the KS potential and DH integrals out of `dft/driver.cpp`, is
+    #228; S1 (the KS potential and DH integrals out of `dft/driver.cpp`, which
+    breaks the `udh_driver` cycle) is on `a3/s1`; S2, the prepared system, is
     next. Then B1 tensor/spin types, B2 capability representation. Merge
     order and branch state: [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any

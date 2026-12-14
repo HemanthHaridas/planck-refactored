@@ -547,25 +547,32 @@ function(planck_link_dft_xc consumer policy)
     target_link_libraries(${consumer} ${library})
 endfunction()
 
-# The KS response and DH gradient pieces that build J/K: the RKS DH PT2
-# gradient, the KS orbital Hessian and the UKS DH response, Z-vector and orbital
-# terms. Their sources ignore USE_MPI, but they call the engines and RI, so they
-# follow them.
+# The KS potential and the pieces that build J/K: the RKS DH PT2 gradient and
+# the DH derivative integrals, the KS orbital Hessian, and the UKS DH gradient
+# with its response, Z-vector and orbital terms. The KS potential slices the
+# grid and reduces under USE_MPI, and the rest call the engines and RI, so mpi
+# is distinct. The gradient library brings libecpint (the one-electron
+# derivatives).
 function(_planck_dft_core_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
     _planck_dft_xc_library(xc ${policy})
     _planck_integrals_library(integrals ${policy})
     _planck_ri_eri_library(ri ${policy})
     _planck_basis_library(basis ${policy})
+    _planck_gradient_library(gradient ${policy})
+    _planck_transforms_library(transforms ${policy})
     _planck_policy_library(planck_dft_core_${policy} ${policy}
         SOURCES
+            ${SRC_DIR}/dft/dh_integrals.cpp
             ${SRC_DIR}/dft/dh_pt2_gradient.cpp
             ${SRC_DIR}/dft/ks_orbital_hessian.cpp
+            ${SRC_DIR}/dft/ks_potential.cpp
+            ${SRC_DIR}/dft/udh_driver.cpp
             ${SRC_DIR}/dft/udh_ks_response.cpp
             ${SRC_DIR}/dft/udh_overlap_density.cpp
             ${SRC_DIR}/dft/udh_pt2_orbital.cpp
             ${SRC_DIR}/dft/udh_zvector.cpp
-        PUBLIC ${xc} planck_dft_support ${integrals} ${ri} ${basis})
+        PUBLIC ${xc} planck_dft_support ${gradient} ${transforms} ${integrals} ${ri} ${basis})
     set(${out} planck_dft_core_${policy} PARENT_SCOPE)
 endfunction()
 
@@ -574,7 +581,7 @@ function(planck_link_dft_core consumer policy)
     target_link_libraries(${consumer} ${library})
 endfunction()
 
-# The KS workflow (DFT::Driver::run), the UKS DH gradient driver and dispersion.
+# The KS workflow (DFT::Driver::run) and dispersion.
 # The drivers read USE_MPI and call the SCF loops, MP2, bsse and the property
 # code, so mpi is distinct. Dispersion keeps D3/D4 out of the core; oracle tests
 # link the core, never this library.
@@ -603,7 +610,6 @@ function(_planck_dft_workflow_library out policy)
         SOURCES
             ${SRC_DIR}/dft/dispersion.cpp
             ${SRC_DIR}/dft/driver.cpp
-            ${SRC_DIR}/dft/udh_driver.cpp
         PUBLIC ${core} ${xc} planck_dft_support ${opt_freq} ${mp2} ${bsse} ${esp} ${polarizability}
             ${scf} ${operators} planck_scf_solvers ${gradient} ${transforms} ${solvation}
             ${symmetry_integrals} ${integrals} ${ri} ${ecp} ${basis} planck_io planck_symmetry

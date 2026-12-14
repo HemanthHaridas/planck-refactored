@@ -83,9 +83,13 @@ CALLS = {
     "src/dft/udh_pt2_orbital.cpp": ("udh_ks_response", "udh_pt2_gradient"),
     "src/dft/udh_zvector.cpp": ("udh_ks_response",),
     "src/dft/dispersion.cpp": ("dftd3",),
+    "src/dft/ks_potential.cpp": ("xc_grid", "spherical", "os", "ri_eri"),
+    "src/dft/dh_integrals.cpp": ("gradient", "os", "integrals"),
     "src/dft/udh_driver.cpp": ("udh_zvector", "udh_overlap_density", "udh_pt2_orbital",
-                               "udh_two_particle_density", "udh_xc_ii", "udh_xc_ii_gga", "integrals"),
+                               "udh_two_particle_density", "udh_xc_ii", "udh_xc_ii_gga", "integrals",
+                               "ks_potential", "dh_integrals"),
     "src/dft/driver.cpp": ("dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
+                           "ks_potential", "dh_integrals",
                            "udh_driver", "dispersion", "scf", "mp2", "mp2_gradient", "counterpoise",
                            "esp", "polarizability", "gradient", "checkpoint", "symmetry", "os_symm",
                            "geomopt", "freq_analytic_hessian"),
@@ -123,7 +127,7 @@ class DFTOwnershipTests(unittest.TestCase):
         (source / "unrelated.cpp").write_text("int unrelated() { return 0; }\n")
         mains = {
             "main.cpp": ("driver",),
-            "core_main.cpp": ("udh_zvector", "dh_pt2_gradient"),
+            "core_main.cpp": ("udh_zvector", "dh_pt2_gradient", "udh_driver"),
             "xc_main.cpp": ("xc_grid", "analytic_hessian"),
             "support_main.cpp": ("uks_level_shift", "response_packing"),
         }
