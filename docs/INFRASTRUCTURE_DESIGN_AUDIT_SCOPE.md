@@ -3,9 +3,11 @@
 A static audit of `a37ad27a` (2026-12-05) sorted Planck's structure into three
 buckets: **A**, unmaintainable liabilities that need replacement or containment;
 **B**, working designs that multiply the cost of adding capabilities; and **C**,
-good designs to preserve. Six milestones have since been delivered and A1 is part
-done. This document lists what remains, in dependency order, with each finding's
-evidence, solution, blast radius and acceptance gates.
+good designs to preserve. As of 2026-12-14, build ownership (A1), calculation-state
+ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
+(B5) and generator modes (B6) are done, and so is A4's core. The driver split
+(A3) is scoped; its first step, S0, is #228. This document lists what remains, in dependency order,
+with each open finding's evidence, solution, blast radius and acceptance gates.
 
 The governing objectives are maintainability, explicit ownership, testability,
 correct failure behaviour, reproducibility and extensibility. **Teaching value is
@@ -14,23 +16,21 @@ wherever they enforce a useful contract. The teaching rationale of the old
 Calculator note is superseded here.
 
 [Open Work](../vault/Status/Open%20Work.md) and
-[Completion](../vault/Status/Completion.md) are the canonical status records.
-Each delivered milestone's design and evidence live in its own document.
+[Completion](../vault/Status/Completion.md) are the canonical status records;
+[the handoff](INFRASTRUCTURE_HANDOFF.md) holds the merge order of open PRs. Each
+delivered milestone's design and evidence live in its own document.
 
-## Order of work
+## Order of the remaining work
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A1** remaining build ownership: the consumer helper (the CC and opt/freq libraries and cleanup steps 1, 3 and 4 merged, #219 and #221) ([Not done](BUILD_SHARED_OBJECTS.md#not-done)) (RI ERI and the DFT/post-HF boundary stack merged, #203–#215; [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)) | nothing | Repository-wide compilation and linking |
-| 2 | **A2** calculation-state ownership, in stages | nothing; foundation for A3 | Every calculation workflow |
-| 3 | **B3** driver/source-policy behavioural tests | before or alongside A3 | Workflow tests and interfaces |
-| 4 | **A3** driver boundaries, one service at a time | initial A1/A2 and B3 seams | HF/DFT workflows and module consumers |
-| 5 | **B1** tensor layout and spin types | with the interface extraction that touches them | CC and response interfaces |
-| 6 | **B2** capability representation | initial A3 extraction | Input acceptance and method dispatch |
-| — | **B5** hosted CI and broader coverage | the PR stack reaching `devel` | Contributor and release feedback |
-| — | **B7** runtime provisioning | independent deployment work | Startup, caches, offline and MPI use |
-| — | **B8** structured results | independent, incremental | Frontends, regression tooling |
-| — | **A4** remaining caller obligations | independent follow-up | Tensor writers and view consumers |
+| 1 | **A3** driver services, one per change ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) | A1, A2, B3 (all done) | HF/DFT workflows and module consumers |
+| 2 | **B1** tensor layout and spin types | the A3 step that touches them | CC and response interfaces |
+| 3 | **B2** capability representation | A3's capability steps (S6, H2) | Input acceptance and method dispatch |
+| — | **B7** runtime provisioning | independent | Startup, caches, offline and MPI use |
+| — | **B8** structured results | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
+| — | **A4** remaining caller obligations | independent | Tensor writers and view consumers |
+| — | **B5** leftovers: a real fork PR, other platforms | a second GitHub account; support commitments | Contributor feedback, CI cost |
 | always | **C1–C6** preservation | — | Numerical and architectural validation |
 
 Priority is remediation order. It is not evidence that a currently valid
@@ -38,36 +38,83 @@ calculation is wrong.
 
 ## Delivered
 
-Delivered means implemented, locally qualified on macOS/GCC 15, and merged into
-`devel`: the stack #193 → #202 merged on 2026-12-09 (merge commits `82a7b4c0`
-through `4e328744`). #197 needed one conflict resolved against #195, which had
-merged separately: both added entries to the strict Python selection, and both
-were kept. The first hosted run on the merged `devel`
-([48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202), push of `4e328744`, ~98 min) passed
-every job: Python contracts, generated UCC compiler checks, both unlicensed
-native subsets (OpenMP on and off) and both licensed Ubuntu/GCC builds (CC max
-order 3 and 4). That qualifies the stack on hosted Ubuntu for a push to `devel`;
-required checks and the fork-PR gate followed in B5 (see [B5](#b5-hosted-qualification-and-broader-ci-coverage)).
+Delivered means implemented, locally qualified on macOS/GCC 15, and green on
+hosted Ubuntu. The state column says whether it is merged into `devel`.
 
-| Milestone | Commit, PR | What changed | Design and evidence |
-| --- | --- | --- | --- |
-| A4 checked tensor boundaries | `8986675c`, #193 | `std::expected` factories, checked access and view binding, storage validation at solver boundaries; shared dummy slots removed; the 12 unchecked hot accessors unchanged | [CC_TENSOR_VALIDATION.md](CC_TENSOR_VALIDATION.md) |
-| B5 early unlicensed CI | `b9801b37`, #194 | Independent Python, generated-compiler and serial/OpenMP native jobs for fork PRs; a strict runner that rejects skips, expected failures and missing prerequisites | [CI.md](CI.md) |
-| B4 build and resource isolation | `a16b3644`, #196 | Generated headers and mutable dependency trees per build; shared pinned source archives; build-runtime and executable-relative resource discovery; CMake ≥ 3.24 | [BUILD_ISOLATION.md](BUILD_ISOLATION.md) |
-| B6 supported generator modes | `6c72f1e5`, #197 | Spatial RCC mandatory; recognized dressing and unadapted RCC rejected early; historical output only through an explicit reproduction API | [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md) |
-| B3 CMake contracts | `20dc3de5`, #198 | Twelve modules' source-list assertions replaced by evaluated File API boundaries, CTest bindings and eleven linked numerical oracles | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) |
-| A1 lookup ownership | `f45ff49f`, #199 | Eight lookup sources owned by two libraries; 459 compile actions → 8 | [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md) |
-| A1 external dependencies | `6b02b9e6`, #200 | Target usage requirements replace global `link_libraries`; ECP include consumers 92 → 42, D3/D4 92 → 4 | same |
-| A1 basis | `b30039cb`, #201 | Three policy libraries; 306 → 18 | same |
-| A1 integrals | `404a7a97`, #201 | Engines in four policies (MPI distinct), ECP in three, Rys roots one copy; 379 → 24 | same |
-| A1 symmetry | `2ed5691c`, #202 | One policy-free library plus engine-dependent libraries in four policies; libmsym no longer read from a stale `src/external` copy; 76 → 24 | same |
-| A1 RI ERI | `1d95963e`, #203 | Per-policy libraries; 21 → 4 | same |
-| A1 DFT/post-HF boundary | #204–#215, merged 2026-12-12 (`429c8e6f`) | SCF solvers out of CASSCF; module cycles broken; transforms, PCM, gradient primitives, io, SCF, populations/ESP/polarizability/bsse and MP2 owned; `POSTHF_DFT_SRC` replaced by `check_dft_boundary`. Locally qualified per slice; passed its first hosted run, the `devel` push [48952606143](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48952606143) |
-| A1 DFT libraries | `8b66322f`, #218, merged 2026-12-12 (`dee63d49`) | Support, XC, core and workflow layers; 171 → 46. Passed its first hosted run, the `devel` push [48991747043](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48991747043) | [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md) | [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md) |
+| Milestone | PR | State | What changed | Design and evidence |
+| --- | --- | --- | --- | --- |
+| A4 checked tensor boundaries | #193 (`8986675c`) | merged 2026-12-09 | `std::expected` factories, checked access and view binding, storage validation at solver boundaries; shared dummy slots removed; the 12 unchecked hot accessors unchanged | [CC_TENSOR_VALIDATION.md](CC_TENSOR_VALIDATION.md) |
+| B5 early unlicensed CI | #194 (`b9801b37`) | merged 2026-12-09 | Python, generated-compiler and serial/OpenMP native jobs for fork PRs; a strict runner that rejects skips, expected failures and missing prerequisites | [CI.md](CI.md) |
+| B4 build and resource isolation | #196 (`a16b3644`) | merged 2026-12-09 | Generated headers and dependency trees per build; shared pinned source archives; executable-relative resources; CMake ≥ 3.24 | [BUILD_ISOLATION.md](BUILD_ISOLATION.md) |
+| B6 supported generator modes | #197 (`6c72f1e5`) | merged 2026-12-09 | Spatial RCC mandatory; dressing and unadapted RCC rejected early; historical output only through a reproduction API | [CC_GENERATOR_MODES.md](CC_GENERATOR_MODES.md) |
+| B3 CMake contracts | #198 (`20dc3de5`) | merged 2026-12-09 | Source-list assertions replaced by evaluated File API boundaries, CTest bindings and eleven linked numerical oracles | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) |
+| A1 lookup, external dependencies, basis, integrals, symmetry | #199–#202 | merged 2026-12-09 | Lookup 459 → 8 compile actions; target usage requirements replace global `link_libraries` (D3/D4 consumers 92 → 4); basis 306 → 18; integrals 379 → 24; symmetry 76 → 24 | [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md) |
+| A1 RI ERI and the DFT/post-HF boundary | #203–#215 | merged 2026-12-12 | Module cycles broken; transforms, PCM, gradient primitives, io, SCF, populations, bsse and MP2 owned; `POSTHF_DFT_SRC` replaced by `check_dft_boundary` | [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md) |
+| A1 DFT libraries | #218 | merged 2026-12-12 | Support, XC, core and workflow layers; 171 → 46 | [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md) |
+| A1 CC and opt/freq libraries | #219 | merged 2026-12-13 | CC core one copy, CC integral caches 61 → 19, opt/freq 20 → 12; 282 configured actions in all (1,715 at the baseline) | same |
+| A1 executable sources | #221 | merged 2026-12-13 | Every source owned or listed (`check_executable_sources`); header-only globs gone; macOS architecture pinned; two headers moved below `dft/` | same |
+| A1 consumer helper | #224 | merged 2026-12-14 | `planck_consumer(<target> <policy> <modules...>)` replaces 311 `planck_link_*` calls, the consumer OpenMP blocks and the `SRC_DIR` includes; compile lines unchanged, link lines without duplicate archives | same, "The consumer helper" |
+| A2 calculation-state ownership | #211, #212, #220 | merged 2026-12-13 | One geometry transition (`SCF::move_to_geometry`); `_eri` and RI caches keyed; `Calculator::Results` cleared by every move | [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md) |
+| Hosted qualification of A1/A2 | #222 | merged 2026-12-14 | The RI cache test compared a freed pointer, which glibc reuses; with it fixed, `devel` run [49206403235](https://github.com/HemanthHaridas/planck-refactored/actions/runs/49206403235) passed every job | — |
+| A2 peak memory | #226 | merged 2026-12-14 | Unchanged against the pre-transition binaries: conventional 489.0 → 487.7 MB, RI 101.30 → 101.29 MB, identical energies | [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#peak-memory-2026-12-14) |
+| B5 required checks and MPI in CI | #223 | merged 2026-12-14; `devel` protected | A "Licensed validation" job that fails a skipped licensed matrix (a fork PR); the rank-3 job builds `planck-mpi` against OpenMPI and runs five MPI smoke cases; `devel` protection to apply on merge | [CI.md](CI.md#required-checks-and-fork-pull-requests) |
+| B3 workflow routing (slice 1) | #225 | done; hosted run in progress | Controlled-runner seam tests for `compute_hessian` and the IC fallback, `max_cycles` across moves, an RKS DH optimization-plus-frequency case and three refusals; seven mutations caught | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#workflow-routing-by-behaviour-b3-slice-1-2026-12-14) |
+| B3 DH and UDH source policies (slice 2) | #227 | done; locally qualified, stacked | 16 of 19 source-reading modules removed, formulas proven by the C++ oracles under 12 mutations; absence properties kept as named policies (`test_dh_static_policies.py`, 6 mutations); two UKS DH refusals; the UKS DH gradient case in `core` | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#dh-and-udh-source-policies-b3-slice-2-2026-12-14) |
 
-A4 kept checks out of inner loops because out-of-line indexing had once cost a
-13.5× rank-3 slowdown. Its remaining caller obligations are listed under
-[A4](#a4-remaining-caller-obligations).
+## Closed findings
+
+Their problem statements and evidence live in the answer docs. What stays here is
+what still binds later work.
+
+### A1 Manual per-executable dependency graphs
+
+Closed: one static library per module per compile policy its consumers use,
+MPI distinct only where `USE_MPI` changes the module or its dependencies,
+ownership checked by the File API contract, and one consumer helper
+([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)). The CC drivers, CASSCF/CI
+and the entry points stay with the executables by decision; the contract's
+allow-list names them.
+
+Still binding on every new module, including A3's:
+
+- Objects may be shared only where compile settings agree: `USE_MPI`,
+  `USE_OPENMP` (against `planck_cc_generated`'s `_OPENMP`), `USING_Libxc`,
+  `PLANCK_WITH_DFTD3`/`DFTD4`, the `PLANCK_CC_*` options, and source properties.
+  The symbol graph, not the directory, decides a boundary.
+- Only `planck_dft_workflow_*` may reach D3/D4; no DFT target may reach CASSCF,
+  CI, CC or `planck_cc_generated` (`check_dft_boundary`).
+- A new module gets a `POLICY_MODULES` entry and its contract fixtures; a
+  consumer names it in `planck_consumer` and lists only modules no other listed
+  module reaches.
+- Keep `USE_OPENMP=OFF` coverage: moving a test onto an OpenMP library removes its
+  serial path unless the serial build runs it.
+
+### A2 Implicit calculation state lifetimes
+
+Closed: one geometry transition, keys on the two reused caches, published results
+cleared by every move, density reuse checked by provenance
+([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md)). Deferred with
+triggers: the `WorkingState` grouping (with A3's S2 and S3), the frame in
+`DensityProvenance` (when a caller reuses a density across a reorientation), and
+immutable configuration (after A3). The transition does not make process-global
+runtime facilities thread-safe.
+
+### B3 Source-layout assertions substitute for behavioral contracts
+
+Closed for the CMake contracts, the driver workflow routing and the DH/UDH source
+policies ([BUILD_CONTRACTS.md](BUILD_CONTRACTS.md)). Source text is kept only for
+named static policies that hold by absence. `test_ucc_eri_symmetry.py` was left
+unchanged by decision; any other C++ source-text check found later follows the
+same rule: map it to a requirement and a replacement, prove the replacement with
+a disposable mutation, then delete it.
+
+### B5 Hosted qualification and broader CI coverage
+
+Closed for same-repository PRs: early jobs, both licensed builds, MPI smoke
+cases, and the Licensed validation gate that required checks rely on
+([CI.md](CI.md)). Open: exercising a real fork PR (needs a second account), and
+which other platforms, compilers and MPI configurations run continuously; the
+callgraph workflow stays disabled. Skips never count as coverage.
 
 ## Open findings
 
@@ -75,137 +122,33 @@ Each finding keeps its problem, how it was found, the solution, blast radius and
 acceptance gates. Before implementing any of them, capture the affected compile
 variants, numerical outputs, resource use and clean build costs.
 
-### A1 Manual per-executable dependency graphs
-
-**State.** The ownership mechanism is settled and answered in
-[BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md): one static library per
-module per compile policy its consumers use, checked by the evaluated contract.
-Lookup, the external dependencies, basis, integrals, ECP and symmetry are owned
-and merged (#199–#202), and so are RI ERI (#203) and the transforms, PCM,
-gradient-primitive, io, SCF, population, bsse and MP2 libraries (#204–#215,
-2026-12-12), with which `POSTHF_DFT_SRC` is replaced by a contract
-([POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md)). The DFT sources are owned
-in four layers (support, XC, core, workflow), merged in #218. The CC core and
-integral caches and opt/freq are owned on `a1/cc-libraries`, locally qualified.
-With it, handwritten production compilation is down from 1,715 to 282 configured
-actions for 120 files. **A1 is not complete** until that branch is merged and the
-consumer cleanup is done.
-
-**Problem at the audit baseline.** Executables repeated handwritten source files,
-include directories, definitions and dependencies, so a module gaining a
-dependency forced edits to consumers that should not know its implementation.
-Directory-wide `link_libraries` (OpenSSL, BLAS/LAPACK, `ecpint`, `dftd3`, `dftd4`)
-pushed unrelated requirements into every executable. Cross-module cycles
-(`scf` ↔ `post_hf`, `gradient` → `post_hf`, `freq` → `dft`/`post_hf`, `io` →
-`dft`) forced `planck-dft` to keep a curated `POSTHF_DFT_SRC` list to stay clear
-of CASSCF and generated CC.
-
-**How it was found.** Inspection of `CMakeLists.txt` (production and test
-declarations, `POSTHF_DFT_SRC`, global links, repeated OpenMP setup) and
-`#include` tracing through `src/scf/scf.cpp`, `src/gradient/gradient.cpp`,
-`src/freq/analytic_hessian.cpp` and `src/io/io.cpp` (under `USING_Libxc`).
-
-**Remaining work, in order.**
-
-1. Merge `a1/cc-libraries` (CC 61 → 19, opt/freq 20 → 12; locally qualified).
-   The CC drivers and CASSCF/CI stay with the executables by decision
-   ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done)).
-2. The consumer cleanup, in four steps scoped in
-   [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done): delete the
-   header-only executable globs and list what stays positively; one consumer
-   helper for compile policy and module links; pin `CMAKE_OSX_ARCHITECTURES`;
-   move the two header-only DFT headers.
-
-**Constraints.** Objects may be shared only where compile settings agree:
-`USE_MPI`, `USE_OPENMP` (against `planck_cc_generated`'s `_OPENMP`), `USING_Libxc`,
-`PLANCK_WITH_DFTD3`/`DFTD4`, the `PLANCK_CC_*` options (including `PLANCK_CC_UCC`
-being absent on `planck-dft`, `planck-udh-validation` and
-`planck-ri-cphf-matrix`), and source properties. Directory lines are not clean
-boundaries; the symbol graph decides. One object library injected into every test
-is not a substitute: it forces unrelated dependencies into every executable.
-Retain the imported targets, target-scoped requirements and B3's evaluated
-contracts.
-
-**Blast radius.** Every executable and test, generated CC integration, archive
-ordering on Linux and macOS, MPI variants, serial engine coverage, incremental
-rebuilds. Sharing incompatible objects can change behaviour or violate the
-one-definition rule. Moving tests onto an OpenMP library removes `#ifndef
-USE_OPENMP` serial coverage unless a `USE_OPENMP=OFF` build is tested.
-
-**Acceptance gates.** Per slice, the gate set in
-[BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#method-for-a-new-module): baseline
-commands and hashes, accounted command comparison, full build, contracts, strict
-Python, both unlicensed native subsets, CTests and core regressions at one and
-four threads, generated CC rank-3/rank-4, and MPI. Report measured build
-improvement; do not require every source to compile exactly once across
-intentionally different variants. Still uncovered: hosted platforms other than
-Ubuntu/GCC, a full molecular suite with `USE_OPENMP=OFF`, MPI beyond two
-smoke cases, and `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.
-
-### A2 Implicit calculation state lifetimes
-
-**State.** Answered in
-[CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md), which
-re-measured the audit's findings and holds the design and evidence: one geometry
-transition, keys on the two reused caches, results cleared by every move. The
-double-hybrid JSON fix is #211, the rest #220; all merged 2026-12-13 after local
-qualification. Grouping the working state behind accessors waits for
-A3.
-
-**Problem.** [Calculator](../src/base/types.h) combines parsed options, molecule
-and basis data, working matrices, geometry-dependent caches, convergence state
-and results. Public mutation lets these fields describe different stages or
-geometries at once, and a new cache must join a reset protocol that nothing
-enforces.
-
-**How it was found.** Inspection of `Calculator`, `Molecule`,
-`prepare_current_geometry` in the [DFT driver](../src/dft/driver.cpp),
-`run_scf_gradient` in [geomopt.cpp](../src/opt/geomopt.cpp), `Final Symmetry SCF`
-in [hf_driver.cpp](../src/hf_driver.cpp) and RI invalidation in
-[ri_eri.cpp](../src/post_hf/ri/ri_eri.cpp). Re-measured, the mixed
-`set_scf_mode_auto()` sizing is dead code (the first call decides the mode for
-the run); the `_eri`, RI-key and density-reuse gaps are latent; the run-once
-guards in `prepare_coordinates()` and `initialize()` are traps that callers work
-around; and the double-hybrid JSON energies were wrong.
-
-**Solution.** One geometry transition replacing the five hand-written sequences;
-a `WorkingState` keyed by every dependency of its caches; published results that
-the transition clears; density reuse checked by provenance, not dimensions. No
-deep copies of large tensors as the transition mechanism.
-
-**Blast radius.** Input parsing, HF/DFT SCF, MP2, CC, active-space methods, RI,
-symmetry, gradients, optimization, frequencies, restart and result serialization.
-Risks: stale data, lost restart guesses, density reuse across rotated frames,
-unintended copies. This does not make process-global runtime facilities
-thread-safe.
-
-**Acceptance gates.** In the scope: identical logs for stages 1–4, key-component
-invalidation tests extending
-[working-state rebuild](../tests/working_state_rebuild.cpp) and
-[RI invalidation](../tests/ri_cache_invalidation.cpp), no stale published results
-after a failed or displaced run, and unchanged peak memory.
-
 ### A3 Workflow drivers own numerical services
 
-**Problem.** Large drivers mix orchestration, algorithms and presentation. The DFT
-driver holds SCF iteration, Davidson/response machinery, support validation,
-geometry preparation, gradients, double-hybrid assembly, optimization, frequency
-analysis and reporting, so reusing one service can mean linking most of the
-driver.
+**State.** Scoped in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md): eight
+DFT services lowest layer first (the first breaks the `driver.cpp` ↔
+`udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
+before/after log comparison (`tests/log_gate.py`). S0 is #228; S1 is next.
+
+**Problem.** Large drivers mix orchestration, algorithms and presentation. The
+DFT driver (6,055 lines) holds the KS SCF, Davidson and response, support
+validation, geometry preparation, gradients, double-hybrid assembly, optimization,
+frequency analysis and reporting; the HF driver is one 1,660-line function.
+Reusing one service can mean linking most of a driver.
 
 **How it was found.** Responsibility tracing through
-[driver.cpp](../src/dft/driver.cpp) and [driver.h](../src/dft/driver.h) shows
-algorithm helpers exposed to other features while implemented in the driver.
-[response_packing.h](../src/dft/response_packing.h) records that it exists only to
-avoid the driver's transitive link dependencies. The HF driver and SCF need the
-same review.
+[driver.cpp](../src/dft/driver.cpp), [driver.h](../src/dft/driver.h) and
+[hf_driver.cpp](../src/hf_driver.cpp). `driver.h` exports algorithm helpers;
+[response_packing.h](../src/dft/response_packing.h) exists only to avoid the
+driver's link dependencies; `udh_driver.cpp` and `driver.cpp` call each other;
+`planck-ri-cphf-matrix` links the whole DFT workflow for an RI CPHF test.
 
-**Solution.** Extract services around stable inputs and outputs: prepared-system
-construction, SCF solving, response operators and solvers, derivative assembly,
-result publication. Decide which layer owns convergence decisions and post-SCF
-corrections; workflow code sequences services and propagates failure; reporting
-moves behind result interfaces. No generic execution framework before these
-interfaces exist. Moving code and changing algorithms are separate changes.
+**Solution.** Extract services around stable inputs and outputs: KS potential,
+prepared system, KS SCF, a per-geometry KS evaluator (the DFT twin of
+`Opt::run_scf_gradient`), response, capability validation, reporting. The SCF
+owns convergence; the evaluator owns post-SCF corrections and dispersion.
+Workflows sequence services and propagate failure. No generic execution
+framework. Moving code and changing algorithms are separate changes: the RKS and
+UKS loops move as they are.
 
 **Blast radius.** DFT and HF execution order, DH and unrestricted workflows,
 response properties, derivatives, restart, downstream headers and test linkage.
@@ -213,10 +156,10 @@ Risks: a correction applied twice or omitted at a displaced geometry, changed
 convergence policy, reporting before state is restored. A split that keeps the
 same dependency cycle is incomplete.
 
-**Acceptance gates.** B3's behavioural tests first. One service per reviewable
-change, its unit tests linked without the full driver where its dependencies
-allow. Compare energies, gradients, optimization, frequencies, response and
-failure paths; keep tolerances and result ordering.
+**Acceptance gates.** B3's behavioural tests (done). One service per reviewable
+change, its unit test linked without the workflow library where its dependencies
+allow. The before/after log gate on the gradient, optimization, frequency,
+response and DH cases; tolerances and result ordering unchanged.
 
 ### B1 Informal index layouts and spin representations
 
@@ -253,96 +196,24 @@ and workflow validation make a new axis expensive and entry points inconsistent.
 
 **How it was found.** The [DFT driver](../src/dft/driver.cpp) has separate
 `validate_spherical_support`, `validate_vv10_support`, `validate_meta_gga_support`,
-`validate_ri_jk_support` and `validate_workflow_support`. They are valuable
-checks; their procedural composition hides the total contract.
+`validate_ri_jk_support`, `validate_dh_gradient_pt2_options`,
+`validate_qualified_uks_dh_grid` and `validate_workflow_support`; the HF driver
+inlines its spherical, RI-MP2 and RI-JK gates. They are valuable checks; their
+procedural composition hides the total contract.
 
 **Solution.** Typed calculation requests with shared capability predicates or
-tables returning structured rejection reasons. Numerical preconditions stay with
-their algorithms. Express existing rules first; representability in a table must
-not enable a combination.
+tables returning structured rejection reasons, built on A3's capability services
+(S6, H2). Numerical preconditions stay with their algorithms. Express existing
+rules first; representability in a table must not enable a combination.
 
 **Blast radius.** Accepted inputs, diagnostics, rejection timing, dispatch and
 every frontend. Too broad enables unsupported science; too narrow removes a
 working calculation.
 
-**Acceptance gates.** Inventory current supported/rejected combinations first;
-table-driven positive and negative tests including cross-axis interactions;
-numerical confirmation of each advertised capability, without running the whole
-Cartesian product in CI.
-
-### B3 Source-layout assertions substitute for behavioral contracts
-
-**State.** The CMake portion is delivered (#198). The driver workflow routing
-(slice 1) moved to behaviour on 2026-12-14
-([BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#workflow-routing-by-behaviour-b3-slice-1-2026-12-14)):
-controlled-runner seam tests, an RKS double-hybrid optimization-plus-frequency
-case and three refusals, each proven by a mutation. Left: the DH/UDH
-source-policy modules (slice 2).
-
-**Problem.** Literal callback names, ordering markers and file/function boundaries
-stand in for executable workflow contracts: refactoring breaks a correct test,
-while matching text does not prove that the right callback or correction runs or
-that state is restored on failure.
-
-**How it was found.** [test_dh_workflow_audit.py](../tests/test_dh_workflow_audit.py)
-reads the DFT, frequency and geometry drivers for callback strings and orderings
-(alongside behavioural tests worth keeping). UDH contract modules U1–U9 inspect C++
-for driver non-enablement and oracle policy.
-[test_ucc_eri_symmetry.py](../python/ccgen/tests/test_ucc_eri_symmetry.py)
-inspects C++ and symbolic source; it never scraped CMake.
-
-**Solution.** Expose workflow seams and exercise callback selection, correction
-application, state restoration and failure propagation with controlled
-evaluators (C4 provides the seam). Keep molecular checks for end-to-end
-correctness; keep source-text assertions only for named genuine static policies.
-
-**Blast radius.** Workflow tests, U1–U9 and DH O4/O5 source assertions, `ccgen`
-symmetry parity checks, and interfaces exposed for testing. The main risk is
-deleting an implicit requirement before its replacement exists.
-
-**Acceptance gates.** Map each removed assertion to a requirement and replacement
-test. Disposable mutations (misrouted callback, omitted correction, skipped
-restoration) must fail, and are removed before commit. Renaming, reformatting and
-file extraction must not break the new tests.
-
-### B5 Hosted qualification and broader CI coverage
-
-**State.** Early jobs and the strict runner are delivered (#194). Hosted Ubuntu
-is qualified for a push to `devel`: run
-[48341943202](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48341943202) (`4e328744`, 2026-12-09) passed the
-Python, generated-compiler, both unlicensed native and both licensed build jobs,
-and same-repository PRs (#203,
-[48347425092](https://github.com/HemanthHaridas/planck-refactored/actions/runs/48347425092)) run the same set. `devel` has **no branch
-protection** (GitHub API 404 on 2026-12-10), so no check is required to merge.
-
-**Delivered (2026-12-14).** `devel` requires the four early jobs, both licensed
-builds and a new "Licensed validation" job, which fails unless the licensed
-matrix succeeded: a fork PR's skipped matrix would otherwise count as passed.
-Admins are exempt and PRs need not be up to date. The rank-3 licensed job builds
-`planck-mpi` against OpenMPI and runs five MPI smoke cases, failing rather than
-skipping when MPI is missing. Fork PRs are validated by a maintainer pushing the
-branch here ([CI.md](CI.md#required-checks-and-fork-pull-requests)).
-
-**Left.** A real fork PR is unexercised (the owner cannot fork their own
-repository; it needs a second account). No macOS, Windows or alternate compiler
-runs; `callgraph.yml` is disabled.
-
-**Problem (as scoped).** Fork PR execution without secrets is still unexercised, and nothing
-enforces the checks before a merge. The matrix covers no alternate platform or
-MPI; `callgraph.yml` is disabled.
-
-**Solution and gates.**
-
-- Qualify an unlicensed fork PR: early jobs run without secrets, licensed gates
-  run only in authorized contexts.
-- Protect `devel` and require the early jobs and both licensed builds. A stacked
-  PR with no reported checks never counted as passed.
-- Add alternate compiler/platform and MPI configurations according to support
-  commitments; decide which slow suites run periodically or manually.
-- Keep `USE_OPENMP=OFF` validation alongside threaded configurations through A1.
-
-**Blast radius.** Workflow triggers and matrices, dependencies, branch protection,
-fork feedback, CI cost. Do not count skips as coverage.
+**Acceptance gates.** Inventory current supported and rejected combinations first
+(the `*_rejected` regression cases are the start); table-driven positive and
+negative tests including cross-axis interactions; numerical confirmation of each
+advertised capability, without running the whole Cartesian product in CI.
 
 ### B7 Provisioning and numerical startup are intertwined
 
@@ -395,10 +266,11 @@ roots, FCIQMC uncertainties, BSSE components and CC density/dipole results.
 
 **Solution.** A versioned schema with units, method/reference identity, explicit
 convergence and failure semantics, optional-result availability and a
-non-finite policy. Extend it only with results the calculation owns and
-validates, keeping `planck.py` and `results_json.h` in step. Migrate `checks` to
-`json_checks` incrementally, keeping log assertions for presentation and
-diagnostics. Checkpoint format evolution stays separate.
+non-finite policy, read from `Calculator::Results` (A2). Extend it only with
+results the calculation owns and validates, keeping `planck.py` and
+`results_json.h` in step. Migrate `checks` to `json_checks` incrementally, keeping
+log assertions for presentation and diagnostics. Checkpoint format evolution stays
+separate.
 
 **Blast radius.** JSON consumers, `planck.py`, regression manifests, analysis
 scripts, results from failed runs. Risks: absent values read as zeros, non-finite
@@ -414,7 +286,9 @@ formatting change must not break a migrated check.
 Public tensor fields can still be mutated after validation, and callers must keep
 owners alive while views are borrowed. Invalid unchecked access remains undefined
 behaviour in Release. Writer encapsulation and lifetime-aware views are follow-up
-work ([CC_TENSOR_VALIDATION.md](CC_TENSOR_VALIDATION.md)).
+work ([CC_TENSOR_VALIDATION.md](CC_TENSOR_VALIDATION.md)). A4 kept checks out of
+inner loops because out-of-line indexing once cost a 13.5× rank-3 slowdown; any
+follow-up keeps that constraint.
 
 ## Designs to preserve
 
@@ -423,11 +297,11 @@ These already solve a problem; the risk is losing them during the work above.
 | Design | Where | What it solves | Preserve by |
 | --- | --- | --- | --- |
 | **C1** backend-neutral symbolic compiler | [tensor_ir.py](../python/ccgen/tensor_ir.py), [generator regressions](../python/ccgen/tests/test_regressions.py) | Algebra, optimization and emission in separate representations, with exact rational coefficients; Wick and diagram routes cross-checked | Keep the IR boundary and independent derivations; validate each optimization enabled and disabled; keep coefficient/sign and cross-engine checks and production-kernel regressions at supported ranks |
-| **C2** independent numerical oracles | [fock_accumulate.cpp](../tests/fock_accumulate.cpp), [eri_derivative_kernels.cpp](../tests/eri_derivative_kernels.cpp), RI equivalence/invalidation, FD and molecular references | Optimized code cannot agree with a test that repeats its mistake | Keep slow reference paths, tolerances and provenance; do not share helpers with an oracle; reference updates need a scientific reason independent of the refactor |
+| **C2** independent numerical oracles | [fock_accumulate.cpp](../tests/fock_accumulate.cpp), [eri_derivative_kernels.cpp](../tests/eri_derivative_kernels.cpp), the UDH and DH oracles, RI equivalence/invalidation, FD and molecular references | Optimized code cannot agree with a test that repeats its mistake | Keep slow reference paths, tolerances and provenance; an oracle's reference never calls the builder it checks (`test_dh_static_policies.py` enforces this for the DH oracles); reference updates need a scientific reason independent of the refactor |
 | **C3** reusable integral contraction primitives | [fock_accumulate.h](../src/integrals/fock_accumulate.h), [fused_fock.h](../src/integrals/fused_fock.h) | Common ERI-orbit accumulation across engines via templated evaluation | Keep engine evaluation separate from contraction semantics; benchmark hot-loop changes separately from target extraction; keep cross-engine and thread-count checks |
-| **C4** displaced-geometry evaluators | `DisplacementRunner`/`DisplacedResult` in [hessian.h](../src/freq/hessian.h), `GradientRunner` in [geomopt.h](../src/opt/geomopt.h) | Optimization and frequencies consume a method without owning it | Make geometry identity, convergence, units and property availability explicit (A2); use as B3 and A3 seams; callbacks include full method corrections |
-| **C5** prepared state apart from policy and per-iteration results | [ResolvedGridSpec](../src/dft/base/grid.h), [PCMState/PCMResult](../src/solvation/pcm.h) | Different lifetimes for choices, geometry preparation and density-dependent outputs | Use as A2's pattern; the grid fingerprint describes policy and is not a full geometry cache key; keep grid and PCM FD tests |
-| **C6** explicit parallel ownership | [mpi_env.h](../src/base/mpi_env.h), fixed partitions in [fciqmc.h](../src/post_hf/ci/fciqmc.h) | No duplicate or missing contributions; reproducibility independent of thread count | Never mix serial and MPI inline definitions in one executable (A1's MPI-distinct libraries); moving MPI out of headers is a separate behaviour-sensitive step; keep thread/rank and fixed-seed FCIQMC checks. Not a claim of universal bitwise equality |
+| **C4** displaced-geometry evaluators | `DisplacementRunner`/`DisplacedResult` in [hessian.h](../src/freq/hessian.h), `GradientRunner` in [geomopt.h](../src/opt/geomopt.h) | Optimization and frequencies consume a method without owning it | Tested by `planck-workflow-seams` with controlled runners (B3); A3's KS evaluator supplies them for DFT; callbacks include full method corrections |
+| **C5** prepared state apart from policy and per-iteration results | [ResolvedGridSpec](../src/dft/base/grid.h), [PCMState/PCMResult](../src/solvation/pcm.h) | Different lifetimes for choices, geometry preparation and density-dependent outputs | The grid fingerprint describes policy and is not a full geometry cache key; keep grid and PCM FD tests |
+| **C6** explicit parallel ownership | [mpi_env.h](../src/base/mpi_env.h), fixed partitions in [fciqmc.h](../src/post_hf/ci/fciqmc.h) | No duplicate or missing contributions; reproducibility independent of thread count | Never mix serial and MPI inline definitions in one executable (A1's MPI-distinct libraries); moving MPI out of headers is a separate behaviour-sensitive step; keep thread/rank, MPI smoke and fixed-seed FCIQMC checks. Not a claim of universal bitwise equality |
 
 ## Policy for every change
 
@@ -443,6 +317,8 @@ These already solve a problem; the risk is losing them during the work above.
 6. Keep each change revertible by an ordinary revert. Never roll back by
    re-enabling known-defective generator output or disabling scientific checks;
    handle checkpoint and schema compatibility with explicit readers.
+7. Merge only on a green hosted run against `devel`; a stacked PR is retargeted
+   and pushed first.
 
 Select coverage from the existing manifest as the change requires: restricted and
 unrestricted HF/DFT, Cartesian and spherical; direct and RI; geometry/basis
@@ -460,35 +336,44 @@ structured output may gain additive metadata.
 
 **Resolved.**
 
-- **B3:** evaluated target and CTest boundaries plus linked oracles replace
-  positive source lists; the early gate checks configured structure, the full gate
-  built bindings.
-- **B6:** spatial RCC mandatory, UCC opt-in, dressing undressed or derived; legacy
-  caches migrate, defective values fail early, historical output only through the
-  named reproduction API.
+- **A1:** one library per module per compile policy that its consumers use, MPI
+  distinct only where `USE_MPI` changes the module or its dependencies; ownership
+  enforced by the File API contract; consumers declared through `planck_consumer`;
+  `CMAKE_OSX_ARCHITECTURES` pinned (#221).
+- **A2:** one geometry transition; keys only on caches that outlive their
+  configuration; results published per geometry; no deep copies as the transition
+  mechanism.
+- **A3:** pure moves before algorithm changes; the SCF owns convergence and the
+  evaluator owns corrections and dispersion; DFT first; no execution framework
+  ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md#decisions)).
+- **A4:** factories and checked access return `std::expected`; constructors and
+  vector accessors throw; hot accessors unchanged and `noexcept`.
+- **B3:** evaluated target and CTest boundaries plus linked oracles replace source
+  lists; workflow routing is tested through controlled runners and molecular
+  cases; source text remains only for named static policies, each proven by a
+  mutation.
 - **B4:** immutable source archives shared, extraction and compilation private per
   build; build-tree licenses and caches in a configured runtime directory,
   installed resources executable-relative. Boys cache-age policy unchanged.
-- **A4:** factories and checked access return `std::expected`; constructors and
-  vector accessors throw; hot accessors unchanged and `noexcept`.
-- **B5:** serial/OpenMP native subsets, Python and compiler checks on ordinary PRs
-  to `devel`; rank-4 compilation and PySCF checks manual opt-in.
-- **A1:** one library per module per compile policy that its consumers actually
-  use, MPI distinct only where `USE_MPI` changes the module or its dependencies;
-  ownership enforced by the File API contract
-  ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)).
+- **B5:** early jobs on every PR; required checks name the early jobs, both
+  licensed builds and Licensed validation; admins exempt; PRs need not be up to
+  date; a fork PR is validated by pushing its branch here; rank-4 compilation and
+  PySCF checks manual opt-in.
+- **B6:** spatial RCC mandatory, UCC opt-in, dressing undressed or derived; legacy
+  caches migrate, defective values fail early, historical output only through the
+  named reproduction API.
 
 **Open.**
 
-- The library shapes for the DFT core and workflow, and for CC
-  ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#not-done)).
-- Pinning `CMAKE_OSX_ARCHITECTURES`, or accepting that CMake 4.2's `-arch arm64`
-  follows the configure environment and forces full rebuilds when it changes.
 - Which compiler/platform and MPI configurations run continuously versus
-  periodically, and which slow suites justify their CI cost.
+  periodically, and which slow suites justify their CI cost (B5).
+- Whether A3's KS SCF needs its own `planck_dft_scf_*` layer or fits in
+  `planck_dft_core_*` ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)).
+- Merging the RKS and UKS SCF loops, and sharing convergence logic with the HF SCF,
+  after A3: an algorithm change with its own scope.
 - Offline Boys cache-age handling within the authorization constraints (B7).
 - Result schema versioning, the non-finite policy, and the `checks` →
-  `json_checks` migration.
+  `json_checks` migration (B8).
 
 ## Ruled out and out of scope
 

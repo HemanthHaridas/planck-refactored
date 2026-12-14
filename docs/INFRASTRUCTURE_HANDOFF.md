@@ -1,84 +1,74 @@
 # Infrastructure audit: remaining work, ordered by dependency
 
-Handoff, 2026-12-13. Collects the open steps of A1 (build ownership) and A2
-(calculation-state ownership) and what follows them in
-[the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md). The answer docs hold the
-design, measurements and ruled-out routes; this file holds only the order and
-the state of the branches. Delete it once the steps below are done or moved into
-their docs. Status of record stays in `vault/Status/`.
-
-Sources: [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md),
-[BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md),
-[BUILD_CONTRACTS.md](BUILD_CONTRACTS.md),
-[POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md).
+Handoff, 2026-12-14. Holds the merge order of the open PRs and the order of the
+work left in [the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md). The answer docs
+hold the design, measurements and ruled-out routes; this file holds only the
+order and the state of the branches. Delete it once the steps below are done or
+moved into their docs. Status of record stays in `vault/Status/`.
 
 ## Where things stand
 
 | Item | Branch / PR | State |
 | --- | --- | --- |
-| A1 through the DFT libraries | merged (#203–#215, #218) | hosted green: `devel` runs 48952606143 and 48991747043 |
-| A1 CC and opt/freq libraries | [#219](https://github.com/HemanthHaridas/planck-refactored/pull/219) | merged 2026-12-13 (`ca003c2d`) |
-| A1 consumer cleanup, steps 1, 3, 4 | [#221](https://github.com/HemanthHaridas/planck-refactored/pull/221) | merged 2026-12-13 (`227e9d52`), locally qualified; its PR run was still going at merge |
-| A1 consumer cleanup, step 2 | `a1/consumer-helper` | PR open; locally qualified, waits on hosted Linux CI |
-| A2 stage 0, scope, stages 1–4 | [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211), #212, [#220](https://github.com/HemanthHaridas/planck-refactored/pull/220) | merged 2026-12-13, locally qualified |
-| A2 2c, density frame | — | deferred (A3; no consumer) |
-| B3, A3, B1, B2 | — | not started |
+| A1 build ownership, all libraries, cleanup steps 1–4 | merged (#199–#221, [#224](https://github.com/HemanthHaridas/planck-refactored/pull/224) on 2026-12-14) | complete |
+| A2 calculation-state ownership, stages 0–4 and the peak-memory gate | merged (#211, #212, #220, [#226](https://github.com/HemanthHaridas/planck-refactored/pull/226)) | complete apart from the deferred items below |
+| RI cache test fix | merged ([#222](https://github.com/HemanthHaridas/planck-refactored/pull/222)) | `devel` run 49206403235 green on every job |
+| B5 licensed-validation gate, MPI smoke cases in CI | merged ([#223](https://github.com/HemanthHaridas/planck-refactored/pull/223)) | `devel` protected 2026-12-14 (below) |
+| B3 slice 1, workflow routing by behaviour | [#225](https://github.com/HemanthHaridas/planck-refactored/pull/225) `b3/workflow-seams`, retargeted to `devel` | merged `devel` in (one `Open Work.md` conflict, both sides kept); hosted run in progress |
+| B3 slice 2 and the A3 scope / audit / handoff docs | [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) `b3/source-policies`, stacked on #225 | locally qualified (92 CTests, 242 Python, core 304/304) |
+| A3 S0 | [#228](https://github.com/HemanthHaridas/planck-refactored/pull/228) `a3/s0`, stacked on #227 | locally qualified: log gate identical (478 logs, 370 JSON), core 304/304 |
+| A3 S1–S8, H1–H4 | — | S1 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
+| A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
+| B1, B2, B7, B8, A4 follow-up | — | not started |
 
-## A2: finish
+**Branch protection on `devel`** (applied 2026-12-14): required checks are
+Python contracts and generator oracles, Generated UCC compiler checks,
+Unlicensed C++ (OpenMP=ON) and (OpenMP=OFF), both licensed builds and Licensed
+validation; admins exempt; PRs need not be up to date
+([CI.md](CI.md#required-checks-and-fork-pull-requests)). A PR whose last run
+predates a required check has to run again: `gh pr update-branch <n>` starts it.
 
-1. **Confirm the first hosted run** of the merged stack: the `devel` push after
-   #220. #211 had a PR run; #212 and #220 merged without one (stacked PRs get no
-   hosted run, and the merges did not wait).
-2. **Peak-memory gate**, done 2026-12-14 against the pre-transition binaries in
-   `build/Release/` (`ad05dfb9`): unchanged, conventional 489.0 → 487.7 MB and RI
-   101.30 → 101.29 MB, identical energies
-   ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#peak-memory-2026-12-14)).
-3. **Re-run tooling, kept outside git** in `build/a2-validation/`:
-   `record_logs.py <bin dir> <out dir>` (the 161 gradient/optimization/frequency
-   cases at one and four threads, logs and `--json`; `ONLY=<regex>` filters by
-   input text), `compare_logs.py` and `compare_json.py`. Baseline logs are in
-   `logs-baseline/`, the qualified ones in `logs-final/`. Worth moving into
-   `tests/` if A3 will need the same before/after log gate.
+Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
+(#206) is open and outside this work; `main` is kept.
 
-Deferred, with a trigger each:
+## Merge order
 
-- **2c, the `WorkingState` grouping** (~300 references): with A3, when the
-  drivers that write the fields are split, or when a third reused cache appears.
-- **The frame in `DensityProvenance`**: when a caller wants to reuse a density
-  across a reorientation. Today none does (the Final Symmetry SCF starts fresh).
-- **Immutable configuration**: ruled out until after A3 (the scope's
-  [Ruled out](CALCULATION_STATE_OWNERSHIP.md#ruled-out)).
+1. **#225:** merge when its run is green.
+2. **#227:** `gh pr edit 227 --base devel`, then bring `devel` in (from a
+   worktree if the main checkout is busy; the `../planck-b3s1` worktree holds
+   `b3/workflow-seams`). Expect a conflict in `vault/Status/Open Work.md` and in
+   this file: keep the newer text from `a3/s0`. Merge when green.
+3. **#228:** the same, after #227.
 
-## A1: finish
+Each needs its own hosted run (~70–80 min).
 
-1. **Hosted runs confirmed**: #221's PR run (49125685441) was green, and the
-   `devel` pushes after the A1/A2 merges failed only `planck-ri-cache-invalidation`,
-   a test that compared freed pointers (glibc reuses the address), fixed in #222.
-2. **Step 2, the consumer helper**: done on `a1/consumer-helper`
-   ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#the-consumer-helper)).
-   Merge only after its hosted Linux run, since GNU ld is order-sensitive where
-   macOS ld is not (the multicharge → mctc-lib case).
+## A3: next
 
-What stays with the executables, by decision, is listed in BUILD_SHARED_OBJECTS
-("What stays with the executables") and is now the contract's allow-list.
+Order, decisions and gates are in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md):
+eight DFT services lowest layer first, then four HF steps, each a pure move.
+**S0** is done on `a3/s0` (stacked on `b3/source-policies`): the RI CPHF test
+links only what it includes, four `driver.h` exports are file-local, and the
+before/after gate is `tests/log_gate.py` (`record`, `compare`; 239 cases).
+Its pre-S0 baseline binaries are in `build/RelWithDebInfo/`.
 
-## After A1 and A2
+S1 (the KS potential and the DH integrals out of `driver.cpp`) then breaks the
+`driver.cpp` ↔ `udh_driver.cpp` cycle.
 
-In the audit's order:
+## Deferred, with a trigger each
 
-1. **B3, driver/source-policy behavioural tests.** Next new item. Replaces
-   source-text assertions like `test_dh_workflow_audit.py`'s (two went stale in
-   A2) with behavioural checks; `SCF::move_to_geometry` and `Calculator::Results`
-   are seams it can test directly. Test-only, so it can proceed while A1/A2 PRs
-   wait on hosted CI.
-2. **A3, driver boundaries**, one service at a time, on the A1 libraries, the
-   A2 transition and B3's tests; 2c folds in here.
-3. **B1** (tensor layout and spin types) with the A3 extraction that touches
-   them; **B2** (capability representation) after the first A3 extraction.
-
-Independent: B5's leftover (a real fork PR, which needs a second account), B7 (runtime
-provisioning), B8 (structured results; `Calculator::Results` is its natural
-source), the A4 follow-up.
+- **A2 2c, the `WorkingState` grouping** (~300 references): with A3, once S2 and
+  S3 own the fields they write, or when a third reused cache appears.
+- **The frame in `DensityProvenance`:** when a caller reuses a density across a
+  reorientation; none does today.
+- **Immutable configuration:** ruled out until after A3
+  ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#ruled-out)).
+- **B1** (tensor layout and spin types) with the A3 step that touches them;
+  **B2** (capability representation) on A3's S6 and H2.
+- **B5's leftover:** a real fork PR. GitHub does not let the owner fork their own
+  repository, so it needs a second account.
+- **Independent, any time:** B7 (runtime provisioning), B8 (structured results,
+  from `Calculator::Results`), the A4 follow-up (public tensor fields, raw-pointer
+  view lifetimes).
 
 ## Machine notes
 
@@ -87,3 +77,14 @@ source), the A4 follow-up.
   (`planck-hessian-terms`, `planck-rys-box-invariance` did once); rerun alone
   before calling it a regression.
 - MPI gates and `/usr/bin/time -l` need an unsandboxed shell.
+- The strict Python selection needs `opt_einsum`: install `python[test]` in a
+  venv (`pip install -e './python[test]'`); the conda and PySCF environments
+  lack it.
+- A full `ctest` without `-E '^planck-regression-'` also runs the extended suite
+  (~21 min) and reports the four known `rccsdt` routing failures; CI excludes it.
+- Mutation gates: apply one edit, rebuild only the target, run its test, restore
+  with `git checkout`. Check the anchor string is unique first; one that matched
+  inside a longer expression failed to compile and was first misread as a miss.
+  Afterwards `touch` every mutated file and rebuild before the final gates: a
+  restore in the same second as the mutated object leaves make thinking the
+  object is current (it failed `planck-udh-stationary-transfer` on clean source).

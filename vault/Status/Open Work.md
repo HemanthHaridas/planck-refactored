@@ -289,20 +289,16 @@ Why this order:
   ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): order of work, each
   finding's evidence and gates). Delivered milestones are in Completion. Open, in
   order:
-  - **A1, build ownership.** The CC core and integral caches (61 → 19), opt/freq
-    (20 → 12) and the consumer cleanup's steps 1, 3 and 4 merged (#219, #221,
-    2026-12-13). The CC drivers and CASSCF/CI stay with the executables by
-    decision. The consumer helper (`planck_consumer`) is locally qualified on
-    `a1/consumer-helper`; left: its hosted Linux run before merge
-    ([answer](../../docs/BUILD_SHARED_OBJECTS.md#the-consumer-helper)).
-  - A2 state ownership ([answer](../../docs/CALCULATION_STATE_OWNERSHIP.md)):
-    merged (#211, #212, #220, 2026-12-13); peak memory unchanged (2026-12-14).
-    Left: the density frame, and the `WorkingState` grouping with A3. Order in
-    [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
-  - B3: the workflow routing (slice 1) is behavioural on `b3/workflow-seams`;
-    left, slice 2, the DH/UDH source-policy modules
-    ([answer](../../docs/BUILD_CONTRACTS.md#not-done)). Then A3 driver
-    extraction, B1 tensor/spin types, B2 capability representation.
+  - A1 (build ownership) and A2 (state ownership) are complete on `devel`
+    (#224, #226 merged 2026-12-14); A2's `WorkingState` grouping and density
+    frame wait for A3. B5's required checks are on: `devel` is protected.
+  - B3: the workflow routing (#225) and the DH/UDH source policies (#227) are
+    behavioural, locally qualified, merging in that order
+    ([answer](../../docs/BUILD_CONTRACTS.md)).
+  - A3 driver services ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)): S0 is
+    #228; S1, the KS potential and DH integrals out of `dft/driver.cpp`, is
+    next. Then B1 tensor/spin types, B2 capability representation. Merge
+    order and branch state: [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
     macOS or alternate-compiler runs; B7 provisioning; B8 structured results.
   - A4 follow-up: public tensor fields and raw-pointer view lifetimes still
