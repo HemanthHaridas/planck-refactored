@@ -29,11 +29,10 @@ Sources: [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md),
 1. **Confirm the first hosted run** of the merged stack: the `devel` push after
    #220. #211 had a PR run; #212 and #220 merged without one (stacked PRs get no
    hosted run, and the merges did not wait).
-2. **Peak-memory gate**, not run: one large conventional and one RI case,
-   `/usr/bin/time -l` (unsandboxed), against the pre-transition binaries in
-   `build/Release/` (built from `ad05dfb9`; the multi-config directory name lets
-   them find the runtime). The change adds no tensor copy (`Results` holds only
-   results; `_eri` moves), so a difference would be a finding.
+2. **Peak-memory gate**, done 2026-12-14 against the pre-transition binaries in
+   `build/Release/` (`ad05dfb9`): unchanged, conventional 489.0 → 487.7 MB and RI
+   101.30 → 101.29 MB, identical energies
+   ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#peak-memory-2026-12-14)).
 3. **Re-run tooling, kept outside git** in `build/a2-validation/`:
    `record_logs.py <bin dir> <out dir>` (the 161 gradient/optimization/frequency
    cases at one and four threads, logs and `--json`; `ONLY=<regex>` filters by
