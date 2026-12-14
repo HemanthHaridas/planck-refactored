@@ -256,6 +256,33 @@ passed (built contract, both native subsets, 303 strict Python tests, 101
 CTests and 297 core cases at one and four threads, eleven generated-CC cases, 29
 MP2 cases, three MPI smoke cases).
 
+## The consumer helper
+
+Every consumer declares its policy and modules in one call (2026-12-14):
+`planck_consumer(<target> <policy> <modules...>)` in
+`cmake/PlanckPolicyLibraries.cmake` links each module's library at the policy
+and sets the target's own compile policy (`openmp`: compiler OpenMP and
+`USE_OPENMP`; `openmp_runtime`: OpenMP only; `mpi`: the openmp policy, with
+MPI left to `planck-mpi`, which finds MPI after its libraries are declared).
+Each call names only modules no other listed module reaches, so
+`hartree-fock` is `populations esp bsse opt_freq cc_blocks`.
+
+It replaced 311 `planck_link_*` calls on 78 targets, their consumer OpenMP
+blocks and the `${SRC_DIR}`-only includes, which every library exports
+(CMakeLists.txt −644 lines net). The `planck_link_*` functions stay as per-module
+primitives for the ownership contract fixtures, which mix policies on purpose.
+
+Evidence: every target's `flags.make` and `link.txt` before and after, in the
+OpenMP+MPI build and the `USE_OPENMP=OFF` build. Compile lines are identical
+except that four targets (`planck-dft`, `planck-mpi`, `planck-ri-cphf-matrix`,
+`planck-udh-validation`; three without MPI) list the libxc and libmsym include
+directories in swapped order; their headers share no names. Link lines lose
+only duplicate libraries; the build's remaining "ignoring duplicate" warnings
+name libxc and libmsym, which targets still link by hand, and `planck_basis`,
+which libraries reach both privately and publicly. Gates: the full build, 303
+strict Python tests, 101 CTests and the core suite. A hosted Linux run before
+merge settles link order under GNU ld.
+
 ## Environment caveats
 
 - **`-arch arm64`.** CMake 4.2 adds the host architecture when
@@ -326,24 +353,6 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
     `hartree-fock` and `planck-mpi` and a serial subset compile them, and a copy
     per policy would be more.
   - The entry points and the HF driver (5 compiles of 4 files).
-- **The consumer helper** (the one cleanup step left). Steps 1, 3 and 4 are done
-  (#221, below). What still repeats in `CMakeLists.txt`:
-
-  | Repetition | Count |
-  | --- | --- |
-  | `target_include_directories(... ${SRC_DIR})`, though every policy library exports `SRC_DIR` | 92 |
-  | Consumer `if(USE_OPENMP AND OpenMP_CXX_FOUND)` blocks repeating the policy the same target passes to its `planck_link_*` calls | 40 |
-  | `planck_link_*` calls, the policy repeated on each; 56 link lines print "ignoring duplicate libraries" for 150 Planck archives already reached transitively | 311 |
-
-  One helper, `planck_consumer(<target> <policy> <modules...>)`, sets the target's
-  own compile policy (OpenMP and `USE_OPENMP`, or MPI), links each module at that
-  policy and leaves out the transitively reached ones. It replaces the include
-  lines, the OpenMP blocks and most link calls; it is the test-target helper the
-  repetition warrants, and the only one. Gate: every consumer compile command
-  identical apart from removed duplicate `-I`; link lines differ only by the
-  dropped duplicates; the full gate chain; hosted Linux CI before merge, since
-  GNU ld is order-sensitive where macOS ld is not (the multicharge → mctc-lib
-  case). Not moved: the test declarations into `tests/CMakeLists.txt`.
 - Coverage: hosted platforms other than Ubuntu/GCC, a full molecular suite with
   `USE_OPENMP=OFF` (only the 13-test subset runs serially), MPI beyond the smoke
   cases, `PLANCK_EIGEN_BLAS=OFF` beyond a compiled fixture.

@@ -292,8 +292,9 @@ Why this order:
   - **A1, build ownership.** The CC core and integral caches (61 → 19), opt/freq
     (20 → 12) and the consumer cleanup's steps 1, 3 and 4 merged (#219, #221,
     2026-12-13). The CC drivers and CASSCF/CI stay with the executables by
-    decision. Left: the consumer helper, its own PR with a hosted Linux run
-    before merge ([answer](../../docs/BUILD_SHARED_OBJECTS.md#not-done)).
+    decision. The consumer helper (`planck_consumer`) is locally qualified on
+    `a1/consumer-helper`; left: its hosted Linux run before merge
+    ([answer](../../docs/BUILD_SHARED_OBJECTS.md#the-consumer-helper)).
   - A2 state ownership ([answer](../../docs/CALCULATION_STATE_OWNERSHIP.md)):
     merged (#211, #212, #220, 2026-12-13). Left: the peak-memory gate, the
     density frame, and the `WorkingState` grouping with A3. Order in

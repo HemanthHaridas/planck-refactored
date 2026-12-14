@@ -19,7 +19,7 @@ Sources: [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md),
 | A1 through the DFT libraries | merged (#203–#215, #218) | hosted green: `devel` runs 48952606143 and 48991747043 |
 | A1 CC and opt/freq libraries | [#219](https://github.com/HemanthHaridas/planck-refactored/pull/219) | merged 2026-12-13 (`ca003c2d`) |
 | A1 consumer cleanup, steps 1, 3, 4 | [#221](https://github.com/HemanthHaridas/planck-refactored/pull/221) | merged 2026-12-13 (`227e9d52`), locally qualified; its PR run was still going at merge |
-| A1 consumer cleanup, step 2 | — | not started |
+| A1 consumer cleanup, step 2 | `a1/consumer-helper` | PR open; locally qualified, waits on hosted Linux CI |
 | A2 stage 0, scope, stages 1–4 | [#211](https://github.com/HemanthHaridas/planck-refactored/pull/211), #212, [#220](https://github.com/HemanthHaridas/planck-refactored/pull/220) | merged 2026-12-13, locally qualified |
 | A2 2c, density frame | — | deferred (A3; no consumer) |
 | B3, A3, B1, B2 | — | not started |
@@ -52,16 +52,13 @@ Deferred, with a trigger each:
 
 ## A1: finish
 
-1. **Confirm the hosted runs**: #221's PR run (49125685441, started before the
-   merge) and the `devel` push after the merges.
-2. **Step 2, one consumer helper**, its own PR: `planck_consumer(<target>
-   <policy> <modules...>)` sets the target's compile policy and links each module
-   at that policy, dropping the transitively reached ones. It replaces 92
-   include lines, 40 OpenMP blocks and most of the 311 `planck_link_*` calls.
-   Gate: every consumer compile command identical apart from removed duplicate
-   `-I`; link lines differ only by the dropped duplicates; the full gate chain;
-   **hosted Linux CI before merge**, since GNU ld is order-sensitive where macOS
-   ld is not (the multicharge → mctc-lib case).
+1. **Hosted runs confirmed**: #221's PR run (49125685441) was green, and the
+   `devel` pushes after the A1/A2 merges failed only `planck-ri-cache-invalidation`,
+   a test that compared freed pointers (glibc reuses the address), fixed in #222.
+2. **Step 2, the consumer helper**: done on `a1/consumer-helper`
+   ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#the-consumer-helper)).
+   Merge only after its hosted Linux run, since GNU ld is order-sensitive where
+   macOS ld is not (the multicharge → mctc-lib case).
 
 What stays with the executables, by decision, is listed in BUILD_SHARED_OBJECTS
 ("What stays with the executables") and is now the contract's allow-list.
