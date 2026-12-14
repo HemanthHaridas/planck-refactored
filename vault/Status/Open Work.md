@@ -299,10 +299,11 @@ Why this order:
     merged (#211, #212, #220, 2026-12-13). Left: the peak-memory gate, the
     density frame, and the `WorkingState` grouping with A3. Order in
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
-  - B3: the workflow routing (slice 1) is behavioural on `b3/workflow-seams`;
-    left, slice 2, the DH/UDH source-policy modules
-    ([answer](../../docs/BUILD_CONTRACTS.md#not-done)). Then A3 driver
-    extraction, B1 tensor/spin types, B2 capability representation.
+  - B3: the workflow routing (slice 1, `b3/workflow-seams`) and the DH/UDH
+    source policies (slice 2, `b3/source-policies`) are behavioural, both
+    locally qualified ([answer](../../docs/BUILD_CONTRACTS.md)). Then A3 driver
+    extraction ([scope](../../docs/DRIVER_SERVICES_SCOPE.md), S0 next), B1
+    tensor/spin types, B2 capability representation.
   - B5: fork-PR qualification and required checks (`devel` has no branch
     protection); B7 provisioning; B8 structured results.
   - A4 follow-up: public tensor fields and raw-pointer view lifetimes still

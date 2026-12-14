@@ -1,0 +1,213 @@
+# Which services come out of the HF and DFT drivers, in what order, and how is each move proven?
+
+Scope for A3 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#a3-workflow-drivers-own-numerical-services),
+2026-12-14. It rests on A1 (one library per module and policy,
+[BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)), A2 (one geometry transition and
+published results, [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md))
+and B3 (behavioural workflow tests, [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md)).
+This document expires when the steps below land: rewrite it then as the answer to
+its own question, keeping the measurements and the ruled-out routes.
+
+## Short answer
+
+The DFT driver is one 6,055-line translation unit holding nine responsibilities;
+the HF driver is one 1,660-line function. Extract eight DFT services, lowest layer
+first, each in its own change that **moves code without changing it**:
+
+1. the KS potential and the DH derivative integrals, which breaks the
+   `driver.cpp` ↔ `udh_driver.cpp` cycle;
+2. the prepared system;
+3. the KS SCF;
+4. a per-geometry **KS evaluator**, the DFT twin of `Opt::run_scf_gradient`,
+   which owns the post-SCF corrections and supplies the C4 runners;
+5. response (Davidson, TDDFT, stability, polarizability);
+6. capability validation;
+7. reporting;
+8. what remains is the workflow: a sequence of calls.
+
+Then the HF driver gets the same shape. Every move is proven the same way:
+identical output on the before/after log gate, the B3 behavioural tests, and a
+unit test that links the new service without the workflow library.
+
+## Where things stand
+
+### The DFT driver ([driver.cpp](../src/dft/driver.cpp), 6,055 lines)
+
+Functions grouped by what they do (lines of function bodies; 172 lines are
+includes and namespace scaffolding):
+
+| Responsibility | Lines | Main functions |
+| --- | ---: | --- |
+| Response | 1,439 | `run_linear_response` (505), `davidson_lowest_eigenpairs` (160), `solve_response_problem`, UV-Vis spectrum, XC kernel blocks, `build_spin_conserving_ks_hessian`, `analyze_{r,u}ks_stability`, `compute_ks_polarizability` |
+| KS SCF | 1,371 | `run_ks_scf_scaffold` (1,152: an RKS loop of ~460 lines and a UKS loop of ~650, each with its own DIIS, SOSCF, level shift and DH-stationarity logic), guess, restart, diagonalization |
+| KS potential | 523 | `assemble_current_ks_potential` (269), `evaluate_current_density_and_xc`, XC and VV10 assembly, MPI grid slicing |
+| Reporting and CLI | 495 | gradient, frequency, MO, ESP and multipole reports, the CLI `run` |
+| Workflows | 451 | `run` (191), `run_initial_single_point`, `run_geometry_optimization`, `run_frequency_analysis` |
+| Capabilities | 449 | `validate_workflow_support` (103) and six other `validate_*`, `initialize_functionals`, `resolve_functional_id` |
+| Double hybrid | 412 | `apply_post_ks_double_hybrid_correction`, `compute_analytic_dh_gradient`, Eq. 33 contractions, Eq. 41 Z-vector |
+| Prepared system | 410 | grids, `setup_symmetry`, SAO basis, `prepare`, `prepare_current_geometry` |
+| Gradients | 333 | `compute_analytic_ks_gradient` (143), `compute_numeric_gradient`, `run_analytic_gradient_current_geometry` |
+
+What this costs today:
+
+- **A dependency cycle.** `driver.cpp` calls `build_udh_gradient_correction` in
+  [udh_driver.cpp](../src/dft/udh_driver.cpp), which calls four functions defined in
+  `driver.cpp` and exported through [driver.h](../src/dft/driver.h):
+  `evaluate_current_density_and_xc`, `assemble_current_ks_potential`,
+  `build_dh_eq33_derivative_integrals` and `build_dh_eq40_mo_eri_blocks_direct`.
+  Both files sit in `planck_dft_workflow`, so it links, but the UKS DH gradient
+  cannot move below the workflow, and the audit counts a split that keeps a cycle
+  as incomplete.
+- **Algorithms reachable only through the workflow library.**
+  [response_packing.h](../src/dft/response_packing.h) exists only so a test can
+  avoid linking the driver. `driver.h` exports the XC-kernel-block builders,
+  `transition_density_matrix` and the Eq. 41 Z-vector, which nothing outside
+  `driver.cpp` calls, and `PreparedSystem`, which half of `dft/` needs.
+- **Over-linking.** `planck-ri-cphf-matrix` links all of `dft_workflow` (with D3/D4)
+  for an RI CPHF test whose includes stop at `post_hf/orbital_hessian.h`.
+- **A misleading namespace.** `DFT::Driver` also names code in
+  `analytic_hessian.cpp`, `ks_orbital_hessian.cpp`, `response_packing.cpp` and
+  `udh_driver.cpp`, so "in the driver namespace" does not mean "in the driver".
+
+### The HF driver ([hf_driver.cpp](../src/hf_driver.cpp), 1,983 lines)
+
+`HartreeFock::Driver::run` is one 1,660-line function that runs, in order:
+counterpoise early exit, checkpoint geometry restore, symmetry, basis and ECP
+setup, three capability gates (spherical, RI-MP2, RI-JK; ~170 lines), integrals or
+checkpoint load, SAO setup, the SCF dispatch, stability, MO table, checkpoint save,
+properties, FCIDUMP, the post-HF dispatch (~235 lines), the analytic gradient
+(~110), imaginary-mode following (~80), geometry optimization (~200) and
+frequencies (~120). Its per-geometry evaluation is already a service,
+`Opt::run_scf_gradient` (in the `opt_freq` libraries), which geometry optimization
+and the Hessian call; the DFT driver has no equivalent. Reporting is file-static
+(`log_multipole_report`, `log_population_report`).
+
+### Seams that exist
+
+- **C4 runners:** `Opt::GradientRunner` and `Freq::DisplacementRunner`, tested by
+  `planck-workflow-seams` with controlled evaluators (B3 slice 1).
+- **The geometry transition:** `SCF::move_to_geometry` (A2); DFT's
+  `prepare_current_geometry` calls it and adds grids and PCM.
+- **Published results:** `Calculator::Results`, cleared by every move (A2).
+- **Behavioural coverage of the routing B3 moved off source text:** the RKS and
+  UKS DH optimization/frequency and gradient cases, the DH refusals, and
+  `planck-dh-static-policies`.
+
+## Target layering
+
+```
+capabilities          validate an input against what each workflow supports (B2 builds on it)
+prepared system       grids, AO blocks, PCM, VV10 grid, symmetry and SAO for one geometry
+KS potential          density and XC on the grid, J/K, the KS Fock matrices
+KS SCF                converge the KS equations for a prepared system
+response              Davidson, TDDFT, stability, polarizability on a converged state
+KS evaluator          one geometry: prepare → SCF → corrections → energy, gradient, properties
+workflows             single point, gradient, geomopt, frequencies: sequences of evaluator calls
+reporting             format Calculator::Results; no computation
+```
+
+Each layer calls only the layers above it in this list. A service takes the
+calculator and its inputs and returns `std::expected`; failure propagates, nothing
+prints a result it did not compute.
+
+## Decisions
+
+1. **Moving and changing are separate changes.** Every step below moves code with
+   its comments and changes only what the move forces: includes, declarations,
+   the linkage of formerly file-local helpers. The two KS SCF loops move as they
+   are. Merging them, or sharing convergence logic with `scf/scf.cpp`, is an
+   algorithm change with its own scope and numerical gates, after A3.
+2. **The SCF service owns convergence; the evaluator owns corrections.** DIIS,
+   SOSCF, level shifts and the convergence test stay inside the KS SCF. The double
+   hybrid's demand for a stationary state enters as an SCF option (today the loop
+   reads the functionals for it). The PT2 correction, the DH and UDH gradients
+   and dispersion belong to the evaluator, which is the one place that decides
+   what "the energy at this geometry" includes; B3's mutations (a KS gradient in
+   frequencies, a stale PT2 result) guard exactly this.
+3. **Dispersion leaves the SCF.** `run_ks_scf_scaffold` computes the D3/D4 energy
+   at its start. The build contract allows only `planck_dft_workflow_*` to reach
+   D3/D4, so a KS SCF in a lower library takes the dispersion energy as an input
+   computed by the evaluator. The value and where it is added are unchanged.
+4. **Library placement follows the A1 rules.** The KS potential, prepared system,
+   KS SCF and response read `USE_MPI` (grid slicing, reductions) or call the
+   MPI-distinct engines, so each is MPI-distinct; they join `planck_dft_core_*`
+   or a new `planck_dft_scf_*` between core and workflow if core's consumers must
+   not see the SCF. Each new module gets its `POLICY_MODULES` entry and contract
+   fixtures. The evaluator and workflows stay in `planck_dft_workflow_*`.
+5. **No execution framework.** No step introduces a generic pipeline, registry or
+   task graph; workflows remain plain functions that call services in order.
+6. **The namespace waits.** Moved code keeps `DFT::Driver` so each move changes
+   no call site. One final rename step gives the lower layers their own
+   namespaces once nothing else is moving.
+7. **The HF driver follows the DFT pattern, not the reverse.** The DFT side has the
+   cycle, the over-linking and five times the code; the HF driver already has its
+   evaluator. HF steps reuse what the DFT steps establish.
+
+## Steps
+
+Each step is one PR. Common gate for every step (G):
+
+- full build and the build contracts; strict Python selection; every CTest;
+  core suite at one and four threads; MPI smoke cases;
+- **the log gate:** the A2 tooling (`record_logs.py`, `compare_logs.py`,
+  `compare_json.py`, today outside git in `build/a2-validation/`) run on the 161
+  gradient, optimization and frequency cases plus the DFT TDDFT, stability,
+  polarizability and DH cases, before and after; outputs identical apart from
+  timing lines;
+- the B3 tests: `planck-workflow-seams`, `planck-working-state-rebuild`,
+  `planck-dh-static-policies`, the DH and refusal cases.
+
+| Step | Moves | To | Its own gate |
+| --- | --- | --- | --- |
+| **S0** | `planck-ri-cphf-matrix` links what it includes; the log-gate scripts move into `tests/` with a fixed case list; the four unused `driver.h` exports become file-local again | — | the test still passes; the gate scripts reproduce A2's comparison |
+| **S1** | KS potential (`evaluate_current_density_and_xc`, `assemble_current_ks_potential`, XC/VV10 assembly, MPI slicing) to `dft/ks_potential.{h,cpp}`; DH derivative integrals (Eq. 33 contractions, `build_dh_eq33_derivative_integrals`, `build_dh_eq40_mo_eri_blocks_direct`) to `dft/dh_integrals.{h,cpp}`; then `udh_driver.cpp` drops to the same layer | `planck_dft_core_*` | the File API graph shows no edge from `udh_driver` to `driver.cpp`; `planck-dft-coulomb-response` and the UDH oracles link without `dft_workflow` |
+| **S2** | `PreparedSystem` and its construction (grids, symmetry, SAO, `prepare`, `prepare_current_geometry`, `prepare_quadrature_for_calculator`) to `dft/prepared_system.{h,cpp}` | core | a test builds a prepared water system and checks grid size, AO blocks and the SAO basis without the workflow |
+| **S3** | KS SCF (`run_ks_scf_scaffold`, guess, restart, diagonalization) to `dft/ks_scf.{h,cpp}`; dispersion and DH stationarity become inputs (decisions 2, 3) | core or `planck_dft_scf_*` | a test converges RKS and UKS water PBE and B3LYP through the service alone and matches the regression energies |
+| **S4** | KS evaluator (`run_single_point_current_geometry`, `run_analytic_gradient_current_geometry`, `compute_analytic_ks_gradient`, `compute_numeric_gradient`, `apply_post_ks_double_hybrid_correction`, `compute_analytic_{dh,udh}_gradient`) to `dft/ks_evaluator.{h,cpp}`, exposing `Opt::GradientRunner` and `Freq::DisplacementRunner` factories | workflow | `planck-workflow-seams` gains a DFT case: the evaluator's runner drives `compute_hessian` on water PBE/STO-3G and equals the frequency regression values |
+| **S5** | Response (Davidson, `run_linear_response`, XC kernel blocks, KS Hessian, stability, polarizability) to `dft/ks_response.{h,cpp}` and `dft/tddft.{h,cpp}`; UV-Vis printing goes to S7 | core | the TDDFT, stability and polarizability cases; a response unit test links without the workflow |
+| **S6** | Capabilities (`validate_*`, `initialize_functionals`, `resolve_functional_id`) to `dft/capabilities.{h,cpp}` | workflow | every `*_rejected` DFT case, message unchanged |
+| **S7** | Reporting (`print_*`, `log_*`, `store_frequency_result`, UV-Vis output, the CLI `run`) to `dft/report.{h,cpp}`, reading `Calculator::Results` | workflow | the log gate is the whole test: output byte-identical |
+| **S8** | `driver.cpp` keeps `run`, `run_initial_single_point`, the optimization and frequency sequencing: about 500 lines | — | the file contains no numerical algorithm (reviewed against the table above) |
+| **H1** | `HartreeFock::Driver::run` into phase functions in the same file: setup, gates, SCF, post-HF, gradient, geometry workflows, report | — | the log gate on every HF case |
+| **H2** | The HF capability gates (spherical, RI-MP2, RI-JK) to `scf/capabilities.{h,cpp}`, beside S6's | — | every HF `*_rejected` case |
+| **H3** | The post-HF dispatch to `post_hf/dispatch.{h,cpp}` | `planck_mp2_*` or its own | MP2, CC, CASSCF and FCI cases |
+| **H4** | HF reporting to `report/` beside S7's, file-static helpers included | — | the log gate |
+| **R** | Namespaces: the lower layers leave `DFT::Driver` (decision 6) | — | build only; no symbol changes behaviour |
+
+After S8 and H4 the two drivers' geometry workflows (optimization, frequencies,
+imaginary-mode following) differ only in the evaluator they pass, and merging
+them is a candidate next step, not part of this scope.
+
+## Risks and how each is checked
+
+| Risk | Check |
+| --- | --- |
+| A correction applied twice or not at all at a displaced geometry | B3's mutations already fail on both; the S4 DFT seam case; the DH and UKS DH cases |
+| Changed convergence policy (iteration counts, DIIS restarts, level-shift release) | the log gate compares every iteration line, not only final energies |
+| Reporting before state is restored | the frequency and optimization cases compare the published geometry and energy; `planck-workflow-seams` checks restoration |
+| A static initialization order change when helpers leave the anonymous namespace | ODR and duplicate-symbol failures surface at link; the log gate catches a changed default |
+| MPI ranks diverging after slicing code moves | `*_mpi_smoke` with `--timeout`; a dropped reduction hangs rather than miscomputes (see the MPI memory note) |
+| A split that keeps the cycle | S1's File API check; the contract fixtures for each new module |
+| Build fan-out for a new library | the build contracts count compile actions per source |
+
+## Ruled out
+
+- **Unifying the RKS and UKS SCF loops inside A3.** It changes the algorithm;
+  the loops differ in DIIS coupling, SOSCF packing and level-shift handling, and
+  merging them needs its own numerical gate (decision 1).
+- **One SCF service for HF and KS now.** The HF loops in `scf/scf.cpp` and the KS
+  loops share DIIS classes but not their convergence rules; sharing them is the
+  same algorithm change, after A3.
+- **Starting with the HF driver.** It has its evaluator already and no cycle; the
+  DFT driver is where reuse is blocked.
+- **A generic workflow engine or plugin registry** (decision 5, and the audit).
+- **Splitting by line count.** Each service is chosen by what it computes and who
+  calls it, so a later caller can link it alone.
+
+## Not in this scope
+
+- The `WorkingState` grouping (A2 stage 2c), which this enables once S2 and S3 own
+  the fields they write ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#not-done)).
+- B1 (tensor and spin types) and B2 (capability representation), which build on
+  S5 and S6 and H2.
+- Any change to an algorithm, tolerance or output format.
