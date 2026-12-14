@@ -189,6 +189,20 @@ Measured 2026-12-13 on macOS/GCC 15, sequentially on one build (#220):
 - **A key on every geometry-derived field:** only `_eri` and the RI caches outlive
   their configuration; the rest are rebuilt by every move or live inside one SCF.
 
+## Peak memory (2026-12-14)
+
+The transition adds no tensor copy. Water dimer, aug-cc-pVDZ (Cartesian), RHF
+geometry optimization to 1e-3 Ha/Bohr, four threads, `/usr/bin/time -l`, against
+the pre-transition binaries (`build/Release/`, `ad05dfb9`):
+
+| Case | Peak RSS before | after | Final energy, both | Steps |
+| --- | --- | --- | --- | --- |
+| Conventional ERI (437.6 MB tensor, rebuilt at each of 12 geometries) | 489.0 MB | 487.7 MB | −152.0908426565 Eh | 9 |
+| RI-JK, def2-universal-JKFIT | 101.30 MB | 101.29 MB | −152.0907914224 Eh | 9 |
+
+A second ERI tensor alive across a move would have taken the conventional peak to
+about 925 MB.
+
 ## Not done
 
 - **Grouping the working state into a `WorkingState` behind accessors**, which
@@ -200,8 +214,6 @@ Measured 2026-12-13 on macOS/GCC 15, sequentially on one build (#220):
 - **The frame in `DensityProvenance`.** No caller reuses a density across a
   reorientation (the post-optimization symmetry SCF starts fresh), and telling a
   rotation from a displacement needs a frame identity that does not exist yet.
-- **Peak memory** on a large conventional and an RI case against the baseline
-  (the change adds no tensor copy; not measured).
 - **A failed SCF after a move** is covered only by the clear-on-move test.
 
 ## Not in this scope

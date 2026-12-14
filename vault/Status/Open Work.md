@@ -295,8 +295,8 @@ Why this order:
     decision. Left: the consumer helper, its own PR with a hosted Linux run
     before merge ([answer](../../docs/BUILD_SHARED_OBJECTS.md#not-done)).
   - A2 state ownership ([answer](../../docs/CALCULATION_STATE_OWNERSHIP.md)):
-    merged (#211, #212, #220, 2026-12-13). Left: the peak-memory gate, the
-    density frame, and the `WorkingState` grouping with A3. Order in
+    merged (#211, #212, #220, 2026-12-13); peak memory unchanged (2026-12-14).
+    Left: the density frame, and the `WorkingState` grouping with A3. Order in
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B3 driver/source-policy tests, A3 driver extraction, B1 tensor/spin types, B2
     capability representation.
