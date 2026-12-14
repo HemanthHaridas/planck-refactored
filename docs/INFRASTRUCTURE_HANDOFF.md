@@ -79,7 +79,7 @@ In the audit's order:
 3. **B1** (tensor layout and spin types) with the A3 extraction that touches
    them; **B2** (capability representation) after the first A3 extraction.
 
-Independent: B5 (fork-PR qualification, required checks), B7 (runtime
+Independent: B5's leftover (a real fork PR, which needs a second account), B7 (runtime
 provisioning), B8 (structured results; `Calculator::Results` is its natural
 source), the A4 follow-up.
 
