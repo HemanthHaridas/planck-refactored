@@ -293,12 +293,13 @@ Why this order:
     (#224, #226 merged 2026-12-14); A2's `WorkingState` grouping and density
     frame wait for A3. B5's required checks are on: `devel` is protected.
   - B3: the workflow routing (#225) and the DH/UDH source policies (#227) are
-    behavioural, locally qualified, merging in that order
+    behavioural and merged (2026-12-14)
     ([answer](../../docs/BUILD_CONTRACTS.md)).
   - A3 driver services ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)): S0 is
     #228; S1 (the KS potential and DH integrals out of `dft/driver.cpp`, which
-    breaks the `udh_driver` cycle) is on `a3/s1`; S2, the prepared system, is
-    next. Then B1 tensor/spin types, B2 capability representation. Merge
+    breaks the `udh_driver` cycle) is on `a3/s1`; S2 (the prepared system, in
+    a new `planck_dft_scf_*` layer above core) is on `a3/s2`; S3, the KS SCF,
+    is next. Then B1 tensor/spin types, B2 capability representation. Merge
     order and branch state: [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
     macOS or alternate-compiler runs; B7 provisioning; B8 structured results.

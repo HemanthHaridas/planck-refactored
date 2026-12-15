@@ -28,21 +28,6 @@
 namespace DFT::Driver
 {
 
-    struct Options
-    {
-        bool use_symmetry = true;
-        bool use_sao_blocking = true;
-        bool save_checkpoint = false;
-        bool print_grid_summary = true;
-        // Validation-only capture of the detailed UKS global-DH ledger.  A
-        // null pointer is the normal production route; the qualified gradient
-        // is still computed and reported without retaining this sidecar.
-        UDHGradientResult *udh_gradient_validation = nullptr;
-        // Validation-only coefficient sweep on the same parent functional;
-        // ignored without the ledger pointer. No input/CLI keyword exposes it.
-        std::optional<double> udh_pt2_scale_validation;
-    };
-
     struct Result
     {
         double total_energy = 0.0;
@@ -94,9 +79,6 @@ namespace DFT::Driver
     };
 
 
-
-    std::expected<PreparedSystem, std::string>
-    prepare(HartreeFock::Calculator &calculator, const Options &options = {});
 
     // Compute core: runs the KS-DFT workflow and returns the Result. Consumed by
     // the CLI entry below and directly by any caller that wants the structured

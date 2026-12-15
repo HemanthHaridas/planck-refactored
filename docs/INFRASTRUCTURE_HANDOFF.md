@@ -14,11 +14,11 @@ moved into their docs. Status of record stays in `vault/Status/`.
 | A2 calculation-state ownership, stages 0–4 and the peak-memory gate | merged (#211, #212, #220, [#226](https://github.com/HemanthHaridas/planck-refactored/pull/226)) | complete apart from the deferred items below |
 | RI cache test fix | merged ([#222](https://github.com/HemanthHaridas/planck-refactored/pull/222)) | `devel` run 49206403235 green on every job |
 | B5 licensed-validation gate, MPI smoke cases in CI | merged ([#223](https://github.com/HemanthHaridas/planck-refactored/pull/223)) | `devel` protected 2026-12-14 (below) |
-| B3 slice 1, workflow routing by behaviour | [#225](https://github.com/HemanthHaridas/planck-refactored/pull/225) `b3/workflow-seams`, retargeted to `devel` | merged `devel` in (one `Open Work.md` conflict, both sides kept); hosted run in progress |
-| B3 slice 2 and the A3 scope / audit / handoff docs | [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) `b3/source-policies`, stacked on #225 | locally qualified (92 CTests, 242 Python, core 304/304) |
-| A3 S0 | [#228](https://github.com/HemanthHaridas/planck-refactored/pull/228) `a3/s0`, stacked on #227 | locally qualified: log gate identical (478 logs, 370 JSON), core 304/304 |
-| A3 S1 and the MP2/CC results-JSON fix | `a3/s1`, stacked on #228 | locally qualified: log gate identical (478 logs, 370 JSON), 92 CTests, 246 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
-| A3 S2–S8, H1–H4 | — | S2 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
+| B3 slices 1 and 2, the A3 scope / audit / handoff docs | merged ([#225](https://github.com/HemanthHaridas/planck-refactored/pull/225), [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) on 2026-12-14) | complete |
+| A3 S0 | [#228](https://github.com/HemanthHaridas/planck-refactored/pull/228) `a3/s0`, retargeted to `devel` | `devel` merged in (clean); hosted run in progress |
+| A3 S1 and the MP2/CC results-JSON fix | [#229](https://github.com/HemanthHaridas/planck-refactored/pull/229) `a3/s1`, stacked on #228 | locally qualified: log gate identical (478 logs, 370 JSON), 92 CTests, 246 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
+| A3 S2 | `a3/s2`, stacked on #229 | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 93 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
+| A3 S3–S8, H1–H4 | — | S3 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
 | A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
 | B1, B2, B7, B8, A4 follow-up | — | not started |
 
@@ -34,14 +34,14 @@ Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
 
 ## Merge order
 
-1. **#225:** merge when its run is green.
-2. **#227:** `gh pr edit 227 --base devel`, then bring `devel` in (from a
-   worktree if the main checkout is busy; the `../planck-b3s1` worktree holds
-   `b3/workflow-seams`). Expect a conflict in `vault/Status/Open Work.md` and in
-   this file: keep the newer text from `a3/s0`. Merge when green.
-3. **#228:** the same, after #227.
+1. **#228:** merge when its run is green.
+2. **#229 (S1):** `gh pr edit 229 --base devel`, bring `devel` in (from a
+   worktree if the main checkout is busy; `../planck-b3s2` is free), merge when
+   green.
+3. **S2:** open its PR on `a3/s1`, then the same after #229.
 
-Each needs its own hosted run (~70–80 min).
+Each needs its own hosted run (~70–80 min). Expect conflicts only in this file
+and `vault/Status/Open Work.md`: keep the newer text.
 
 ## A3: next
 
@@ -54,9 +54,14 @@ Its pre-S0 baseline binaries are in `build/RelWithDebInfo/`.
 
 **S1** is done on `a3/s1`: the KS potential and the DH integrals left `driver.cpp`,
 and `udh_driver.cpp` moved with them into `planck_dft_core_*`, which breaks the
-`driver.cpp` ↔ `udh_driver.cpp` cycle. Its before binaries (S0) are in
-`build/MinSizeRel/`. **S2** (the prepared system's construction into
-`dft/prepared_system.{h,cpp}`) is next.
+`driver.cpp` ↔ `udh_driver.cpp` cycle.
+
+**S2** is done on `a3/s2`: the prepared system's construction, `Options`, and
+the initial guess and checkpoint restart (only the prepare paths call them) left
+`driver.cpp` for `dft/prepared_system.cpp`, in a new `planck_dft_scf_*` layer
+above core; `planck-dft-prepared-system` builds a water system through it alone.
+Its before binaries (S1) are in `build/MinSizeRel/`. **S3** (the KS SCF into
+`dft/ks_scf.{h,cpp}`, in `planck_dft_scf_*`) is next.
 
 ## Deferred, with a trigger each
 
