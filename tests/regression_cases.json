@@ -7,6 +7,11 @@
     "smoke",
     "core"
    ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11}
+   ],
    "expected_exit_code": 0,
    "contains": [
     "SCF Converged after",
@@ -33,10 +38,29 @@
    ]
   },
   {
+   "id": "h2_rccsd_sto3g",
+   "input": "tests/inputs/regression/post_hf/h2_rccsd_sto3g.hfinp",
+   "tags": ["smoke", "core"],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rccsd_total_energy", "atol": 6e-11}
+   ],
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "rccsd_total_energy", "expected": -1.1372744055, "atol": 1e-08}
+   ]
+  },
+  {
    "id": "h2_rhf_mayer_bond_order_sto3g",
    "input": "tests/inputs/regression/scf/h2_rhf_mayer_sto3g.hfinp",
    "tags": [
     "core"
+   ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": false},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -3305,6 +3329,11 @@
    "tags": [
     "extended"
    ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11}
+   ],
    "expected_exit_code": 0,
    "contains": [
     "Using analytic RMP2 gradient (relaxed density + pair density + Z-vector)",
@@ -3846,6 +3875,11 @@
     "extended"
    ],
    "expected_exit_code": 0,
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rccsdt_total_energy", "atol": 6e-11}
+   ],
    "contains": [
     "RCCSDT :                      Determinant-space prototype",
     "CCSDT Energy"
@@ -3878,6 +3912,11 @@
     "extended"
    ],
    "expected_exit_code": 0,
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rccsdt_total_energy", "atol": 6e-11}
+   ],
    "contains": [
     "RCCSDT :                      Determinant-space prototype",
     "CCSDT Energy"
@@ -4038,6 +4077,11 @@
    "requires_build_option": [
     "PLANCK_CC_ARBITRARY_LOWER_RANKS"
    ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rccsdt_total_energy", "atol": 6e-11}
+   ],
    "contains": [
     "Routing the ccgen-generated rank-3 CCSDT kernels through the arbitrary-order harness",
     "Running generated arbitrary-order RCC tensor kernels (rank=3"
@@ -4064,6 +4108,11 @@
    "tags": [
     "smoke",
     "extended"
+   ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "uccsd_total_energy", "atol": 6e-11}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -4454,6 +4503,11 @@
    "input": "tests/inputs/regression/open_shell/water_radical_cation_uhf_ump2_sto3g.hfinp",
    "tags": [
     "extended"
+   ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -5821,6 +5875,11 @@
     "smoke",
     "core",
     "extended"
+   ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "fci_total_energy", "atol": 6e-11}
    ],
    "expected_exit_code": 0,
    "contains": [

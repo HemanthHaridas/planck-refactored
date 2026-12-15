@@ -17,7 +17,8 @@ moved into their docs. Status of record stays in `vault/Status/`.
 | B3 slice 1, workflow routing by behaviour | [#225](https://github.com/HemanthHaridas/planck-refactored/pull/225) `b3/workflow-seams`, retargeted to `devel` | merged `devel` in (one `Open Work.md` conflict, both sides kept); hosted run in progress |
 | B3 slice 2 and the A3 scope / audit / handoff docs | [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) `b3/source-policies`, stacked on #225 | locally qualified (92 CTests, 242 Python, core 304/304) |
 | A3 S0 | [#228](https://github.com/HemanthHaridas/planck-refactored/pull/228) `a3/s0`, stacked on #227 | locally qualified: log gate identical (478 logs, 370 JSON), core 304/304 |
-| A3 S1–S8, H1–H4 | — | S1 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
+| A3 S1 and the MP2/CC results-JSON fix | `a3/s1`, stacked on #228 | locally qualified: log gate identical (478 logs, 370 JSON), 92 CTests, 246 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
+| A3 S2–S8, H1–H4 | — | S2 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
 | A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
 | B1, B2, B7, B8, A4 follow-up | — | not started |
 
@@ -51,8 +52,11 @@ links only what it includes, four `driver.h` exports are file-local, and the
 before/after gate is `tests/log_gate.py` (`record`, `compare`; 239 cases).
 Its pre-S0 baseline binaries are in `build/RelWithDebInfo/`.
 
-S1 (the KS potential and the DH integrals out of `driver.cpp`) then breaks the
-`driver.cpp` ↔ `udh_driver.cpp` cycle.
+**S1** is done on `a3/s1`: the KS potential and the DH integrals left `driver.cpp`,
+and `udh_driver.cpp` moved with them into `planck_dft_core_*`, which breaks the
+`driver.cpp` ↔ `udh_driver.cpp` cycle. Its before binaries (S0) are in
+`build/MinSizeRel/`. **S2** (the prepared system's construction into
+`dft/prepared_system.{h,cpp}`) is next.
 
 ## Deferred, with a trigger each
 

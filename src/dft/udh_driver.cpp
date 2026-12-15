@@ -1,5 +1,6 @@
 #include "udh_driver.h"
-#include "driver.h"
+#include "dh_integrals.h"
+#include "ks_potential.h"
 #include "base/mpi_env.h"
 #include "io/logging.h"
 #include "post_hf/integrals.h"

@@ -1,0 +1,188 @@
+#include "dh_integrals.h"
+
+#include <limits>
+
+#include "gradient/gradient.h"
+#include "integrals/os.h"
+#include "post_hf/integrals.h"
+
+namespace DFT::Driver
+{
+    namespace
+    {
+        std::expected<std::vector<int>, std::string>
+        dh_eq33_basis_function_atoms(const HartreeFock::Calculator &calculator)
+        {
+            const int nbasis = static_cast<int>(calculator._shells.nbasis());
+            const auto &basis_functions = calculator._shells._basis_functions;
+            if (static_cast<int>(basis_functions.size()) != nbasis)
+                return std::unexpected("DH Eq. 33 derivatives: basis-function list does not match AO dimension.");
+            std::vector<int> bf_atom(static_cast<std::size_t>(nbasis), -1);
+            for (int mu = 0; mu < nbasis; ++mu)
+            {
+                const Eigen::Vector3d center = basis_functions[static_cast<std::size_t>(mu)]._shell->_center;
+                double closest_distance_squared = std::numeric_limits<double>::infinity();
+                int closest_atom = -1;
+                for (std::size_t atom = 0; atom < calculator._molecule.natoms; ++atom)
+                {
+                    const Eigen::Vector3d atom_center = calculator._molecule._standard.row(
+                        static_cast<Eigen::Index>(atom)).transpose();
+                    const double distance_squared = (center - atom_center).squaredNorm();
+                    if (distance_squared < closest_distance_squared)
+                    {
+                        closest_distance_squared = distance_squared;
+                        closest_atom = static_cast<int>(atom);
+                    }
+                }
+                if (closest_atom < 0 || closest_distance_squared > 1e-18)
+                    return std::unexpected("DH Eq. 33 derivatives: could not assign AO basis function to a nucleus.");
+                bf_atom[static_cast<std::size_t>(mu)] = closest_atom;
+            }
+            return bf_atom;
+        }
+
+        std::expected<Gradient::DHEq33OneElectronOverlapGradient, std::string>
+        contract_dh_eq33_one_electron_overlap_direct(
+            const HartreeFock::Calculator &calculator,
+            const Eigen::Ref<const Eigen::MatrixXd> &relaxed_ao,
+            const Eigen::Ref<const Eigen::MatrixXd> &overlap_ao)
+        {
+            if (calculator._basis._basis != HartreeFock::BasisType::Cartesian ||
+                calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
+                return std::unexpected("DH Eq. 33 direct h/S contraction requires a nonempty Cartesian AO basis and molecule.");
+            const int nbasis = static_cast<int>(calculator._shells.nbasis());
+            if (relaxed_ao.rows() != nbasis || relaxed_ao.cols() != nbasis ||
+                overlap_ao.rows() != nbasis || overlap_ao.cols() != nbasis ||
+                !relaxed_ao.allFinite() || !overlap_ao.allFinite())
+                return std::unexpected("DH Eq. 33 direct h/S contraction: invalid AO density dimensions.");
+            // Σ D dh/dR and Σ W dS/dR; only the symmetric parts of D and W enter.
+            auto g = HartreeFock::Gradient::one_electron_gradient(
+                calculator, build_shellpairs(calculator._shells), relaxed_ao, overlap_ao);
+            if (!g) return std::unexpected("DH Eq. 33 direct h/S contraction: " + g.error());
+
+            const int ncoord = static_cast<int>(3 * calculator._molecule.natoms);
+            Gradient::DHEq33OneElectronOverlapGradient out{
+                Eigen::VectorXd::Zero(ncoord), Eigen::VectorXd::Zero(ncoord)};
+            const Eigen::MatrixXd core = g->core();
+            for (Eigen::Index atom = 0; atom < core.rows(); ++atom)
+                for (int q = 0; q < 3; ++q)
+                {
+                    out.one_electron(3 * atom + q) = core(atom, q);
+                    out.overlap(3 * atom + q) = g->overlap(atom, q);
+                }
+            return out;
+        }
+
+        std::expected<Gradient::DHEq33TwoElectronGradient, std::string>
+        contract_dh_eq33_two_electron_direct(
+            const HartreeFock::Calculator &calculator,
+            const Gradient::DHEq33TwoParticleSource &source)
+        {
+            if (calculator._basis._basis != HartreeFock::BasisType::Cartesian ||
+                calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
+                return std::unexpected("DH Eq. 33 direct ERI contraction requires a nonempty Cartesian AO basis and molecule.");
+            const int nbasis = static_cast<int>(calculator._shells.nbasis());
+            if (source.n_ao != nbasis || !source.well_formed())
+                return std::unexpected("DH Eq. 33 direct ERI contraction: invalid AO two-particle source.");
+            auto bf_atom = dh_eq33_basis_function_atoms(calculator);
+            if (!bf_atom) return std::unexpected(bf_atom.error());
+
+            const int ncoord = static_cast<int>(3 * calculator._molecule.natoms);
+            Gradient::DHEq33TwoElectronGradient out{
+                Eigen::VectorXd::Zero(ncoord), Eigen::VectorXd::Zero(ncoord)};
+            const auto &basis_functions = calculator._shells._basis_functions;
+            const auto accumulate = [&](int mu, int nu, int ka, int ta, double pair)
+            {
+                const HartreeFock::ShellPair left(
+                    basis_functions[static_cast<std::size_t>(mu)], basis_functions[static_cast<std::size_t>(nu)]);
+                const HartreeFock::ShellPair right(
+                    basis_functions[static_cast<std::size_t>(ka)], basis_functions[static_cast<std::size_t>(ta)]);
+                const auto derivative = HartreeFock::ObaraSaika::_compute_eri_deriv_elem(left, right);
+                const int centers[4] = {
+                    (*bf_atom)[static_cast<std::size_t>(mu)], (*bf_atom)[static_cast<std::size_t>(nu)],
+                    (*bf_atom)[static_cast<std::size_t>(ka)], (*bf_atom)[static_cast<std::size_t>(ta)]};
+                // d(ERI) is eightfold symmetric, so contracting it with the
+                // literal raw coefficient needs no symmetrized tensor.
+                const double separable = source.separable(mu, nu, ka, ta);
+                for (int center = 0; center < 4; ++center)
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::Index coordinate = 3 * static_cast<Eigen::Index>(centers[center]) + q;
+                        out.separable(coordinate) += separable * derivative[3 * center + q];
+                        out.nonseparable(coordinate) += pair * derivative[3 * center + q];
+                    }
+            };
+            const auto tiled = Gradient::for_each_dh_pair_ao_block(
+                nbasis, source.pair,
+                source.occupied_tile, source.mu_tile, source.nu_tile, source.kappa_tile, source.tau_tile,
+                [&accumulate](int mu_begin, int mu_count, int nu_begin, int nu_count,
+                    int kappa_begin, int kappa_count, int tau_begin, int tau_count,
+                    const std::vector<double> &tile)
+                -> std::expected<void, std::string>
+                {
+                    const std::size_t suffix = static_cast<std::size_t>(nu_count)*kappa_count*tau_count;
+                    if (tile.size() != static_cast<std::size_t>(mu_count) * suffix)
+                        return std::unexpected("DH Eq. 33 direct ERI contraction: invalid pair tile extent.");
+                    for (int local_mu = 0; local_mu < mu_count; ++local_mu)
+                        for (int local_nu = 0; local_nu < nu_count; ++local_nu)
+                            for (int local_ka = 0; local_ka < kappa_count; ++local_ka)
+                                for (int local_ta = 0; local_ta < tau_count; ++local_ta)
+                                {
+                                    const std::size_t index =
+                                        ((static_cast<std::size_t>(local_mu) * nu_count + local_nu) * kappa_count + local_ka) * tau_count + local_ta;
+                                    accumulate(mu_begin + local_mu, nu_begin + local_nu,
+                                        kappa_begin + local_ka, tau_begin + local_ta, tile[index]);
+                                }
+                    return {};
+                }, source.workspace);
+            if (!tiled) return std::unexpected(tiled.error());
+            return out;
+        }
+    }
+
+    std::expected<Gradient::DHEq33NonXCDerivatives, std::string>
+    build_dh_eq33_derivative_integrals(const HartreeFock::Calculator &calculator)
+    {
+        if (calculator._basis._basis != HartreeFock::BasisType::Cartesian ||
+            calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
+            return std::unexpected("DH Eq. 33 derivatives require a nonempty Cartesian AO basis and molecule.");
+        Gradient::DHEq33NonXCDerivatives out;
+        out.direct_one_electron_overlap = [&calculator](
+            const Eigen::Ref<const Eigen::MatrixXd> &relaxed_ao,
+            const Eigen::Ref<const Eigen::MatrixXd> &overlap_ao)
+        { return contract_dh_eq33_one_electron_overlap_direct(calculator, relaxed_ao, overlap_ao); };
+        out.direct_two_electron = [&calculator](const Gradient::DHEq33TwoParticleSource &source)
+        { return contract_dh_eq33_two_electron_direct(calculator, source); };
+        return out;
+    }
+
+    std::expected<Gradient::DHMolecularERIBlocks, std::string>
+    build_dh_eq40_mo_eri_blocks_direct(const std::vector<double> &eri_ao, std::size_t nao,
+        const Eigen::Ref<const Eigen::MatrixXd> &c_occ,
+        const Eigen::Ref<const Eigen::MatrixXd> &c_virt,
+        const Eigen::Ref<const Eigen::MatrixXd> &c_occ_2,
+        const Eigen::Ref<const Eigen::MatrixXd> &c_virt_2)
+    {
+        const auto rows=static_cast<Eigen::Index>(nao);
+        if (nao==0 || eri_ao.size()!=nao*nao*nao*nao || c_occ.rows()!=rows || c_virt.rows()!=rows ||
+            c_occ_2.rows()!=rows || c_virt_2.rows()!=rows)
+            return std::unexpected("DH Eq. 40 direct MO sectors: invalid AO ERIs or coefficient dimensions.");
+        Gradient::DHMolecularERIBlocks out;
+        out.n_occ=static_cast<int>(c_occ.cols()); out.n_virt=static_cast<int>(c_virt.cols());
+        out.n_occ_2=static_cast<int>(c_occ_2.cols()); out.n_virt_2=static_cast<int>(c_virt_2.cols());
+        // An empty frame (e.g. a spin with no electrons) gives an empty sector.
+        const auto sector=[&](const Eigen::MatrixXd &c1,const Eigen::MatrixXd &c2,
+            const Eigen::MatrixXd &c3,const Eigen::MatrixXd &c4)
+        {
+            if (!c1.cols() || !c2.cols() || !c3.cols() || !c4.cols()) return std::vector<double>();
+            return HartreeFock::Correlation::transform_eri(eri_ao,nao,c1,c2,c3,c4);
+        };
+        const Eigen::MatrixXd o1=c_occ,v1=c_virt,o2=c_occ_2,v2=c_virt_2;
+        out.ovov=sector(o1,v1,o2,v2);
+        out.vvov=sector(v1,v1,o2,v2);
+        out.ooov=sector(o1,o1,o2,v2);
+        out.ovvv=sector(o1,v1,v2,v2);
+        out.ovoo=sector(o1,v1,o2,o2);
+        return out;
+    }
+} // namespace DFT::Driver

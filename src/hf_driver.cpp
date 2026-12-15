@@ -1354,6 +1354,15 @@ std::expected<int, std::string> HartreeFock::Driver::run(
             }
             else
             {
+                // MP2 and coupled cluster return a correction to the SCF energy.
+                // FCI and FCIQMC already supply their own total directly.
+                auto &results = calculator._results;
+                if (!results.have_correlated_total_energy)
+                {
+                    results.correlated_total_energy = results.total_energy + results.correlation_energy;
+                    results.have_correlated_total_energy = true;
+                }
+
                 if (calculator._correlation == HartreeFock::PostHF::RMP2)
                 {
                     auto mp2_res = HartreeFock::Correlation::rmp2_kernel(calculator, shellpairs, calculator._mp2);
@@ -1444,8 +1453,6 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Gradient :",
                                          "Using analytic RMP2 gradient (relaxed density + pair density + Z-vector)");
-            calculator._results.correlated_total_energy = calculator._results.total_energy + calculator._results.correlation_energy;
-            calculator._results.have_correlated_total_energy = true;
             auto grad_res = HartreeFock::Gradient::compute_rmp2_gradient(calculator, shellpairs);
             if (!grad_res)
             {
@@ -1458,8 +1465,6 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Gradient :",
                                          "Using analytic UMP2 gradient (spin-resolved density + pair density)");
-            calculator._results.correlated_total_energy = calculator._results.total_energy + calculator._results.correlation_energy;
-            calculator._results.have_correlated_total_energy = true;
             auto grad_res = HartreeFock::Gradient::compute_ump2_gradient(calculator, shellpairs);
             if (!grad_res)
             {

@@ -246,8 +246,9 @@ POLICY_MODULES = {
                  mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     # dft/ is owned in four layers; main.cpp stays with planck-dft, so each claims
     # its sources. The support helpers call nothing: one copy. The XC layer calls
-    # no engine and ignores USE_MPI; the core builds J/K, so it follows the
-    # engines; the workflow reads USE_MPI and alone may reach D3/D4.
+    # no engine and ignores USE_MPI; the core builds the KS potential and J/K,
+    # reads USE_MPI and reaches libecpint through the gradient library; the
+    # workflow alone may reach D3/D4.
     "DFT support": dict(directory="src/dft", sources=("response_packing", "udh_pt2_gradient", "uks_level_shift"),
                         partial_directory=True, libraries={"planck_dft_support": "serial"},
                         mpi_distinct=False, any_consumer=True,
@@ -258,11 +259,12 @@ POLICY_MODULES = {
                    partial_directory=True, libraries={"planck_dft_xc_" + p: p for p in THREADING},
                    mpi_distinct=False, forbidden=EXTERNAL_BUILDS - {"libxc"} | {"planck_boys_loader"}),
     "DFT core": dict(directory="src/dft",
-                     sources=("dh_pt2_gradient", "ks_orbital_hessian", "udh_ks_response", "udh_overlap_density",
-                              "udh_pt2_orbital", "udh_zvector"),
+                     sources=("dh_integrals", "dh_pt2_gradient", "ks_orbital_hessian", "ks_potential",
+                              "udh_driver", "udh_ks_response", "udh_overlap_density", "udh_pt2_orbital",
+                              "udh_zvector"),
                      partial_directory=True, libraries={"planck_dft_core_" + p: p for p in (*THREADING, "mpi")},
-                     mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libxc"}),
-    "DFT workflow": dict(directory="src/dft", sources=("dispersion", "driver", "udh_driver"),
+                     mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libxc", "libecpint_ep"}),
+    "DFT workflow": dict(directory="src/dft", sources=("dispersion", "driver"),
                          partial_directory=True,
                          libraries={"planck_dft_workflow_" + p: p for p in (*THREADING, "mpi")},
                          mpi_distinct=True, forbidden={"planck_cc_generated"}),
