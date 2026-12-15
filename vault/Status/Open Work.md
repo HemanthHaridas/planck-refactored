@@ -295,12 +295,14 @@ Why this order:
   - B3: the workflow routing (#225) and the DH/UDH source policies (#227) are
     behavioural and merged (2026-12-14)
     ([answer](../../docs/BUILD_CONTRACTS.md)).
-  - A3 driver services ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)): S0 is
-    #228; S1 (the KS potential and DH integrals out of `dft/driver.cpp`, which
-    breaks the `udh_driver` cycle) is on `a3/s1`; S2 (the prepared system, in
-    a new `planck_dft_scf_*` layer above core) is on `a3/s2`; S3, the KS SCF,
-    is next. Then B1 tensor/spin types, B2 capability representation. Merge
-    order and branch state: [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
+  - A3 driver services ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)): S0
+    (#228), S1 (the KS potential and DH integrals out of `dft/driver.cpp`, which
+    breaks the `udh_driver` cycle; #229) and S2 (the prepared system, in a new
+    `planck_dft_scf_*` layer above core; #230) are merged (2026-12-15). S3 (the
+    KS SCF into `planck_dft_scf_*`, dispersion and PT2 stationarity as inputs)
+    is on `a3/s3`; S4, the KS evaluator, is next. Then B1 tensor/spin types,
+    B2 capability representation. Merge order and branch state:
+    [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
     macOS or alternate-compiler runs; B7 provisioning; B8 structured results.
   - A4 follow-up: public tensor fields and raw-pointer view lifetimes still

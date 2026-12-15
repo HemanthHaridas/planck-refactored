@@ -20,6 +20,7 @@
 #include "integrals/shellpair.h"
 #include "ks_matrix.h"
 #include "ks_potential.h"
+#include "ks_scf.h"
 #include "prepared_system.h"
 #include "response_packing.h"
 #include "solvation/pcm.h"
@@ -27,19 +28,6 @@
 
 namespace DFT::Driver
 {
-
-    struct Result
-    {
-        double total_energy = 0.0;
-        double xc_energy = 0.0;
-        double integrated_electrons = 0.0;
-        double solvation_energy = 0.0;
-        double dispersion_energy = 0.0; // D3 or D4, already in total_energy
-        double pt2_energy = 0.0;        // scaled double-hybrid PT2, already in total_energy
-        bool converged = false;
-    };
-
-
 
     // The excitation space and eigenpair of the TDDFT and SOSCF response
     // (docs/DFT_ANALYTIC_FXC_HESSIAN.md, F3.1). The XC kernel-block builders

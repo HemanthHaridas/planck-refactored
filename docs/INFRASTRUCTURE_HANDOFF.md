@@ -1,6 +1,6 @@
 # Infrastructure audit: remaining work, ordered by dependency
 
-Handoff, 2026-12-14. Holds the merge order of the open PRs and the order of the
+Handoff, 2026-12-15. Holds the merge order of the open PRs and the order of the
 work left in [the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md). The answer docs
 hold the design, measurements and ruled-out routes; this file holds only the
 order and the state of the branches. Delete it once the steps below are done or
@@ -15,10 +15,9 @@ moved into their docs. Status of record stays in `vault/Status/`.
 | RI cache test fix | merged ([#222](https://github.com/HemanthHaridas/planck-refactored/pull/222)) | `devel` run 49206403235 green on every job |
 | B5 licensed-validation gate, MPI smoke cases in CI | merged ([#223](https://github.com/HemanthHaridas/planck-refactored/pull/223)) | `devel` protected 2026-12-14 (below) |
 | B3 slices 1 and 2, the A3 scope / audit / handoff docs | merged ([#225](https://github.com/HemanthHaridas/planck-refactored/pull/225), [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) on 2026-12-14) | complete |
-| A3 S0 | [#228](https://github.com/HemanthHaridas/planck-refactored/pull/228) `a3/s0`, retargeted to `devel` | `devel` merged in (clean); hosted run in progress |
-| A3 S1 and the MP2/CC results-JSON fix | [#229](https://github.com/HemanthHaridas/planck-refactored/pull/229) `a3/s1`, stacked on #228 | locally qualified: log gate identical (478 logs, 370 JSON), 92 CTests, 246 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
-| A3 S2 | `a3/s2`, stacked on #229 | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 93 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
-| A3 S3–S8, H1–H4 | — | S3 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
+| A3 S0, S1 (with the MP2/CC results-JSON fix), S2 | merged ([#228](https://github.com/HemanthHaridas/planck-refactored/pull/228), [#229](https://github.com/HemanthHaridas/planck-refactored/pull/229), [#230](https://github.com/HemanthHaridas/planck-refactored/pull/230) on 2026-12-15) | complete; hosted runs green |
+| A3 S3 | `a3/s3`, on `devel` | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 94 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
+| A3 S4–S8, H1–H4 | — | S4 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
 | A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
 | B1, B2, B7, B8, A4 follow-up | — | not started |
 
@@ -34,34 +33,24 @@ Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
 
 ## Merge order
 
-1. **#228:** merge when its run is green.
-2. **#229 (S1):** `gh pr edit 229 --base devel`, bring `devel` in (from a
-   worktree if the main checkout is busy; `../planck-b3s2` is free), merge when
-   green.
-3. **S2:** open its PR on `a3/s1`, then the same after #229.
-
-Each needs its own hosted run (~70–80 min). Expect conflicts only in this file
-and `vault/Status/Open Work.md`: keep the newer text.
+1. **S3:** open its PR on `devel`, merge when its hosted run (~70–80 min) is
+   green. Expect conflicts only in this file and `vault/Status/Open Work.md`:
+   keep the newer text.
 
 ## A3: next
 
 Order, decisions and gates are in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md):
 eight DFT services lowest layer first, then four HF steps, each a pure move.
-**S0** is done on `a3/s0` (stacked on `b3/source-policies`): the RI CPHF test
-links only what it includes, four `driver.h` exports are file-local, and the
-before/after gate is `tests/log_gate.py` (`record`, `compare`; 239 cases).
-Its pre-S0 baseline binaries are in `build/RelWithDebInfo/`.
+S0–S2 are merged; each step's record is its row in the scope.
 
-**S1** is done on `a3/s1`: the KS potential and the DH integrals left `driver.cpp`,
-and `udh_driver.cpp` moved with them into `planck_dft_core_*`, which breaks the
-`driver.cpp` ↔ `udh_driver.cpp` cycle.
-
-**S2** is done on `a3/s2`: the prepared system's construction, `Options`, and
-the initial guess and checkpoint restart (only the prepare paths call them) left
-`driver.cpp` for `dft/prepared_system.cpp`, in a new `planck_dft_scf_*` layer
-above core; `planck-dft-prepared-system` builds a water system through it alone.
-Its before binaries (S1) are in `build/MinSizeRel/`. **S3** (the KS SCF into
-`dft/ks_scf.{h,cpp}`, in `planck_dft_scf_*`) is next.
+**S3** is done on `a3/s3`: the KS SCF left `driver.cpp` for `dft/ks_scf.cpp` in
+`planck_dft_scf_*`, with `Result` in `ks_scf.h`. The SCF takes the dispersion
+energy and the PT2-stationarity flag in `KsScfInputs`; a file-local
+`run_ks_scf_scaffold` wrapper in `driver.cpp` fills them, and S4 moves it into
+the evaluator. `planck-dft-ks-scf` converges RKS and UKS water through the
+library alone. The before binaries for the log gate (S1, output identical to S2)
+are in `build/MinSizeRel/`. **S4** (the KS evaluator, `dft/ks_evaluator.{h,cpp}`,
+in the workflow library) is next.
 
 ## Deferred, with a trigger each
 
@@ -85,7 +74,9 @@ Its before binaries (S1) are in `build/MinSizeRel/`. **S3** (the KS SCF into
 - A run during host sleep can time out CTests at four threads
   (`planck-hessian-terms`, `planck-rys-box-invariance` did once); rerun alone
   before calling it a regression.
-- MPI gates and `/usr/bin/time -l` need an unsandboxed shell.
+- MPI gates and `/usr/bin/time -l` need an unsandboxed shell. Run the smoke
+  cases one `--case` at a time with stdin from `/dev/null`: `mpirun` otherwise
+  reads a loop's remaining input and the loop ends after one case.
 - The strict Python selection needs `opt_einsum`: install `python[test]` in a
   venv (`pip install -e './python[test]'`); the conda and PySCF environments
   lack it.
