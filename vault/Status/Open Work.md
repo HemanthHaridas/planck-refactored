@@ -298,10 +298,10 @@ Why this order:
   - A3 driver services ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)): S0
     (#228), S1 (the KS potential and DH integrals out of `dft/driver.cpp`, which
     breaks the `udh_driver` cycle; #229) and S2 (the prepared system, in a new
-    `planck_dft_scf_*` layer above core; #230) are merged (2026-12-15). S3 (the
-    KS SCF into `planck_dft_scf_*`, dispersion and PT2 stationarity as inputs)
-    is PR #231; S4 (the KS evaluator, `dft/ks_evaluator.{h,cpp}`, with the
-    gradient and displacement runner factories) is on `a3/s4`, stacked on it;
+    `planck_dft_scf_*` layer above core; #230) and S3 (the KS SCF into
+    `planck_dft_scf_*`, dispersion and PT2 stationarity as inputs; #231) are
+    merged (2026-12-15). S4 (the KS evaluator, `dft/ks_evaluator.{h,cpp}`, with
+    the gradient and displacement runner factories) is PR #233;
     S5, response, is next. Then B1 tensor/spin types,
     B2 capability representation. Merge order and branch state:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).

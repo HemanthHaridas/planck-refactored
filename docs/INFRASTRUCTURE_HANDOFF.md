@@ -15,9 +15,8 @@ moved into their docs. Status of record stays in `vault/Status/`.
 | RI cache test fix | merged ([#222](https://github.com/HemanthHaridas/planck-refactored/pull/222)) | `devel` run 49206403235 green on every job |
 | B5 licensed-validation gate, MPI smoke cases in CI | merged ([#223](https://github.com/HemanthHaridas/planck-refactored/pull/223)) | `devel` protected 2026-12-14 (below) |
 | B3 slices 1 and 2, the A3 scope / audit / handoff docs | merged ([#225](https://github.com/HemanthHaridas/planck-refactored/pull/225), [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) on 2026-12-14) | complete |
-| A3 S0, S1 (with the MP2/CC results-JSON fix), S2 | merged ([#228](https://github.com/HemanthHaridas/planck-refactored/pull/228), [#229](https://github.com/HemanthHaridas/planck-refactored/pull/229), [#230](https://github.com/HemanthHaridas/planck-refactored/pull/230) on 2026-12-15) | complete; hosted runs green |
-| A3 S3 | `a3/s3`, on `devel` | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 94 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
-| A3 S4 | `a3/s4`, on `a3/s3` | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 95 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
+| A3 S0, S1 (with the MP2/CC results-JSON fix), S2, S3 | merged ([#228](https://github.com/HemanthHaridas/planck-refactored/pull/228), [#229](https://github.com/HemanthHaridas/planck-refactored/pull/229), [#230](https://github.com/HemanthHaridas/planck-refactored/pull/230), [#231](https://github.com/HemanthHaridas/planck-refactored/pull/231) on 2026-12-15) | complete; hosted runs green |
+| A3 S4 | `a3/s4`, [#233](https://github.com/HemanthHaridas/planck-refactored/pull/233) | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 95 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
 | A3 S5–S8, H1–H4 | — | S5 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
 | A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
 | B1, B2, B7, B8, A4 follow-up | — | not started |
@@ -34,18 +33,17 @@ Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
 
 ## Merge order
 
-1. **S3:** PR #231 on `devel`; merge when its hosted run (~70–80 min) is
-   green. Expect conflicts only in this file and `vault/Status/Open Work.md`:
-   keep the newer text.
-2. **S4:** after S3 merges, rebase `a3/s4` on `devel` and open its PR.
+1. **S4:** PR #233 on `devel`; merge when its hosted run (~70–80 min) is
+   green. Do not stack a PR on a branch that will be deleted on merge: GitHub
+   closed S4's first PR (#232, based on `a3/s3`) instead of retargeting it.
 
 ## A3: next
 
 Order, decisions and gates are in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md):
 eight DFT services lowest layer first, then four HF steps, each a pure move.
-S0–S2 are merged; each step's record is its row in the scope.
+S0–S3 are merged; each step's record is its row in the scope.
 
-**S3** is done on `a3/s3`: the KS SCF left `driver.cpp` for `dft/ks_scf.cpp` in
+**S3** (merged): the KS SCF left `driver.cpp` for `dft/ks_scf.cpp` in
 `planck_dft_scf_*`, with `Result` in `ks_scf.h`. The SCF takes the dispersion
 energy and the PT2-stationarity flag in `KsScfInputs`; a file-local
 `run_ks_scf_scaffold` wrapper in `driver.cpp` fills them, and S4 moves it into
@@ -53,7 +51,7 @@ the evaluator. `planck-dft-ks-scf` converges RKS and UKS water through the
 library alone. The before binaries for the log gate (S1, output identical to S2)
 are in `build/MinSizeRel/`.
 
-**S4** is done on `a3/s4`: `dft/ks_evaluator.{h,cpp}` in the workflow library
+**S4** is done on `a3/s4` (#233): `dft/ks_evaluator.{h,cpp}` in the workflow library
 holds the dispersion-filling SCF wrapper, the PT2 correction, the KS, DH and UDH
 gradients and `run_analytic_gradient_current_geometry`, and returns the C4
 runners (`make_gradient_runner`, `make_displacement_runner`).
