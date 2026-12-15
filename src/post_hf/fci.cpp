@@ -209,7 +209,7 @@ namespace HartreeFock::Correlation
         if (ci.energies.size() < 1)
             return std::unexpected(tag + ": CI solve returned no roots.");
 
-        // ── Energies ───────────────────────────────────────────────────────────
+        // ── Energies & Spin Expectation ────────────────────────────────────────
         const double e_ground = ci.energies(0) + calc._nuclear_repulsion;
         const double e_corr = e_ground - calc._results.total_energy;
 
@@ -217,13 +217,23 @@ namespace HartreeFock::Correlation
         calc._results.correlated_total_energy = e_ground;
         calc._results.have_correlated_total_energy = true;
 
+        calc._fci_root_spin_s2.resize(nroots_avail);
+        for (int r = 0; r < nroots_avail; ++r)
+            calc._fci_root_spin_s2(r) =
+                CI::compute_spin_squared(ci.vectors.col(r), a_strs, b_strs, ci_space.dets, n_act);
+
         if (nroots_avail > 1)
         {
-            logging(LogLevel::Info, tag + " :", "Root energies (total, Eh):");
+            logging(LogLevel::Info, tag + " :", "Root energies (total, Eh) and <S^2>:");
             for (int r = 0; r < nroots_avail; ++r)
                 logging(LogLevel::Info, tag + " :",
-                        std::format("  root {:2d}: {:.10f}",
-                                    r, ci.energies(r) + calc._nuclear_repulsion));
+                        std::format("  root {:2d}: {:.10f}   <S^2> = {:.6f}",
+                                    r, ci.energies(r) + calc._nuclear_repulsion, calc._fci_root_spin_s2(r)));
+        }
+        else
+        {
+            logging(LogLevel::Info, tag + " :",
+                    std::format("Ground-state <S^2> = {:.6f}", calc._fci_root_spin_s2(0)));
         }
 
         // ── Coefficient ratios C_I / C_0 ───────────────────────────────────────

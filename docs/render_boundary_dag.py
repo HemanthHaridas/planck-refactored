@@ -169,9 +169,9 @@ for r, ns in rows.items():
     for n in ns:
         xy[n] = (x, y)
         x += width[n] + GAP_X
-LEGEND = (("library", "policy library"), ("workflow", "HF workflow (compiled by consumers)"),
-          ("dft", "DFT libraries"), ("forbidden", "unreachable from the DFT targets (contract)"),
-          ("front", "executable"))
+LEGEND = (("front", "Executable"), ("workflow", "HF workflow"),
+          ("dft", "DFT modules"), ("library", "Other libraries"),
+          ("forbidden", "CC and CI modules excluded from the DFT build"))
 legend_y = MARGIN + 40 + (top + 1) * (HEIGHT + GAP_Y)
 legend, x, y = [], MARGIN, legend_y  # wrap onto further rows when an item does not fit
 for key, label in LEGEND:
@@ -187,8 +187,7 @@ svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{canvas:.0f}" height="{t
        '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
        'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker></defs>',
        '<rect width="100%" height="100%" fill="#ffffff"/>',
-       f'<text x="{MARGIN}" y="{MARGIN + 6}" font-size="15" font-weight="bold">Planck module DAG '
-       '(callers above callees; an arrow is a direct dependency)</text>']
+       f'<text x="{MARGIN}" y="{MARGIN + 6}" font-size="15" font-weight="bold">Planck module dependencies</text>']
 for u, vs in sorted(reduced.items()):
     ux, uy = xy[u]
     for v in sorted(vs):

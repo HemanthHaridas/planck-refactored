@@ -1513,6 +1513,9 @@ namespace HartreeFock
         Eigen::VectorXd _cas_nat_occ;         // active natural occupation numbers
         Eigen::MatrixXd _cas_mo_coefficients; // converged CASSCF MO coefficients [nb×nb] in the optimization basis
         Eigen::VectorXd _cas_root_energies;   // per-root total CASSCF energies (length nroots; empty for SS-CASSCF)
+        double _cas_spin_s2 = 0.0;            // weighted/single-root <S^2> for converged CASSCF/RASSCF state
+        Eigen::VectorXd _cas_root_spin_s2;    // per-root <S^2> for CASSCF/RASSCF roots
+        Eigen::VectorXd _fci_root_spin_s2;    // per-root <S^2> for FCI roots
 
         // Natural orbitals of a correlated 1-RDM (cc_density today), in the
         // working AO basis, S-orthonormal, sorted by descending occupation.

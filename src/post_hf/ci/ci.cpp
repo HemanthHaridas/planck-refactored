@@ -831,4 +831,65 @@ namespace HartreeFock::Correlation::CI
         return result;
     }
 
+    double compute_spin_squared(
+        const Eigen::VectorXd &ci_vector,
+        const std::vector<CIString> &a_strs,
+        const std::vector<CIString> &b_strs,
+        const std::vector<std::pair<int, int>> &dets,
+        int n_act)
+    {
+        if (dets.empty() || ci_vector.size() != static_cast<Eigen::Index>(dets.size()))
+            return 0.0;
+
+        const double norm2 = ci_vector.squaredNorm();
+        if (norm2 <= 0.0)
+            return 0.0;
+
+        const int n_alpha = std::popcount(a_strs[dets[0].first]);
+        const int n_beta = std::popcount(b_strs[dets[0].second]);
+        const double ms = 0.5 * static_cast<double>(n_alpha - n_beta);
+
+        // Apply S_+ = sum_p a_{p,alpha}^dagger a_{p,beta} to |Psi> in the packed
+        // (alpha | (beta << n_act)) representation and sum squared amplitudes over
+        // all reachable (N_alpha + 1, N_beta - 1) determinants.
+        std::unordered_map<CIString, double> s_plus_psi;
+        s_plus_psi.reserve(dets.size() * 2);
+
+        for (std::size_t idx = 0; idx < dets.size(); ++idx)
+        {
+            const double c = ci_vector(static_cast<Eigen::Index>(idx));
+            if (std::abs(c) < 1e-15)
+                continue;
+
+            const CIString a = a_strs[dets[idx].first];
+            const CIString b = b_strs[dets[idx].second];
+            const CIString det = pack_spin_det(a, b, n_act);
+
+            // Only orbitals occupied in beta and unoccupied in alpha contribute.
+            CIString flippable = b & (~a);
+            while (flippable != 0)
+            {
+                const int p = std::countr_zero(flippable);
+                flippable &= (flippable - 1);
+
+                const auto ann = apply_annihilation(det, n_act + p);
+                if (!ann.valid)
+                    continue;
+                const auto cre = apply_creation(ann.det, p);
+                if (!cre.valid)
+                    continue;
+                s_plus_psi[cre.det] += c * ann.phase * cre.phase;
+            }
+        }
+
+        double s_plus_norm2 = 0.0;
+        for (const auto &[det_key, amp] : s_plus_psi)
+        {
+            (void)det_key;
+            s_plus_norm2 += amp * amp;
+        }
+
+        return (ms * (ms + 1.0) * norm2 + s_plus_norm2) / norm2;
+    }
+
 } // namespace HartreeFock::Correlation::CI

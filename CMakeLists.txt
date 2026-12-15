@@ -2759,6 +2759,17 @@ if(BUILD_TESTING AND Python3_Interpreter_FOUND)
         message(STATUS
             "PySCF tests : skipped (set PLANCK_PYSCF_PYTHON to a Python with PySCF installed)")
     endif()
+
+    # ── Manuscript revision validation targets ───────────────────────────────
+    add_executable(planck-boys-validation
+        ${CMAKE_SOURCE_DIR}/tests/boys_validation.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    target_link_libraries(planck-boys-validation planck_lookup)
+    target_include_directories(planck-boys-validation PRIVATE ${SRC_DIR})
+    set_target_properties(planck-boys-validation PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    add_test(NAME planck-boys-validation COMMAND planck-boys-validation)
 endif()
 
 # ── Basis set fetcher ─────────────────────────────────────────────────────────

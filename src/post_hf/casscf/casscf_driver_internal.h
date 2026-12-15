@@ -16,6 +16,7 @@ namespace HartreeFock::Correlation::CASSCF
     {
         double ci_energy = 0.0;
         double weight = 0.0;
+        double spin_s2 = 0.0;
         Eigen::VectorXd ci_vector;
         Eigen::MatrixXd gamma;
         std::vector<double> Gamma_vec;

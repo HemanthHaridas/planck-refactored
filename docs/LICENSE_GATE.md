@@ -20,20 +20,46 @@ code here is readable and buildable without a license, but running a
 binary requires one.
 
 The repository itself is licensed under PolyForm Noncommercial 1.0.0 (see
-`LICENSE`). A runtime license is a separate thing: it lets you run the
-binaries, and it does not change the terms under which you can use the
-source.
+`LICENSE`), a source-available (non-OSI) license permitting noncommercial
+research, educational, and personal use. A runtime license is a separate
+thing: it lets you run the binaries, and it does not change the terms under
+which you can use the source.
 
-## Getting a license
+## Getting a license (academic, student, and peer-review access)
 
-Licenses are issued by hand, one per person or group. To ask for one,
-contact the maintainer listed in `CITATION.cff`, say what you intend to
-use Planck for, and give the machines or cluster you will run it on. A
-license is a single `license.json` file. Some licenses have an expiry
-date; others don't.
+Licenses are issued free of charge for noncommercial academic research,
+coursework, and manuscript peer review, one per person, group, or review
+assignment. To ask for one, contact the maintainer listed in `CITATION.cff`,
+say what you intend to use Planck for, and give the machines or cluster you
+will run it on. A license is a single `license.json` file.
+
+- **Academic and classroom licenses:** Issued for the duration of a course or
+  research project (typically 12 months) and renewable on request to the
+  maintainer with no change to terms for noncommercial use.
+- **Peer-review licenses:** Upon editorial request during journal submission,
+  reviewers receive a dedicated `license.json` valid for the entire review and
+  revision cycle (renewable on request if review extends further), paired with
+  the pinned `library_version` (e.g. `1.2.1`) and archived encrypted binary
+  blobs so all numerical tables and tests can be reproduced without altering
+  the source build.
 
 Treat `license.json` like a credential. Don't commit it or pass it on to
 anyone else. The repository's `.gitignore` already ignores it at any depth.
+
+## Numerical validation and upward-recurrence stability
+
+Because the optimized Boys evaluator is distributed in encrypted binary form,
+its mathematical accuracy is independently audited by `planck-boys-validation`
+(`tests/boys_validation.cpp`) against a ~31-digit double-double reference
+across $T = 0$ ($F_m(0) = 1/(2m+1)$), small $T$, intermediate spline
+intervals, asymptotic/underflow regimes ($T$ up to $10^{12}$), and angular
+momentum orders $0 \le m \le 40$ (covering beyond $g/h/i$ shells and ERI
+derivatives; `planck_boys` returns values up to `m_max = 65`, with
+downward-recurrence boundary columns $m > 55$ losing precision at moderate
+$T$). The test also demonstrates why naive upward recurrence
+$F_{m+1}(T) = [(2m+1)F_m(T) - e^{-T}]/(2T)$ cannot be used at small $T$:
+subtracting nearly equal terms amplifies rounding error by $(2T)^{-m}$,
+reaching a relative error of $\sim 3.4\times 10^{27}$ by $m=12$ at $T=10^{-3}$.
 
 ## Where the license goes
 
