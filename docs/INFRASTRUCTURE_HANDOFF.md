@@ -17,7 +17,8 @@ moved into their docs. Status of record stays in `vault/Status/`.
 | B3 slices 1 and 2, the A3 scope / audit / handoff docs | merged ([#225](https://github.com/HemanthHaridas/planck-refactored/pull/225), [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) on 2026-12-14) | complete |
 | A3 S0, S1 (with the MP2/CC results-JSON fix), S2 | merged ([#228](https://github.com/HemanthHaridas/planck-refactored/pull/228), [#229](https://github.com/HemanthHaridas/planck-refactored/pull/229), [#230](https://github.com/HemanthHaridas/planck-refactored/pull/230) on 2026-12-15) | complete; hosted runs green |
 | A3 S3 | `a3/s3`, on `devel` | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 94 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
-| A3 S4–S8, H1–H4 | — | S4 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
+| A3 S4 | `a3/s4`, on `a3/s3` | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 95 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
+| A3 S5–S8, H1–H4 | — | S5 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
 | A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
 | B1, B2, B7, B8, A4 follow-up | — | not started |
 
@@ -33,9 +34,10 @@ Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
 
 ## Merge order
 
-1. **S3:** open its PR on `devel`, merge when its hosted run (~70–80 min) is
+1. **S3:** PR #231 on `devel`; merge when its hosted run (~70–80 min) is
    green. Expect conflicts only in this file and `vault/Status/Open Work.md`:
    keep the newer text.
+2. **S4:** after S3 merges, rebase `a3/s4` on `devel` and open its PR.
 
 ## A3: next
 
@@ -49,8 +51,17 @@ energy and the PT2-stationarity flag in `KsScfInputs`; a file-local
 `run_ks_scf_scaffold` wrapper in `driver.cpp` fills them, and S4 moves it into
 the evaluator. `planck-dft-ks-scf` converges RKS and UKS water through the
 library alone. The before binaries for the log gate (S1, output identical to S2)
-are in `build/MinSizeRel/`. **S4** (the KS evaluator, `dft/ks_evaluator.{h,cpp}`,
-in the workflow library) is next.
+are in `build/MinSizeRel/`.
+
+**S4** is done on `a3/s4`: `dft/ks_evaluator.{h,cpp}` in the workflow library
+holds the dispersion-filling SCF wrapper, the PT2 correction, the KS, DH and UDH
+gradients and `run_analytic_gradient_current_geometry`, and returns the C4
+runners (`make_gradient_runner`, `make_displacement_runner`).
+`InitializedFunctionals` is in `dft/functionals.h`. `compute_ks_polarizability`
+is declared in `dft/ks_response.h` but still defined in `driver.cpp`, so the
+evaluator calls back into the driver inside one library until **S5** (response,
+next) moves it. `planck-dft-ks-evaluator` drives `compute_hessian` through the
+evaluator alone.
 
 ## Deferred, with a trigger each
 
