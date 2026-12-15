@@ -95,7 +95,8 @@ CALLS = {
                                "ks_potential", "dh_integrals"),
     "src/dft/prepared_system.cpp": ("xc_grid", "scf", "sad", "working_state", "checkpoint", "symmetry",
                                     "mo_symmetry", "pcm"),
-    "src/dft/driver.cpp": ("prepared_system", "dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
+    "src/dft/ks_scf.cpp": ("ks_potential", "ks_orbital_hessian", "uks_level_shift", "scf"),
+    "src/dft/driver.cpp": ("prepared_system", "ks_scf", "dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
                            "ks_potential", "dh_integrals",
                            "udh_driver", "dispersion", "scf", "mp2", "mp2_gradient", "counterpoise",
                            "esp", "polarizability", "gradient", "checkpoint", "symmetry", "os_symm",
@@ -135,7 +136,7 @@ class DFTOwnershipTests(unittest.TestCase):
         mains = {
             "main.cpp": ("driver",),
             "core_main.cpp": ("udh_zvector", "dh_pt2_gradient", "udh_driver"),
-            "dft_scf_main.cpp": ("prepared_system",),
+            "dft_scf_main.cpp": ("prepared_system", "ks_scf"),
             "xc_main.cpp": ("xc_grid", "analytic_hessian"),
             "support_main.cpp": ("uks_level_shift", "response_packing"),
         }
