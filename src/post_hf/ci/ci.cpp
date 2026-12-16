@@ -669,7 +669,8 @@ namespace HartreeFock::Correlation::CI
                             auto cre2 = apply_creation(cre1.det, p2);
                             if (!cre2.valid)
                                 continue;
-                            const double hij = (sgn_ann * cre1.phase * cre2.phase) *
+                            // Applying p1 before p2 builds a_p2^dag a_p1^dag a_q2 a_q1 |ket> = - a_p1^dag a_p2^dag a_q2 a_q1 |ket>.
+                            const double hij = -(sgn_ann * cre1.phase * cre2.phase) *
                                                (g_act(ga, q1, p1, q2, p2, n_act) - g_act(ga, q1, p2, q2, p1, n_act));
                             accumulate_known(cre2.det, ket_b, hij, cj);
                         }
@@ -704,7 +705,8 @@ namespace HartreeFock::Correlation::CI
                             auto cre2 = apply_creation(cre1.det, p2);
                             if (!cre2.valid)
                                 continue;
-                            const double hij = (sgn_ann * cre1.phase * cre2.phase) *
+                            // Applying p1 before p2 builds a_p2^dag a_p1^dag a_q2 a_q1 |ket> = - a_p1^dag a_p2^dag a_q2 a_q1 |ket>.
+                            const double hij = -(sgn_ann * cre1.phase * cre2.phase) *
                                                (g_act(ga, q1, p1, q2, p2, n_act) - g_act(ga, q1, p2, q2, p1, n_act));
                             accumulate_known(ket_a, cre2.det, hij, cj);
                         }

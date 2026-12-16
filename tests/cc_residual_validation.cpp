@@ -54,6 +54,13 @@
 #include "require_boys_library.h"
 #include "scf/scf.h"
 
+#ifndef PLANCK_CC_MAXORDER
+#define PLANCK_CC_MAXORDER 3
+#endif
+#ifndef PLANCK_CC_ARBITRARY_LOWER_RANKS
+#define PLANCK_CC_ARBITRARY_LOWER_RANKS 0
+#endif
+
 namespace
 {
     using namespace HartreeFock::Correlation::CC;
@@ -582,7 +589,8 @@ int main(int argc, char **argv)
             ok = false;
     }
 
-    // 2. LiH / STO-3G: generated CCSDT vs determinant-space CCSDT + trial residuals
+    // 2. LiH / STO-3G: generated CCSD (always) and CCSDT (when lower ranks enabled)
+    //    vs determinant-space reference + trial residuals
     {
         Eigen::MatrixXd lih(2, 3);
         lih << 0.0, 0.0, 0.0,
@@ -593,6 +601,8 @@ int main(int argc, char **argv)
             std::cerr << "FAIL(LiH): " << sys.error() << '\n';
             return 1;
         }
+        ok = verify_trial_residuals(sys->first, sys->second, "lih_sto3g_ccsd", 2, 11, dump_dir) && ok;
+#if PLANCK_CC_ARBITRARY_LOWER_RANKS
         auto e_gen = solve_generated_cc_energy(sys->first, sys->second, 3, "LiH-CCSDT");
         auto ref_res = build_canonical_rhf_cc_reference(sys->first);
         auto blk_res = ref_res ? build_mo_block_cache(sys->first, sys->second, ref_res->orbital_partition, "LiH-det")
@@ -613,8 +623,12 @@ int main(int argc, char **argv)
         if (diff > 1e-10)
             ok = false;
         ok = verify_trial_residuals(sys->first, sys->second, "lih_sto3g_ccsdt", 3, 17, dump_dir) && ok;
+#else
+        std::puts("[skip]   LiH/STO-3G   CCSDT skipped (requires -DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON)");
+#endif
     }
 
+#if PLANCK_CC_MAXORDER >= 4
     // 3. H4 / STO-3G: 4-electron rectangular model, CCSDTQ == FCI + rank-4 residuals
     {
         Eigen::MatrixXd h4(4, 3);
@@ -629,17 +643,28 @@ int main(int argc, char **argv)
             return 1;
         }
         auto e_ccsd = solve_generated_cc_energy(sys->first, sys->second, 2, "H4-STO3G-CCSD");
+#if PLANCK_CC_ARBITRARY_LOWER_RANKS
         auto e_ccsdt = solve_generated_cc_energy(sys->first, sys->second, 3, "H4-STO3G-CCSDT");
+#endif
         auto e_ccsdtq = solve_generated_cc_energy(sys->first, sys->second, 4, "H4-STO3G-CCSDTQ");
         auto e_fci = solve_fci_energy(sys->first, sys->second);
-        if (!e_ccsd || !e_ccsdt || !e_ccsdtq || !e_fci)
+        if (!e_ccsd
+#if PLANCK_CC_ARBITRARY_LOWER_RANKS
+            || !e_ccsdt
+#endif
+            || !e_ccsdtq || !e_fci)
         {
             std::cerr << "FAIL(H4/STO-3G): solver error\n";
             return 1;
         }
         const double diff = std::abs(*e_ccsdtq - *e_fci);
+#if PLANCK_CC_ARBITRARY_LOWER_RANKS
         std::printf("[energy] H4/STO-3G    CCSD=%.12f  CCSDT=%.12f  CCSDTQ=%.12f  FCI=%.12f  |dE_Q|=%.3e\n",
                     *e_ccsd, *e_ccsdt, *e_ccsdtq, *e_fci, diff);
+#else
+        std::printf("[energy] H4/STO-3G    CCSD=%.12f  CCSDTQ=%.12f  FCI=%.12f  |dE_Q|=%.3e\n",
+                    *e_ccsd, *e_ccsdtq, *e_fci, diff);
+#endif
         if (diff > 1e-8)
             ok = false;
         ok = verify_trial_residuals(sys->first, sys->second, "h4_sto3g_ccsdtq", 4, 29, dump_dir) && ok;
@@ -660,17 +685,28 @@ int main(int argc, char **argv)
             return 1;
         }
         auto e_ccsd = solve_generated_cc_energy(sys->first, sys->second, 2, "H4-631G-CCSD");
+#if PLANCK_CC_ARBITRARY_LOWER_RANKS
         auto e_ccsdt = solve_generated_cc_energy(sys->first, sys->second, 3, "H4-631G-CCSDT");
+#endif
         auto e_ccsdtq = solve_generated_cc_energy(sys->first, sys->second, 4, "H4-631G-CCSDTQ");
         auto e_fci = solve_fci_energy(sys->first, sys->second);
-        if (!e_ccsd || !e_ccsdt || !e_ccsdtq || !e_fci)
+        if (!e_ccsd
+#if PLANCK_CC_ARBITRARY_LOWER_RANKS
+            || !e_ccsdt
+#endif
+            || !e_ccsdtq || !e_fci)
         {
             std::cerr << "FAIL(H4/6-31G): solver error\n";
             return 1;
         }
         const double diff = std::abs(*e_ccsdtq - *e_fci);
+#if PLANCK_CC_ARBITRARY_LOWER_RANKS
         std::printf("[energy] H4/6-31G     CCSD=%.12f  CCSDT=%.12f  CCSDTQ=%.12f  FCI=%.12f  |dE_Q|=%.3e\n",
                     *e_ccsd, *e_ccsdt, *e_ccsdtq, *e_fci, diff);
+#else
+        std::printf("[energy] H4/6-31G     CCSD=%.12f  CCSDTQ=%.12f  FCI=%.12f  |dE_Q|=%.3e\n",
+                    *e_ccsd, *e_ccsdtq, *e_fci, diff);
+#endif
         if (diff > 1e-8)
             ok = false;
         ok = verify_trial_residuals(sys->first, sys->second, "h4_631g_ccsdtq", 4, 43, dump_dir) && ok;
@@ -696,6 +732,9 @@ int main(int argc, char **argv)
         }
         ok = verify_trial_residuals(sys->first, sys->second, "h6_sto3g_ccsdtq", 4, 61, dump_dir) && ok;
     }
+#else
+    std::puts("[skip]   H4/H6        CCSDTQ skipped (requires -DPLANCK_CC_MAXORDER>=4)");
+#endif
 
     if (!ok)
     {

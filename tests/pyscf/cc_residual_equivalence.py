@@ -389,10 +389,17 @@ def main() -> int:
             return proc.returncode
         print(proc.stdout.strip())
 
-        # Pre-generate Wick (up to CCSDT) and Diagram (up to CCSDTQ) equations.
+        # Pre-generate Wick (CCSD, CCSDT) and Diagram (CCSD, CCSDT, CCSDTQ) equations.
+        wick_ccsd = generate_cc_equations("ccsd", engine="wick")
         wick_ccsdt = generate_cc_equations("ccsdt", engine="wick")
+        diag_ccsd_eqs = generate_cc_equations("ccsd", engine="diagram")
         diag_ccsdt_eqs = generate_cc_equations("ccsdt", engine="diagram")
         diag_ccsdtq_eqs = generate_cc_equations("ccsdtq", engine="diagram")
+        diag_ccsd = {
+            "energy": list(diag_ccsd_eqs["energy"]),
+            1: list(diag_ccsd_eqs["singles"]),
+            2: list(diag_ccsd_eqs["doubles"]),
+        }
         diag_ccsdt = {
             "energy": list(diag_ccsdt_eqs["energy"]),
             1: list(diag_ccsdt_eqs["singles"]),
@@ -406,9 +413,16 @@ def main() -> int:
             3: list(diag_ccsdtq_eqs["triples"]),
             4: list(diag_ccsdtq_eqs["quadruples"]),
         }
+        diag_by_rank = {2: diag_ccsd, 3: diag_ccsdt, 4: diag_ccsdtq}
+        wick_by_rank = {2: wick_ccsd, 3: wick_ccsdt}
+
+        cdirs = sorted(p for p in tmp_path.iterdir() if p.is_dir())
+        if not cdirs:
+            print("FAIL: planck-cc-residual-validation dumped no residual cases", file=sys.stderr)
+            return 1
 
         failures = 0
-        for cdir in sorted(p for p in tmp_path.iterdir() if p.is_dir()):
+        for cdir in cdirs:
             meta = json.loads((cdir / "meta.json").read_text())
             name = meta["name"]
             rank = meta["rank"]
@@ -457,10 +471,11 @@ def main() -> int:
             )
 
             # 2 & 3. Diagram & Wick evaluators
-            diag_src = diag_ccsdt if rank == 3 else diag_ccsdtq
+            diag_src = diag_by_rank[rank]
+            wick_src = wick_by_rank.get(rank)
             e_diag = float(sum(residual_einsum(t, no_so, nv_so, tensors=tensors_ccgen) for t in diag_src["energy"]))
-            if rank == 3:
-                e_wick = float(sum(residual_einsum(t, no_so, nv_so, tensors=tensors_ccgen) for t in wick_ccsdt["energy"]))
+            if wick_src is not None:
+                e_wick = float(sum(residual_einsum(t, no_so, nv_so, tensors=tensors_ccgen) for t in wick_src["energy"]))
             else:
                 e_wick = None
 
@@ -499,10 +514,10 @@ def main() -> int:
                     f"diag-pydet=({m_diag_pydet[0]:.2e},{m_diag_pydet[1]:.2e}) "
                     f"cppdet-pydet=({m_det_pydet[0]:.2e},{m_det_pydet[1]:.2e})"
                 )
-                if rank == 3:
+                if wick_src is not None:
                     r_wick_vo = sum(
                         residual_einsum(t, no_so, nv_so, tensors=tensors_ccgen)
-                        for t in wick_ccsdt[names_by_rank[r]]
+                        for t in wick_src[names_by_rank[r]]
                     )
                     r_wick_so = np.transpose(r_wick_vo, tuple(range(r, 2 * r)) + tuple(range(r)))
                     r_wick = _extract_spatial_block(r_wick_so, r, spin_halves[r])
