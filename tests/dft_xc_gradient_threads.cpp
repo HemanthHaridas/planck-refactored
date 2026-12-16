@@ -10,7 +10,10 @@
 // gradient as dense arrays holding the same AOs, are bitwise at any thread
 // count, and the default screening tolerance moves nothing that matters
 // (separated water-cation dimer, so most blocks drop columns).
+// Also (paper R1): the double-hybrid XC-II gradient loops (fixed-density,
+// LDA and GGA difference terms) are bitwise identical at any thread count.
 #include "dft/dft_gradient.h"
+#include "dft/dh_pt2_gradient.h"
 #include "dft/ks_matrix.h"
 #include <planck/config/basis.h>
 #include "basis/basis.h"
@@ -265,7 +268,7 @@ namespace
     {
         HartreeFock::Calculator calc;
         MolecularGrid grid;
-        M pa, pb;
+        M pa, pb, c;
     };
     Fixture make_fixture(const std::vector<int> &z, const M &xyz, int charge, int n_beta)
     {
@@ -294,6 +297,7 @@ namespace
         const M orth = se.operatorInverseSqrt();
         Eigen::SelfAdjointEigenSolver<M> he(orth * (t + _compute_nuclear_attraction(pairs, n, m, engine)) * orth);
         const M c = orth * he.eigenvectors();
+        f.c = c;
         f.pa = c.leftCols(n_beta + 1) * c.leftCols(n_beta + 1).transpose();
         f.pb = c.leftCols(n_beta) * c.leftCols(n_beta).transpose();
         return f;
@@ -381,6 +385,55 @@ int main()
                           << std::max((v.alpha - v1.alpha).cwiseAbs().maxCoeff(),
                                       (v.beta - v1.beta).cwiseAbs().maxCoeff()) << '\n';
             }
+        }
+    }
+
+    // R1. The DH XC-II loops sum per-point partials; the result must not
+    // depend on the thread count. The relaxed difference density is a
+    // synthetic symmetric MO matrix: the check is on summation, not physics.
+    {
+        const auto hess = require(evaluate_ao_hessian_on_grid(calc._shells, grid));
+        const Eigen::Index nmo = fx.c.cols();
+        Gradient::DHRelaxedDifferenceDensity relaxed;
+        relaxed.symmetric_mo.resize(nmo, nmo);
+        for (Eigen::Index i = 0; i < nmo; ++i)
+            for (Eigen::Index j = 0; j < nmo; ++j)
+                relaxed.symmetric_mo(i, j) = 0.1 / (1.0 + i + j);
+        const struct { const char *x, *c, *label; bool gga; } dh_cases[] = {
+            {"lda_x", "lda_c_vwn", "LDA", false}, {"gga_x_pbe", "gga_c_pbe", "GGA", true}};
+        for (const auto &k : dh_cases)
+        {
+            const auto x = functional(k.x, XC::Spin::Unpolarized), cf = functional(k.c, XC::Spin::Unpolarized);
+            const Gradient::DHEq33XCFixedDensityInputs in{
+                &calc._molecule, &calc._shells, &grid, &ao, &hess, M(pa + pb), &x, &cf};
+            const auto terms = [&]
+            {
+                const M fixed = require(Gradient::build_dh_eq33_xc_fixed_density_gradient(relaxed, fx.c, in)).gradient;
+                const M diff = k.gga ? require(Gradient::build_dh_eq33_xc_gga_difference_ao_gradient(relaxed, fx.c, in)).gradient
+                                     : require(Gradient::build_dh_eq33_xc_lda_difference_ao_gradient(relaxed, fx.c, in)).gradient;
+                return std::pair{fixed, diff};
+            };
+            omp_set_num_threads(1);
+            const auto [f1, d1] = terms();
+            if (!f1.allFinite() || !d1.allFinite() || f1.norm() < 1e-8 || d1.norm() < 1e-8)
+            {
+                ok = false;
+                std::cerr << "FAIL DH XC-II " << k.label << ": degenerate reference\n";
+            }
+            for (int threads : {2, 3, 4, 8})
+            {
+                omp_set_num_threads(threads);
+                const auto [f, d] = terms();
+                if (f != f1 || d != d1)
+                {
+                    ok = false;
+                    std::cerr << "FAIL DH XC-II " << k.label << " at " << threads << " threads: max |diff| fixed "
+                              << (f - f1).cwiseAbs().maxCoeff() << ", difference " << (d - d1).cwiseAbs().maxCoeff()
+                              << '\n';
+                }
+            }
+            std::cout << "DH XC-II " << k.label << " thread identity checked (|fixed| " << f1.norm()
+                      << ", |difference| " << d1.norm() << ")\n";
         }
     }
 

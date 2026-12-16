@@ -1457,7 +1457,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dft_xc_gradient_threads.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_consumer(planck-dft-xc-gradient-threads openmp dft_xc basis integrals ecp)
+    planck_consumer(planck-dft-xc-gradient-threads openmp dft_core ecp)
     target_link_libraries(planck-dft-xc-gradient-threads planck_eigen planck_lookup)
     target_link_libraries(planck-dft-xc-gradient-threads planck_xc)
 
