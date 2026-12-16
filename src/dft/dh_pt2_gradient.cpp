@@ -89,6 +89,32 @@ namespace
         shape[axis]=nao;
         return output;
     }
+    // Sums body(p, partial) over the grid points in fixed 256-point blocks,
+    // the blocks in parallel and their partials added in block order, so the
+    // result does not depend on the thread count (per-thread partials would
+    // change the rounding with OMP_NUM_THREADS).
+    template <class Body>
+    Eigen::MatrixXd sum_points_fixed_order(Eigen::Index npts, Eigen::Index natoms, Body &&body)
+    {
+        constexpr Eigen::Index kBlock = 256;
+        const Eigen::Index nblocks = (npts + kBlock - 1) / kBlock;
+        std::vector<Eigen::MatrixXd> partial(
+            static_cast<std::size_t>(nblocks), Eigen::MatrixXd::Zero(natoms, 3));
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (Eigen::Index b = 0; b < nblocks; ++b)
+        {
+            Eigen::MatrixXd &lg = partial[static_cast<std::size_t>(b)];
+            const Eigen::Index end = std::min(npts, (b + 1) * kBlock);
+            for (Eigen::Index p = b * kBlock; p < end; ++p)
+                body(p, lg);
+        }
+        Eigen::MatrixXd total = Eigen::MatrixXd::Zero(natoms, 3);
+        for (const Eigen::MatrixXd &lg : partial)
+            total.noalias() += lg;
+        return total;
+    }
 }
 
 namespace DFT::Gradient
@@ -1246,32 +1272,12 @@ namespace DFT::Gradient
             {&hess.h_xz, &hess.h_yz, &hess.h_zz},
         };
 
-#ifdef USE_OPENMP
-        const int nthreads = std::max(1, omp_get_max_threads());
-#else
-        const int nthreads = 1;
-#endif
-        std::vector<Eigen::MatrixXd> local_grads(
-            static_cast<std::size_t>(nthreads),
-            Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3));
-
-#ifdef USE_OPENMP
-#pragma omp parallel
-#endif
-        {
-#ifdef USE_OPENMP
-            const int tid = omp_get_thread_num();
-#else
-            const int tid = 0;
-#endif
-            Eigen::MatrixXd &lg = local_grads[static_cast<std::size_t>(tid)];
-#ifdef USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-            for (Eigen::Index p = 0; p < npts; ++p)
+        out.gradient = sum_points_fixed_order(
+            npts, static_cast<Eigen::Index>(mol.natoms),
+            [&](Eigen::Index p, Eigen::MatrixXd &lg)
             {
                 const double weight = grid.points(p, 3);
-                if (weight == 0.0) continue;
+                if (weight == 0.0) return;
                 const std::size_t pi = static_cast<std::size_t>(p);
                 const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
                 const Eigen::Vector3d grad_d{difference->total.grad_x(p), difference->total.grad_y(p), difference->total.grad_z(p)};
@@ -1314,10 +1320,7 @@ namespace DFT::Gradient
                             2.0 * fs * g.dot(grad_d));
                     }
                 }
-            }
-        }
-        for (const auto &lg : local_grads)
-            out.gradient.noalias() += lg;
+            });
         return out;
     }
 
@@ -1448,31 +1451,12 @@ namespace DFT::Gradient
         const Eigen::MatrixXd D_sym = 0.5 * (d_ao + d_ao.transpose());
         const Eigen::MatrixXd D_phi = ao.values * D_sym;
         const Eigen::MatrixXd *ao_g[3] = {&ao.grad_x, &ao.grad_y, &ao.grad_z};
-#ifdef USE_OPENMP
-        const int nthreads = std::max(1, omp_get_max_threads());
-#else
-        const int nthreads = 1;
-#endif
-        std::vector<Eigen::MatrixXd> local_grads(
-            static_cast<std::size_t>(nthreads),
-            Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3));
-#ifdef USE_OPENMP
-#pragma omp parallel
-#endif
-        {
-#ifdef USE_OPENMP
-            const int tid = omp_get_thread_num();
-#else
-            const int tid = 0;
-#endif
-            Eigen::MatrixXd &lg = local_grads[static_cast<std::size_t>(tid)];
-#ifdef USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-            for (Eigen::Index p = 0; p < npts; ++p)
+        out.gradient = sum_points_fixed_order(
+            npts, static_cast<Eigen::Index>(mol.natoms),
+            [&](Eigen::Index p, Eigen::MatrixXd &lg)
             {
                 const double weight = grid.points(p, 3);
-                if (weight == 0.0) continue;
+                if (weight == 0.0) return;
                 const double vrho = vrho_x[static_cast<std::size_t>(p)] + vrho_c[static_cast<std::size_t>(p)];
                 for (std::size_t atom = 0; atom < mol.natoms; ++atom)
                 {
@@ -1486,10 +1470,7 @@ namespace DFT::Gradient
                         lg(static_cast<Eigen::Index>(atom), q) += weight * vrho * (-2.0 * r);
                     }
                 }
-            }
-        }
-        for (const auto &lg : local_grads)
-            out.gradient.noalias() += lg;
+            });
         return out;
     }
 
@@ -1683,31 +1664,12 @@ namespace DFT::Gradient
             {&hess.h_xy, &hess.h_yy, &hess.h_yz},
             {&hess.h_xz, &hess.h_yz, &hess.h_zz},
         };
-#ifdef USE_OPENMP
-        const int nthreads = std::max(1, omp_get_max_threads());
-#else
-        const int nthreads = 1;
-#endif
-        std::vector<Eigen::MatrixXd> local_grads(
-            static_cast<std::size_t>(nthreads),
-            Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3));
-#ifdef USE_OPENMP
-#pragma omp parallel
-#endif
-        {
-#ifdef USE_OPENMP
-            const int tid = omp_get_thread_num();
-#else
-            const int tid = 0;
-#endif
-            Eigen::MatrixXd &lg = local_grads[static_cast<std::size_t>(tid)];
-#ifdef USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-            for (Eigen::Index p = 0; p < npts; ++p)
+        out.gradient = sum_points_fixed_order(
+            npts, static_cast<Eigen::Index>(mol.natoms),
+            [&](Eigen::Index p, Eigen::MatrixXd &lg)
             {
                 const double weight = grid.points(p, 3);
-                if (weight == 0.0) continue;
+                if (weight == 0.0) return;
                 const std::size_t pi = static_cast<std::size_t>(p);
                 const double vrho = vrho_x[pi] + vrho_c[pi];
                 const double fs = fs_x[pi] + fs_c[pi];
@@ -1735,10 +1697,7 @@ namespace DFT::Gradient
                             vrho * (-2.0 * r) + 2.0 * fs * grad_p.dot(dgrad));
                     }
                 }
-            }
-        }
-        for (const auto &lg : local_grads)
-            out.gradient.noalias() += lg;
+            });
         return out;
     }
 
