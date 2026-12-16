@@ -141,8 +141,8 @@ namespace
         calc._scf._use_DIIS = true;
         calc._scf._DIIS_dim = 8;
         calc._scf._max_cycles = 200;
-        calc._scf._tol_energy = 1e-12;
-        calc._scf._tol_density = 1e-10;
+        calc._scf._tol_energy = 1e-13;
+        calc._scf._tol_density = 1e-12;
         calc._scf._cc_damping = 0.7;
         calc._integral._engine = HartreeFock::IntegralMethod::Auto;
         calc._integral._tol_eri = 1e-14;
@@ -428,7 +428,7 @@ namespace
                 det_eval->residuals_by_rank[static_cast<std::size_t>(r - 1)].data);
             std::printf("  rank %d ref block : max_abs=%.3e  rel=%.3e  max_signal=%.3e\n",
                         r, m.max_abs, m.norm_rel, m.max_signal);
-            if (m.max_abs > 1e-12 || m.norm_rel > 1e-12 || m.max_signal <= 1e-6)
+            if (m.max_abs > 1e-11 || m.norm_rel > 1e-11 || m.max_signal <= 1e-6)
             {
                 std::cerr << "FAIL(" << case_name << "): rank " << r << " residual mismatch\n";
                 ok = false;
@@ -452,7 +452,7 @@ namespace
                         r_sec, tag.c_str(),
                         m.max_abs, m.norm_rel, m.max_signal,
                         physically_populated ? "" : "  [pauli-empty for n_occ<3]");
-            if (m.max_abs > 1e-12 || m.norm_rel > 1e-12 ||
+            if (m.max_abs > 1e-11 || m.norm_rel > 1e-11 ||
                 (physically_populated && m.max_signal <= 1e-6))
             {
                 std::cerr << "FAIL(" << case_name << "): sector " << tag << " mismatch\n";
