@@ -23,50 +23,12 @@
 #include "ks_scf.h"
 #include "prepared_system.h"
 #include "response_packing.h"
+#include "tddft.h"
 #include "solvation/pcm.h"
 #include "xc_grid.h"
 
 namespace DFT::Driver
 {
-
-    // The excitation space and eigenpair of the TDDFT and SOSCF response
-    // (docs/DFT_ANALYTIC_FXC_HESSIAN.md, F3.1). The XC kernel-block builders
-    // that consume them are file-local in driver.cpp again (A3 S0): no test
-    // calls them. ResponseExcitationSpace represents an arbitrary
-    // occ-virt subset -- nothing here is TDDFT-specific, which is exactly why
-    // F1's own scoping reused it as the SOSCF orbital-Hessian excitation
-    // space rather than inventing a new type.
-    struct ResponseExcitationSpace
-    {
-        std::string spin_label;
-        int n_occ = 0;
-        int n_virt = 0;
-        int mo_offset = 0;
-        Eigen::MatrixXd C_occ;
-        Eigen::MatrixXd C_virt;
-        Eigen::VectorXd occ_energies;
-        Eigen::VectorXd virt_energies;
-        std::vector<std::string> mo_symmetry;
-
-        [[nodiscard]] int nov() const noexcept
-        {
-            return n_occ * n_virt;
-        }
-
-        [[nodiscard]] int flat_index(int i, int a) const noexcept
-        {
-            return i * n_virt + a;
-        }
-    };
-
-    struct ResponseEigenpair
-    {
-        double omega = 0.0;
-        Eigen::VectorXd x;
-        Eigen::VectorXd y;
-    };
-
-
 
     // Compute core: runs the KS-DFT workflow and returns the Result. Consumed by
     // the CLI entry below and directly by any caller that wants the structured

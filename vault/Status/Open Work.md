@@ -300,9 +300,10 @@ Why this order:
     breaks the `udh_driver` cycle; #229) and S2 (the prepared system, in a new
     `planck_dft_scf_*` layer above core; #230) and S3 (the KS SCF into
     `planck_dft_scf_*`, dispersion and PT2 stationarity as inputs; #231) are
-    merged (2026-12-15). S4 (the KS evaluator, `dft/ks_evaluator.{h,cpp}`, with
-    the gradient and displacement runner factories) is PR #233;
-    S5, response, is next. Then B1 tensor/spin types,
+    merged (2026-12-15), and S4 (the KS evaluator, `dft/ks_evaluator.{h,cpp}`,
+    with the gradient and displacement runner factories; #233, 2026-12-16).
+    S5 (response: `dft/ks_response` and `dft/tddft` in `planck_dft_scf_*`) is
+    in review; S6, capabilities, is next. Then B1 tensor/spin types,
     B2 capability representation. Merge order and branch state:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
