@@ -130,6 +130,13 @@ Almost all of the non-physics overhead came from four recurring patterns:
 - **Blast radius:** `src/base/types.h`, `src/integrals/hgp_block_eri.h`, `src/integrals/low_l_eri.h`, `src/integrals/fused_fock.h`; affects all direct and conventional ERI paths. Low risk.
 - **Lessons learned:** On `12xH2O / 6-31G*` direct RHF, wall time improved from **3.24 s** (`0.209 s/iter`) to **2.86 s** (`0.186 s/iter`, **1.13x**), while `cc-pvdz` (`0.053 s/iter`) and `cc-pvtz` (`0.365 s/iter`) remained within noise because their runtime is dominated by `HgpBlockKernel::vrr_lanes` (`VL` working-set size and `(e, f)` stride on `cc-pvtz`) and `Boys + closed forms` on `cc-pvdz`.
 
+### 14. Packed `VL` & `(e, f)` pruning in `HgpBlockKernel::vrr_lanes` (reverted)
+
+- **Issue:** In `src/integrals/hgp_block_eri.h:142–241, 344–373`, `VL` allocates `Ne * Nf * (M + 1) * B` doubles (`352 KB` for `(dd|dd)`, `2.94 MB` for `(ff|ff)`) and computes `(e, f)` pairs with `|e| + (LCD - |f|) < LA`.
+- **Optimization tried:** Added `vrr_lanes_packed` using a per-block `v_off[f * Ne + e]` offset table to pack `M + 1 - |e| - |f|` Boys orders and skip `|e| < LA - (LCD - |f|)`.
+- **Blast radius:** `src/integrals/hgp_block_eri.h` (reverted after benchmarking; `planck-hgp-triangular-contract`, `planck-eri-engine-validation`, `planck-eri-libcint-validation` passed).
+- **Lessons learned:** On Apple Silicon (large L1/L2 caches), rebuilding `v_off` per shell block and performing indirect `v_off[f * Ne + e]` loads in the inner VRR loop slightly regressed `8xH2O / cc-pvdz` (`0.230 -> 0.252 s/iter`) and was within noise on `3xH2O / cc-pvtz` (`0.365 -> 0.358 s/iter`). Keeping the closed-form `(e * Nf + f) * Md * B` arithmetic indexing is faster; any future `VL` packing would need compile-time `(LA, LB, LC, LD)` template offsets rather than a runtime `v_off` table.
+
 ---
 
 ## Verification
