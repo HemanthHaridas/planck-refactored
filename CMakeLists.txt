@@ -1371,6 +1371,15 @@ if(BUILD_TESTING)
     target_link_libraries(planck-dft-ks-scf planck_eigen planck_lookup planck_xc planck_msym)
     add_test(NAME planck-dft-ks-scf COMMAND planck-dft-ks-scf)
 
+    # A3 S4: the KS evaluator's displacement runner drives compute_hessian.
+    add_executable(planck-dft-ks-evaluator
+        ${CMAKE_SOURCE_DIR}/tests/dft_ks_evaluator.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-dft-ks-evaluator openmp dft_workflow)
+    target_link_libraries(planck-dft-ks-evaluator planck_eigen planck_lookup planck_xc planck_msym)
+    add_test(NAME planck-dft-ks-evaluator COMMAND planck-dft-ks-evaluator)
+
     # U3 detached literal orbital RHS; uses U1 and U2, no UKS driver routing.
     add_executable(planck-udh-pt2-orbital
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_orbital.cpp
