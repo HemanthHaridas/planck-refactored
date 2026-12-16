@@ -302,8 +302,9 @@ Why this order:
     `planck_dft_scf_*`, dispersion and PT2 stationarity as inputs; #231) are
     merged (2026-12-15), and S4 (the KS evaluator, `dft/ks_evaluator.{h,cpp}`,
     with the gradient and displacement runner factories; #233, 2026-12-16).
-    S5 (response: `dft/ks_response` and `dft/tddft` in `planck_dft_scf_*`) is
-    in review; S6, capabilities, is next. Then B1 tensor/spin types,
+    S5 (response: `dft/ks_response` and `dft/tddft` in `planck_dft_scf_*`;
+    #234, 2026-12-16) is merged; S6, capabilities, is next, after the `paper`
+    branch merges (its re-audit is in the handoff). Then B1 tensor/spin types,
     B2 capability representation. Merge order and branch state:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
@@ -378,7 +379,8 @@ None of these blocks correctness. Take each up only with a current profile.
   - CC M1: split the CCSD residual;
   - CC M2: split memory, only once a node saturates;
   - RI M2 (`docs/RI_MPI_SCOPE.md`);
-  - the hand-written `tensor_backend.cpp` has no OpenMP.
+  - the hand-written `tensor_backend.cpp` threads only the dressed triples
+    residual (`paper`, 2026-12-16).
 - **CASSCF** (`docs/CASSCF_PERFORMANCE.md`): stopped at 1.3× behind PySCF on
   water cc-pVTZ C2v, which was accepted. Resume only with a new target.
 - **FCI F2:** `occupied_orbitals` still returns a vector (~0.1–0.2 %).

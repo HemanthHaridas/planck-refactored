@@ -1,25 +1,18 @@
 # Infrastructure audit: remaining work, ordered by dependency
 
-Handoff, 2026-12-16. Holds the merge order of the open PRs and the order of the
-work left in [the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md). The answer docs
-hold the design, measurements and ruled-out routes; this file holds only the
-order and the state of the branches. Delete it once the steps below are done or
-moved into their docs. Status of record stays in `vault/Status/`.
+Handoff, 2026-12-16. Holds the order of the work left in
+[the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md) and the state of its branches.
+The answer docs hold the design, measurements and ruled-out routes. Delete this
+file once the steps below are done or moved into their docs. Status of record
+stays in `vault/Status/`.
 
-## Where things stand
+## Branches
 
-| Item | Branch / PR | State |
+| Branch | Base | State |
 | --- | --- | --- |
-| A1 build ownership, all libraries, cleanup steps 1–4 | merged (#199–#221, [#224](https://github.com/HemanthHaridas/planck-refactored/pull/224) on 2026-12-14) | complete |
-| A2 calculation-state ownership, stages 0–4 and the peak-memory gate | merged (#211, #212, #220, [#226](https://github.com/HemanthHaridas/planck-refactored/pull/226)) | complete apart from the deferred items below |
-| RI cache test fix | merged ([#222](https://github.com/HemanthHaridas/planck-refactored/pull/222)) | `devel` run 49206403235 green on every job |
-| B5 licensed-validation gate, MPI smoke cases in CI | merged ([#223](https://github.com/HemanthHaridas/planck-refactored/pull/223)) | `devel` protected 2026-12-14 (below) |
-| B3 slices 1 and 2, the A3 scope / audit / handoff docs | merged ([#225](https://github.com/HemanthHaridas/planck-refactored/pull/225), [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) on 2026-12-14) | complete |
-| A3 S0, S1 (with the MP2/CC results-JSON fix), S2, S3, S4 | merged ([#228](https://github.com/HemanthHaridas/planck-refactored/pull/228), [#229](https://github.com/HemanthHaridas/planck-refactored/pull/229), [#230](https://github.com/HemanthHaridas/planck-refactored/pull/230), [#231](https://github.com/HemanthHaridas/planck-refactored/pull/231) on 2026-12-15; [#233](https://github.com/HemanthHaridas/planck-refactored/pull/233) on 2026-12-16) | complete; hosted runs green |
-| A3 S5 | `a3/s5`, PR on `devel` | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 96 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
-| A3 S6–S8, H1–H4 | — | S6 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
-| A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
-| B1, B2, B7, B8, A4 follow-up | — | not started |
+| `devel` | — | `e5e68114`, S5's merge; protected (below) |
+| `paper` | S5's head `c69f7205` | 15 commits, head `52502671`, no PR: nine of optimizations, `<S^2>` for CASSCF/FCI and validation targets, six from the re-audit (R1, R5–R8). Not yet qualified (step 1) |
+| `a3/s6` | `paper` at `da6e3379` | empty; reset to `devel` once `paper` merges (step 3) |
 
 **Branch protection on `devel`** (applied 2026-12-14): required checks are
 Python contracts and generator oracles, Generated UCC compiler checks,
@@ -27,53 +20,118 @@ Unlicensed C++ (OpenMP=ON) and (OpenMP=OFF), both licensed builds and Licensed
 validation; admins exempt; PRs need not be up to date
 ([CI.md](CI.md#required-checks-and-fork-pull-requests)). A PR whose last run
 predates a required check has to run again: `gh pr update-branch <n>` starts it.
+Never base a PR on a branch that is deleted on merge: GitHub closes it instead
+of retargeting it (S4's first PR, #232).
 
 Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
 (#206) is open and outside this work; `main` is kept.
 
-## Merge order
+## Open work, in dependency order
 
-1. **S5:** its PR on `devel`; merge when its hosted run (~70–80 min) is
-   green. Do not stack a PR on a branch that will be deleted on merge: GitHub
-   closed S4's first PR (#232, based on `a3/s3`) instead of retargeting it.
+Each step lists what it waits on. Steps without a dependency on one another are
+marked independent and can run in any gap.
 
-## A3: next
+1. **Qualify `paper` (R2, R3).** Waits on nothing.
+   - The last full CTest in `OPTIMIZATION_INVESTIGATIONS.md` ran after
+     investigations 1–7. Investigations 8–12 (RCCSD, the RCCSDT tensor backend,
+     DH-PT2 XC-II, AO grid, CI sigma) and the SCF commit `265881ce` saw targeted
+     tests and the smoke suite only.
+   - Investigation 12 (`6a062b19`) introduced a same-spin doubles sign error in
+     the direct CI sigma build. The smoke suite and the targeted tests passed
+     it; only `planck-cc-residual-validation` caught it (fixed in `da6e3379`;
+     `devel` still uses `slater_condon_element` there). Name the `core` case
+     that should have caught it; if none would, add an FCI case with two or more
+     same-spin active electrons excited together.
+   - Gate: full build of all three binaries and the build contracts; strict
+     Python; every CTest, the four validation targets included; core at one and
+     four threads; every MPI smoke case, one `--case` at a time; the extended
+     suite's FCI, CASSCF, RASSCF, FCIQMC and CC cases. This is an algorithm
+     change, so the log gate does not apply; a regression reference moves only
+     with a scientific reason, and `OPTIMIZATION_INVESTIGATIONS.md` gives none.
+   - Commit the doc edits of this re-audit (this file, the audit scope, Open
+     Work) on `paper` before the PR.
+2. **Merge `paper`.** Waits on 1. Its own PR on `devel`; merge on a green
+   hosted run (~70–80 min).
+3. **A3 S6, capabilities** (`validate_*`, `initialize_functionals`,
+   `resolve_functional_id` to `dft/capabilities.{h,cpp}`). Waits on 2.
+   - Reset `a3/s6` to `devel`; its PR then carries only S6.
+   - New log-gate baseline (R4): the S1 binaries in `build/MinSizeRel/` predate
+     `paper`, whose iteration traces (the incremental-Fock final check), last
+     digits (BLAS-routed contractions, `omp simd` in the OS Fock) and `<S^2>`
+     lines differ. Record "before" from `devel` after step 2, in a fresh
+     `build/<config>/`.
+   - Gate: the scope's common gate (G) and every DFT `*_rejected` case with its
+     message unchanged ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)).
+4. **A3 S7, reporting** to `dft/report.{h,cpp}`, reading `Calculator::Results`;
+   it takes over the root and UV-Vis printing S5 left in `tddft.cpp` and
+   `log_stability_report`. Waits on 3. Gate: the log gate, byte-identical.
+5. **A3 S8**, `driver.cpp` reduced to the workflow sequencing (about 500 lines).
+   Waits on 4. Gate: no numerical algorithm left in the file.
+6. **A3 H1**, `HartreeFock::Driver::run` into phase functions in the same file.
+   Waits on 5 (the HF steps follow the DFT pattern). Gate: the log gate on every
+   HF case.
+7. **A3 H2**, the HF capability gates to `scf/capabilities.{h,cpp}` beside S6's.
+   Waits on 6. Gate: every HF `*_rejected` case.
+8. **B2, capability representation.** Waits on 3 and 7: typed requests and
+   shared predicates built on both capability services. Inventory the accepted
+   and rejected combinations first.
+9. **A3 H3**, the post-HF dispatch to `post_hf/dispatch.{h,cpp}`. Waits on 6.
+   Gate: the MP2, CC, CASSCF and FCI cases.
+10. **A3 H4**, HF reporting beside S7's. Waits on 4 and 6. Gate: the log gate.
+11. **A3 R**, namespaces: the lower layers leave `DFT::Driver`. Waits on 5 and
+    10 (nothing else moving). Build only.
+12. **After A3** (waits on 11):
+    - **A2 2c, the `WorkingState` grouping** (~300 references), now that S2 and
+      S3 own the fields they write; sooner if a third reused cache appears (the
+      Becke cache of R8 does not count: one cache, one function).
+    - **Immutable configuration**
+      ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#ruled-out)).
+    - **Merging the RKS/UKS SCF loops**, sharing convergence with the HF SCF, and
+      the RHF/UHF/ROHF final-check bodies R6 left per loop: one algorithm
+      change with its own scope and numerical gates.
+13. **B1, tensor layout and spin types**, with whichever of steps 3–10 first
+    touches CPHF/TDDFT packing or the CC references; otherwise after 12.
 
-Order, decisions and gates are in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md):
-eight DFT services lowest layer first, then four HF steps, each a pure move.
-S0–S3 are merged; each step's record is its row in the scope.
+**Independent, any time:**
 
-**S4** (merged, #233): `dft/ks_evaluator.{h,cpp}` in the workflow library holds
-the dispersion-filling SCF wrapper, the PT2 correction, the KS, DH and UDH
-gradients and the C4 runners.
+- **B8, structured results** from `Calculator::Results`. It inherits from R7 the
+  older `_cas_*` fields on `Calculator` (the checkpoint reads them) and the
+  non-finite policy of `num` in `results_json.h`.
+- **B7, runtime provisioning.**
+- **The A4 follow-up:** public tensor fields, raw-pointer view lifetimes.
+- **B5's leftover:** a real fork PR, which needs a second GitHub account.
+- **The frame in `DensityProvenance`:** when a caller first reuses a density
+  across a reorientation; none does today.
 
-**S5** is done on `a3/s5`: `dft/ks_response.{h,cpp}` (Davidson, the
-spin-conserving KS Hessian, KS stability, the CPKS polarizability) and
-`dft/tddft.{h,cpp}` (`run_linear_response`, the XC kernel blocks, the dense
-Casida/TDA solve and, until S7 separates it, the root and UV-Vis printing) in
-`planck_dft_scf_*`, which now links `planck_polarizability_*`. The evaluator no
-longer calls back into `driver.cpp`. `planck-dft-ks-response` runs stability,
-polarizability and TDDFT through `planck_dft_scf_openmp` alone. The before
-binaries for the log gate (S1) are in `build/MinSizeRel/`.
+## Re-audit of `paper` (2026-12-16)
 
-**S6** (capabilities: `validate_*`, `initialize_functionals`,
-`resolve_functional_id` to `dft/capabilities.{h,cpp}`) is next.
+Audited at `da6e3379`. `driver.cpp` and the A3 files were untouched apart from
+`tddft.cpp` (batched `apply_batch`), so S6–S8 stand as scoped. The nine commits
+change numerics and output across SCF, integrals, DFT, MP2, CC and CI
+(`docs/OPTIMIZATION_INVESTIGATIONS.md`) and add `<S^2>` lines, JSON fields and
+four C++ and two PySCF validation targets. The configured build contracts pass.
 
-## Deferred, with a trigger each
+| Item | Finding | Resolution |
+| --- | --- | --- |
+| R1 (C6) | The three new XC-II grid loops in [dh_pt2_gradient.cpp](../src/dft/dh_pt2_gradient.cpp) summed per-thread partials, so the RKS DH gradient changed with `OMP_NUM_THREADS` (C1 H2O2 B2PLYP/STO-3G: up to 1.2e-16 Ha/Bohr at 1/3/4 threads) | `d365e0b7`: `sum_points_fixed_order` sums 256-point blocks in block order; the precomputed GEMMs and the parallel loop stay (4.28 s against 4.51 s at four threads). `2d2b0a9d`: `planck-dft-xc-gradient-threads` runs the three builders at 1/2/3/4/8 threads and fails on every term against the old loops (2–5e-16). The UKS DH path never reached these loops |
+| R2, R3 | Full qualification never ran on the final tree; the CI sign error passed smoke | open: step 1 |
+| R4 | The S1 log-gate binaries predate `paper` | step 3 records a new baseline |
+| R5 (A1) | The four validation targets sat inside `if(BUILD_TESTING AND Python3_Interpreter_FOUND)`; `planck-boys-validation` was outside every contract | `872c04cd`: moved to `BUILD_TESTING`; `planck-boys-validation` in the isolation contract beside `planck-boys-vec`. `planck-cc-residual-validation` still compiles eight executable-owned CC/CI/CASSCF sources, accepted until the CC drivers get a library |
+| R6 | The final full-build check appeared three times in [scf.cpp](../src/scf/scf.cpp) | `1feea60a`: the trigger is `IncrementalFock::begin_final_verify`; the policy and its documented constants were already there. The rebuild bodies stay per loop (step 12). SCF screening test and the direct RHF/UHF/ROHF cases pass |
+| R7 (A2) | The new `<S^2>` fields lived on `Calculator`, not cleared by a move; the JSON was gated on `_cas_nat_occ`, which a checkpoint restores | `a21237d4`: `Results::{cas_spin_s2, have_cas_spin_s2, cas_root_spin_s2, fci_root_spin_s2}`; JSON gated on `have_cas_spin_s2`. The rest goes to B8 |
+| R8 (A2) | A value-keyed `thread_local` pair-geometry cache in the Becke derivative ([dft_gradient.cpp](../src/dft/dft_gradient.cpp)) | correct as written; `52502671` checks it at two geometries in turn, and without the coordinate key the second misses by 0.077 |
+| R9 | Open Work said the hand-written `tensor_backend.cpp` has no OpenMP | corrected: the dressed triples residual is threaded |
 
-- **A2 2c, the `WorkingState` grouping** (~300 references): with A3, once S2 and
-  S3 own the fields they write, or when a third reused cache appears.
-- **The frame in `DensityProvenance`:** when a caller reuses a density across a
-  reorientation; none does today.
-- **Immutable configuration:** ruled out until after A3
-  ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#ruled-out)).
-- **B1** (tensor layout and spin types) with the A3 step that touches them;
-  **B2** (capability representation) on A3's S6 and H2.
-- **B5's leftover:** a real fork PR. GitHub does not let the owner fork their own
-  repository, so it needs a second account.
-- **Independent, any time:** B7 (runtime provisioning), B8 (structured results,
-  from `Calculator::Results`), the A4 follow-up (public tensor fields, raw-pointer
-  view lifetimes).
+## Done
+
+| Item | PRs | Record |
+| --- | --- | --- |
+| A1 build ownership | #199–#221, #224 (2026-12-14) | [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md) |
+| A2 calculation-state ownership, peak-memory gate | #211, #212, #220, #226 | [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md) |
+| RI cache test fix | #222 | `devel` run 49206403235 green on every job |
+| B5 licensed-validation gate, MPI smoke in CI | #223 | [CI.md](CI.md) |
+| B3 workflow routing and DH/UDH source policies | #225, #227 | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md) |
+| A3 S0–S5 | #228–#231 (2026-12-15), #233, #234 (2026-12-16) | each step's row in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md); `driver.cpp` 6,055 → 1,446 lines |
 
 ## Machine notes
 
@@ -89,6 +147,8 @@ binaries for the log gate (S1) are in `build/MinSizeRel/`.
   lack it.
 - A full `ctest` without `-E '^planck-regression-'` also runs the extended suite
   (~21 min) and reports the four known `rccsdt` routing failures; CI excludes it.
+- Thread-identity checks compare the 17-digit `--json` output; the 8-decimal
+  `Atom N:` lines hide differences at 1e-16.
 - Mutation gates: apply one edit, rebuild only the target, run its test, restore
   with `git checkout`. Check the anchor string is unique first; one that matched
   inside a longer expression failed to compile and was first misread as a miss.
