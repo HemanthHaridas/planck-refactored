@@ -1811,11 +1811,86 @@ namespace
             out_mat.noalias() = w_oooo_mat.transpose() * t3_mat;
         }
 
-        // 2. Parallelize over (i, j, k): each (i, j, k) owns a disjoint nv^3
-        //    slice of triples.r3, and evaluates the O(nv^5) w_vvvv * t3 terms
-        //    via BLAS3 DGEMM.
+        // 2. O(no^4 * nv^3) f_oo * t3 contraction via a single BLAS3 DGEMM:
+        //    foo_t3(i, j, k, a, b, c) = Σ_l f_oo(l, i) * t3(l, j, k, a, b, c)
+        Tensor6D foo_t3(no, no, no, nv, nv, nv, 0.0);
+        {
+            const Eigen::Map<const RowMat> f_oo_mat(ints.f_oo.data.data(), no_i, no_i);
+            const Eigen::Map<const RowMat> t3_l_mat(amps.t3.data.data(), no_i, no2 * nv3);
+            Eigen::Map<RowMat> foo_out(foo_t3.data.data(), no_i, no2 * nv3);
+            foo_out.noalias() = f_oo_mat.transpose() * t3_l_mat;
+        }
+
+        // 3. O(no^4 * nv^4) w_ovvo * t3_p201 and w_ovov * t3 contractions via two BLAS3 DGEMMs.
+        const Eigen::Index nov = no_i * nv_i;
+        const Eigen::Index no2_nv2 = no2 * nv2;
+        RowMat B_ovvo(nov, no2_nv2);
+        RowMat A_ovov(nov, no2_nv2);
+        {
+            RowMat W_ovvo(nov, nov), W_ovov(nov, nov);
+            RowMat T_p201(nov, no2_nv2), T_ld(nov, no2_nv2);
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(2) schedule(static)
+#endif
+            for (int p = 0; p < no; ++p)
+                for (int x = 0; x < nv; ++x)
+                {
+                    const Eigen::Index row = static_cast<Eigen::Index>(p) * nv_i + x;
+                    for (int l = 0; l < no; ++l)
+                        for (int d = 0; d < nv; ++d)
+                        {
+                            const Eigen::Index col = static_cast<Eigen::Index>(l) * nv_i + d;
+                            W_ovvo(row, col) = 0.5 * ints.w_ovvo(l, x, d, p);
+                            W_ovov(row, col) = ints.w_ovov(l, x, p, d);
+                        }
+                }
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(2) schedule(static)
+#endif
+            for (int l = 0; l < no; ++l)
+                for (int d = 0; d < nv; ++d)
+                {
+                    const Eigen::Index row = static_cast<Eigen::Index>(l) * nv_i + d;
+                    for (int q = 0; q < no; ++q)
+                        for (int r = 0; r < no; ++r)
+                            for (int y = 0; y < nv; ++y)
+                                for (int z = 0; z < nv; ++z)
+                                {
+                                    const Eigen::Index col =
+                                        ((static_cast<Eigen::Index>(q) * no_i + r) * nv_i + y) * nv_i + z;
+                                    T_p201(row, col) = t3_p201(amps.t3, l, q, r, d, y, z);
+                                    T_ld(row, col) = amps.t3(q, l, r, d, y, z);
+                                }
+                }
+            B_ovvo.noalias() = W_ovvo * T_p201;
+            A_ovov.noalias() = W_ovov * T_ld;
+        }
+
+        // Pre-pack w_vvvo(:, :, :, j) -> (nv^2 x nv) and w_vooo(:, :, p, q) -> (nv x no)
+        std::vector<RowMat> w_vvvo_j(static_cast<std::size_t>(no), RowMat(nv2, nv_i));
+        for (int j = 0; j < no; ++j)
+            for (int a = 0; a < nv; ++a)
+                for (int b = 0; b < nv; ++b)
+                    for (int d = 0; d < nv; ++d)
+                        w_vvvo_j[static_cast<std::size_t>(j)](
+                            static_cast<Eigen::Index>(a) * nv_i + b, d) = ints.w_vvvo(a, b, d, j);
+
+        std::vector<RowMat> w_vooo_pq(static_cast<std::size_t>(no2), RowMat(nv_i, no_i));
+        for (int p = 0; p < no; ++p)
+            for (int q = 0; q < no; ++q)
+            {
+                RowMat &mat = w_vooo_pq[static_cast<std::size_t>(p) * no + q];
+                for (int a = 0; a < nv; ++a)
+                    for (int l = 0; l < no; ++l)
+                        mat(a, l) = ints.w_vooo(a, l, p, q);
+            }
+
+        const Eigen::Map<const RowMat> f_vv_mat(ints.f_vv.data.data(), nv_i, nv_i);
         const Eigen::Map<const RowMat> w_vvvv_mat(ints.w_vvvv.data.data(), nv2, nv2);
 
+        // 4. Parallelize over (i, j, k): each (i, j, k) owns a disjoint nv^3
+        //    slice of triples.r3 and evaluates w_vvvv*t3, f_vv*t3, w_vvvo*t2,
+        //    and w_vooo*t2 via BLAS3 DGEMMs.
 #ifdef USE_OPENMP
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
@@ -1823,8 +1898,17 @@ namespace
             for (int j = 0; j < no; ++j)
                 for (int k = 0; k < no; ++k)
                 {
-                    const std::size_t ijk_off =
-                        ((static_cast<std::size_t>(i) * no + j) * no + k) * static_cast<std::size_t>(nv3);
+                    auto t3_off = [no_i, nv3](int p, int q, int r) noexcept -> std::size_t
+                    {
+                        return ((static_cast<std::size_t>(p) * no_i + q) * no_i + r) * static_cast<std::size_t>(nv3);
+                    };
+                    auto t2_mat = [&](int p, int q) noexcept
+                    {
+                        const std::size_t off = (static_cast<std::size_t>(p) * no_i + q) * static_cast<std::size_t>(nv2);
+                        return Eigen::Map<const RowMat>(amps.t2.data.data() + off, nv_i, nv_i);
+                    };
+
+                    const std::size_t ijk_off = t3_off(i, j, k);
                     Eigen::Map<RowMat> r3_ijk(triples.r3.data.data() + ijk_off, nv2, nv_i);
 
                     // First w_vvvv * t3 term: w_vvvv(ab, de) * t3(ijk, de, c)
@@ -1843,81 +1927,96 @@ namespace
                                 t3_jki(de, x) = 0.5 * (amps.t3(j, k, i, d, e, x) + amps.t3(k, j, i, e, d, x));
                             }
                         }
-                    RowMat w_ac = w_vvvv_mat * t3_ikj; // (ad_out? no: a,c_out -> a*nv+c_out, b)
-                    RowMat w_bc = w_vvvv_mat * t3_jki; // (b*nv+c, a)
+                    RowMat w_ac = w_vvvv_mat * t3_ikj;
+                    RowMat w_bc = w_vvvv_mat * t3_jki;
+
+                    // f_vv * t3 terms (nv x nv^2)
+                    const Eigen::Map<const RowMat> t3_ijk_v(amps.t3.data.data() + ijk_off, nv_i, nv2);
+                    const Eigen::Map<const RowMat> t3_jik_v(amps.t3.data.data() + t3_off(j, i, k), nv_i, nv2);
+                    const Eigen::Map<const RowMat> t3_kji_v(amps.t3.data.data() + t3_off(k, j, i), nv_i, nv2);
+                    const RowMat fvv_a = f_vv_mat * t3_ijk_v;
+                    const RowMat fvv_b = f_vv_mat * t3_jik_v;
+                    const RowMat fvv_c = f_vv_mat * t3_kji_v;
+
+                    // 6 w_vvvo * t2 terms (nv^2 x nv)
+                    const RowMat vvvo_ab_c = w_vvvo_j[j] * t2_mat(i, k);
+                    const RowMat vvvo_ac_b = w_vvvo_j[k] * t2_mat(i, j);
+                    const RowMat vvvo_ba_c = w_vvvo_j[i] * t2_mat(j, k);
+                    const RowMat vvvo_bc_a = w_vvvo_j[k] * t2_mat(j, i);
+                    const RowMat vvvo_ca_b = w_vvvo_j[i] * t2_mat(k, j);
+                    const RowMat vvvo_cb_a = w_vvvo_j[j] * t2_mat(k, i);
+
+                    // 6 w_vooo * t2 terms (nv x nv^2)
+                    auto t2_l_yz = [&](int r_occ)
+                    {
+                        RowMat m(no_i, nv2);
+                        for (int l = 0; l < no; ++l)
+                            for (int y = 0; y < nv; ++y)
+                                for (int z = 0; z < nv; ++z)
+                                    m(l, static_cast<Eigen::Index>(y) * nv_i + z) = amps.t2(l, r_occ, y, z);
+                        return m;
+                    };
+                    const RowMat t2_lk = t2_l_yz(k);
+                    const RowMat t2_lj = t2_l_yz(j);
+                    const RowMat t2_li = t2_l_yz(i);
+                    const RowMat vooo_a_ij = w_vooo_pq[static_cast<std::size_t>(i) * no + j] * t2_lk;
+                    const RowMat vooo_a_ik = w_vooo_pq[static_cast<std::size_t>(i) * no + k] * t2_lj;
+                    const RowMat vooo_b_ji = w_vooo_pq[static_cast<std::size_t>(j) * no + i] * t2_lk;
+                    const RowMat vooo_b_jk = w_vooo_pq[static_cast<std::size_t>(j) * no + k] * t2_li;
+                    const RowMat vooo_c_ki = w_vooo_pq[static_cast<std::size_t>(k) * no + i] * t2_lj;
+                    const RowMat vooo_c_kj = w_vooo_pq[static_cast<std::size_t>(k) * no + j] * t2_li;
+
+                    auto B_val = [&](int p, int q, int r, int x, int y, int z) noexcept -> double
+                    {
+                        return B_ovvo(
+                            static_cast<Eigen::Index>(p) * nv_i + x,
+                            ((static_cast<Eigen::Index>(q) * no_i + r) * nv_i + y) * nv_i + z);
+                    };
+                    auto A_val = [&](int p, int q, int r, int x, int y, int z) noexcept -> double
+                    {
+                        return A_ovov(
+                            static_cast<Eigen::Index>(p) * nv_i + x,
+                            ((static_cast<Eigen::Index>(q) * no_i + r) * nv_i + y) * nv_i + z);
+                    };
 
                     for (int a = 0; a < nv; ++a)
                         for (int b = 0; b < nv; ++b)
                             for (int c = 0; c < nv; ++c)
                             {
+                                const Eigen::Index ab = static_cast<Eigen::Index>(a) * nv_i + b;
+                                const Eigen::Index ac = static_cast<Eigen::Index>(a) * nv_i + c;
+                                const Eigen::Index ba = static_cast<Eigen::Index>(b) * nv_i + a;
+                                const Eigen::Index bc = static_cast<Eigen::Index>(b) * nv_i + c;
+                                const Eigen::Index ca = static_cast<Eigen::Index>(c) * nv_i + a;
+                                const Eigen::Index cb = static_cast<Eigen::Index>(c) * nv_i + b;
+
                                 double value =
                                     triples.r3(i, j, k, a, b, c) +
-                                    w_ac(static_cast<Eigen::Index>(a) * nv_i + c, b) +
-                                    w_bc(static_cast<Eigen::Index>(b) * nv_i + c, a) +
+                                    w_ac(ac, b) +
+                                    w_bc(bc, a) +
                                     oooo_t3(i, j, k, a, b, c) +
                                     oooo_t3(i, k, j, a, c, b) +
-                                    oooo_t3(j, k, i, b, c, a);
+                                    oooo_t3(j, k, i, b, c, a) +
+                                    vvvo_ab_c(ab, c) + vvvo_ac_b(ac, b) +
+                                    vvvo_ba_c(ba, c) + vvvo_bc_a(bc, a) +
+                                    vvvo_ca_b(ca, b) + vvvo_cb_a(cb, a) +
+                                    fvv_a(a, bc) + fvv_b(b, ac) + fvv_c(c, ba) -
+                                    vooo_a_ij(a, bc) - vooo_a_ik(a, cb) -
+                                    vooo_b_ji(b, ac) - vooo_b_jk(b, ca) -
+                                    vooo_c_ki(c, ab) - vooo_c_kj(c, ba) -
+                                    foo_t3(i, j, k, a, b, c) -
+                                    foo_t3(j, i, k, b, a, c) -
+                                    foo_t3(k, j, i, c, b, a) +
+                                    B_val(i, j, k, a, b, c) +
+                                    B_val(j, i, k, b, a, c) +
+                                    B_val(k, j, i, c, b, a) -
+                                    A_val(i, j, k, b, a, c) - A_val(i, k, j, c, a, b) -
+                                    0.5 * (A_val(i, j, k, a, b, c) + A_val(i, k, j, a, c, b)) -
+                                    A_val(j, i, k, a, b, c) - A_val(j, k, i, c, b, a) -
+                                    0.5 * (A_val(j, i, k, b, a, c) + A_val(j, k, i, b, c, a)) -
+                                    A_val(k, i, j, a, c, b) - A_val(k, j, i, b, c, a) -
+                                    0.5 * (A_val(k, i, j, c, a, b) + A_val(k, j, i, c, b, a));
 
-                                for (int d = 0; d < nv; ++d)
-                                {
-                                    value += ints.w_vvvo(a, b, d, j) * amps.t2(i, k, d, c);
-                                    value += ints.w_vvvo(a, c, d, k) * amps.t2(i, j, d, b);
-                                    value += ints.w_vvvo(b, a, d, i) * amps.t2(j, k, d, c);
-                                    value += ints.w_vvvo(b, c, d, k) * amps.t2(j, i, d, a);
-                                    value += ints.w_vvvo(c, a, d, i) * amps.t2(k, j, d, b);
-                                    value += ints.w_vvvo(c, b, d, j) * amps.t2(k, i, d, a);
-
-                                    value += ints.f_vv(a, d) * amps.t3(i, j, k, d, b, c);
-                                    value += ints.f_vv(b, d) * amps.t3(j, i, k, d, a, c);
-                                    value += ints.f_vv(c, d) * amps.t3(k, j, i, d, b, a);
-                                }
-                                for (int l = 0; l < no; ++l)
-                                {
-                                    value -= ints.w_vooo(a, l, i, j) * amps.t2(l, k, b, c);
-                                    value -= ints.w_vooo(a, l, i, k) * amps.t2(l, j, c, b);
-                                    value -= ints.w_vooo(b, l, j, i) * amps.t2(l, k, a, c);
-                                    value -= ints.w_vooo(b, l, j, k) * amps.t2(l, i, c, a);
-                                    value -= ints.w_vooo(c, l, k, i) * amps.t2(l, j, a, b);
-                                    value -= ints.w_vooo(c, l, k, j) * amps.t2(l, i, b, a);
-
-                                    value -= ints.f_oo(l, i) * amps.t3(l, j, k, a, b, c);
-                                    value -= ints.f_oo(l, j) * amps.t3(l, i, k, b, a, c);
-                                    value -= ints.f_oo(l, k) * amps.t3(l, j, i, c, b, a);
-                                }
-                                for (int l = 0; l < no; ++l)
-                                    for (int d = 0; d < nv; ++d)
-                                    {
-                                        value += 0.5 * ints.w_ovvo(l, a, d, i) *
-                                                 t3_p201(amps.t3, l, j, k, d, b, c);
-                                        value += 0.5 * ints.w_ovvo(l, b, d, j) *
-                                                 t3_p201(amps.t3, l, i, k, d, a, c);
-                                        value += 0.5 * ints.w_ovvo(l, c, d, k) *
-                                                 t3_p201(amps.t3, l, j, i, d, b, a);
-
-                                        value -= ints.w_ovov(l, b, i, d) *
-                                                 amps.t3(j, l, k, d, a, c);
-                                        value -= ints.w_ovov(l, c, i, d) *
-                                                 amps.t3(k, l, j, d, a, b);
-                                        value -= 0.5 * ints.w_ovov(l, a, i, d) *
-                                                 (amps.t3(j, l, k, d, b, c) +
-                                                  amps.t3(k, l, j, d, c, b));
-
-                                        value -= ints.w_ovov(l, a, j, d) *
-                                                 amps.t3(i, l, k, d, b, c);
-                                        value -= ints.w_ovov(l, c, j, d) *
-                                                 amps.t3(k, l, i, d, b, a);
-                                        value -= 0.5 * ints.w_ovov(l, b, j, d) *
-                                                 (amps.t3(i, l, k, d, a, c) +
-                                                  amps.t3(k, l, i, d, c, a));
-
-                                        value -= ints.w_ovov(l, a, k, d) *
-                                                 amps.t3(i, l, j, d, c, b);
-                                        value -= ints.w_ovov(l, b, k, d) *
-                                                 amps.t3(j, l, i, d, c, a);
-                                        value -= 0.5 * ints.w_ovov(l, c, k, d) *
-                                                 (amps.t3(i, l, j, d, a, b) +
-                                                  amps.t3(j, l, i, d, b, a));
-                                    }
                                 triples.r3(i, j, k, a, b, c) = value;
                             }
                 }
@@ -1930,6 +2029,9 @@ namespace
             tensor.dim4, tensor.dim5, tensor.dim6, 0.0);
         original.data = tensor.data;
 
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(3) schedule(static)
+#endif
         for (int i = 0; i < tensor.dim1; ++i)
             for (int j = 0; j < tensor.dim2; ++j)
                 for (int k = 0; k < tensor.dim3; ++k)
@@ -1962,6 +2064,9 @@ namespace
             tensor.dim4, tensor.dim5, tensor.dim6, 0.0);
         permuted.data = tensor.data;
 
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(3) schedule(static)
+#endif
         for (int i = 0; i < tensor.dim1; ++i)
             for (int j = 0; j < tensor.dim2; ++j)
                 for (int k = 0; k < tensor.dim3; ++k)
@@ -1984,6 +2089,9 @@ namespace
 
     void purify_restricted_t3(Tensor6D &tensor)
     {
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(3) schedule(static)
+#endif
         for (int i = 0; i < tensor.dim1; ++i)
             for (int j = 0; j < tensor.dim2; ++j)
                 for (int k = 0; k < tensor.dim3; ++k)

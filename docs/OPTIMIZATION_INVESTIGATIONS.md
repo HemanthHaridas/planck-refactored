@@ -34,6 +34,7 @@ Almost all of the non-physics overhead came from four recurring patterns:
 | Integrals / Setup | `8xH2O / cc-pvdz` `build_shellpairs` deduplication | 5.99 s | 5.06 s | **1.18x** | `E=-608.1836401540` Ha (`RSS: 65.2M -> 58.7M`) |
 | Post-HF / MP2 | `4xH2O / cc-pvdz` RMP2 (`transform_eri` Q1 slab + OpenMP) | 2.12 s | 1.64 s | **1.29x** | `E=-304.9146171117` Ha |
 | Post-HF / UMP2 + RMP2 | `planck-regression-smoke` (RMP2 `i<=j` + UMP2 OpenMP/shared-bra) | 15.51 s | 14.87 s | **1.04x** | `UMP2 2xH2O+ dE=1.29e-7` vs PySCF |
+| Post-HF / RCCSDT | `planck-regression-smoke` (`tensor_backend` triples BLAS3 + OpenMP) | 14.87 s | 13.70 s | **1.09x** | `H2O / 6-31G` `RCCSDT[TENSOR-R]` `dE=5.5e-9` vs PySCF |
 
 ---
 
@@ -161,11 +162,18 @@ Almost all of the non-physics overhead came from four recurring patterns:
 - **Blast radius:** `src/post_hf/mp2_rmp2.cpp`, `src/post_hf/mp2_ump2.cpp`, `src/post_hf/mp2_internal.cpp`, `src/post_hf/integrals.h`, `src/post_hf/integrals.cpp`; affects conventional and RI RMP2/UMP2/ROMP2. Low risk.
 - **Lessons learned:** `planck-dh-pt2-amplitude-density` (`0.42 s`), `planck-transform-eri` (`0.03 s`), `planck-transform-eri-sph` (`0.30 s`), `planck-ri-transform-equivalence` (`0.12 s`), and `planck-regression-smoke` (`14.87 s`, down from `15.51 s`) all passed. Against PySCF (`OMP_NUM_THREADS=4`, spherical, conventional SCF), `UMP2 2xH2O+ / cc-pvdz` runs in **0.33 s** vs **0.25 s** (`dE = 1.29e-7 Eh`) and `RI-UMP2 2xH2O+ / cc-pvdz` runs in **0.33 s** vs **0.19 s** (`dE = 1.28e-7 Eh`).
 
+### 18. BLAS3 `dgemm` and OpenMP for `build_dressed_triples_residual` and `T3` projection in `tensor_backend.cpp`
+
+- **Issue:** In `src/post_hf/cc/tensor_backend.cpp`, `build_dressed_triples_residual` still evaluated the $O(N_o^4 N_v^4)$ `w_ovvo * t3_p201` and `w_ovov * t3` contractions, $O(N_o^3 N_v^4)$ `w_vvvo * t2`, $O(N_o^4 N_v^3)$ `w_vooo * t2`, and $O(N_o^4 N_v^3) + O(N_o^3 N_v^4)$ `f_oo * t3` / `f_vv * t3` contractions via scalar `(l, d)` / `d` / `l` loops inside the `(i, j, k, a, b, c)` loop. `apply_restricted_t3_permutation_symmetry`, `apply_restricted_t3_p3_full`, and `purify_restricted_t3` also ran as serial 6-nested loops.
+- **Optimization tried:** Replaced `f_oo * t3`, `w_ovvo * t3_p201`, and `w_ovov * t3` with full-tensor BLAS3 `dgemm`s (`f_oo^T * t3_l_mat`, `W_ovvo * T_p201`, `W_ovov * T_ld`) before the `(i, j, k)` loop; pre-packed `w_vvvo(:, :, :, j)` and `w_vooo(:, :, p, q)` so each `(i, j, k)` slice evaluates `f_vv * t3`, 6 `w_vvvo * t2` terms, and 6 `w_vooo * t2` terms via BLAS3 `dgemm`; and parallelized `apply_restricted_t3_permutation_symmetry`, `apply_restricted_t3_p3_full`, and `purify_restricted_t3` over `(i, j, k)` with `#pragma omp parallel for collapse(3) schedule(static)`.
+- **Blast radius:** `src/post_hf/cc/tensor_backend.cpp`; affects `TensorProduction` RCCSDT (`run_restricted_tensor_rccsdt_no_fallback` and `run_staged_tensor_triples_iterations`). Low risk.
+- **Lessons learned:** `planck-cc-tensor-validation` (`0.32 s`), `planck-cc-arbitrary-solver` (`0.31 s`), `planck-cc-residual-validation` (`20.52 s`), and `planck-regression-smoke` (`13.70 s`, down from `14.87 s`) all passed. On `H2O / 6-31G` (`RCCSDT[TENSOR-R]`, 21 iterations), Planck finishes in **0.947 s** wall time (`E = -76.1204032295` Ha vs PySCF `-76.1204032350` Ha, `dE = 5.50e-9 Eh`).
+
 ---
 
 ## Verification
 
-- **Latest targeted tests (after Investigation 17):** `planck-dh-pt2-amplitude-density` (`0.42 s`), `planck-transform-eri-sph` (`0.30 s`), `planck-transform-eri` (`0.03 s`), `planck-ri-transform-equivalence` (`0.12 s`), and `planck-regression-smoke` (`14.87 s`) all passed.
+- **Latest targeted tests (after Investigation 18):** `planck-dh-pt2-amplitude-density` (`0.42 s`), `planck-transform-eri-sph` (`0.30 s`), `planck-transform-eri` (`0.03 s`), `planck-ri-transform-equivalence` (`0.12 s`), and `planck-regression-smoke` (`14.87 s`) all passed.
 - **Earlier subsystem suites (after Investigations 1–15):** `planck-eri-engine-validation`, `planck-eri-libcint-validation`, `planck-hgp-triangular-contract`, `planck-udh-ks-response`, `planck-dft-ks-response`, `planck-dft-xc-gradient-threads`, `planck-dft-analytic-hessian-production`, `planck-dft-grid-invariants`, `planck-cc-tensor-validation`, `planck-cc-residual-validation`, `planck-casscf-internal`, and all 6 `planck-dh-*` / `planck-udh-xc-ii-*` tests passed.
 - **Full CTest suite (after Investigations 1–7):** `103/104` CTest targets passed (`planck-regression-extended` had `395/423` cases pass; the `28` failures were `26` `*_mpi_*` cases blocked by sandbox `MPI_Init` and `2` pre-existing `rccsdt_sto3g` log-string mismatches).
 - **PySCF head-to-head (4 threads):** RHF direct SCF (`tests/benchmarks/pyscf_bench.py`) is **2.0x–5.5x faster per iteration** than PySCF direct SCF across `6-31g*`, `cc-pvdz`, and `cc-pvtz`; `CASSCF(4,4) / cc-pvtz` (C1) is **2.75x faster** end-to-end (**1.86 s** vs **5.11 s**); `UMP2 2xH2O+ / cc-pvdz` (conventional SCF) is **0.33 s** vs **0.25 s** (`dE = 1.29e-7 Eh`); `RI-UMP2 2xH2O+ / cc-pvdz` is **0.33 s** vs **0.19 s** (`dE = 1.28e-7 Eh`).
