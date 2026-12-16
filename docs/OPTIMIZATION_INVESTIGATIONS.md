@@ -31,6 +31,7 @@ Almost all of the non-physics overhead came from four recurring patterns:
 | Integrals + SCF | Ethanol RHF/6-31G* Conventional OS / HGP | 0.446 s / 0.413 s | 0.327 s / 0.302 s | **1.36x / 1.37x** | `E=-154.0705214742` Ha |
 | Suite (Mixed) | `planck-regression-smoke` | 26.70 s | 16.58 s | **1.61x** | 100% passed |
 | Direct ERI / Fock | `12xH2O / 6-31G*` direct RHF (`0.209s -> 0.186s/iter`) | 3.24 s | 2.86 s | **1.13x** | `E=-912.0543427568` Ha |
+| Integrals / Setup | `8xH2O / cc-pvdz` `build_shellpairs` deduplication | 5.99 s | 5.06 s | **1.18x** | `E=-608.1836401540` Ha (`RSS: 65.2M -> 58.7M`) |
 
 ---
 
@@ -136,6 +137,13 @@ Almost all of the non-physics overhead came from four recurring patterns:
 - **Optimization tried:** Added `vrr_lanes_packed` using a per-block `v_off[f * Ne + e]` offset table to pack `M + 1 - |e| - |f|` Boys orders and skip `|e| < LA - (LCD - |f|)`.
 - **Blast radius:** `src/integrals/hgp_block_eri.h` (reverted after benchmarking; `planck-hgp-triangular-contract`, `planck-eri-engine-validation`, `planck-eri-libcint-validation` passed).
 - **Lessons learned:** On Apple Silicon (large L1/L2 caches), rebuilding `v_off` per shell block and performing indirect `v_off[f * Ne + e]` loads in the inner VRR loop slightly regressed `8xH2O / cc-pvdz` (`0.230 -> 0.252 s/iter`) and was within noise on `3xH2O / cc-pvtz` (`0.365 -> 0.358 s/iter`). Keeping the closed-form `(e * Nf + f) * Md * B` arithmetic indexing is faster; any future `VL` packing would need compile-time `(LA, LB, LC, LD)` template offsets rather than a runtime `v_off` table.
+
+### 15. Shell-level `PrimitivePair` geometry deduplication in `build_shellpairs`
+
+- **Issue:** `expand_shell_groups_to_ao_pairs` (`src/integrals/shellpair.cpp:41–82`) constructed an independent `ShellPair(cvA, cvB)` for every AO component pair `(ia, ib)` (`36` times for a `(d, d)` shell pair), recomputing `std::exp`, `std::sqrt`, `1/zeta`, `center`, `pA`, and `pB` identically on every component.
+- **Optimization tried:** Added `ShellPair::build_shell_prototype` and `ShellPair::from_prototype` in `src/base/types.h` (`lines 1074–1155`) and updated `expand_shell_groups_to_ao_pairs` (`src/integrals/shellpair.cpp:48–103`) to build one shell-level prototype per `(ga, gb)` shell pair and instantiate all AO pairs from it (copying `primitive_pairs` directly when `max_norm <= 1.0`, or scaling `coeff_product` by `sA._component_norm * sB._component_norm` otherwise while preserving the exact `1e-24` cutoff).
+- **Blast radius:** `src/base/types.h`, `src/integrals/shellpair.cpp`; affects all ERI/SCF/gradient/post-HF setup paths. Low risk.
+- **Lessons learned:** On `8xH2O / cc-pvdz` (`nb=200`), wall time improved from **5.99 s** to **5.06 s** (**1.18x** end-to-end) and peak RSS dropped from **65.2 MB** to **58.7 MB**, with exact energy agreement against PySCF (`4.73e-11 Eh`) and all ERI/Libcint validation tests passing.
 
 ---
 
