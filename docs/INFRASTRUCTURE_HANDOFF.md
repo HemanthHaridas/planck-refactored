@@ -11,7 +11,7 @@ stays in `vault/Status/`.
 | Branch | Base | State |
 | --- | --- | --- |
 | `devel` | — | `e5e68114`, S5's merge; protected (below) |
-| `paper` | S5's head `c69f7205` | 15 commits, head `52502671`, no PR: nine of optimizations, `<S^2>` for CASSCF/FCI and validation targets, six from the re-audit (R1, R5–R8). Not yet qualified (step 1) |
+| `paper` | S5's head `c69f7205` | 18 commits, no PR: nine of optimizations, `<S^2>` for CASSCF/FCI and validation targets, six from the re-audit (R1, R5–R8), a CC residual tolerance and the re-audit docs. Qualified locally 2026-12-16 (step 1) |
 | `a3/s6` | `paper` at `da6e3379` | empty; reset to `devel` once `paper` merges (step 3) |
 
 **Branch protection on `devel`** (applied 2026-12-14): required checks are
@@ -31,25 +31,34 @@ Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
 Each step lists what it waits on. Steps without a dependency on one another are
 marked independent and can run in any gap.
 
-1. **Qualify `paper` (R2, R3).** Waits on nothing.
-   - The last full CTest in `OPTIMIZATION_INVESTIGATIONS.md` ran after
-     investigations 1–7. Investigations 8–12 (RCCSD, the RCCSDT tensor backend,
-     DH-PT2 XC-II, AO grid, CI sigma) and the SCF commit `265881ce` saw targeted
-     tests and the smoke suite only.
-   - Investigation 12 (`6a062b19`) introduced a same-spin doubles sign error in
-     the direct CI sigma build. The smoke suite and the targeted tests passed
-     it; only `planck-cc-residual-validation` caught it (fixed in `da6e3379`;
-     `devel` still uses `slater_condon_element` there). Name the `core` case
-     that should have caught it; if none would, add an FCI case with two or more
-     same-spin active electrons excited together.
-   - Gate: full build of all three binaries and the build contracts; strict
-     Python; every CTest, the four validation targets included; core at one and
-     four threads; every MPI smoke case, one `--case` at a time; the extended
-     suite's FCI, CASSCF, RASSCF, FCIQMC and CC cases. This is an algorithm
-     change, so the log gate does not apply; a regression reference moves only
-     with a scientific reason, and `OPTIMIZATION_INVESTIGATIONS.md` gives none.
-   - Commit the doc edits of this re-audit (this file, the audit scope, Open
-     Work) on `paper` before the PR.
+1. **Qualify `paper` (R2, R3).** Done locally, 2026-12-16, on `8724fd7b`
+   (the later commits are docs only).
+   - Investigations 8–12 (RCCSD, the RCCSDT tensor backend, DH-PT2 XC-II, AO
+     grid, CI sigma) and the SCF commit `265881ce` had seen targeted tests and
+     the smoke suite only.
+   - The CI sigma sign error of investigation 12 (`6a062b19`, fixed in
+     `da6e3379`) is caught by `o2_fci_rohf_sto3g`, in `core`. With the sign
+     reverted it gives -147.9333456435 against -147.7441885782. It has 1,200
+     determinants (9α/7β in 10 orbitals), so the CI runs on the direct sigma
+     path, which only handles spaces of more than 500 determinants; its seven beta holes
+     give same-spin doubles. Every other `core` FCI/CASSCF case passes the
+     mutant: their spaces are dense (water FCI/STO-3G, 441) or the CAS(4,4)
+     family. The error passed because only smoke ran, not because `core` lacked
+     a case. No case added.
+   - Gate, all on fresh binaries:
+     - full build of all three binaries;
+     - 105 CTests, the build contracts and the four validation targets included.
+       104 pass; `planck-regression-extended` fails only the known
+       `water_rccsdt_sto3g` and `ch4_rccsdt_sto3g` routing defect. Its
+       `water16_rhf_631g_auto_direct_mpi_scale` failure was a stale
+       `planck-mpi`, and the case passes after the rebuild;
+     - strict Python: 247/247, no skips;
+     - core 305/305 at one and at four threads;
+     - all 26 MPI cases, one `--case` at a time;
+     - the extended suite (423 cases: FCI, CASSCF, RASSCF, FCIQMC and CC
+       included), with only the two RCCSDT failures above.
+
+     No regression reference moved.
 2. **Merge `paper`.** Waits on 1. Its own PR on `devel`; merge on a green
    hosted run (~70–80 min).
 3. **A3 S6, capabilities** (`validate_*`, `initialize_functionals`,
@@ -114,7 +123,7 @@ four C++ and two PySCF validation targets. The configured build contracts pass.
 | Item | Finding | Resolution |
 | --- | --- | --- |
 | R1 (C6) | The three new XC-II grid loops in [dh_pt2_gradient.cpp](../src/dft/dh_pt2_gradient.cpp) summed per-thread partials, so the RKS DH gradient changed with `OMP_NUM_THREADS` (C1 H2O2 B2PLYP/STO-3G: up to 1.2e-16 Ha/Bohr at 1/3/4 threads) | `d365e0b7`: `sum_points_fixed_order` sums 256-point blocks in block order; the precomputed GEMMs and the parallel loop stay (4.28 s against 4.51 s at four threads). `2d2b0a9d`: `planck-dft-xc-gradient-threads` runs the three builders at 1/2/3/4/8 threads and fails on every term against the old loops (2–5e-16). The UKS DH path never reached these loops |
-| R2, R3 | Full qualification never ran on the final tree; the CI sign error passed smoke | open: step 1 |
+| R2, R3 | Full qualification never ran on the final tree; the CI sign error passed smoke | done (step 1): the full gate passes; `o2_fci_rohf_sto3g` in `core` catches the sign error |
 | R4 | The S1 log-gate binaries predate `paper` | step 3 records a new baseline |
 | R5 (A1) | The four validation targets sat inside `if(BUILD_TESTING AND Python3_Interpreter_FOUND)`; `planck-boys-validation` was outside every contract | `872c04cd`: moved to `BUILD_TESTING`; `planck-boys-validation` in the isolation contract beside `planck-boys-vec`. `planck-cc-residual-validation` still compiles eight executable-owned CC/CI/CASSCF sources, accepted until the CC drivers get a library |
 | R6 | The final full-build check appeared three times in [scf.cpp](../src/scf/scf.cpp) | `1feea60a`: the trigger is `IncrementalFock::begin_final_verify`; the policy and its documented constants were already there. The rebuild bodies stay per loop (step 12). SCF screening test and the direct RHF/UHF/ROHF cases pass |

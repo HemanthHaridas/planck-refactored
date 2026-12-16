@@ -304,7 +304,8 @@ Why this order:
     with the gradient and displacement runner factories; #233, 2026-12-16).
     S5 (response: `dft/ks_response` and `dft/tddft` in `planck_dft_scf_*`;
     #234, 2026-12-16) is merged; S6, capabilities, is next, after the `paper`
-    branch merges (its re-audit is in the handoff). Then B1 tensor/spin types,
+    branch merges (re-audited and qualified locally 2026-12-16; see the
+    handoff). Then B1 tensor/spin types,
     B2 capability representation. Merge order and branch state:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
