@@ -53,7 +53,7 @@ EXECUTABLE_SOURCES = tuple("src/" + p + ".cpp" for p in (
 
 ISOLATED_TARGETS = (
     "planck_elements", "planck_boys_loader", "planck-resource-paths",
-    "planck-boys-vec", "planck-cc-tensor-validation", "planck-cc-tensor-index",
+    "planck-boys-vec", "planck-boys-validation", "planck-cc-tensor-validation", "planck-cc-tensor-index",
     "planck-cc-gemm-contract", "planck-cc-ucc-denominator", "planck-cc-arbitrary-solver",
     "planck_rys_roots",
 )
