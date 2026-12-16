@@ -2815,6 +2815,18 @@ if(BUILD_TESTING AND Python3_Interpreter_FOUND)
     set_target_properties(planck-cc-residual-validation PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     add_test(NAME planck-cc-residual-validation COMMAND planck-cc-residual-validation)
+
+    add_executable(planck-scf-screening-regression
+        ${CMAKE_SOURCE_DIR}/tests/scf_screening_regression.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-scf-screening-regression openmp scf ecp)
+    target_link_libraries(planck-scf-screening-regression
+        planck_eigen planck_lookup planck_msym)
+    target_include_directories(planck-scf-screening-regression PRIVATE ${SRC_DIR})
+    set_target_properties(planck-scf-screening-regression PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    add_test(NAME planck-scf-screening-regression COMMAND planck-scf-screening-regression)
 endif()
 
 # ── Basis set fetcher ─────────────────────────────────────────────────────────
