@@ -39,13 +39,8 @@ namespace
         const Eigen::MatrixXd gram = HartreeFock::Correlation::RI::fitted_gram(b_ov, b_ov);
         const int nov = nocc * nvirt;
         std::vector<double> ovov(static_cast<std::size_t>(nov) * nov);
-        for (int i = 0; i < nocc; ++i)
-            for (int a = 0; a < nvirt; ++a)
-                for (int j = 0; j < nocc; ++j)
-                    for (int b = 0; b < nvirt; ++b)
-                        ovov[HartreeFock::Correlation::detail::idx_ovov(
-                            i, a, j, b, nocc, nvirt)] =
-                            gram(i * nvirt + a, j * nvirt + b);
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+        Eigen::Map<RowMat>(ovov.data(), nov, nov) = gram;
         return ovov;
     }
 

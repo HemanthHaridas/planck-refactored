@@ -32,6 +32,7 @@ Almost all of the non-physics overhead came from four recurring patterns:
 | Suite (Mixed) | `planck-regression-smoke` | 26.70 s | 16.58 s | **1.61x** | 100% passed |
 | Direct ERI / Fock | `12xH2O / 6-31G*` direct RHF (`0.209s -> 0.186s/iter`) | 3.24 s | 2.86 s | **1.13x** | `E=-912.0543427568` Ha |
 | Integrals / Setup | `8xH2O / cc-pvdz` `build_shellpairs` deduplication | 5.99 s | 5.06 s | **1.18x** | `E=-608.1836401540` Ha (`RSS: 65.2M -> 58.7M`) |
+| Post-HF / MP2 | `4xH2O / cc-pvdz` RMP2 (`transform_eri` Q1 slab + OpenMP) | 2.12 s | 1.64 s | **1.29x** | `E=-304.9146171117` Ha |
 
 ---
 
@@ -144,6 +145,13 @@ Almost all of the non-physics overhead came from four recurring patterns:
 - **Optimization tried:** Added `ShellPair::build_shell_prototype` and `ShellPair::from_prototype` in `src/base/types.h` (`lines 1074–1155`) and updated `expand_shell_groups_to_ao_pairs` (`src/integrals/shellpair.cpp:48–103`) to build one shell-level prototype per `(ga, gb)` shell pair and instantiate all AO pairs from it (copying `primitive_pairs` directly when `max_norm <= 1.0`, or scaling `coeff_product` by `sA._component_norm * sB._component_norm` otherwise while preserving the exact `1e-24` cutoff).
 - **Blast radius:** `src/base/types.h`, `src/integrals/shellpair.cpp`; affects all ERI/SCF/gradient/post-HF setup paths. Low risk.
 - **Lessons learned:** On `8xH2O / cc-pvdz` (`nb=200`), wall time improved from **5.99 s** to **5.06 s** (**1.18x** end-to-end) and peak RSS dropped from **65.2 MB** to **58.7 MB**, with exact energy agreement against PySCF (`4.73e-11 Eh`) and all ERI/Libcint validation tests passing.
+
+### 16. `transform_eri` Quarter-1 slab `dgemm`, OpenMP `canonical_kernel`, and `ov_block_to_ovov`
+
+- **Issue:** In `src/post_hf/integrals.cpp:116–134`, `transform_eri` Quarter 1 still ran a scalar OpenMP loop over `(nu, lam, mu)` for each `i`, reading the entire `nb^4` ERI tensor `n1` times. In `src/post_hf/mp2_rmp2.cpp:61–78`, `canonical_kernel` ran serially over `(i, j, a, b)`. In `src/post_hf/mp2_internal.cpp:42–48`, `ov_block_to_ovov` copied `gram` via a 4-nested scalar loop.
+- **Optimization tried:** Batched `transform_eri` Quarter 1 in `i`-slabs capped at 64 MB via `C1_slab^T * eri_mat` BLAS3 `dgemm`; parallelized `canonical_kernel` over `(i, j)` with `collapse(2) reduction(+:e_ss, e_os)` and hoisted `eija`/`gijab_row`; replaced `ov_block_to_ovov`'s 4-nested loop with `Eigen::Map<RowMajor>(ovov.data(), nov, nov) = gram`.
+- **Blast radius:** `src/post_hf/integrals.cpp`, `src/post_hf/mp2_rmp2.cpp`, `src/post_hf/mp2_internal.cpp`; affects conventional MP2, RI-MP2, CC, and CASSCF integral transforms. Low risk.
+- **Lessons learned:** On `4xH2O / cc-pvdz` RMP2 (`nb=96, nocc=20`), end-to-end wall time dropped from **2.12 s** to **1.64 s** (**1.29x**, `dE = 7.52e-10 Eh` vs PySCF) and `planck-regression-smoke` improved from **16.58 s** to **15.51 s**.
 
 ---
 

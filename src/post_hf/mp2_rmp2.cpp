@@ -58,24 +58,32 @@ namespace
         // Canonical RHF MP2 can be evaluated directly from the transformed ovov
         // integrals. We keep the same-spin and opposite-spin pieces separate so
         // the teaching output can report the familiar SCS-style decomposition.
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(2) schedule(static) reduction(+ : e_ss, e_os)
+#endif
         for (int i = 0; i < n_occ; ++i)
             for (int j = 0; j < n_occ; ++j)
+            {
+                const double eij = eris.mo_energy(i) + eris.mo_energy(j);
                 for (int a = 0; a < n_virt; ++a)
+                {
+                    const double eija = eij - eris.mo_energy(n_occ + a);
+                    const double *gijab_row = &eris.ovov[idx_ovov(i, a, j, 0, n_occ, n_virt)];
                     for (int b = 0; b < n_virt; ++b)
                     {
-                        const double gijab = eris.ovov[idx_ovov(i, a, j, b, n_occ, n_virt)];
+                        const double gijab = gijab_row[b];
                         const double gijba = eris.ovov[idx_ovov(i, b, j, a, n_occ, n_virt)];
-                        const double denom =
-                            eris.mo_energy(i) + eris.mo_energy(j) -
-                            eris.mo_energy(n_occ + a) - eris.mo_energy(n_occ + b);
+                        const double denom = eija - eris.mo_energy(n_occ + b);
                         const double t = gijab / denom;
                         const double edi = 2.0 * t * gijab;
                         const double exi = -t * gijba;
                         e_ss += 0.5 * edi + exi;
                         e_os += 0.5 * edi;
                         if (with_t2 && !compact_t2)
-                            t2[idx_t2(i,j,a,b,n_occ,n_virt)] = t;
+                            t2[idx_t2(i, j, a, b, n_occ, n_virt)] = t;
                     }
+                }
+            }
         return {};
     }
 
