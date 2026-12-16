@@ -90,19 +90,20 @@ namespace DFT
             const Eigen::MatrixXd *coeff,
             const Eigen::VectorXd *vtau = nullptr)
         {
+            thread_local Eigen::VectorXd a0, ck, t;
+            a0.resize(n);
             const auto phi = blk.phi.middleRows(r0, n);
-            Eigen::VectorXd a0(n);
             for (Eigen::Index i = 0; i < n; ++i)
                 a0(i) = (w(i) == 0.0) ? 0.0 : 0.5 * w(i) * vrho(i);
-            A = a0.asDiagonal() * phi;
+            A.noalias() = a0.head(n).asDiagonal() * phi;
             if (coeff)
             {
+                ck.resize(n);
                 for (int k = 0; k < 3; ++k)
                 {
-                    Eigen::VectorXd ck(n);
                     for (Eigen::Index i = 0; i < n; ++i)
                         ck(i) = (w(i) == 0.0) ? 0.0 : w(i) * (*coeff)(i, k);
-                    A.noalias() += ck.asDiagonal() * blk.grad[k].middleRows(r0, n);
+                    A.noalias() += ck.head(n).asDiagonal() * blk.grad[k].middleRows(r0, n);
                 }
             }
             if (!vtau)
@@ -117,13 +118,13 @@ namespace DFT
                 return;
             }
             Mk.noalias() = phi.transpose() * A;
-            Eigen::VectorXd t(n);
+            t.resize(n);
             for (Eigen::Index i = 0; i < n; ++i)
                 t(i) = (w(i) == 0.0) ? 0.0 : 0.25 * w(i) * (*vtau)(i);
             for (int k = 0; k < 3; ++k)
             {
                 const auto gk = blk.grad[k].middleRows(r0, n);
-                A.noalias() = t.asDiagonal() * gk;
+                A.noalias() = t.head(n).asDiagonal() * gk;
                 Mk.noalias() += gk.transpose() * A;
             }
             if (!blk.cols)

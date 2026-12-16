@@ -149,9 +149,14 @@ namespace DFT::Gradient
             !has_kernel(x) || !has_kernel(c) ||
             !((x.is_lda_like() && c.is_lda_like()) || (x.is_gga_like() && c.is_gga_like())))
             return std::unexpected("UDH U2: requires polarized global LDA/GGA functionals.");
-        // Copy the ground density and input metadata, not a reference to the
-        // caller's temporary Inputs object. Geometry/functionals are borrowed.
-        const auto fixed = inputs;
+        // Precompute the UKS XC second-derivative kernel once instead of
+        // re-evaluating the ground-state densities and LibXC f_xc on every
+        // iterative solver call.
+        auto kernel = Driver::prepare_uks_xc_kernel(
+            *inputs.molecular_grid, *inputs.ao_grid,
+            inputs.ground_density.alpha, inputs.ground_density.beta, x, c);
+        if (!kernel)
+            return std::unexpected(kernel.error());
         UDHMatrixResponseFn j = [pairs=inputs.shell_pairs, n, engine=inputs.engine, tol=inputs.tol_eri]
             (const Eigen::Ref<const Eigen::MatrixXd> &q)
             -> std::expected<Eigen::MatrixXd, std::string>
@@ -162,13 +167,10 @@ namespace DFT::Gradient
             -> std::expected<Eigen::MatrixXd, std::string>
         { return _compute_2e_k_direct(*pairs, q, static_cast<std::size_t>(n),
             engine, HartreeFock::ERIKernel::Coulomb, 0.0, tol, nullptr); };
-        UDHXCResponseFn xc = [fixed](const UDHSpinMatrices &q)
+        UDHXCResponseFn xc = [kernel = std::move(*kernel)](const UDHSpinMatrices &q)
             -> std::expected<UDHSpinMatrices, std::string>
         {
-            auto value = Driver::compute_analytic_xc_hessian_vector_product_polarized(
-                *fixed.molecular_grid, *fixed.ao_grid, fixed.ground_density.alpha,
-                fixed.ground_density.beta, q.alpha, q.beta,
-                *fixed.exchange_functional, *fixed.correlation_functional);
+            auto value = kernel.apply(q.alpha, q.beta);
             if (!value) return std::unexpected(value.error());
             return UDHSpinMatrices{std::move(value->first), std::move(value->second)};
         };

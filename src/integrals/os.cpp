@@ -3291,6 +3291,34 @@ namespace
 
         const std::size_t ngp = group_pairs.size();
 
+        // Precompute O(1) (i, j) -> ShellPair* lookup and per-group-pair qmax
+        // for block-level Schwarz screening (mirrors fused_fock.h).
+        std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
+        for (const auto &sp : shell_pairs)
+        {
+            const std::size_t ia = sp.A._index;
+            const std::size_t ib = sp.B._index;
+            pair_of[ia * nb + ib] = &sp;
+            pair_of[ib * nb + ia] = &sp;
+        }
+        std::vector<double> qmax(ngp, 0.0);
+        for (std::size_t gp = 0; gp < ngp; ++gp)
+        {
+            const OsShellGroup &gA = groups[group_pairs[gp].a];
+            const OsShellGroup &gB = groups[group_pairs[gp].b];
+            double m = 0.0;
+            for (std::size_t ca = 0; ca < gA.n_components; ++ca)
+            {
+                const std::size_t i = ao_views[gA.first_ao + ca]->_index;
+                for (std::size_t cb = 0; cb < gB.n_components; ++cb)
+                {
+                    const std::size_t j = ao_views[gB.first_ao + cb]->_index;
+                    m = std::max(m, Q(i, j));
+                }
+            }
+            qmax[gp] = m;
+        }
+
         // MPI: partition the bra shell-pair triangle across ranks; OpenMP splits
         // each rank's stripe within the node — the hybrid. A canonical quartet
         // (i,j,k,l) is produced by exactly one bra, so each rank fills a disjoint
@@ -3317,6 +3345,8 @@ namespace
             // of component AO indices is not monotonic in the shell-pair index.
             for (std::size_t ket = 0; ket < ngp; ++ket)
             {
+                if (qmax[bra] * qmax[ket] < tol_eri)
+                    continue;
                 const OsShellGroup &gC = groups[group_pairs[ket].a];
                 const OsShellGroup &gD = groups[group_pairs[ket].b];
 
@@ -3334,7 +3364,7 @@ namespace
                             continue;
                         const int lBx = cvB._cartesian[0], lBy = cvB._cartesian[1], lBz = cvB._cartesian[2];
 
-                        const HartreeFock::ShellPair spAB(cvA, cvB);
+                        const HartreeFock::ShellPair &spAB = *pair_of[i * nb + j];
 
                         for (std::size_t cc = 0; cc < gC.n_components; ++cc)
                         {
@@ -3371,7 +3401,7 @@ namespace
                                         continue;
                                 }
 
-                                const HartreeFock::ShellPair spCD(cvC, cvD);
+                                const HartreeFock::ShellPair &spCD = *pair_of[k * nb + l];
                                 const double val = _contracted_eri(
                                     spAB, spCD,
                                     lAx, lAy, lAz, lBx, lBy, lBz,
@@ -3431,19 +3461,34 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_fock_rhf(const std::vector<dou
     const std::size_t nb3 = nb * nb * nb;
     Eigen::MatrixXd G = Eigen::MatrixXd::Zero(nb, nb);
 
-    // schedule(dynamic): each mu writes a disjoint output row G(mu,·) — no race,
-    // output-identical to static. Static split the nb rows evenly, but per-row
-    // work is uneven in practice (the exchange access _eri[mu·nb3+lam·nb2+…]
-    // strides the tensor differently per mu, so cache behavior varies and fast
-    // threads stall at the barrier — profiled at ~14% idle every SCF iteration).
-    // Dynamic lets a thread that finishes early pick up the next row.
+    // Transpose density once so D_T(sig, lam) = density(lam, sig) streams at
+    // unit stride in the innermost sig loop, and accumulate into a register
+    // scalar to eliminate O(nb^4) stores and inner-loop false sharing.
+    const Eigen::MatrixXd D_T = density.transpose();
+    const double *d_data = D_T.data();
+    const double *eri_data = _eri.data();
+
 #pragma omp parallel for schedule(dynamic, 4)
     for (std::size_t mu = 0; mu < nb; ++mu)
+    {
+        const double *eri_mu = eri_data + mu * nb3;
         for (std::size_t nu = 0; nu < nb; ++nu)
+        {
+            const double *c_base = eri_mu + nu * nb2;
+            const double *e_base = eri_mu + nu * nb;
+            double acc = 0.0;
             for (std::size_t lam = 0; lam < nb; ++lam)
+            {
+                const double *d_lam = d_data + lam * nb;
+                const double *c_lam = c_base + lam * nb;
+                const double *e_lam = e_base + lam * nb2;
+#pragma omp simd reduction(+:acc)
                 for (std::size_t sig = 0; sig < nb; ++sig)
-                    G(mu, nu) += density(lam, sig) *
-                                 (_eri[mu * nb3 + nu * nb2 + lam * nb + sig] - 0.5 * _eri[mu * nb3 + lam * nb2 + nu * nb + sig]);
+                    acc += d_lam[sig] * (c_lam[sig] - 0.5 * e_lam[sig]);
+            }
+            G(mu, nu) = acc;
+        }
+    }
 
     return G;
 }
@@ -3458,23 +3503,48 @@ std::pair<Eigen::MatrixXd, Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_fo
     const std::size_t nb2 = nb * nb;
     const std::size_t nb3 = nb * nb * nb;
 
-    const Eigen::MatrixXd Pt = Pa + Pb;
+    const Eigen::MatrixXd Pt_T = (Pa + Pb).transpose();
+    const Eigen::MatrixXd Pa_T = Pa.transpose();
+    const Eigen::MatrixXd Pb_T = Pb.transpose();
+    const double *pt_data = Pt_T.data();
+    const double *pa_data = Pa_T.data();
+    const double *pb_data = Pb_T.data();
+    const double *eri_data = _eri.data();
+
     Eigen::MatrixXd Ga = Eigen::MatrixXd::Zero(nb, nb);
     Eigen::MatrixXd Gb = Eigen::MatrixXd::Zero(nb, nb);
 
-    // Same dynamic-schedule rationale as _compute_fock_rhf: disjoint output rows
-    // (mu), uneven per-row cache behavior, output-identical.
 #pragma omp parallel for schedule(dynamic, 4)
     for (std::size_t mu = 0; mu < nb; ++mu)
+    {
+        const double *eri_mu = eri_data + mu * nb3;
         for (std::size_t nu = 0; nu < nb; ++nu)
+        {
+            const double *c_base = eri_mu + nu * nb2;
+            const double *e_base = eri_mu + nu * nb;
+            double acc_a = 0.0;
+            double acc_b = 0.0;
             for (std::size_t lam = 0; lam < nb; ++lam)
+            {
+                const double *pt_lam = pt_data + lam * nb;
+                const double *pa_lam = pa_data + lam * nb;
+                const double *pb_lam = pb_data + lam * nb;
+                const double *c_lam = c_base + lam * nb;
+                const double *e_lam = e_base + lam * nb2;
+#pragma omp simd reduction(+:acc_a, acc_b)
                 for (std::size_t sig = 0; sig < nb; ++sig)
                 {
-                    const double coulomb = _eri[mu * nb3 + nu * nb2 + lam * nb + sig];
-                    const double exch = _eri[mu * nb3 + lam * nb2 + nu * nb + sig];
-                    Ga(mu, nu) += Pt(lam, sig) * coulomb - Pa(lam, sig) * exch;
-                    Gb(mu, nu) += Pt(lam, sig) * coulomb - Pb(lam, sig) * exch;
+                    const double coulomb = c_lam[sig];
+                    const double exch = e_lam[sig];
+                    const double j_val = pt_lam[sig] * coulomb;
+                    acc_a += j_val - pa_lam[sig] * exch;
+                    acc_b += j_val - pb_lam[sig] * exch;
                 }
+            }
+            Ga(mu, nu) = acc_a;
+            Gb(mu, nu) = acc_b;
+        }
+    }
 
     return {Ga, Gb};
 }

@@ -758,33 +758,31 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
         // Three clock reads; the print is behind PLANCK_PHASE_TIMING.
         const auto t_fock_end = std::chrono::steady_clock::now();
 
-        Eigen::MatrixXd V_pcm = Eigen::MatrixXd::Zero(nbasis, nbasis);
         double pcm_energy = 0.0;
+        Eigen::MatrixXd F = H + G;
+        double E_gas = 0.5 * (P.array() * (H + F).array()).sum();
         if (pcm != nullptr && pcm->enabled())
         {
             auto pcm_result = HartreeFock::Solvation::evaluate_pcm_reaction_field(calculator, shell_pairs, *pcm, P);
             if (!pcm_result)
                 return std::unexpected("PCM build failed inside RHF iteration: " + pcm_result.error());
-            V_pcm = std::move(pcm_result->reaction_potential);
+            F.noalias() += pcm_result->reaction_potential;
             pcm_energy = pcm_result->solvation_energy;
         }
 
-        // ── Fock matrix ───────────────────────────────────────────────────────
-        const Eigen::MatrixXd F_gas = H + G;
-        const Eigen::MatrixXd F = F_gas + V_pcm;
-
         // ── Electronic energy  E = E_gas + G_pcm ────────────────────────────
-        const double E_gas = 0.5 * (P.array() * (H + F_gas).array()).sum();
         const double E_elec = E_gas + pcm_energy;
         calculator._results.solvation_energy = pcm_energy; // reported by the results JSON
         const double E_total = E_elec + calculator._nuclear_repulsion;
 
         // ── DIIS: compute Pulay error and push to subspace ────────────────────
-        // Error matrix (orthonormal basis): e = X^T (FPS - SPF) X
+        // Error matrix (orthonormal basis): e = X^T (FPS - SPF) X.
+        // Since F, P, S are symmetric, X^T(SPF)X = (X^T(FPS)X)^T.
         double diis_err = 0.0;
         if (use_diis)
         {
-            const Eigen::MatrixXd e = X.transpose() * (F * P * S - S * P * F) * X;
+            const Eigen::MatrixXd e_half = X.transpose() * (F * P * S) * X;
+            const Eigen::MatrixXd e = e_half - e_half.transpose();
             diis.push(F, e);
             diis_err = diis.error_norm();
         }
@@ -1388,8 +1386,10 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
         bool diis_extrapolated = false;
         if (use_diis)
         {
-            const Eigen::MatrixXd ea = X.transpose() * (Fa_s * Pa * S - S * Pa * Fa_s) * X;
-            const Eigen::MatrixXd eb = X.transpose() * (Fb_s * Pb * S - S * Pb * Fb_s) * X;
+            const Eigen::MatrixXd ea_half = X.transpose() * (Fa_s * Pa * S) * X;
+            const Eigen::MatrixXd eb_half = X.transpose() * (Fb_s * Pb * S) * X;
+            const Eigen::MatrixXd ea = ea_half - ea_half.transpose();
+            const Eigen::MatrixXd eb = eb_half - eb_half.transpose();
 
             // Combined RMS error over both spins (matches UHFDIISState::error_norm).
             const double cur_err = std::sqrt(
@@ -2163,7 +2163,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
         if (use_diis)
         {
             const Eigen::MatrixXd P_total = Pa + Pb;
-            const Eigen::MatrixXd e = X.transpose() * (F_rohf * P_total * S - S * P_total * F_rohf) * X;
+            const Eigen::MatrixXd e_half = X.transpose() * (F_rohf * P_total * S) * X;
+            const Eigen::MatrixXd e = e_half - e_half.transpose();
             diis.push(F_rohf, e);
             diis_err = diis.error_norm();
         }

@@ -1333,6 +1333,33 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
     // the full loop and a no-op reduce. Same scheme as os.cpp.
     const int mpi_rank = HartreeFock::Mpi::rank();
     const int mpi_size = HartreeFock::Mpi::size();
+
+    std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
+    for (const auto &sp : shell_pairs)
+    {
+        const std::size_t ia = sp.A._index;
+        const std::size_t ib = sp.B._index;
+        pair_of[ia * nb + ib] = &sp;
+        pair_of[ib * nb + ia] = &sp;
+    }
+    std::vector<double> qmax(ngp, 0.0);
+    for (std::size_t gp = 0; gp < ngp; ++gp)
+    {
+        const RysShellGroup &gA = groups[group_pairs[gp].a];
+        const RysShellGroup &gB = groups[group_pairs[gp].b];
+        double m = 0.0;
+        for (std::size_t ca = 0; ca < gA.n_components; ++ca)
+        {
+            const std::size_t i = ao_views[gA.first_ao + ca]->_index;
+            for (std::size_t cb = 0; cb < gB.n_components; ++cb)
+            {
+                const std::size_t j = ao_views[gB.first_ao + cb]->_index;
+                m = std::max(m, Q[i * nb + j]);
+            }
+        }
+        qmax[gp] = m;
+    }
+
 #pragma omp parallel for schedule(dynamic, 8)
     for (std::size_t bra = 0; bra < ngp; ++bra)
     {
@@ -1347,6 +1374,8 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
         // ket shell pairs by their flat index.
         for (std::size_t ket = 0; ket < ngp; ++ket)
         {
+            if (qmax[bra] * qmax[ket] < tol_eri)
+                continue;
             const RysShellGroup &gC = groups[group_pairs[ket].a];
             const RysShellGroup &gD = groups[group_pairs[ket].b];
 
@@ -1459,8 +1488,8 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
                             }
                             else
                             {
-                                const HartreeFock::ShellPair spAB(cvA, cvB);
-                                const HartreeFock::ShellPair spCD(cvC, cvD);
+                                const HartreeFock::ShellPair &spAB = *pair_of[i * nb + j];
+                                const HartreeFock::ShellPair &spCD = *pair_of[k * nb + l];
                                 val = _auto_contracted_eri(
                                     spAB, spCD,
                                     lAx, lAy, lAz, lBx, lBy, lBz,

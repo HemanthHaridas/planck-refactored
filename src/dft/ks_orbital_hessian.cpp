@@ -101,8 +101,40 @@ namespace DFT::Driver
         const int nvirt = static_cast<int>(in.C_virt.cols());
         const std::size_t nb = static_cast<std::size_t>(in.density.rows());
         const Eigen::VectorXd diag = orbital_energy_difference_diagonal(in.eps, nocc);
+
+        // Precompute the XC second-derivative kernel once per geometry/SCF step
+        // instead of re-evaluating the ground-state density and LibXC f_xc on
+        // every GMRES/CPHF iteration.
+        std::optional<RKSXCKernel> rks_kernel;
+        std::optional<UKSXCKernel> uks_kernel;
+        const bool is_meta_gga =
+            in.x_functional->is_meta_gga_like() ||
+            (!in.x_functional->is_combined_exchange_correlation() && in.c_functional->is_meta_gga_like());
+        if (is_meta_gga)
+        {
+            auto x_pol = XC::Functional::create(in.x_functional->id(), XC::Spin::Polarized);
+            auto c_pol = XC::Functional::create(in.c_functional->id(), XC::Spin::Polarized);
+            if (!x_pol || !c_pol)
+                return std::unexpected(x_pol ? c_pol.error() : x_pol.error());
+            const Eigen::MatrixXd half_ground = 0.5 * in.density;
+            auto k = prepare_uks_xc_kernel(
+                *in.molecular_grid, *in.ao_grid, half_ground, half_ground, *x_pol, *c_pol);
+            if (!k)
+                return std::unexpected(k.error());
+            uks_kernel = std::move(*k);
+        }
+        else
+        {
+            auto k = prepare_rks_xc_kernel(
+                *in.molecular_grid, *in.ao_grid, in.density, *in.x_functional, *in.c_functional);
+            if (!k)
+                return std::unexpected(k.error());
+            rks_kernel = std::move(*k);
+        }
+
         return std::function<Eigen::VectorXd(const Eigen::VectorXd &)>(
-            [in = std::move(in), nocc, nvirt, nb, diag, Co_w, Cv_w, ri](const Eigen::VectorXd &x) -> Eigen::VectorXd
+            [in = std::move(in), nocc, nvirt, nb, diag, Co_w, Cv_w, ri,
+             rks_kernel = std::move(rks_kernel), uks_kernel = std::move(uks_kernel)](const Eigen::VectorXd &x) -> Eigen::VectorXd
         {
             Eigen::MatrixXd xm(nvirt, nocc);
             for (int a = 0; a < nvirt; ++a)
@@ -110,9 +142,18 @@ namespace DFT::Driver
                     xm(a, i) = x(a * nocc + i);
             const Eigen::MatrixXd d1 = in.C_virt * xm * in.C_occ.transpose();
             const Eigen::MatrixXd dp = d1 + d1.transpose();
-            const auto dvxc = compute_analytic_xc_hessian_vector_product(
-                *in.molecular_grid, *in.ao_grid, in.density, dp,
-                *in.x_functional, *in.c_functional);
+            std::expected<Eigen::MatrixXd, std::string> dvxc;
+            if (uks_kernel)
+            {
+                const Eigen::MatrixXd half_dp = 0.5 * dp;
+                auto res = uks_kernel->apply(half_dp, half_dp);
+                dvxc = res ? std::expected<Eigen::MatrixXd, std::string>(std::move(res->first))
+                           : std::unexpected(res.error());
+            }
+            else
+            {
+                dvxc = rks_kernel->apply(dp);
+            }
             if (!dvxc)
                 return Eigen::VectorXd::Zero(x.size());
             if (in.ri)

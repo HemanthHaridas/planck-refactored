@@ -111,6 +111,10 @@ namespace HartreeFock::Correlation
         // tensors stream with unit stride (with mu innermost the AO read strode
         // nb³ and quarter 1 was 37 % of a water/cc-pVTZ CASSCF run).
         std::vector<double> out(n1 * n2 * n3 * n4, 0.0);
+        if (n1 == 0 || n2 == 0 || n3 == 0 || n4 == 0 || nb == 0)
+            return out;
+
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
         std::vector<double> T1(nb3), T2(n2 * nb2), T3(n2 * n3 * nb);
 
         for (std::size_t i = 0; i < n1; ++i)
@@ -133,53 +137,33 @@ namespace HartreeFock::Correlation
                     }
                 }
 
-            // T2[a,λ,σ] = Σ_ν C2(ν,a) T1[ν,λ,σ]   shape n2 × nb × nb
-            std::fill(T2.begin(), T2.end(), 0.0);
-#ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static)
-#endif
-            for (std::size_t a = 0; a < n2; ++a)
-                for (std::size_t lam = 0; lam < nb; ++lam)
-                {
-                    double *t = T2.data() + a * nb2 + lam * nb;
-                    for (std::size_t nu = 0; nu < nb; ++nu)
-                    {
-                        const double c = C2(nu, a);
-                        const double *e = T1.data() + nu * nb2 + lam * nb;
-                        for (std::size_t sig = 0; sig < nb; ++sig)
-                            t[sig] += c * e[sig];
-                    }
-                }
+            // T2[a,λ*σ] = Σ_ν C2(ν,a) T1[ν,λ*σ]   shape n2 × nb²
+            {
+                const Eigen::Map<const RowMat> T1_mat(
+                    T1.data(), static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb2));
+                Eigen::Map<RowMat> T2_mat(
+                    T2.data(), static_cast<Eigen::Index>(n2), static_cast<Eigen::Index>(nb2));
+                T2_mat.noalias() = C2.transpose() * T1_mat;
+            }
 
-            // T3[a,j,σ] = Σ_λ C3(λ,j) T2[a,λ,σ]   shape n2 × n3 × nb
-            std::fill(T3.begin(), T3.end(), 0.0);
-#ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static)
-#endif
+            // T3[a][j,σ] = Σ_λ C3(λ,j) T2[a][λ,σ]   shape n2 × (n3 × nb)
             for (std::size_t a = 0; a < n2; ++a)
-                for (std::size_t j = 0; j < n3; ++j)
-                {
-                    double *t = T3.data() + a * n3 * nb + j * nb;
-                    for (std::size_t lam = 0; lam < nb; ++lam)
-                    {
-                        const double c = C3(lam, j);
-                        const double *e = T2.data() + a * nb2 + lam * nb;
-                        for (std::size_t sig = 0; sig < nb; ++sig)
-                            t[sig] += c * e[sig];
-                    }
-                }
+            {
+                const Eigen::Map<const RowMat> T2_a(
+                    T2.data() + a * nb2, static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb));
+                Eigen::Map<RowMat> T3_a(
+                    T3.data() + a * n3 * nb, static_cast<Eigen::Index>(n3), static_cast<Eigen::Index>(nb));
+                T3_a.noalias() = C3.transpose() * T2_a;
+            }
 
-            // out[i,a,j,b] = Σ_σ C4(σ,b) T3[a,j,σ]
-            double *o = out.data() + i * n2 * n3 * n4;
-#ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static)
-#endif
-            for (std::size_t a = 0; a < n2; ++a)
-                for (std::size_t j = 0; j < n3; ++j)
-                    for (std::size_t b = 0; b < n4; ++b)
-                        for (std::size_t sig = 0; sig < nb; ++sig)
-                            o[a * n3 * n4 + j * n4 + b] +=
-                                C4(sig, b) * T3[a * n3 * nb + j * nb + sig];
+            // out[i][a*n3+j, b] = Σ_σ T3[a*n3+j, σ] C4(σ,b)
+            {
+                const Eigen::Map<const RowMat> T3_mat(
+                    T3.data(), static_cast<Eigen::Index>(n2 * n3), static_cast<Eigen::Index>(nb));
+                Eigen::Map<RowMat> out_i(
+                    out.data() + i * n2 * n3 * n4, static_cast<Eigen::Index>(n2 * n3), static_cast<Eigen::Index>(n4));
+                out_i.noalias() = T3_mat * C4;
+            }
         }
 
         return out;

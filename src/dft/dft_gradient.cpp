@@ -240,45 +240,87 @@ namespace DFT::Gradient
         // rows only (owner, i, j). P_k = prod_j s(k,j) and
         // dP_k = sum_j (prod_{l != j} s(k,l)) ds(k,j), the excluded products
         // from prefix/suffix products (no division, so s -> 0 is safe).
+        struct PairGeom
+        {
+            double Rij;
+            double inv_Rij;
+            double aij;
+            Eigen::Vector3d eij;
+        };
         struct Scratch
         {
-            Eigen::MatrixXd s;                  // natoms x natoms
-            std::vector<Eigen::Matrix3d> ds;    // per i<j pair: rows = d/dR of owner, i, j (cols x,y,z)
-            std::vector<double> pre;            // natoms + 1
+            Eigen::MatrixXd s;               // natoms x natoms
+            std::vector<Eigen::Matrix3d> ds; // per i<j pair: rows = d/dR of owner, i, j (cols x,y,z)
+            std::vector<double> pre;         // natoms + 1
+            Eigen::MatrixXd downer;          // natoms x 3
+            Eigen::MatrixXd dsum;            // natoms x 3
+            std::vector<double> di;          // natoms
+            std::vector<Eigen::Vector3d> ui; // natoms
+            Eigen::MatrixXd cached_coords;
+            Eigen::VectorXi cached_Z;
+            std::vector<PairGeom> pairs;     // natoms * natoms (upper triangle i < j)
         };
         thread_local Scratch scratch;
         Eigen::MatrixXd &s = scratch.s;
         s.setOnes(natoms, natoms);
         scratch.ds.resize(static_cast<std::size_t>(natoms * natoms));
         scratch.pre.resize(static_cast<std::size_t>(natoms + 1));
+        scratch.downer.setZero(natoms, 3);
+        scratch.dsum.setZero(natoms, 3);
+        scratch.di.resize(static_cast<std::size_t>(natoms));
+        scratch.ui.resize(static_cast<std::size_t>(natoms));
         const auto ds_of = [&](Eigen::Index i, Eigen::Index j) -> Eigen::Matrix3d &
         { return scratch.ds[static_cast<std::size_t>(i * natoms + j)]; };
 
+        if (scratch.cached_coords.rows() != natoms ||
+            scratch.cached_coords != coordinates ||
+            scratch.cached_Z != atomic_numbers)
+        {
+            scratch.pairs.resize(static_cast<std::size_t>(natoms * natoms));
+            for (Eigen::Index i = 0; i < natoms; ++i)
+            {
+                const Eigen::Vector3d ri = coordinates.row(i).transpose();
+                for (Eigen::Index j = i + 1; j < natoms; ++j)
+                {
+                    const Eigen::Vector3d rij = ri - coordinates.row(j).transpose();
+                    const double Rij = rij.norm();
+                    if (Rij < 1e-14)
+                        return std::unexpected("Becke partition derivative encountered coincident atoms");
+                    PairGeom &pg = scratch.pairs[static_cast<std::size_t>(i * natoms + j)];
+                    pg.Rij = Rij;
+                    pg.inv_Rij = 1.0 / Rij;
+                    pg.eij = rij * pg.inv_Rij;
+                    pg.aij = DFT::detail::treutler_becke_adjustment(atomic_numbers(i), atomic_numbers(j));
+                }
+            }
+            scratch.cached_coords = coordinates;
+            scratch.cached_Z = atomic_numbers;
+        }
+
         for (Eigen::Index i = 0; i < natoms; ++i)
         {
-            const Eigen::Vector3d ri = coordinates.row(i).transpose();
+            const Eigen::Vector3d dpi = point - coordinates.row(i).transpose();
+            const double di = dpi.norm();
+            if (di < 1e-14)
+                return std::unexpected("Becke partition derivative encountered a grid point on a nucleus");
+            scratch.di[static_cast<std::size_t>(i)] = di;
+            scratch.ui[static_cast<std::size_t>(i)] = dpi / di;
+        }
+
+        for (Eigen::Index i = 0; i < natoms; ++i)
+        {
+            const double di = scratch.di[static_cast<std::size_t>(i)];
+            const Eigen::Vector3d &ui = scratch.ui[static_cast<std::size_t>(i)];
             for (Eigen::Index j = i + 1; j < natoms; ++j)
             {
-                const Eigen::Vector3d rj = coordinates.row(j).transpose();
-                const Eigen::Vector3d rij = ri - rj;
-                const double Rij = rij.norm();
-                if (Rij < 1e-14)
-                    return std::unexpected("Becke partition derivative encountered coincident atoms");
-
-                const Eigen::Vector3d eij = rij / Rij;
-                const Eigen::Vector3d dpi = point - ri;
-                const Eigen::Vector3d dpj = point - rj;
-                const double di = dpi.norm();
-                const double dj = dpj.norm();
-                if (di < 1e-14 || dj < 1e-14)
-                    return std::unexpected("Becke partition derivative encountered a grid point on a nucleus");
-
-                const Eigen::Vector3d ui = dpi / di;
-                const Eigen::Vector3d uj = dpj / dj;
-                const double mu_raw = (di - dj) / Rij;
-                const double aij = DFT::detail::treutler_becke_adjustment(
-                    atomic_numbers(i),
-                    atomic_numbers(j));
+                const PairGeom &pg = scratch.pairs[static_cast<std::size_t>(i * natoms + j)];
+                const double Rij = pg.Rij;
+                const double inv_Rij = pg.inv_Rij;
+                const double aij = pg.aij;
+                const Eigen::Vector3d &eij = pg.eij;
+                const double dj = scratch.di[static_cast<std::size_t>(j)];
+                const Eigen::Vector3d &uj = scratch.ui[static_cast<std::size_t>(j)];
+                const double mu_raw = (di - dj) * inv_Rij;
                 const double mu_adjusted = mu_raw + aij * (1.0 - mu_raw * mu_raw);
                 const double mu_clamped = std::clamp(mu_adjusted, -1.0, 1.0);
                 const double sij = DFT::detail::becke_switch(mu_clamped);
@@ -307,7 +349,7 @@ namespace DFT::Gradient
                     const Eigen::Vector3d ddj = (delta_owner - delta_j) * uj;
                     const Eigen::Vector3d dR = (delta_i - delta_j) * eij;
                     const Eigen::Vector3d dmu_raw =
-                        ((ddi - ddj) * Rij - (di - dj) * dR) / (Rij * Rij);
+                        ((ddi - ddj) * Rij - (di - dj) * dR) * (inv_Rij * inv_Rij);
                     const Eigen::Vector3d dmu_adjusted =
                         (1.0 - 2.0 * aij * mu_raw) * dmu_raw;
                     dsij.row(r) = (ds_dmu * dmu_adjusted).transpose();
@@ -316,8 +358,8 @@ namespace DFT::Gradient
         }
 
         // dP_owner and dsum = sum_k dP_k, both natoms x 3.
-        Eigen::MatrixXd downer = Eigen::MatrixXd::Zero(natoms, 3);
-        Eigen::MatrixXd dsum = Eigen::MatrixXd::Zero(natoms, 3);
+        Eigen::MatrixXd &downer = scratch.downer;
+        Eigen::MatrixXd &dsum = scratch.dsum;
         double sum = 0.0, owner_product = 0.0;
         auto &pre = scratch.pre;
         for (Eigen::Index k = 0; k < natoms; ++k)

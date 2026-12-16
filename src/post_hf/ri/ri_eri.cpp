@@ -2903,6 +2903,7 @@ namespace HartreeFock::Correlation::RI
         const Eigen::MatrixXd &C_row,
         const Eigen::MatrixXd &C_col)
     {
+        const int nb = static_cast<int>(C_row.rows());
         const int nrow = static_cast<int>(C_row.cols());
         const int ncol = static_cast<int>(C_col.cols());
         const int nfit = static_cast<int>(pair_factors.cols());
@@ -2912,34 +2913,55 @@ namespace HartreeFock::Correlation::RI
         // completes b_pq.
         const HartreeFock::Mpi::Stripe stripe;
         Eigen::MatrixXd b_pq = Eigen::MatrixXd::Zero(npq, nfit);
-        std::size_t pair_row = 0;
-        for (Eigen::Index mu = 0; mu < C_row.rows(); ++mu)
+        if (nb == 0 || nrow == 0 || ncol == 0 || nfit == 0)
         {
-            const Eigen::RowVectorXd row_mu = C_row.row(mu);
-            const Eigen::RowVectorXd col_mu = C_col.row(mu);
-            for (Eigen::Index nu = 0; nu <= mu; ++nu, ++pair_row)
-            {
-                if (!stripe.owns(pair_row))
-                    continue;
-                const Eigen::RowVectorXd factors =
-                    pair_factors.row(static_cast<Eigen::Index>(pair_row));
-                const Eigen::RowVectorXd row_nu = C_row.row(nu);
-                const Eigen::RowVectorXd col_nu = C_col.row(nu);
+            sum_over_ranks(b_pq);
+            return b_pq;
+        }
 
-                int ia = 0;
-                for (int i = 0; i < nrow; ++i)
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
+        // Precompute the owned (mu, nu, pair_row) list once so each auxiliary Q
+        // unpacks into a symmetric nb x nb matrix and runs two BLAS3 DGEMMs:
+        //   half(nrow, nb) = C_row^T * B_Q
+        //   out_q(nrow, ncol) = half * C_col
+        struct OwnedPair
+        {
+            int mu;
+            int nu;
+            Eigen::Index row;
+        };
+        std::vector<OwnedPair> owned;
+        owned.reserve(static_cast<std::size_t>(nb) * (nb + 1) / 2);
+        std::size_t pair_row = 0;
+        for (int mu = 0; mu < nb; ++mu)
+            for (int nu = 0; nu <= mu; ++nu, ++pair_row)
+                if (stripe.owns(pair_row))
+                    owned.push_back({mu, nu, static_cast<Eigen::Index>(pair_row)});
+
+#ifdef USE_OPENMP
+#pragma omp parallel
+#endif
+        {
+            Eigen::MatrixXd B_Q = Eigen::MatrixXd::Zero(nb, nb);
+            Eigen::MatrixXd half(nrow, nb);
+#ifdef USE_OPENMP
+#pragma omp for schedule(static)
+#endif
+            for (int Q = 0; Q < nfit; ++Q)
+            {
+                const double *pf_col = pair_factors.col(Q).data();
+                if (stripe.size > 1)
+                    B_Q.setZero();
+                for (const auto &p : owned)
                 {
-                    const double cmi = row_mu(i);
-                    const double cni = row_nu(i);
-                    for (int a = 0; a < ncol; ++a, ++ia)
-                    {
-                        double weight = cmi * col_nu(a);
-                        if (mu != nu)
-                            weight += cni * col_mu(a);
-                        if (weight != 0.0)
-                            b_pq.row(ia).noalias() += weight * factors;
-                    }
+                    const double v = pf_col[p.row];
+                    B_Q(p.mu, p.nu) = v;
+                    B_Q(p.nu, p.mu) = v;
                 }
+                half.noalias() = C_row.transpose() * B_Q;
+                Eigen::Map<RowMat> out_q(b_pq.col(Q).data(), nrow, ncol);
+                out_q.noalias() = half * C_col;
             }
         }
         sum_over_ranks(b_pq);
