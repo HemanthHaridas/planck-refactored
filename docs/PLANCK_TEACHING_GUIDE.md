@@ -9403,9 +9403,10 @@ rotation space (§7, SOSCF), for LDA, GGA, global-hybrid and
 range-separated-hybrid functionals. The main DFT-specific piece is the
 orbital Hessian's XC contribution: instead of a stored ERI transform, it is
 an analytic contraction of libxc's second-derivative kernel \(f_{xc}\)
-against the trial response density on the grid
-(`compute_analytic_xc_hessian_vector_product`,
-`src/dft/analytic_hessian.cpp`); hybrids add a direct exchange response on
+against the trial response density on the grid via a precomputed XC
+second-derivative kernel (`prepare_{rks,uks}_xc_kernel` and `kernel->apply`
+in `src/dft/analytic_hessian.cpp`, composed in `src/dft/ks_orbital_hessian.cpp`);
+hybrids add a direct exchange response on
 the same trial density. PCM and symmetry blocking fall back to DIIS with a
 warning. See §7's "DFT: the Hessian Has No Single
 Matrix".
@@ -9425,7 +9426,7 @@ Matrix".
 | XC matrix \(V^{xc}_{\mu\nu}\) | `src/dft/ks_matrix.cpp` | `assemble_xc_matrix` |
 | Full KS potential | `src/dft/ks_matrix.cpp` | `combine_ks_potential` |
 | KS-DFT main loop | `src/dft/driver.cpp` | `DFT::Driver::run`, `run_ks_scf_scaffold` |
-| Analytic XC Hessian-vector product (`fxc`, for SOSCF) | `src/dft/analytic_hessian.cpp` | `compute_analytic_xc_hessian_vector_product{,_polarized}`, `orbital_energy_difference_diagonal` |
+| Analytic XC Hessian-vector product (`fxc`, for SOSCF) | `src/dft/analytic_hessian.cpp`, `src/dft/ks_orbital_hessian.cpp` | `prepare_{rks,uks}_xc_kernel`, `RKSXCKernel::apply`, `UKSXCKernel::apply`, `orbital_energy_difference_diagonal` |
 | libxc `fxc` wrapper | `src/dft/base/wrapper.h` | `evaluate_{lda,gga}_fxc` |
 | D3 and D4 dispersion energy and gradient | `src/dft/dispersion.cpp` | `DFT::Dispersion::compute` (the `d4` branch calls dftd4), `parameter_set_name` |
 | Meta-GGA τ on the grid | `src/dft/xc_grid.cpp` | `evaluate_density_channel` (only when `needs_tau`) |
@@ -11518,7 +11519,7 @@ driver.cpp
 | ROHF SCF | `src/scf/scf.cpp` | `run_rohf`, `_rohf_effective_fock`, `_reorder_rohf_orbitals` |
 | DIIS | `src/base/types.h` | `DIISState::push`, `DIISState::extrapolate` |
 | SOSCF (RHF/UHF augmented-Hessian orbital step) | `src/scf/scf.cpp` | the SOSCF branch inside `run_rhf` / `run_uhf`, applying `OrbitalHessian` (`orbital_hessian.cpp`) and the shared `solve_augmented_hessian` / `apply_orbital_rotation` from CASSCF |
-| SOSCF (RKS/UKS analytic-`fxc` orbital step) | `src/dft/driver.cpp` | the SOSCF branch inside `run_ks_scf_scaffold`, composing `orbital_energy_difference_diagonal` + Coulomb response + `compute_analytic_xc_hessian_vector_product{,_polarized}` (`src/dft/analytic_hessian.cpp`) into `h_op` |
+| SOSCF (RKS/UKS analytic-`fxc` orbital step) | `src/dft/ks_scf.cpp`, `src/dft/ks_orbital_hessian.cpp` | the SOSCF branch inside `run_ks_scf_scaffold`, composing `orbital_energy_difference_diagonal` + Coulomb/exchange response + precomputed `prepare_{rks,uks}_xc_kernel` (`kernel->apply`, `src/dft/analytic_hessian.cpp`) into `h_op` |
 | Symmetry detection | `src/symmetry/symmetry.cpp` | `detectSymmetry` |
 | SAO basis | `src/symmetry/mo_symmetry.cpp` | `build_sao_basis` |
 | MO irrep labels | `src/symmetry/mo_symmetry.cpp` | `assign_mo_symmetry` |
@@ -11644,7 +11645,7 @@ driver.cpp
 | Schwarz screening | Complete |
 | DIIS acceleration | Complete |
 | SOSCF (RHF/UHF, augmented-Hessian orbital step) | Complete. Runs as a transient window (default 3 iterations, `scf_soscf_cycles`) that hands back to DIIS; trigger by fixed iteration (`scf_soscf_start`) or DIIS-error threshold (`scf_soscf_diis_tol`/`scf_soscf_min_iter`). Reuses the CASSCF augmented-Hessian solver and applies the matrix-free RHF/UHF orbital Hessian (`OrbitalHessian`) that the MP2 Z-vector uses (UHF: per-spin Cayley step). Off by default. ROHF, SAO, and PCM not yet covered; UHF and an active level shift are mutually exclusive |
-| SOSCF (RKS/UKS, analytic-`fxc` orbital step) | Complete for LDA, GGA, global hybrids (B3LYP, PBE0) and range-separated hybrids (HSE06). Same transient-window machinery. The KS orbital Hessian has no single matrix: `h_op` = orbital-energy diagonal + Coulomb response on the trial density + (hybrids) a direct exact-exchange response + an analytic XC second-derivative contraction (`compute_analytic_xc_hessian_vector_product{,_polarized}`, LDA + GGA), wired through libxc's `xc_{lda,gga}_fxc`. PCM and SAO blocking print a warning and fall back to DIIS. Off by default |
+| SOSCF (RKS/UKS, analytic-`fxc` orbital step) | Complete for LDA, GGA, meta-GGA, global hybrids (B3LYP, PBE0) and range-separated hybrids (HSE06). Same transient-window machinery. The KS orbital Hessian has no single matrix: `h_op` = orbital-energy diagonal + Coulomb response on the trial density + (hybrids) a direct exact-exchange response + a cached analytic XC second-derivative contraction (`prepare_{rks,uks}_xc_kernel` once per macro-step, `kernel->apply` per GMRES step), wired through libxc's `xc_{lda,gga,mgga}_fxc`. PCM and SAO blocking print a warning and fall back to DIIS. Off by default |
 | Level shifting | Complete |
 | Point group detection and SAO blocking | Complete |
 | MO irrep labeling | Complete |
