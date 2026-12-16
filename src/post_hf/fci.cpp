@@ -217,9 +217,9 @@ namespace HartreeFock::Correlation
         calc._results.correlated_total_energy = e_ground;
         calc._results.have_correlated_total_energy = true;
 
-        calc._fci_root_spin_s2.resize(nroots_avail);
+        calc._results.fci_root_spin_s2.resize(nroots_avail);
         for (int r = 0; r < nroots_avail; ++r)
-            calc._fci_root_spin_s2(r) =
+            calc._results.fci_root_spin_s2(r) =
                 CI::compute_spin_squared(ci.vectors.col(r), a_strs, b_strs, ci_space.dets, n_act);
 
         if (nroots_avail > 1)
@@ -228,12 +228,12 @@ namespace HartreeFock::Correlation
             for (int r = 0; r < nroots_avail; ++r)
                 logging(LogLevel::Info, tag + " :",
                         std::format("  root {:2d}: {:.10f}   <S^2> = {:.6f}",
-                                    r, ci.energies(r) + calc._nuclear_repulsion, calc._fci_root_spin_s2(r)));
+                                    r, ci.energies(r) + calc._nuclear_repulsion, calc._results.fci_root_spin_s2(r)));
         }
         else
         {
             logging(LogLevel::Info, tag + " :",
-                    std::format("Ground-state <S^2> = {:.6f}", calc._fci_root_spin_s2(0)));
+                    std::format("Ground-state <S^2> = {:.6f}", calc._results.fci_root_spin_s2(0)));
         }
 
         // ── Coefficient ratios C_I / C_0 ───────────────────────────────────────

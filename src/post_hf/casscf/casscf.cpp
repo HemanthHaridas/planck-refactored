@@ -1396,14 +1396,15 @@ namespace HartreeFock::Correlation::CASSCF
         calc._results.total_energy = fst.E_cas;
 
         const int nroots_done = static_cast<int>(fst.roots.size());
-        calc._cas_root_spin_s2.resize(nroots_done);
+        calc._results.cas_root_spin_s2.resize(nroots_done);
         double weighted_s2 = 0.0;
         for (int r = 0; r < nroots_done; ++r)
         {
-            calc._cas_root_spin_s2(r) = fst.roots[r].spin_s2;
+            calc._results.cas_root_spin_s2(r) = fst.roots[r].spin_s2;
             weighted_s2 += fst.roots[r].weight * fst.roots[r].spin_s2;
         }
-        calc._cas_spin_s2 = weighted_s2;
+        calc._results.cas_spin_s2 = weighted_s2;
+        calc._results.have_cas_spin_s2 = true;
 
         if (nroots > 1)
         {

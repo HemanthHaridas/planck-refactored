@@ -1487,6 +1487,13 @@ namespace HartreeFock
             Eigen::Matrix3d polarizability = Eigen::Matrix3d::Zero(); // static, a.u., when requested
             bool have_polarizability = false;
 
+            // <S^2> of the converged CASSCF/RASSCF state (weighted over roots
+            // for SA) and of each root, and of each FCI root.
+            double cas_spin_s2 = 0.0;
+            bool have_cas_spin_s2 = false;
+            Eigen::VectorXd cas_root_spin_s2;
+            Eigen::VectorXd fci_root_spin_s2;
+
             // A displacement series around a reference (the semi-numerical
             // Hessian, the DFT energy-FD gradient) moves away and reruns the
             // reference, which republishes its energies and gradient. The
@@ -1513,9 +1520,6 @@ namespace HartreeFock
         Eigen::VectorXd _cas_nat_occ;         // active natural occupation numbers
         Eigen::MatrixXd _cas_mo_coefficients; // converged CASSCF MO coefficients [nb×nb] in the optimization basis
         Eigen::VectorXd _cas_root_energies;   // per-root total CASSCF energies (length nroots; empty for SS-CASSCF)
-        double _cas_spin_s2 = 0.0;            // weighted/single-root <S^2> for converged CASSCF/RASSCF state
-        Eigen::VectorXd _cas_root_spin_s2;    // per-root <S^2> for CASSCF/RASSCF roots
-        Eigen::VectorXd _fci_root_spin_s2;    // per-root <S^2> for FCI roots
 
         // Natural orbitals of a correlated 1-RDM (cc_density today), in the
         // working AO basis, S-orthonormal, sorted by descending occupation.
