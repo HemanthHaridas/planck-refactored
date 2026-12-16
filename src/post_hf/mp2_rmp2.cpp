@@ -2,6 +2,7 @@
 #include "mp2_internal.h"
 
 #include <Eigen/Eigenvalues>
+#include <cmath>
 #include <expected>
 #include <functional>
 #include <string>
@@ -56,34 +57,60 @@ namespace
             t2.assign(static_cast<std::size_t>(n_occ) * n_occ * n_virt * n_virt, 0.0);
 
         // Canonical RHF MP2 can be evaluated directly from the transformed ovov
-        // integrals. We keep the same-spin and opposite-spin pieces separate so
-        // the teaching output can report the familiar SCS-style decomposition.
+        // integrals. Exploit (ia|jb) = (jb|ia) pair symmetry by iterating over
+        // the upper triangle 0 <= i <= j < n_occ, doubling off-diagonal
+        // energy contributions and mirroring T2(j, i, b, a) = T2(i, j, a, b).
+        const int n_pairs = n_occ * (n_occ + 1) / 2;
+        const double b_tri = 2.0 * static_cast<double>(n_occ) + 1.0;
 #ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static) reduction(+ : e_ss, e_os)
+#pragma omp parallel for schedule(static) reduction(+ : e_ss, e_os)
 #endif
-        for (int i = 0; i < n_occ; ++i)
-            for (int j = 0; j < n_occ; ++j)
+        for (int ij = 0; ij < n_pairs; ++ij)
+        {
+            int i = static_cast<int>(std::floor(
+                0.5 * (b_tri - std::sqrt(b_tri * b_tri - 8.0 * static_cast<double>(ij)))));
+            auto row_start = [n_occ](int r) noexcept -> int
             {
-                const double eij = eris.mo_energy(i) + eris.mo_energy(j);
-                for (int a = 0; a < n_virt; ++a)
+                return r * n_occ - r * (r - 1) / 2;
+            };
+            while (row_start(i + 1) <= ij)
+                ++i;
+            while (row_start(i) > ij)
+                --i;
+            const int j = ij - row_start(i) + i;
+
+            const double sym_factor = (i == j) ? 1.0 : 2.0;
+            const double eij = eris.mo_energy(i) + eris.mo_energy(j);
+            double pair_ss = 0.0;
+            double pair_os = 0.0;
+            for (int a = 0; a < n_virt; ++a)
+            {
+                const double eija = eij - eris.mo_energy(n_occ + a);
+                const double *gijab_row = &eris.ovov[idx_ovov(i, a, j, 0, n_occ, n_virt)];
+                double *t2_ij_row = (with_t2 && !compact_t2)
+                                        ? &t2[idx_t2(i, j, a, 0, n_occ, n_virt)]
+                                        : nullptr;
+                for (int b = 0; b < n_virt; ++b)
                 {
-                    const double eija = eij - eris.mo_energy(n_occ + a);
-                    const double *gijab_row = &eris.ovov[idx_ovov(i, a, j, 0, n_occ, n_virt)];
-                    for (int b = 0; b < n_virt; ++b)
+                    const double gijab = gijab_row[b];
+                    const double gijba = eris.ovov[idx_ovov(i, b, j, a, n_occ, n_virt)];
+                    const double denom = eija - eris.mo_energy(n_occ + b);
+                    const double t = gijab / denom;
+                    const double edi = 2.0 * t * gijab;
+                    const double exi = -t * gijba;
+                    pair_ss += 0.5 * edi + exi;
+                    pair_os += 0.5 * edi;
+                    if (t2_ij_row)
                     {
-                        const double gijab = gijab_row[b];
-                        const double gijba = eris.ovov[idx_ovov(i, b, j, a, n_occ, n_virt)];
-                        const double denom = eija - eris.mo_energy(n_occ + b);
-                        const double t = gijab / denom;
-                        const double edi = 2.0 * t * gijab;
-                        const double exi = -t * gijba;
-                        e_ss += 0.5 * edi + exi;
-                        e_os += 0.5 * edi;
-                        if (with_t2 && !compact_t2)
-                            t2[idx_t2(i, j, a, b, n_occ, n_virt)] = t;
+                        t2_ij_row[b] = t;
+                        if (i != j)
+                            t2[idx_t2(j, i, b, a, n_occ, n_virt)] = t;
                     }
                 }
             }
+            e_ss += sym_factor * pair_ss;
+            e_os += sym_factor * pair_os;
+        }
         return {};
     }
 

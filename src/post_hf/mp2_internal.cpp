@@ -57,13 +57,8 @@ namespace
         const int right_nov = right_nocc * right_nvirt;
 
         std::vector<double> ovov(static_cast<std::size_t>(left_nov) * right_nov);
-        for (int i = 0; i < left_nocc; ++i)
-            for (int a = 0; a < left_nvirt; ++a)
-                for (int j = 0; j < right_nocc; ++j)
-                    for (int b = 0; b < right_nvirt; ++b)
-                        ovov[HartreeFock::Correlation::detail::idx_ovOV(
-                            i, a, j, b, left_nocc, right_nocc, left_nvirt, right_nvirt)] =
-                            gram(i * left_nvirt + a, j * right_nvirt + b);
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+        Eigen::Map<RowMat>(ovov.data(), left_nov, right_nov) = gram;
         return ovov;
     }
 }
@@ -328,12 +323,13 @@ namespace HartreeFock::Correlation::detail
         std::vector<double> eri_local;
         const std::vector<double> &eri = HartreeFock::Correlation::ensure_eri(
             calculator, shell_pairs, eri_local, "UMP2 :");
-        out.ovov = HartreeFock::Correlation::transform_eri(
-            eri, static_cast<std::size_t>(nb), Ca_occ, Ca_virt, Ca_occ, Ca_virt);
+        auto [ovov, ovOV] = HartreeFock::Correlation::transform_eri_shared_bra(
+            eri, static_cast<std::size_t>(nb),
+            Ca_occ, Ca_virt, Ca_occ, Ca_virt, Cb_occ, Cb_virt);
+        out.ovov = std::move(ovov);
+        out.ovOV = std::move(ovOV);
         out.OVOV = HartreeFock::Correlation::transform_eri(
             eri, static_cast<std::size_t>(nb), Cb_occ, Cb_virt, Cb_occ, Cb_virt);
-        out.ovOV = HartreeFock::Correlation::transform_eri(
-            eri, static_cast<std::size_t>(nb), Ca_occ, Ca_virt, Cb_occ, Cb_virt);
         return out;
     }
 } // namespace HartreeFock::Correlation::detail
