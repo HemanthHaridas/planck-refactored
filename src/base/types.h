@@ -1082,6 +1082,51 @@ namespace HartreeFock
         std::vector<std::string> mo_symmetry; // irrep labels (empty when symmetry is off)
     };
 
+    // What a stored density was built for. A density carries over to another
+    // geometry only when all of this matches (SCF::move_to_geometry); its size
+    // alone does not tell a different basis of equal size or spin state apart.
+    // ponytail: the frame is not recorded; no caller reuses a density across a
+    // reorientation (the post-optimization symmetry SCF starts fresh).
+    struct DensityProvenance
+    {
+        std::string basis_name;
+        BasisType basis_type = BasisType::Cartesian;
+        std::size_t nbasis = 0;
+        int n_electrons = 0;
+        unsigned int multiplicity = 0;
+        bool unrestricted = false;
+
+        bool operator==(const DensityProvenance &) const = default;
+    };
+
+    // What a reused cache (_eri, the RI caches) was built for. Stored with the
+    // cache when it is built and compared where it is reused: any difference
+    // means a rebuild (docs/CALCULATION_STATE_OWNERSHIP.md).
+    // Fields a cache does not depend on stay at their defaults on both sides.
+    struct CacheKey
+    {
+        Eigen::MatrixXd coordinates; // _molecule._standard, Bohr
+        std::string basis_name;      // orbital basis (its ECPs come with it)
+        BasisType basis_type = BasisType::Cartesian;
+        std::size_t nbasis = 0; // working size
+        // _eri only
+        IntegralMethod engine = IntegralMethod::ObaraSaika;
+        double tol_eri = 0.0;
+        bool integral_symmetry = false;
+        // RI only
+        std::string aux_basis; // path/name of the auxiliary basis file
+        double ri_lindep = 0.0;
+
+        bool operator==(const CacheKey &o) const
+        {
+            return coordinates.rows() == o.coordinates.rows() && coordinates.cols() == o.coordinates.cols() &&
+                   (coordinates.size() == 0 || coordinates == o.coordinates) && basis_name == o.basis_name &&
+                   basis_type == o.basis_type && nbasis == o.nbasis && engine == o.engine &&
+                   tol_eri == o.tol_eri && integral_symmetry == o.integral_symmetry &&
+                   aux_basis == o.aux_basis && ri_lindep == o.ri_lindep;
+        }
+    };
+
     struct DataSCF
     {
         SpinChannel alpha;
@@ -1089,6 +1134,7 @@ namespace HartreeFock
 
         bool is_uhf = false;
         bool is_init = false;
+        DensityProvenance provenance; // set with the arrays by Calculator::initialize and SCF::move_to_geometry
 
         // Allow {} initialization
         DataSCF() = default;
@@ -1410,13 +1456,56 @@ namespace HartreeFock
         Molecule _molecule;
         Basis _shells;
 
-        // Multipole moments (dipole/quadrupole), cached by the multipole report
-        // for the JSON results dump. _have_multipole guards whether it's valid.
-        MultipoleMoments _multipole;
-        bool _have_multipole = false;
-        // Static SCF polarizability (a.u.), when requested; for the JSON dump.
-        Eigen::Matrix3d _polarizability = Eigen::Matrix3d::Zero();
-        bool _have_polarizability = false;
+        // What a run publishes for its current geometry: the log and the results
+        // JSON read these. SCF::move_to_geometry clears them, so a displaced or
+        // failed run cannot publish the previous geometry's values
+        // (docs/CALCULATION_STATE_OWNERSHIP.md).
+        struct Results
+        {
+            double total_energy = 0.0;            // SCF total (SCF + nuclear repulsion)
+            double dispersion_energy = 0.0;       // D3/D4 energy, included in total_energy (0 when off)
+            double solvation_energy = 0.0;        // PCM solvation energy, included in total_energy (0 when off)
+            double correlation_energy = 0.0;      // post-HF correlation energy (0 if not computed)
+            double correlated_total_energy = 0.0; // when post-HF augments the SCF reference
+            bool have_correlated_total_energy = false;
+
+            Eigen::MatrixXd gradient; // natoms×3, Ha/Bohr
+
+            // Hessian / frequency analysis
+            Eigen::MatrixXd hessian;                       // 3N×3N Cartesian Hessian, Ha/Bohr²
+            Eigen::VectorXd frequencies;                   // n_vib vibrational frequencies in cm⁻¹
+            Eigen::MatrixXd normal_modes;                  // 3N × n_vib mass-unweighted normal modes
+            Eigen::VectorXd ir_intensities;                // n_vib, km/mol (empty when not computed)
+            Eigen::VectorXd raman_activities;              // n_vib, Å⁴/amu (empty unless `raman`)
+            Eigen::VectorXd depolarization_ratios;         // n_vib, plane-polarized (empty unless `raman`)
+            Eigen::VectorXd raman_cross_sections;          // n_vib, dσ/dΩ in 1e-30 cm²/sr (raman + laser_wavelength)
+            std::vector<std::string> vibrational_symmetry; // n_vib Mulliken labels
+            double zpe = 0.0;                              // zero-point energy in Ha
+
+            MultipoleMoments multipole; // dipole/quadrupole, from the multipole report
+            bool have_multipole = false;
+            Eigen::Matrix3d polarizability = Eigen::Matrix3d::Zero(); // static, a.u., when requested
+            bool have_polarizability = false;
+
+            // A displacement series around a reference (the semi-numerical
+            // Hessian, the DFT energy-FD gradient) moves away and reruns the
+            // reference, which republishes its energies and gradient. The
+            // properties the rerun does not recompute come back from `reference`.
+            void keep_properties_from(const Results &reference)
+            {
+                if (!have_multipole && reference.have_multipole)
+                {
+                    multipole = reference.multipole;
+                    have_multipole = true;
+                }
+                if (!have_polarizability && reference.have_polarizability)
+                {
+                    polarizability = reference.polarizability;
+                    have_polarizability = true;
+                }
+            }
+        };
+        Results _results;
 
         // CASSCF / RASSCF results
         OptionsActiveSpace _active_space;     // active space specification
@@ -1463,6 +1552,7 @@ namespace HartreeFock
         Eigen::MatrixXd _overlap; // Overlap matrix S
         Eigen::MatrixXd _hcore;   // Core Hamiltonian H = T + V
         std::vector<double> _eri; // ERI
+        CacheKey _eri_key;        // what _eri was built for (eri_cache_key()); compared on reuse
 
         // RI / density-fitting caches. The auxiliary basis and the 2-center
         // metric live separately from the orbital AO basis so later RI-MP2
@@ -1488,13 +1578,11 @@ namespace HartreeFock
         };
         std::deque<AttenuatedRIFactors> _ri_pair_factors_attenuated; // deque: references stay valid on push_back
         std::shared_ptr<Correlation::RI::MetricFactorization> _ri_metric_factor;
-        // Geometry (_molecule._standard) the RI caches above were built against.
-        // The aux basis / 2-center metric / 3-center tensor all sit on the atom
-        // centers, so they go stale when the geometry moves. Empty = never built.
-        // The RI ensure_* functions clear and rebuild all four caches when this
-        // no longer matches the current geometry (see ri_eri.cpp). Single
-        // invalidation key for every RI consumer (MP2/FCI/CASSCF).
-        Eigen::MatrixXd _ri_cache_geometry;
+        // What the RI caches above were built for (ri_cache_key()). The RI
+        // ensure_* functions clear and rebuild all of them when it no longer
+        // matches (ri_invalidate_if_key_changed in ri_eri.cpp). Single
+        // invalidation key for every RI consumer (SCF, MP2, FCI, CASSCF).
+        CacheKey _ri_cache_key;
 
         std::string _checkpoint_path; // Path to checkpoint file (set by driver)
 
@@ -1526,30 +1614,13 @@ namespace HartreeFock
         // reused — see C1 Step 6.
         std::vector<double> _symm_skeleton_eri;
 
-        // Gradient and geometry optimization
-        Eigen::MatrixXd _gradient;                // natoms×3, Ha/Bohr; set by compute_rhf/uhf_gradient()
+        // Geometry optimization
         std::vector<GeomConstraint> _constraints; // from %begin_constraints section
 
-        // Hessian / frequency analysis
-        Eigen::MatrixXd _hessian;                       // 3N×3N Cartesian Hessian, Ha/Bohr²
-        Eigen::VectorXd _frequencies;                   // n_vib vibrational frequencies in cm⁻¹
-        Eigen::MatrixXd _normal_modes;                  // 3N × n_vib mass-unweighted normal modes
-        Eigen::VectorXd _ir_intensities;                // n_vib, km/mol (empty when not computed)
-        Eigen::VectorXd _raman_activities;              // n_vib, Å⁴/amu (empty unless `raman`)
-        Eigen::VectorXd _depolarization_ratios;         // n_vib, plane-polarized (empty unless `raman`)
-        Eigen::VectorXd _raman_cross_sections;          // n_vib, dσ/dΩ in 1e-30 cm²/sr (raman + laser_wavelength)
-        std::vector<std::string> _vibrational_symmetry; // n_vib Mulliken labels
-
-        double _total_energy = 0;                        // Total Energy (SCF + Nuclear Repulsion)
         double _nuclear_repulsion = 0;                   // Nuclear Repulsion Energy (Bohr)
-        double _dispersion_energy = 0.0;                 // D3 energy, included in _total_energy (0 when off)
-        double _solvation_energy = 0.0;                  // PCM solvation energy, included in _total_energy (0 when off)
-        double _correlated_total_energy = 0.0;           // Correlated total energy when post-HF augments the SCF reference
-        double _correlation_energy = 0.0;                // Post-HF correlation energy (0 if not computed)
         double _ccsd_reference_correlation_energy = 0.0; // CCSD correlation energy cached during CCSDT runs
         double _casscf_rhf_energy = 0.0;                 // RHF reference energy (for ΔE printout)
         double _geomopt_grad_tol = 3e-4;                 // convergence: max |∂E/∂x_i| in Ha/Bohr
-        double _zpe = 0.0;                               // zero-point energy in Ha
         double _hessian_step = 5e-3;                     // finite-difference step in Bohr
         double _imag_follow_step = 0.2;                  // Cartesian displacement along imaginary mode, Bohr
 
@@ -1558,7 +1629,6 @@ namespace HartreeFock
         int _geomopt_max_iter = 50;                                  // maximum geometry steps
         int _geomopt_lbfgs_m = 10;                                   // L-BFGS history size
         OptCoords _opt_coords = OptCoords::Cartesian;                // coordinate system for optimization
-        bool _have_correlated_total_energy = false;                  // Whether the correlated total energy is valid
         bool _have_ccsd_reference_energy = false;                    // Whether the cached CCSD correlation energy is valid
         bool _use_sao_blocking = false;
         bool _use_integral_symmetry = false;
@@ -1567,7 +1637,7 @@ namespace HartreeFock
 
         double current_total_energy() const noexcept
         {
-            return _have_correlated_total_energy ? _correlated_total_energy : _total_energy;
+            return _results.have_correlated_total_energy ? _results.correlated_total_energy : _results.total_energy;
         }
 
         // True when the input declared a DFT calculation (a %begin_dft section was
@@ -1584,6 +1654,31 @@ namespace HartreeFock
         std::size_t working_nbasis() const noexcept
         {
             return _shells.nbasis_sph();
+        }
+
+        // The provenance a density built now would carry (DensityProvenance).
+        DensityProvenance density_provenance() const
+        {
+            return {_basis._basis_name, _basis._basis, working_nbasis(),
+                    _molecule.total_nuclear_charge() - _molecule.charge,
+                    _molecule.multiplicity, _scf._scf != SCFType::RHF};
+        }
+
+        // The keys a cache built now would carry (CacheKey).
+        CacheKey eri_cache_key() const
+        {
+            CacheKey key{_molecule._standard, _basis._basis_name, _basis._basis, working_nbasis()};
+            key.engine = _integral._engine;
+            key.tol_eri = _integral._tol_eri;
+            key.integral_symmetry = _use_integral_symmetry;
+            return key;
+        }
+        CacheKey ri_cache_key() const
+        {
+            CacheKey key{_molecule._standard, _basis._basis_name, _basis._basis, working_nbasis()};
+            key.aux_basis = _mp2.ri_basis_path + "/" + _mp2.ri_basis_name;
+            key.ri_lindep = _mp2.ri_lindep;
+            return key;
         }
 
         std::expected<void, std::string> _compute_nuclear_repulsion()
@@ -1689,6 +1784,7 @@ namespace HartreeFock
                 // Now initialize the matrices (working basis: spherical when
                 // _shells._spherical).
                 _info._scf.initialize(working_nbasis());
+                _info._scf.provenance = density_provenance();
 
                 // Set SCF Mode. Cartesian count on purpose: the ERIs are always
                 // built in Cartesian, so that is what conventional mode costs.

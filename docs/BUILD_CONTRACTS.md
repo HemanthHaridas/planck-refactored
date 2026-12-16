@@ -8,36 +8,34 @@ and that targets do not reach external builds they should not. Positive
 implementation requirements come from linking and running the native oracles,
 not from source-file lists.
 
-## Current status (2026-12-08)
+## Contract families
 
-| Contract family | Introduced by | State |
-| --- | --- | --- |
-| Oracle registration, binding, and driver isolation (11 oracles) | B3, `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) | Qualified locally |
-| Lookup ownership | A1, `f45ff49f`, draft #199 | Qualified locally |
-| External-build isolation and no root link settings | A1, `6b02b9e6`, draft #200 | Qualified locally |
-| Policy ownership: basis | A1, `b30039cb`, #201 | Qualified locally |
-| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 | Qualified locally |
-| Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 | Qualified locally |
+| Contract family | Introduced by |
+| --- | --- |
+| Oracle registration, binding, and driver isolation (11 oracles) | B3, `20dc3de5`, [#198](https://github.com/HemanthHaridas/planck-refactored/pull/198) |
+| Lookup ownership | A1, `f45ff49f`, #199 |
+| External-build isolation and no root link settings | A1, `6b02b9e6`, #200 |
+| Policy ownership: basis | A1, `b30039cb`, #201 |
+| Policy ownership: integral engines, ECP, Rys roots | A1, `404a7a97`, #201 |
+| Policy ownership: symmetry, symmetry integral | A1, `2ed5691c`, #202 |
+| Policy ownership: RI ERI | A1, `1d95963e`, #203 |
+| Policy ownership: AO→MO transforms (claims its sources, not `post_hf/`) | A1, `56583c10`, #207 |
+| Policy ownership: solvation, gradient | A1, `a29be28d`, #208 |
+| Policy ownership: io (policy-free; forbids libxc) | A1, `37125de3`, #209 |
+| Policy ownership: SCF solvers, SCF operators (claimed by path), SCF | A1, `2472cc00`, #213 |
+| Policy ownership: populations, ESP (forbids SCF libraries), polarizability, bsse | A1, `5b5f1fd5`, #214 |
+| Policy ownership: MP2 T2 storage, MP2 | A1, `14fdd131`, #215 |
+| DFT/post-HF boundary (`check_dft_boundary`) | A1, `1024ba31`, #215 |
+| Policy ownership: DFT support, DFT XC, DFT core, DFT workflow (each claims its sources; only the workflow may reach D3/D4) | A1, `8b66322f`, #218 |
+| Policy ownership: opt/freq (claimed by path) | A1, `99136bd4`, `a1/cc-libraries` (locally qualified) |
+| Policy ownership: CC core (below `planck_cc_generated`), CC blocks (each claims its sources) | A1, `289c482b`, `a1/cc-libraries` (locally qualified) |
+| Executable sources (`check_executable_sources`) | A1, `e75dd376`, #221 |
 
-The strict Python selection holds 215 tests; 41 of them are build-contract
-fixtures (eight B3 graph/binding, four lookup, six external-dependency, ten basis,
-seven integral, six symmetry). No contract has hosted CI qualification yet.
-
-## Remaining work
-
-1. **B3 workflow and source-policy migration** (prerequisite for A3). Replace the
-   callback/ordering text checks in `test_dh_workflow_audit.py` and the UDH C++
-   text assertions with behavioural tests through controlled evaluators. Prove
-   mutation sensitivity in disposable mutations. See
-   [the infrastructure scope](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b3-source-layout-assertions-substitute-for-behavioral-contracts).
-2. **A DFT/post-HF boundary contract:** `planck-dft`, `planck-udh-validation`, and
-   `planck-ri-cphf-matrix` must not reach the CC, CASSCF, or generated-CC targets.
-   It replaces the curated `POSTHF_DFT_SRC` list
-   ([scope](POSTHF_DFT_BOUNDARY_SCOPE.md)).
-3. **A module entry for each further A1 library** (`ri_eri.cpp`, then the
-   `post_hf` split), using the same `POLICY_MODULES` mechanism.
-4. **Hosted qualification:** Linux, and real CMake 3.24 rather than the fixture's
-   legacy-query path.
+The strict Python selection holds 303 tests; 125 of them are build-contract
+fixtures (three executable sources, eight B3 graph/binding, four lookup, six external-dependency, ten basis,
+seven integral, six symmetry, six RI ERI, seven transforms, eight
+solvation/gradient, six io, ten SCF, nine population/bsse, seven MP2, seven DFT
+boundary, nine DFT ownership, seven CC, five opt/freq). Which of these are merged and hosted-qualified is in `vault/Status/`.
 
 ## What is checked
 
@@ -46,9 +44,11 @@ seven integral, six symmetry). No contract has hosted CI qualification yet.
 | Oracle boundaries | Each of eleven named oracles is an executable with exactly one enabled same-name CTest and no compiled `src/dft/driver.cpp` in its transitive build graph. In built mode the CTest command must resolve to that executable. | 8 CMake fixtures (helpers, formatting, renames, static/object extraction accepted; missing links, misrouting, disabled registration, direct/transitive driver, wrong metadata rejected) |
 | Lookup ownership | Every lookup source has exactly one owner, `planck_elements` or `planck_boys_loader`; no scientific MPI/OpenMP/libxc/CC variants and no Eigen policy on them. | 4 |
 | External-build isolation | Small lookup/CC targets, `planck_cc_generated`, and `planck_rys_roots` reach no libmsym, libxc, libecpint, or D3/D4 build. A directory-property guard rejects root `LINK_LIBRARIES`. | 6 (Eigen with/without BLAS, imported headers/archives created at build time, optional dispersion, global link and hidden scientific dependency rejected) |
-| Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry and symmetry integral: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. | 10 basis, 7 integral, 6 symmetry; each builds and runs serial consumers with OpenMP on and off |
+| DFT/post-HF boundary (`check_dft_boundary`) | `planck-dft` (required), `planck-udh-validation` and `planck-ri-cphf-matrix` (when configured) compile no source under `post_hf/casscf`, `post_hf/ci` or `post_hf/cc`, nor `post_hf/fci.cpp` or `post_hf/fciqmc_driver.cpp`, anywhere in their build dependency graph, and reach no `planck_cc_generated`. Shares the graph walk (`reachable`, `compiled_sources`) with the oracle rule. [POSTHF_DFT_BOUNDARY.md](POSTHF_DFT_BOUNDARY.md) | 7 (MP2 and transforms in `post_hf/` and an unchecked `hartree-fock` accepted, absent test targets skipped; missing `planck-dft`, direct CC source, CASSCF via a library, FCI in a test target, `planck_cc_generated` rejected) |
+| Executable sources (`check_executable_sources`) | An executable compiles no `src/` source of its own except the 23 that stay with the front ends (`EXECUTABLE_SOURCES`: the entry points and HF driver, the CC drivers, CASSCF/CI/FCI/FCIQMC); every other implementation source needs a library owner. `tests/` sources are free. | 3 (listed and test sources accepted; an unlisted new source and a library source copied into a test rejected) |
+| Policy ownership (`check_policy_ownership`) | For basis, integral engines, ECP, Rys roots, symmetry, symmetry integral, RI ERI, transforms, solvation, gradient, io, the SCF solvers, operators and loops, populations, ESP, polarizability, bsse, MP2 T2 storage and MP2: one owner per source per active policy; no unexpected, omitted, or executable-owned sources; correct library policy and definitions (`USE_MPI` only on MPI-distinct libraries); consumers compile with their library's policy; no mixed variants through intermediate libraries; no forbidden external builds. A module claims its whole directory, so any other compiled source there is rejected, except a `partial_directory` module (transforms, SCF operators, MP2), which claims only its listed sources, by path from its directory. | 10 basis, 7 integral, 6 symmetry, 6 RI ERI, 7 transforms, 8 solvation/gradient, 6 io, 10 SCF, 9 population/bsse, 7 MP2; each builds and runs serial consumers with OpenMP on and off |
 
-[BUILD_SHARED_OBJECTS_SCOPE.md](BUILD_SHARED_OBJECTS_SCOPE.md#how-ownership-works)
+[BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md#policies)
 describes the policies and why each module is shaped as it is. Thread-flag
 recognition covers the CMake spellings for GCC/Clang, Intel, and MSVC; OpenMP
 policies in fixtures are metadata tests, and real OpenMP behaviour is covered by
@@ -112,6 +112,9 @@ receives the common graph, registration, and executable-binding checks above.
 | `test_dh_o4_contractions.py` | `tests/dh_o4_contractions.cpp` occurs somewhere in CMake | `dh-pt2-amplitude-density` calls the O4 oracle |
 | `test_dh_o5_backtransform.py` | `tests/dh_o5_backtransform.cpp` occurs somewhere in CMake | `dh-pt2-amplitude-density` calls the O5 oracle |
 
+B3 slice 2 later removed these modules' remaining source-text assertions
+(section "DH and UDH source policies").
+
 The eight UDH modules from orbital through stationary-transfer also asserted that
 `dft/driver.cpp` was absent from the direct target text. Those assertions are
 replaced by transitive graph checks; the same exclusion now covers all eleven
@@ -122,8 +125,104 @@ Other C++ text assertions are retained, including DH main-to-oracle calls,
 independent-reference policies, driver non-enablement checks, and the U9 warning
 that its synthetic transfer fixture is not molecular acceptance. These are not
 claimed as migrated behavioral coverage. `test_ucc_eri_symmetry.py` does not scrape
-CMake and is unchanged. Driver callback/correction/restoration mutation checks
-remain part of the later B3 gate before A3.
+CMake and is unchanged. The driver callback, correction and restoration checks
+moved to behaviour in B3 slice 1 (next section).
+
+## Workflow routing by behaviour (B3 slice 1, 2026-12-14)
+
+`test_dh_workflow_audit.py`'s six `WorkflowRoutingTests` read `dft/driver.cpp`,
+`freq/hessian.cpp`, `opt/geomopt.cpp`, `scf/working_state.cpp` and `types.h` for
+call names and their order. Each became a requirement with a test that runs code;
+the module keeps its four tests of the audit's own oracle.
+
+| Removed assertion | Requirement | Replacement |
+| --- | --- | --- |
+| Frequency and optimization call `run_analytic_gradient_current_geometry`, never `compute_analytic_ks_gradient` | DH frequencies and optimizations use the DH gradient | `water_rks_b2plyp_geomoptfreq_sto3g` (new, `core`) and `ho2_uks_b2plyp_v4_geomoptfreq_sto3g` |
+| Prepare → SCF → PT2 correction → DH gradient → publish, in that order; one `build_dh_gradient_driver_contract` call | Each gradient uses the PT2 result of its own geometry | `water_rks_b2plyp_geomoptfreq_sto3g` and the DH gradient cases |
+| Frequencies restore the geometry before publishing; `compute_hessian` restores both densities before each displacement and rebuilds the reference before the vibrational analysis | No state leaks from the displacements | `planck-workflow-seams` (controlled runner on a quadratic potential: Hessian to 9e-15, densities at every call, last call at the reference, coordinates and published state, failures in a displacement and in the rebuild) |
+| `set_max_cycles_auto` once, only in `initialize`; never in `prepare_current_geometry` or `working_state.cpp` | A geometry move keeps the user's SCF cycle limit | `planck-working-state-rebuild` (every `move_to_geometry` keeps a user value; `initialize` resolves only 0) |
+| The DH scope names Gradient, GeomOpt, Frequency and GeomOptFrequency and refuses solvent, range separation and UHF on this branch | Unsupported DH workflows are refused by name | `water_rks_wb2plyp_gradient_rejected_sto3g`, `water_rks_b2plyp_pcm_gradient_rejected_sto3g`, `water_rks_b2plyp_tddft_rejected_sto3g` (new, `core`), and the existing spherical, frozen-core and RI refusals; UHF goes to the UKS path, covered by its own cases |
+| The internal-coordinate fallback returns `run_geomopt(calc, gradient_runner)` | The fallback keeps the caller's gradient | `planck-workflow-seams` (one atom, a counting runner) |
+
+The RKS case was qualified with `tests/dh_workflow_audit.py` before it was pinned:
+callback Hessian against 18 independent gradients 4.1e-10, energy finite
+difference against the gradient at the optimum 1.2e-9 Ha/Bohr.
+
+Disposable mutations, each built and run, then reverted; every one failed its
+test:
+
+| Mutation | Caught by |
+| --- | --- |
+| `compute_hessian` skips the density restore | `planck-workflow-seams` |
+| `compute_hessian` skips the reference rebuild | `planck-workflow-seams` |
+| The IC fallback calls `run_geomopt(calc)` | `planck-workflow-seams` |
+| `move_to_geometry` calls `set_max_cycles_auto` | `planck-working-state-rebuild` |
+| DFT frequencies run with the PT2 flag off (KS gradient) | `water_rks_b2plyp_geomoptfreq_sto3g` |
+| DFT optimization runs with the PT2 flag off | `water_rks_b2plyp_geomoptfreq_sto3g` |
+| The RKS gradient keeps the first geometry's PT2 result | `water_rks_b2plyp_geomoptfreq_sto3g` |
+
+None of the replacements names a function, file or call order, so renaming,
+reformatting or extracting the drivers (A3) leaves them intact.
+
+## DH and UDH source policies (B3 slice 2, 2026-12-14)
+
+Nineteen Python modules read the double-hybrid gradient sources for formulas,
+call counts, error strings and test-file contents: about 400 assertions. Each
+went to one of four places:
+
+- **(A) A formula or call in production:** the C++ oracle that evaluates it
+  against an independent reference. Deleted; the mutations below show the
+  oracle fails when such a formula changes.
+- **(B) The oracle's own contents** (fixture lists, steps, ledger names): the
+  oracle runs them. Deleted, except that each reference must not call the
+  builder it checks, which no run can observe: kept as a policy.
+- **(C) "Not called from `dft/driver.cpp`":** stale since the UKS DH gradient
+  moved to `udh_driver.cpp` and was promoted. Deleted.
+- **(D) Properties that hold by absence:** kept, named, in
+  `test_dh_static_policies.py` (CTest `planck-dh-static-policies`).
+
+| Module (removed unless noted) | Where its requirements went |
+| --- | --- |
+| `test_udh_pt2_stationary_contract.py` (U1) | A: `udh-pt2-stationary`; B: independence policy; grid requirement: `ho2_uks_b2plyp_default_grid_gradient_rejected_sto3g` |
+| `test_udh_ks_response_contract.py` (U2) | A: `udh-ks-response`; grid requirement: the same refusal; PT2 options: the RKS frozen-core and RI refusals (one check serves both references) |
+| `test_udh_pt2_orbital_contract.py` (U3) | A: `udh-pt2-orbital`; no full MO transform: policy; B: independence policy; C |
+| `test_udh_zvector_contract.py` (U4) | A: `udh-zvector`; no dense Jacobian: policy; B: independence policy; C |
+| `test_udh_relaxed_density_contract.py` (U5) | A: `udh-relaxed-density`; B: independence policy; C |
+| `test_udh_overlap_density_contract.py` (U6) | A and its injected failure: `udh-overlap-density`; B: independence policy; C |
+| `test_udh_two_particle_density_contract.py` (U7) | A: `udh-two-particle-density`; no dense tensor: policy; B: independence policy; C |
+| `test_udh_xc_ii_lda_contract.py` (U8a) | A and its bad inputs: `udh-xc-ii-lda`; B: independence policy; C |
+| `test_udh_xc_ii_gga_contract.py` (U8b) | A and its bad inputs: `udh-xc-ii-gga`; B: independence policy; C |
+| `test_udh_stationary_transfer_contract.py` (U9) | B only: `udh-stationary-transfer` runs it; independence policy |
+| `test_dh_o2_workspace.py` | A: `dh-pt2-amplitude-density` and the DH gradient cases; factorized Gamma: policy |
+| `test_dh_o3_zvector.py` | A: `dh-pt2-amplitude-density` (`|z_gmres − z_dense| < 1e-11`); no dense solve and no environment switch: policies |
+| `test_dh_o4_contractions.py`, `test_dh_o5_backtransform.py` | A: the O4 and O5 oracles inside `dh-pt2-amplitude-density`; that its `main` runs the grid-sigma, O4, O5 and Z-vector gates, and no dense Eq. 47 tensor: policies |
+| `test_dh_grid_sigma_hoist.py` | |∇ρ|² once per grid: policy (`tests/dh_grid_sigma.cpp` measures it); its operation-count test checked only Python arithmetic |
+| `test_g4_fixed_xc_ledger_contract.py` (never in CI) | test-only options absent from production: policy; the rest named the audit's own options |
+| `test_udh_molecular_audit.py` (kept, trimmed) | its runner math stays; the six `U10WiringTests` (driver text: builders, SCF handoff, DIIS, SOSCF): `h2o2_cation_uks_b2plyp_v4_gradient_sto3g`, now in `core`, and `ho2_uks_b2plyp_v4_geomoptfreq_sto3g`; solvent: `ho2_uks_b2plyp_pcm_gradient_rejected_sto3g` |
+| `test_udh_angular_grid.py` (kept, trimmed, now in CI) | its input-rewriting and rotation tests stay; the two driver/grid-source tests were stale (one failed: the driver now resolves the grid spec in one place) and the DFT grid is gated against PySCF |
+
+Disposable mutations, each built and run against its oracle, then reverted;
+every one failed:
+
+| Mutation | Caught by |
+| --- | --- |
+| U1 stationary scalar: α Fock term × 1.0001 | `udh-pt2-stationary` |
+| U2 response: β exchange from the α channel | `udh-ks-response` |
+| U3 virtual projector factor 2 → 2.1 | `udh-pt2-orbital` |
+| U4 symmetrized trial × 1.01 on the transpose | `udh-zvector` |
+| U5 symmetric adapter 0.5 → 0.4 | `udh-relaxed-density` |
+| U6 occupied–virtual gauge × 0.9 | `udh-overlap-density` |
+| U7 opposite-spin factor 2 → 1.9 | `udh-two-particle-density` |
+| U8a LDA integrand: β kernel on the α difference | `udh-xc-ii-lda` |
+| U8b GGA chain-rule cross term × 0.9 | `udh-xc-ii-gga` |
+| U8b AO shape guard disabled | `udh-xc-ii-gga` |
+| O5 diagonal pair weight inverted | `dh-pt2-amplitude-density` |
+| O4 Eq. 37 tile orientation swapped | `dh-pt2-amplitude-density` |
+
+Coverage this added: two UKS DH refusals (`core`), the UKS DH gradient case in
+`core`, and `test_udh_angular_grid.py` in the strict selection. Not shown by a
+mutation: the U4 preconditioner's orbital-energy gaps, which change the GMRES
+path but not the converged answer, so no test should fail on them.
 
 ## Blast radius of the B3 migration
 
@@ -203,3 +302,14 @@ command files (33 SHA-256 hashes) matched the pre-change baseline after configur
 
 Build/test jobs ran sequentially. Logs are retained locally under
 `build/b3-validation/`.
+
+## Not done
+
+- **Other C++ source-text checks outside the DH code,** if any remain, and
+  `test_ucc_eri_symmetry.py`, which the scope leaves unchanged. B3's two slices
+  (workflow routing; DH and UDH source policies) are done (above).
+- **A module entry for each further A1 library,** through `POLICY_MODULES`.
+  Modules in a partly owned directory set `partial_directory`; once a directory
+  is fully owned, its modules should claim it again.
+- **Hosted qualification** of the contracts after #202, and on real CMake 3.24
+  rather than the fixture's legacy-query path.

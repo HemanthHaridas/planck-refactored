@@ -168,7 +168,7 @@ namespace HartreeFock
                     break;
                 }
 
-                return sub._total_energy;
+                return sub._results.total_energy;
             }
 
             // Run one SubCalcSpec end to end (build + SCF) with a progress line.

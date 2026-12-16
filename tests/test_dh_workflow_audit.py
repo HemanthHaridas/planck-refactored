@@ -1,11 +1,13 @@
-"""Fast oracle and routing checks; no compiler or molecular calculation."""
-from pathlib import Path
+"""Fast checks of the DH workflow audit's own oracle; no compiler or molecular calculation.
+
+The driver routing these tests once read from the C++ source is now checked by
+behaviour (B3, docs/BUILD_CONTRACTS.md "Workflow routing by behaviour"):
+tests/workflow_seams.cpp, tests/working_state_rebuild.cpp and the RKS/UKS
+double-hybrid regression cases."""
 import unittest
 
 from dh_workflow_audit import DEFAULT, matrix_difference, render, require_close, symmetric_hessian
 from dh_channel_fd_audit import parse_geometry
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 class WorkflowOracleTests(unittest.TestCase):
@@ -47,95 +49,6 @@ class WorkflowOracleTests(unittest.TestCase):
         for h in (0, -1, float("nan")):
             with self.assertRaises(ValueError):
                 symmetric_hessian([[1]], [[0]], h)
-
-
-class WorkflowRoutingTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.driver = (ROOT / "src/dft/driver.cpp").read_text()
-
-    def test_both_workflows_use_full_gradient_callback(self):
-        # Frequencies return both the full gradient and displaced properties;
-        # optimization needs only the gradient from the same DH-aware callback.
-        workflows = (
-            ("run_frequency_analysis(", "run_geometry_optimization(",
-             "run_analytic_gradient_current_geometry(inner, functionals, &r.properties)",
-             "compute_hessian(calculator, runner)"),
-            ("run_geometry_optimization(", "} // namespace",
-             "run_analytic_gradient_current_geometry(inner, functionals)",
-             "run_geomopt(calculator, gradient_runner)"),
-        )
-        for name, end, callback, consumer in workflows:
-            with self.subTest(workflow=name):
-                block = self.driver.split(name, 1)[1].split(end, 1)[0]
-                self.assertIn(callback, block)
-                self.assertIn(consumer, block)
-                self.assertNotIn("compute_analytic_ks_gradient(", block)
-
-    def test_new_geometry_gets_matching_pt2_snapshot_and_full_gradient(self):
-        block = self.driver.split("run_analytic_gradient_current_geometry(", 1)[1].split(
-            "run_initial_single_point(", 1)[0]
-        markers = ["prepare_current_geometry(calculator, true)", "run_ks_scf_scaffold(",
-                   "if (!result->converged)", "apply_post_ks_double_hybrid_correction(",
-                   "functionals.has_double_hybrid_pt2 ? &pt2_result : nullptr",
-                   "compute_analytic_dh_gradient(calculator, *prepared, functionals, pt2_result)",
-                   "calculator._gradient = *gradient"]
-        offsets = [block.index(marker) for marker in markers]
-        self.assertEqual(offsets, sorted(offsets))
-        # Single-point and callback must share one literal derivative assembly.
-        self.assertEqual(self.driver.count("Gradient::build_dh_gradient_driver_contract(contract_inputs,"), 1)
-
-    def test_frequency_restores_state_before_publishing(self):
-        block = self.driver.split("run_frequency_analysis(", 1)[1].split("run_geometry_optimization(", 1)[0]
-        markers = ["compute_hessian(calculator, runner)",
-                   "set_standard_from_bohr(reference_geometry)",
-                   "sync_coordinate_frames_from_standard()",
-                   "store_frequency_result(calculator, *result)"]
-        offsets = [block.index(marker) for marker in markers]
-        self.assertEqual(offsets, sorted(offsets))
-        self.assertIn("calculator._hessian_step", block)
-        # compute_hessian itself rebuilds the reference state (since 33944891),
-        # after the displacement loop and before the vibrational analysis.
-        hessian = (ROOT / "src" / "freq" / "hessian.cpp").read_text()
-        # The shared wrapper restores both spin densities before invoking the
-        # displacement callback, including the final reference-state rebuild.
-        wrapper = hessian.split("auto run_from_reference = [&]()", 1)[1].split("};", 1)[0]
-        restore = ["calc._info._scf.alpha.density = reference_alpha",
-                   "calc._info._scf.beta.density = reference_beta", "return runner(calc)"]
-        offsets = [wrapper.index(marker) for marker in restore]
-        self.assertEqual(offsets, sorted(offsets))
-        tail = hessian.split("result.hessian = (0.5 * (result.hessian + result.hessian.transpose())).eval();", 1)[1]
-        rebuild = ["sync_coordinate_frames_from_standard()", "run_from_reference()",
-                   "return std::unexpected(\"Hessian reference restoration failed:",
-                   "vibrational_analysis(result, calc)"]
-        offsets = [tail.index(marker) for marker in rebuild]
-        self.assertEqual(offsets, sorted(offsets))
-
-    def test_geometry_preparation_preserves_user_scf_limit(self):
-        block = self.driver.split("prepare_current_geometry(", 1)[1].split(
-            "prepare_quadrature_for_calculator(", 1)[0]
-        self.assertEqual(block.count("set_max_cycles_auto("), 1)
-        self.assertRegex(block,
-            r"if \(calculator\._scf\._max_cycles == 0\)\s*"
-            r"calculator\._scf\.set_max_cycles_auto\(calculator\._shells\.nbasis\(\)\);")
-        # No replacement by a hard-coded limit elsewhere in preparation.
-        self.assertNotRegex(block, r"_max_cycles\s*=(?!=)")
-
-    def test_scope_remains_restricted_and_unsolvated(self):
-        block = self.driver.split("// Restricted global-double-hybrid Cartesian derivatives", 1)[1].split(
-            "apply_post_ks_double_hybrid_correction(", 1)[0]
-        self.assertIn("!functionals.has_range_separation", block)
-        self.assertIn("calculator._scf._scf != HartreeFock::SCFType::UHF", block)
-        self.assertIn("calculator._solvation._model != HartreeFock::SolvationModel::None", block)
-        for mode in ("Gradient", "GeomOpt", "Frequency", "GeomOptFrequency"):
-            self.assertIn(f"case HartreeFock::CalculationType::{mode}:", block)
-        self.assertNotIn("case HartreeFock::CalculationType::LinearResponse:", block)
-        self.assertNotIn("case HartreeFock::CalculationType::ImaginaryFollow:", block)
-
-    def test_internal_fallback_keeps_callback(self):
-        source = (ROOT / "src/opt/geomopt.cpp").read_text()
-        block = source.split("if (nq == 0)", 1)[1].split("// Count each type", 1)[0]
-        self.assertIn("return run_geomopt(calc, gradient_runner);", block)
 
 
 if __name__ == "__main__":

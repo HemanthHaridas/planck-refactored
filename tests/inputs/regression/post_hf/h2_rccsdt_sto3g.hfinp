@@ -8,6 +8,7 @@
 %begin_scf
     scf_type    rhf
     correlation ccsdt
+    rccsdt_backend determinant
     use_diis    .true.
     diis_dim    8
     save_checkpoint .false.

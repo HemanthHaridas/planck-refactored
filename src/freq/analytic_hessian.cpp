@@ -5,14 +5,14 @@
 #include <format>
 #include <optional>
 
-#include "dft/response_gmres.h"
+#include "base/response_gmres.h"
 #include "gradient/two_electron_gradient.h"
 #include "integrals/os.h"
 #include "integrals/shellpair.h"
 #include "io/logging.h"
 #include "basis/spherical.h"
 #include "integrals/ecp.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "populations/polarizability.h"
 #include "integrals/hgp_block_eri.h"
 #include "post_hf/orbital_hessian.h"

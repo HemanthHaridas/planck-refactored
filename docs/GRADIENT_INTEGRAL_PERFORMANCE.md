@@ -64,7 +64,7 @@ terms ~5 %, no pragma anywhere in `src/gradient/` or `mp2_gradient.cpp`.
   `add_symmetrized`).
 - `src/post_hf/orbital_hessian.cpp`: `OrbitalHessian`, the matrix-free
   RHF/UHF orbital Hessian; `solve_rhf_cphf` / `solve_uhf_cphf` run GMRES on it.
-- `src/dft/response_gmres.h`: `DFT::Response::gmres`, shared with the
+- `src/base/response_gmres.h`: `DFT::Response::gmres`, shared with the
   double-hybrid Z-vector.
 
 ## How the gradient works

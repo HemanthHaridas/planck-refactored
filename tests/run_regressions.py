@@ -662,6 +662,7 @@ def run_case(
             details.append(f"results JSON unreadable: {exc}")
         for check in case.get("json_checks", []) if payload is not None else []:
             # {"field": f, "expected": x, "atol": t}: one field, or
+            # {"field": f, "equals_metric": m, "atol": t}: compare with the printed result, or
             # {"sum": [f, ...], "equals": g, "atol": t}: fields add up to field g, or
             # {"matrix": f, "expected": [[...]], "atol": t}: every element of a
             # matrix field (e.g. the Hessian against a PySCF reference).
@@ -697,7 +698,17 @@ def run_case(
                     passed = False
                     details.append(f"results JSON missing field {label!r}")
                     continue
-                actual, expected = float(payload[label]), float(check["expected"])
+                actual = float(payload[label])
+                if "equals_metric" in check:
+                    metric = check["equals_metric"]
+                    if metric not in metrics:
+                        passed = False
+                        details.append(f"results JSON {label}: missing output metric {metric!r}")
+                        continue
+                    expected = float(metrics[metric])
+                    label = f"{label} == {metric}"
+                else:
+                    expected = float(check["expected"])
             if not approx_equal(actual, expected, atol):
                 passed = False
                 details.append(f"results JSON {label}: expected {expected} +/- {atol:.2e}, got {actual}")

@@ -7,6 +7,11 @@
     "smoke",
     "core"
    ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11}
+   ],
    "expected_exit_code": 0,
    "contains": [
     "SCF Converged after",
@@ -33,10 +38,29 @@
    ]
   },
   {
+   "id": "h2_rccsd_sto3g",
+   "input": "tests/inputs/regression/post_hf/h2_rccsd_sto3g.hfinp",
+   "tags": ["smoke", "core"],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rccsd_total_energy", "atol": 6e-11}
+   ],
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "rccsd_total_energy", "expected": -1.1372744055, "atol": 1e-08}
+   ]
+  },
+  {
    "id": "h2_rhf_mayer_bond_order_sto3g",
    "input": "tests/inputs/regression/scf/h2_rhf_mayer_sto3g.hfinp",
    "tags": [
     "core"
+   ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": false},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -3305,6 +3329,11 @@
    "tags": [
     "extended"
    ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11}
+   ],
    "expected_exit_code": 0,
    "contains": [
     "Using analytic RMP2 gradient (relaxed density + pair density + Z-vector)",
@@ -3466,7 +3495,7 @@
     "open_shell"
    ],
    "timeout_s": 300,
-   "_note": "UHF RI-MP2 geometry optimization. Nothing in geomopt.cpp is RI-specific: it calls compute_ump2_gradient each step, and G1 (ri_invalidate_if_geometry_moved, keyed off _molecule._standard which the geomopt loop updates) rebuilds the RI caches at every displaced geometry. Verified frame-independent: use_symm .true. gives the identical energy. No PySCF DF-MP2 geomopt reference is possible (PySCF 2.13.0 raises NotImplementedError for the DF-MP2 analytic gradient by every route), so this is anchored two ways: (1) Planck DENSE UMP2 geomopt gives E_opt=-74.7014273686 Eh, O-H=1.050094 Ang, angle=106.5033 deg and is itself PySCF-gated to 1.0e-7 Eh; the RI run lands at -74.7014233294 Eh, O-H=1.050093 Ang, angle=106.5037 deg -- 4.0e-6 Eh above dense (RI fitting error) at the same minimum to 7.3e-7 Ang. (2) water_radical_cation_ri_ump2_geomopt_stationary_fd proves the optimized point is a true stationary point OF THE RI-UMP2 SURFACE.",
+   "_note": "UHF RI-MP2 geometry optimization. Nothing in geomopt.cpp is RI-specific: it calls compute_ump2_gradient each step, and G1 (ri_invalidate_if_key_changed, keyed on the geometry and basis which the geomopt loop updates) rebuilds the RI caches at every displaced geometry. Verified frame-independent: use_symm .true. gives the identical energy. No PySCF DF-MP2 geomopt reference is possible (PySCF 2.13.0 raises NotImplementedError for the DF-MP2 analytic gradient by every route), so this is anchored two ways: (1) Planck DENSE UMP2 geomopt gives E_opt=-74.7014273686 Eh, O-H=1.050094 Ang, angle=106.5033 deg and is itself PySCF-gated to 1.0e-7 Eh; the RI run lands at -74.7014233294 Eh, O-H=1.050093 Ang, angle=106.5037 deg -- 4.0e-6 Eh above dense (RI fitting error) at the same minimum to 7.3e-7 Ang. (2) water_radical_cation_ri_ump2_geomopt_stationary_fd proves the optimized point is a true stationary point OF THE RI-UMP2 SURFACE.",
    "expected_exit_code": 0,
    "contains": [
     "Geometry Optimization",
@@ -3511,7 +3540,7 @@
     "extended"
    ],
    "timeout_s": 300,
-   "_note": "RG5a: RHF RI-MP2 geometry optimization. Nothing in geomopt.cpp is RI-specific -- it calls compute_rmp2_gradient each step, and G1 (ri_invalidate_if_geometry_moved, keyed off _molecule._standard which the geomopt loop updates) rebuilds the RI caches at every displaced geometry. G1 is LOAD-BEARING and verified so: with invalidation disabled the run dies with 'GeomOpt line search failed', because stale first-geometry 3-center integrals make the energy and gradient inconsistent. No PySCF DF-MP2 geomopt reference is possible -- PySCF 2.13.0 raises NotImplementedError for the DF-MP2 analytic gradient by every route (mp.MP2().density_fit(), DF-HF+MP2, and mp.dfmp2_native). Instead this is anchored two ways: (1) Planck dense-MP2 geomopt gives E_opt=-75.0061363361 Eh, O-H=1.013462 Ang, angle=97.2703 deg, itself matching PySCF dense-MP2 geomopt (-75.0061363107, 1.013460, 97.2729) to 2.5e-8 Eh; the RI run lands at -75.0061310245 Eh, O-H=1.013461 Ang, angle=97.2704 deg -- 5.3e-6 Eh above dense (RI fitting error) at the same geometry to 1e-6 Ang. (2) water_ri_rmp2_geomopt_stationary_fd proves the optimized point is a true stationary point OF THE RI SURFACE.",
+   "_note": "RG5a: RHF RI-MP2 geometry optimization. Nothing in geomopt.cpp is RI-specific -- it calls compute_rmp2_gradient each step, and G1 (ri_invalidate_if_key_changed, keyed on the geometry and basis which the geomopt loop updates) rebuilds the RI caches at every displaced geometry. G1 is LOAD-BEARING and verified so: with invalidation disabled the run dies with 'GeomOpt line search failed', because stale first-geometry 3-center integrals make the energy and gradient inconsistent. No PySCF DF-MP2 geomopt reference is possible -- PySCF 2.13.0 raises NotImplementedError for the DF-MP2 analytic gradient by every route (mp.MP2().density_fit(), DF-HF+MP2, and mp.dfmp2_native). Instead this is anchored two ways: (1) Planck dense-MP2 geomopt gives E_opt=-75.0061363361 Eh, O-H=1.013462 Ang, angle=97.2703 deg, itself matching PySCF dense-MP2 geomopt (-75.0061363107, 1.013460, 97.2729) to 2.5e-8 Eh; the RI run lands at -75.0061310245 Eh, O-H=1.013461 Ang, angle=97.2704 deg -- 5.3e-6 Eh above dense (RI fitting error) at the same geometry to 1e-6 Ang. (2) water_ri_rmp2_geomopt_stationary_fd proves the optimized point is a true stationary point OF THE RI SURFACE.",
    "expected_exit_code": 0,
    "contains": [
     "Geometry Optimization",
@@ -3846,6 +3875,11 @@
     "extended"
    ],
    "expected_exit_code": 0,
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rccsdt_total_energy", "atol": 6e-11}
+   ],
    "contains": [
     "RCCSDT :                      Determinant-space prototype",
     "CCSDT Energy"
@@ -3878,6 +3912,11 @@
     "extended"
    ],
    "expected_exit_code": 0,
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rccsdt_total_energy", "atol": 6e-11}
+   ],
    "contains": [
     "RCCSDT :                      Determinant-space prototype",
     "CCSDT Energy"
@@ -4038,6 +4077,11 @@
    "requires_build_option": [
     "PLANCK_CC_ARBITRARY_LOWER_RANKS"
    ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "rccsdt_total_energy", "atol": 6e-11}
+   ],
    "contains": [
     "Routing the ccgen-generated rank-3 CCSDT kernels through the arbitrary-order harness",
     "Running generated arbitrary-order RCC tensor kernels (rank=3"
@@ -4064,6 +4108,11 @@
    "tags": [
     "smoke",
     "extended"
+   ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "uccsd_total_energy", "atol": 6e-11}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -4454,6 +4503,11 @@
    "input": "tests/inputs/regression/open_shell/water_radical_cation_uhf_ump2_sto3g.hfinp",
    "tags": [
     "extended"
+   ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -5821,6 +5875,11 @@
     "smoke",
     "core",
     "extended"
+   ],
+   "json_checks": [
+    {"field": "has_correlation", "expected": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "fci_total_energy", "atol": 6e-11}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -8679,6 +8738,18 @@
      "expected": -76.3332956974,
      "atol": 1e-09
     }
+   ],
+   "json_checks": [
+    {
+     "field": "scf_total_energy",
+     "expected": -76.2733602848,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
+     "expected": -76.3332956974,
+     "atol": 1e-09
+    }
    ]
   },
   {
@@ -8702,6 +8773,18 @@
     {
      "type": "metric_close",
      "metric": "dft_total_energy",
+     "expected": -75.8836129982,
+     "atol": 1e-09
+    }
+   ],
+   "json_checks": [
+    {
+     "field": "scf_total_energy",
+     "expected": -75.8396557483,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
      "expected": -75.8836129982,
      "atol": 1e-09
     }
@@ -8754,6 +8837,130 @@
    "expected_exit_code": 1,
    "contains": [
     "RKS double-hybrid analytic gradients do not support mp2_use_ri"
+   ]
+  },
+  {
+   "id": "water_rks_wb2plyp_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_wb2plyp_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: a range-separated double hybrid (wB2PLYP) has single-point energies only; replaces the source-text scope check in test_dh_workflow_audit.py.",
+   "expected_exit_code": 1,
+   "contains": [
+    "analytic gradients currently supports only single-point energies for range-separated and double-hybrid functionals"
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_pcm_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_pcm_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: the RKS double-hybrid gradient has no solvent response; replaces the source-text scope check in test_dh_workflow_audit.py.",
+   "expected_exit_code": 1,
+   "contains": [
+    "DFT double-hybrid analytic gradients do not implement solvent response."
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_tddft_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_tddft_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: double-hybrid TDDFT is not implemented; replaces the source-text check that LinearResponse is outside the DH gradient scope.",
+   "expected_exit_code": 1,
+   "contains": [
+    "linear-response / TDDFT currently supports only single-point energies for range-separated and double-hybrid functionals"
+   ]
+  },
+  {
+   "id": "ho2_uks_b2plyp_default_grid_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/ho2_uks_b2plyp_default_grid_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: UKS double-hybrid gradients are qualified only on the V4 grid; replaces the driver-text grid checks in test_udh_pt2_stationary_contract.py and test_udh_ks_response_contract.py.",
+   "expected_exit_code": 1,
+   "contains": [
+    "UKS double-hybrid gradients require grid_policy g4-3-v4, grid_radial_points 135, and no grid_angular_points override."
+   ]
+  },
+  {
+   "id": "ho2_uks_b2plyp_pcm_gradient_rejected_sto3g",
+   "input": "tests/inputs/regression/dft/ho2_uks_b2plyp_pcm_gradient_rejected_sto3g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "smoke",
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "B3: the UKS double-hybrid gradient has no solvent response (the U10 runner's solvent rejection, now a regression case).",
+   "expected_exit_code": 1,
+   "contains": [
+    "UKS double-hybrid analytic gradients do not implement solvent response."
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_geomoptfreq_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_geomoptfreq_sto3g.hfinp",
+   "executable": "planck-dft",
+   "_note": "B3: the RKS route of the DH-aware gradient callback through geometry optimization and frequencies (replaces the source-text routing checks in test_dh_workflow_audit.py). Pinned to Planck after tests/dh_workflow_audit.py passed on this input: callback Hessian vs 18 independent gradients 4.1e-10, energy FD vs gradient at the optimum 1.2e-9 Ha/Bohr, reference energy and gradient restored to 3e-14 and 7e-15. PySCF is not a valid double-hybrid gradient reference. ~30 s at 4 threads.",
+   "tags": [
+    "core",
+    "dft",
+    "double_hybrid"
+   ],
+   "timeout_s": 600,
+   "expected_exit_code": 0,
+   "contains": [
+    "Starting L-BFGS optimizer with analytic double-hybrid gradients",
+    "via analytic double-hybrid gradients",
+    "Geometry Optimization :       Converged in"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "geomopt_final_energy",
+     "expected": -75.219434744,
+     "atol": 1e-08
+    },
+    {
+     "type": "metric_close",
+     "metric": "vib_freq_1",
+     "expected": 2044.54,
+     "atol": 0.05
+    },
+    {
+     "type": "metric_close",
+     "metric": "vib_freq_2",
+     "expected": 3709.2,
+     "atol": 0.05
+    },
+    {
+     "type": "metric_close",
+     "metric": "vib_freq_3",
+     "expected": 3951.28,
+     "atol": 0.05
+    }
    ]
   },
   {
@@ -11407,7 +11614,9 @@
    "executable": "planck-dft",
    "_note": "Production UKS double-hybrid analytic gradient on the qualified V4 grid. Pinned to Planck's analytic gradient after tests/udh_molecular_audit.py fourth-order energy FD passed on this fixture (worst 4.3e-9 Ha/Bohr). PySCF is not a valid double-hybrid gradient reference.",
    "tags": [
-    "extended"
+    "core",
+    "extended",
+    "double_hybrid"
    ],
    "expected_exit_code": 0,
    "contains": [

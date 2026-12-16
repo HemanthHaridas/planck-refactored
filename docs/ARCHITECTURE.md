@@ -255,7 +255,7 @@ The *why* and the measurements are in `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md` and
 
 The loop is standard: build G, F = H + G (RHF), α/β Fock (UHF), or the Roothaan effective Fock (ROHF); DIIS on `FPS − SPF`; diagonalize in the orthogonal (or SAO) basis; rebuild the density; converge on ΔE, ΔP and the DIIS error (the last guards against a ΔP = 0 false convergence on SAD-started atoms). At convergence, when DIIS extrapolated, the true Fock is re-diagonalized once so the stored orbital energies belong to the true Fock; gradients' energy-weighted densities depend on that.
 
-**SOSCF** (RHF, UHF, RKS, UKS) reuses the CASSCF augmented-Hessian solver (`src/post_hf/casscf/aug-hessian.h`) and Cayley rotation, as a transient window that hands back to DIIS by default. ROHF SOSCF is not implemented (there is no ROHF orbital response machinery). See `docs/SOSCF*.md`.
+**SOSCF** (RHF, UHF, RKS, UKS) uses the augmented-Hessian solver (`src/scf/aug_hessian.h`) and Cayley rotation (`src/scf/orbital_rotation.h`) that CASSCF also uses, as a transient window that hands back to DIIS by default. ROHF SOSCF is not implemented (there is no ROHF orbital response machinery). See `docs/SOSCF*.md`.
 
 `Auto` mode picks conventional SCF below `threshold` basis functions (stored ERI tensor) and direct above.
 
@@ -316,7 +316,7 @@ The loop is standard: build G, F = H + G (RHF), α/β Fock (UHF), or the Roothaa
 | `casscf/casscf_driver_internal.{h,cpp}` | `McscfState`, root tracking (Hungarian assignment), SA helpers, candidate assembly |
 | `casscf/orbital.{h,cpp}` | Fock builds, orbital gradient, `OccupiedHalfTransform`, analytic orbital Hessian action |
 | `casscf/response.{h,cpp}` | CI response, orbital-CI coupling, the matrix-free CI-relaxed Newton solve |
-| `casscf/aug-hessian{,-orbital}.{h,cpp}` | Generic augmented-Hessian Davidson (also used by SCF SOSCF) |
+| `casscf/aug-hessian-orbital.{h,cpp}` | CASSCF wrapper around the generic augmented-Hessian Davidson in `scf/aug_hessian.{h,cpp}` |
 
 <div align="justify">
 
@@ -368,13 +368,13 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 | Area | Files |
 |---|---|
 | Driver | `driver.{h,cpp}` (`DFT::Driver::prepare` / `run`): KS-SCF, hybrids, PCM, TDDFT, SOSCF, double hybrids, gradient and workflow dispatch; `main.cpp` |
-| Grid | `base/grid.h`, `radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
+| Grid | `base/grid.h`, `radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `src/base/angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
 | libxc | `base/wrapper.h`: functional metadata (hybrid, range-separated, double hybrid, coefficients) |
 | AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |
 | Gradients | `dft_gradient.{h,cpp}`: XC nuclear gradient including Becke-weight motion |
 | Analytic XC Hessian action | `analytic_hessian.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`: fxc products for SOSCF (LDA, GGA, polarized) |
 | TDDFT | in `driver.cpp`; `tddft_exchange.h` owns the exact-exchange response blocks (full-range and erf short-range) |
-| Double-hybrid gradients | RKS: `dh_pt2_gradient.{h,cpp}`, `dh_zvector.h`, `response_gmres.h` (matrix-free GMRES Z-vector, streamed pair density); UKS: `udh_*.cpp` (dense implementation, pinned V4 grid) |
+| Double-hybrid gradients | RKS: `dh_pt2_gradient.{h,cpp}`, `dh_zvector.h`, `base/response_gmres.h` (matrix-free GMRES Z-vector, streamed pair density); UKS: `udh_*.cpp` (dense implementation, pinned V4 grid) |
 | Helpers | `response_packing.{h,cpp}`, `uks_level_shift.{h,cpp}`, diagnostic probes (`dh_hessian_probe.*`, `dh_probe_gmres.h`) |
 
 <div align="justify">

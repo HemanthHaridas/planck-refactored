@@ -7,7 +7,7 @@
 // potential for a trial density dP, delta_J(dP), is exactly
 // _compute_2e_j_direct(shell_pairs, dP, ...) -- the identical
 // already-tested memory-direct builder the RKS loop's own per-iteration
-// Coulomb term uses (src/dft/driver.cpp, assemble_current_ks_potential),
+// Coulomb term uses (src/dft/ks_potential.cpp, assemble_current_ks_potential),
 // just called on dP instead of the SCF's own converged density. There is
 // nothing DFT-specific or SOSCF-specific to write: this file exists only
 // to VERIFY that reuse is valid for an arbitrary (non-SCF) trial density,

@@ -16,7 +16,7 @@ namespace HartreeFock
 
         // SCF (+ MP2 when requested) and analytic gradient at the geometry in
         // calc._molecule._standard: rebuilds basis, working state and PCM cavity.
-        // Returns natoms × 3 (Ha/Bohr) and stores it in calc._gradient.
+        // Returns natoms × 3 (Ha/Bohr) and stores it in calc._results.gradient.
         // warm_start seeds the SCF with the previous converged density.
         std::expected<Eigen::MatrixXd, std::string> run_scf_gradient(HartreeFock::Calculator &calc,
                                                                      bool warm_start);
@@ -36,8 +36,8 @@ namespace HartreeFock
         // Run geometry optimization starting from the initial geometry in calc.
         // Uses two-loop L-BFGS with Armijo backtracking line search.
         // On return, calc._molecule._standard holds the optimized geometry,
-        // calc._gradient holds the gradient at the optimized geometry, and
-        // calc._total_energy holds the final energy.
+        // calc._results.gradient holds the gradient at the optimized geometry, and
+        // calc._results.total_energy holds the final energy.
         std::expected<GeomOptResult, std::string> run_geomopt(HartreeFock::Calculator &calc);
         std::expected<GeomOptResult, std::string> run_geomopt(HartreeFock::Calculator &calc,
                                                               const GradientRunner &gradient_runner);

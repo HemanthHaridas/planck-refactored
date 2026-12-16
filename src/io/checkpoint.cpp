@@ -417,7 +417,7 @@ std::expected<void, std::string> HartreeFock::Checkpoint::save(
     write_pod<uint8_t>(out, static_cast<uint8_t>(is_uhf ? 1 : 0));
     write_pod<uint8_t>(out, static_cast<uint8_t>(calc._info._is_converged ? 1 : 0));
     write_pod<uint32_t>(out, iters);
-    write_pod<double>(out, calc._total_energy);
+    write_pod<double>(out, calc._results.total_energy);
     write_pod<double>(out, calc._nuclear_repulsion);
 
     // ── Molecule ──────────────────────────────────────────────────────────────
@@ -746,9 +746,9 @@ std::expected<void, std::string> HartreeFock::Checkpoint::load(
         }
     }
 
-    calc._total_energy = *tot_e;
-    calc._correlated_total_energy = 0.0;
-    calc._have_correlated_total_energy = false;
+    calc._results.total_energy = *tot_e;
+    calc._results.correlated_total_energy = 0.0;
+    calc._results.have_correlated_total_energy = false;
     if (load_1e_matrices)
         calc._nuclear_repulsion = *nuc_e;
     calc._info._is_converged = static_cast<bool>(*chk_conv);

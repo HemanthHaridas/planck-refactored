@@ -7,9 +7,9 @@
 #include <memory>
 
 #include "basis/spherical.h"
-#include "dft/response_gmres.h"
+#include "base/response_gmres.h"
 #include "io/logging.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "post_hf/orbital_hessian.h"
 
 std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::polarizability_from_response(
@@ -251,8 +251,8 @@ void HartreeFock::Properties::log_polarizability(
         return;
     }
     const Eigen::Matrix3d &A = *alpha;
-    calculator._polarizability = A;
-    calculator._have_polarizability = true;
+    calculator._results.polarizability = A;
+    calculator._results.have_polarizability = true;
 
     const double iso = A.trace() / 3.0;
     const double aniso = std::sqrt(0.5 * ((A(0, 0) - A(1, 1)) * (A(0, 0) - A(1, 1)) +

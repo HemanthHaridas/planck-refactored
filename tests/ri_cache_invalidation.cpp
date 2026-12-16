@@ -17,10 +17,16 @@
 //
 // It must reuse the same Calculator across both geometries (mutate in place); a
 // fresh Calculator would rebuild for the wrong reason and pass spuriously.
+//
+// CacheKey (docs/CALCULATION_STATE_OWNERSHIP.md): the key is not just the geometry. A change of the auxiliary
+// basis, ri_lindep, the orbital basis name or type, or the coordinates each
+// rebuild the metric (a new factorization object); an unchanged key reuses it.
 
 #include <Eigen/Dense>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
+#include <vector>
 #include <iostream>
 #include <string>
 
@@ -161,6 +167,42 @@ int main()
             std::cout << "pair factors after move vs B's tensor: max|Δ| = " << d << '\n';
             if (d > 1e-12)
                 fail("RI pair factors are stale after the geometry moved.");
+        }
+    }
+
+    // Every key component (Calculator::ri_cache_key) invalidates; nothing else does.
+    {
+        using HartreeFock::Correlation::RI::ensure_ri_metric_ready;
+        using Mutation = std::pair<std::string, std::function<void(HartreeFock::Calculator &)>>;
+        const std::vector<Mutation> mutations = {
+            {"unchanged", [](HartreeFock::Calculator &) {}},
+            {"aux basis", [](HartreeFock::Calculator &c) { c._mp2.ri_basis_name = "def2-universal-JKFIT"; }},
+            {"ri_lindep", [](HartreeFock::Calculator &c) { c._mp2.ri_lindep = 1e-9; }},
+            {"orbital basis", [](HartreeFock::Calculator &c) { c._basis._basis_name = "cc-pVTZ"; }},
+            {"basis type", [](HartreeFock::Calculator &c) { c._basis._basis = HartreeFock::BasisType::Spherical; }},
+            {"coordinates", [](HartreeFock::Calculator &c) { c._molecule._standard(1, 1) += 0.05; }},
+        };
+        for (const auto &[name, mutate] : mutations)
+        {
+            HartreeFock::Calculator c = make_calc(root, geomA);
+            if (auto r = ensure_ri_metric_ready(c); !r)
+            {
+                fail("ensure_ri_metric_ready (" + name + ") failed: " + r.error());
+                continue;
+            }
+            // Hold a reference, not a raw pointer: if the old factor were freed,
+            // glibc can hand its address to the rebuilt one and a rebuild would
+            // compare equal.
+            const auto before = c._ri_metric_factor;
+            mutate(c);
+            if (auto r = ensure_ri_metric_ready(c); !r)
+            {
+                fail("ensure_ri_metric_ready after " + name + " failed: " + r.error());
+                continue;
+            }
+            const bool reused = c._ri_metric_factor == before;
+            if (reused != (name == "unchanged"))
+                fail("RI key: " + name + (reused ? " change reused the stale metric" : " key rebuilt the metric"));
         }
     }
 

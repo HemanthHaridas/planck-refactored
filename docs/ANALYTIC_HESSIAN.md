@@ -155,7 +155,7 @@ explicit ERI Hessian and the derivative Fock, have fitted twins picked on
   apply (A + B) and (A − B) to every column of X in one `SCF::fock_batch`.
   The single-vector actions are the one-column case, so the MP2 Z-vector and
   SOSCF use the same code.
-- `DFT::Response::gmres_batch` (`src/dft/response_gmres.h`) runs k restarted,
+- `DFT::Response::gmres_batch` (`src/base/response_gmres.h`) runs k restarted,
   right-preconditioned GMRES solves in lockstep, one batched action per
   iteration for all active columns.
 - `Properties::polarizability_from_response` hands all three field

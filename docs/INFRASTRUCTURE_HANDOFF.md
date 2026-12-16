@@ -1,0 +1,97 @@
+# Infrastructure audit: remaining work, ordered by dependency
+
+Handoff, 2026-12-16. Holds the merge order of the open PRs and the order of the
+work left in [the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md). The answer docs
+hold the design, measurements and ruled-out routes; this file holds only the
+order and the state of the branches. Delete it once the steps below are done or
+moved into their docs. Status of record stays in `vault/Status/`.
+
+## Where things stand
+
+| Item | Branch / PR | State |
+| --- | --- | --- |
+| A1 build ownership, all libraries, cleanup steps 1–4 | merged (#199–#221, [#224](https://github.com/HemanthHaridas/planck-refactored/pull/224) on 2026-12-14) | complete |
+| A2 calculation-state ownership, stages 0–4 and the peak-memory gate | merged (#211, #212, #220, [#226](https://github.com/HemanthHaridas/planck-refactored/pull/226)) | complete apart from the deferred items below |
+| RI cache test fix | merged ([#222](https://github.com/HemanthHaridas/planck-refactored/pull/222)) | `devel` run 49206403235 green on every job |
+| B5 licensed-validation gate, MPI smoke cases in CI | merged ([#223](https://github.com/HemanthHaridas/planck-refactored/pull/223)) | `devel` protected 2026-12-14 (below) |
+| B3 slices 1 and 2, the A3 scope / audit / handoff docs | merged ([#225](https://github.com/HemanthHaridas/planck-refactored/pull/225), [#227](https://github.com/HemanthHaridas/planck-refactored/pull/227) on 2026-12-14) | complete |
+| A3 S0, S1 (with the MP2/CC results-JSON fix), S2, S3, S4 | merged ([#228](https://github.com/HemanthHaridas/planck-refactored/pull/228), [#229](https://github.com/HemanthHaridas/planck-refactored/pull/229), [#230](https://github.com/HemanthHaridas/planck-refactored/pull/230), [#231](https://github.com/HemanthHaridas/planck-refactored/pull/231) on 2026-12-15; [#233](https://github.com/HemanthHaridas/planck-refactored/pull/233) on 2026-12-16) | complete; hosted runs green |
+| A3 S5 | `a3/s5`, PR on `devel` | locally qualified: log gate against S1 identical (478 logs, 370 JSON), 96 CTests, 247 strict Python, core 305/305 at one and four threads, all 23 MPI smoke cases |
+| A3 S6–S8, H1–H4 | — | S6 next ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) |
+| A2 2c (`WorkingState`), the density frame | — | deferred, triggers below |
+| B1, B2, B7, B8, A4 follow-up | — | not started |
+
+**Branch protection on `devel`** (applied 2026-12-14): required checks are
+Python contracts and generator oracles, Generated UCC compiler checks,
+Unlicensed C++ (OpenMP=ON) and (OpenMP=OFF), both licensed builds and Licensed
+validation; admins exempt; PRs need not be up to date
+([CI.md](CI.md#required-checks-and-fork-pull-requests)). A PR whose last run
+predates a required check has to run again: `gh pr update-branch <n>` starts it.
+
+Merged branches and their worktrees are deleted. `docs/ccgen-optimization-notes`
+(#206) is open and outside this work; `main` is kept.
+
+## Merge order
+
+1. **S5:** its PR on `devel`; merge when its hosted run (~70–80 min) is
+   green. Do not stack a PR on a branch that will be deleted on merge: GitHub
+   closed S4's first PR (#232, based on `a3/s3`) instead of retargeting it.
+
+## A3: next
+
+Order, decisions and gates are in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md):
+eight DFT services lowest layer first, then four HF steps, each a pure move.
+S0–S3 are merged; each step's record is its row in the scope.
+
+**S4** (merged, #233): `dft/ks_evaluator.{h,cpp}` in the workflow library holds
+the dispersion-filling SCF wrapper, the PT2 correction, the KS, DH and UDH
+gradients and the C4 runners.
+
+**S5** is done on `a3/s5`: `dft/ks_response.{h,cpp}` (Davidson, the
+spin-conserving KS Hessian, KS stability, the CPKS polarizability) and
+`dft/tddft.{h,cpp}` (`run_linear_response`, the XC kernel blocks, the dense
+Casida/TDA solve and, until S7 separates it, the root and UV-Vis printing) in
+`planck_dft_scf_*`, which now links `planck_polarizability_*`. The evaluator no
+longer calls back into `driver.cpp`. `planck-dft-ks-response` runs stability,
+polarizability and TDDFT through `planck_dft_scf_openmp` alone. The before
+binaries for the log gate (S1) are in `build/MinSizeRel/`.
+
+**S6** (capabilities: `validate_*`, `initialize_functionals`,
+`resolve_functional_id` to `dft/capabilities.{h,cpp}`) is next.
+
+## Deferred, with a trigger each
+
+- **A2 2c, the `WorkingState` grouping** (~300 references): with A3, once S2 and
+  S3 own the fields they write, or when a third reused cache appears.
+- **The frame in `DensityProvenance`:** when a caller reuses a density across a
+  reorientation; none does today.
+- **Immutable configuration:** ruled out until after A3
+  ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#ruled-out)).
+- **B1** (tensor layout and spin types) with the A3 step that touches them;
+  **B2** (capability representation) on A3's S6 and H2.
+- **B5's leftover:** a real fork PR. GitHub does not let the owner fork their own
+  repository, so it needs a second account.
+- **Independent, any time:** B7 (runtime provisioning), B8 (structured results,
+  from `Calculator::Results`), the A4 follow-up (public tensor fields, raw-pointer
+  view lifetimes).
+
+## Machine notes
+
+- 8 GB host: one build or gate chain at a time; `-j4`.
+- A run during host sleep can time out CTests at four threads
+  (`planck-hessian-terms`, `planck-rys-box-invariance` did once); rerun alone
+  before calling it a regression.
+- MPI gates and `/usr/bin/time -l` need an unsandboxed shell. Run the smoke
+  cases one `--case` at a time with stdin from `/dev/null`: `mpirun` otherwise
+  reads a loop's remaining input and the loop ends after one case.
+- The strict Python selection needs `opt_einsum`: install `python[test]` in a
+  venv (`pip install -e './python[test]'`); the conda and PySCF environments
+  lack it.
+- A full `ctest` without `-E '^planck-regression-'` also runs the extended suite
+  (~21 min) and reports the four known `rccsdt` routing failures; CI excludes it.
+- Mutation gates: apply one edit, rebuild only the target, run its test, restore
+  with `git checkout`. Check the anchor string is unique first; one that matched
+  inside a longer expression failed to compile and was first misread as a miss.
+  Afterwards `touch` every mutated file and rebuild before the final gates: a
+  restore in the same second as the mutated object leaves make thinking the
+  object is current (it failed `planck-udh-stationary-transfer` on clean source).

@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en"> <head>
+  <meta  charset="utf-8">  <meta  name="viewport"  content="width=device-width,
+  initial-scale=1"> <title>Scientific Computing with Planck</title>
+
+  <!--  MathJax  3:  render  \(  ...  \)  inline  and \[ ... \] display -->
+  <script>
+    MathJax = {
+      tex: {
+        inlineMath:  [['\\(',  '\\)']],  displayMath: [['\\[', '\\]']],
+        packages: {'[+]': ['ams']}, tags: 'none'
+      }, options: {
+        skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+      }, startup: { typeset: true }
+    };
+  </script> <script async
+    src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js">
+  </script>
+
+  <style>
+    :root {
+      --bg:  #f6f1e8;  --panel:  #fffdf8;  --ink:  #1d2b36;  --muted:  #566472;
+      --accent:  #9a3d22; --rule: #dbcdb9; --code-bg: #f2ece2; --shadow: 0 18px
+      60px rgba(42, 33, 20, 0.08);
+    } * { box-sizing: border-box; } body {
+      margin:  0; font-family: Georgia, "Iowan Old Style", "Palatino Linotype",
+      serif; color: var(--ink);
+      background:
+        radial-gradient(
+          circle at top left, rgba(154,61,34,0.08), transparent 22rem
+        ), linear-gradient(180deg, #fbf7f0 0%, var(--bg) 100%);
+      line-height: 1.7;
+    } .page {
+      max-width: 1280px; margin: 0 auto; padding: 32px 20px 56px;
+    } .hero {
+      background: linear-gradient(
+        135deg, rgba(154,61,34,0.95), rgba(123,53,31,0.92)
+      );  color:  #fff9f2; border-radius: 24px; padding: 28px 34px; box-shadow:
+      var(--shadow); margin-bottom: 24px; min-width: 0;
+    } .hero h1 {
+      margin: 0 0 8px; font-size: clamp(2rem, 3vw, 3.2rem); line-height: 1.1;
+      overflow-wrap: anywhere;
+    } .hero p {
+      margin:  0;  max-width:  100%;  color: rgba(255,249,242,0.92); font-size:
+      1.05rem; overflow-wrap: anywhere;
+    } .layout {
+      display:  grid;  grid-template-columns:  300px minmax(0, 1fr); gap: 24px;
+      align-items: start; min-width: 0;
+    } .sidebar, .content {
+      background:  var(--panel);  border: 1px solid var(--rule); border-radius:
+      22px; box-shadow: var(--shadow); min-width: 0;
+    } .sidebar {
+      position:  sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y:
+      auto; padding: 22px 20px;
+    } .sidebar h2 {
+      margin:   0   0   12px;  font-size:  0.9rem;  text-transform:  uppercase;
+      letter-spacing: 0.09em; color: var(--accent);
+    }  .sidebar  ul { list-style: none; padding: 0; margin: 0; min-width: 0; } .sidebar li
+    { margin: 0; padding: 0; } .sidebar a {
+      display:  block;  padding:  4px  0; color: var(--muted); text-decoration:
+      none; font-size: 0.9rem; line-height: 1.4; overflow-wrap: anywhere;
+      word-break: break-word;
+    } .sidebar a:hover { color: var(--accent); } .toc-level-1 a {
+      font-weight:   600;   padding-top:  7px;  color:  var(--ink);  font-size:
+      0.93rem;
+    } .toc-level-2 a { padding-left: 12px; } .toc-level-3 a { padding-left:
+    24px;  font-size:  0.85rem;  } .sidebar .math-inline {
+      white-space: normal;
+    } .content { padding: 36px 40px; } .content
+    h1, .content h2, .content h3, .content h4 {
+      line-height: 1.2; color: #13202b; scroll-margin-top: 24px;
+    } .content h1 {
+      font-size:   2.1rem;   padding-bottom:  10px;  border-bottom:  1px  solid
+      var(--rule); margin-top: 0;
+    } .content h2 {
+      font-size:    1.55rem;    margin-top:    2.8rem;   padding-bottom:   4px;
+      border-bottom: 1px solid var(--rule);
+    } .content h3 {
+      font-size: 1.18rem; margin-top: 2rem; color: var(--accent);
+    } .content h4 {
+      font-size:   1rem;   margin-top:   1.5rem;   text-transform:   uppercase;
+      letter-spacing: 0.06em; color: var(--muted);
+    } .content hr {
+      border: none; border-top: 1px solid var(--rule); margin: 2.5rem 0;
+    } .content p, .content li {
+      font-size: 1.02rem; text-align: justify; hyphens: auto;
+    }  .content  ul,  .content  ol  { padding-left: 1.6rem; } .content li {
+    margin-bottom: 0.25rem; } .content code {
+      background:  var(--code-bg);  border:  1px  solid #e0d7c9; border-radius:
+      6px;  padding:  0.08rem  0.38rem; font-family: "SFMono-Regular", "Menlo",
+      "Consolas", monospace; font-size: 0.91em;
+    } .content pre {
+      background:  #201a17;  color: #f8efe5; border-radius: 14px; padding: 20px
+      22px; overflow-x: auto; line-height: 1.5;
+    } .content pre code {
+      background:   transparent;   border:   0;  padding:  0;  color:  inherit;
+      font-size: 0.93rem;
+    } .content table {
+      width:  100%;  border-collapse:  collapse;  margin:  1.4rem 0; font-size:
+      0.95rem;
+    } .content th {
+      border:  1px  solid  var(--rule);  padding:  10px 14px; text-align: left;
+      background:  rgba(154,61,34,0.08);  font-weight: 600; font-size: 0.93rem;
+      white-space: nowrap;
+    } .content td {
+      border: 1px solid var(--rule); padding: 10px 14px; vertical-align: top;
+    } .content tr:nth-child(even) td {
+      background: rgba(219,205,185,0.18);
+    } .content blockquote {
+      margin: 1.4rem 0; padding: 0.6rem 1.2rem; border-left: 4px solid
+      var(--accent); background: rgba(154,61,34,0.06); border-radius: 0 10px
+      10px 0; color: var(--muted); font-style: italic;
+    } .content blockquote p { margin: 0; } .content a { color: var(--accent); } .content img {
+      display:  block;  max-width:  100%;  height:  auto;  margin: 1.2rem auto;
+      border:  1px solid var(--rule); border-radius: 16px; background: #fffdf8;
+      box-shadow: 0 10px 28px rgba(42, 33, 20, 0.06); padding: 10px;
+    } .math-display {
+      display: block; overflow-x: auto; padding: 0.5rem 0; text-align: center;
+    }  .math-inline  { white-space: nowrap; } /* ── Scrollable table wrapper
+    ─────────────────────────────── */ .table-wrap {
+      overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 1.4rem 0;
+    }  .table-wrap  table  { margin: 0; min-width: 480px; } /* ── Mobile TOC
+    toggle button ─────────────────────────────── */ .toc-toggle {
+      display:  none;  width:  100%; background: var(--accent); color: #fff9f2;
+      border:  none;  border-radius:  12px;  padding:  10px  16px; font-family:
+      inherit;   font-size:   0.95rem;   font-weight:   600;  cursor:  pointer;
+      text-align: left; margin-bottom: 12px;
+    }  /* ── Tablet breakpoint (≤ 980 px) ────────────────────────── */ @media
+    (max-width: 980px) {
+      .layout  {  grid-template-columns: 1fr; } .sidebar { position: static;
+      max-height:  none; overflow-x: hidden; }  .content { padding: 24px 18px; }
+      .toc-toggle { display: block; } .sidebar-nav { display: none; min-width: 0; }
+      .sidebar-nav.open { display: block; } .sidebar h2 { display: none; }
+    }  /* ── Phone breakpoint (≤ 600 px) ─────────────────────────── */ @media
+    (max-width: 600px) {
+      .page  {  padding:  12px  10px  40px;  }  .hero  { padding: 18px 18px;
+      border-radius:  16px;  }  .hero  h1  {  font-size:  clamp(1.6rem,  7vw,
+      2.4rem);  line-height: 1.08; }  .hero p { font-size: 0.95rem; } .content { padding: 18px
+      14px;  border-radius:  16px; } .sidebar { border-radius: 16px; padding:
+      16px 14px; } .content p, .content li {
+        text-align: left; -webkit-hyphens: none; hyphens: none;
+      } .content h1 { font-size: 1.7rem; } .content h2 { font-size: 1.3rem;
+      margin-top: 2rem; } .content h3 { font-size: 1.1rem; } .content pre {
+      padding: 14px 14px; border-radius: 10px; } .sidebar a { padding: 7px 0;
+      font-size:   0.97rem;   }  .toc-level-2  a  {  padding-left:  14px;  }
+      .toc-level-3 a { padding-left: 22px; font-size: 0.9rem; }
+    }
+  </style>
+</head> <body>
+  <div class="page">
+    <section class="hero">
+      <h1>Scientific Computing with Planck</h1>  <p>A 14-week BTech and MSc course in numerical methods, scientific software engineering, and reproducible research.</p>
+    </section> <div class="layout">
+      <aside class="sidebar">
+        <button             class="toc-toggle"            aria-expanded="false"
+        aria-controls="toc-nav">
+          Contents &#9662;
+        </button> <h2>Contents</h2> <nav id="toc-nav" class="sidebar-nav">
+          <ul>
+<li class="toc-level-1"><a href="#scientific-computing-and-software-engineering-with-planck">Scientific Computing and Software Engineering with Planck</a></li>
+<li class="toc-level-2"><a href="#1-why-use-planck-to-teach-scientific-computing">1. Why use Planck to teach scientific computing?</a></li>
+<li class="toc-level-3"><a href="#1-1-learning-outcomes">1.1 Learning outcomes</a></li>
+<li class="toc-level-3"><a href="#1-2-what-students-need-before-starting">1.2 What students need before starting</a></li>
+<li class="toc-level-3"><a href="#1-3-the-minimum-scientific-vocabulary">1.3 The minimum scientific vocabulary</a></li>
+<li class="toc-level-2"><a href="#2-course-organization-and-assessment">2. Course organization and assessment</a></li>
+<li class="toc-level-3"><a href="#2-1-semester-map">2.1 Semester map</a></li>
+<li class="toc-level-3"><a href="#2-2-teaching-rhythm">2.2 Teaching rhythm</a></li>
+<li class="toc-level-3"><a href="#2-3-assessment">2.3 Assessment</a></li>
+<li class="toc-level-2"><a href="#3-instructor-preparation-and-classroom-environment">3. Instructor preparation and classroom environment</a></li>
+<li class="toc-level-3"><a href="#3-1-freeze-a-teaching-baseline">3.1 Freeze a teaching baseline</a></li>
+<li class="toc-level-3"><a href="#3-2-keep-experiments-separate-from-fixtures">3.2 Keep experiments separate from fixtures</a></li>
+<li class="toc-level-3"><a href="#3-3-a-run-record-is-part-of-the-result">3.3 A run record is part of the result</a></li>
+<li class="toc-level-2"><a href="#4-week-1-a-calculation-as-a-reproducible-experiment">4. Week 1 — A calculation as a reproducible experiment</a></li>
+<li class="toc-level-3"><a href="#concepts-and-source-reading">Concepts and source reading</a></li>
+<li class="toc-level-3"><a href="#laboratory">Laboratory</a></li>
+<li class="toc-level-3"><a href="#expected-observations-and-assessment">Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#5-week-2-architecture-data-flow-and-scientific-contracts">5. Week 2 — Architecture, data flow, and scientific contracts</a></li>
+<li class="toc-level-3"><a href="#concepts-and-source-reading-2">Concepts and source reading</a></li>
+<li class="toc-level-3"><a href="#worked-contract">Worked contract</a></li>
+<li class="toc-level-3"><a href="#laboratory-and-assessment">Laboratory and assessment</a></li>
+<li class="toc-level-2"><a href="#6-week-3-python-workflows-and-reliable-interfaces">6. Week 3 — Python workflows and reliable interfaces</a></li>
+<li class="toc-level-3"><a href="#concepts-and-source-reading-3">Concepts and source reading</a></li>
+<li class="toc-level-3"><a href="#worked-python-example">Worked Python example</a></li>
+<li class="toc-level-3"><a href="#laboratory-and-assessment-2">Laboratory and assessment</a></li>
+<li class="toc-level-2"><a href="#7-week-4-numerical-linear-algebra-and-conditioning">7. Week 4 — Numerical linear algebra and conditioning</a></li>
+<li class="toc-level-3"><a href="#the-mathematics-behind-a-contract">The mathematics behind a contract</a></li>
+<li class="toc-level-3"><a href="#laboratory-2">Laboratory</a></li>
+<li class="toc-level-3"><a href="#expected-observations-and-assessment-2">Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#8-week-5-iterative-methods-state-and-convergence">8. Week 5 — Iterative methods, state, and convergence</a></li>
+<li class="toc-level-3"><a href="#concepts-and-source-reading-4">Concepts and source reading</a></li>
+<li class="toc-level-3"><a href="#laboratory-3">Laboratory</a></li>
+<li class="toc-level-3"><a href="#expected-observations-and-assessment-3">Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#9-week-6-testing-when-exact-answers-are-scarce">9. Week 6 — Testing when exact answers are scarce</a></li>
+<li class="toc-level-3"><a href="#a-hierarchy-of-evidence">A hierarchy of evidence</a></li>
+<li class="toc-level-3"><a href="#tolerances-are-scientific-decisions">Tolerances are scientific decisions</a></li>
+<li class="toc-level-3"><a href="#laboratory-and-assessment-3">Laboratory and assessment</a></li>
+<li class="toc-level-2"><a href="#10-week-7-derivatives-units-and-coordinate-frames">10. Week 7 — Derivatives, units, and coordinate frames</a></li>
+<li class="toc-level-3"><a href="#mathematical-error-budget">Mathematical error budget</a></li>
+<li class="toc-level-3"><a href="#a-frame-safe-introductory-experiment">A frame-safe introductory experiment</a></li>
+<li class="toc-level-3"><a href="#laboratory-and-assessment-4">Laboratory and assessment</a></li>
+<li class="toc-level-2"><a href="#11-week-8-debugging-scientific-software">11. Week 8 — Debugging scientific software</a></li>
+<li class="toc-level-3"><a href="#a-disciplined-diagnosis">A disciplined diagnosis</a></li>
+<li class="toc-level-3"><a href="#laboratory-4">Laboratory</a></li>
+<li class="toc-level-3"><a href="#expected-observations-and-assessment-4">Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#12-week-9-c-design-and-safe-scientific-refactoring">12. Week 9 — C++ design and safe scientific refactoring</a></li>
+<li class="toc-level-3"><a href="#the-c-students-actually-need">The C++ students actually need</a></li>
+<li class="toc-level-3"><a href="#laboratory-a-small-proposed-improvement">Laboratory: a small proposed improvement</a></li>
+<li class="toc-level-3"><a href="#expected-observations-and-assessment-5">Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#13-week-10-maintaining-a-dependency-dag-builds-and-ci">13. Week 10 — Maintaining a dependency DAG, builds, and CI</a></li>
+<li class="toc-level-3"><a href="#13-1-builds-are-part-of-the-scientific-implementation">13.1 Builds are part of the scientific implementation</a></li>
+<li class="toc-level-3"><a href="#13-2-what-is-a-dependency-dag-and-why-maintain-one">13.2 What is a dependency DAG, and why maintain one?</a></li>
+<li class="toc-level-3"><a href="#13-3-read-the-generated-planck-dag">13.3 Read the generated Planck DAG</a></li>
+<li class="toc-level-3"><a href="#13-4-how-planck-removed-architectural-cycles">13.4 How Planck removed architectural cycles</a></li>
+<li class="toc-level-3"><a href="#13-5-a-maintenance-workflow-for-every-development-change">13.5 A maintenance workflow for every development change</a></li>
+<li class="toc-level-3"><a href="#13-6-turn-the-architecture-rule-into-an-executable-contract">13.6 Turn the architecture rule into an executable contract</a></li>
+<li class="toc-level-3"><a href="#13-7-laboratory-audit-and-maintain-the-dag">13.7 Laboratory — audit and maintain the DAG</a></li>
+<li class="toc-level-3"><a href="#13-8-expected-observations-and-assessment">13.8 Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#14-week-11-performance-as-an-accuracy-controlled-experiment">14. Week 11 — Performance as an accuracy-controlled experiment</a></li>
+<li class="toc-level-3"><a href="#complexity-and-memory">Complexity and memory</a></li>
+<li class="toc-level-3"><a href="#laboratory-5">Laboratory</a></li>
+<li class="toc-level-3"><a href="#expected-observations-and-assessment-6">Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#15-week-12-parallelism-and-reproducibility">15. Week 12 — Parallelism and reproducibility</a></li>
+<li class="toc-level-3"><a href="#concepts-and-source-reading-5">Concepts and source reading</a></li>
+<li class="toc-level-3"><a href="#laboratory-6">Laboratory</a></li>
+<li class="toc-level-3"><a href="#expected-observations-and-assessment-7">Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#16-week-13-generated-code-and-multiple-levels-of-trust">16. Week 13 — Generated code and multiple levels of trust</a></li>
+<li class="toc-level-3"><a href="#concepts-and-source-reading-6">Concepts and source reading</a></li>
+<li class="toc-level-3"><a href="#laboratory-7">Laboratory</a></li>
+<li class="toc-level-3"><a href="#expected-observations-and-assessment-8">Expected observations and assessment</a></li>
+<li class="toc-level-2"><a href="#17-week-14-capstone-review-and-scientific-handoff">17. Week 14 — Capstone review and scientific handoff</a></li>
+<li class="toc-level-3"><a href="#project-scope">Project scope</a></li>
+<li class="toc-level-3"><a href="#final-handoff">Final handoff</a></li>
+<li class="toc-level-3"><a href="#capstone-rubric">Capstone rubric</a></li>
+<li class="toc-level-2"><a href="#18-worked-engineering-case-studies">18. Worked engineering case studies</a></li>
+<li class="toc-level-3"><a href="#18-1-a-plausible-energy-with-a-broken-contract">18.1 A plausible energy with a broken contract</a></li>
+<li class="toc-level-3"><a href="#18-2-a-stable-log-format-is-not-a-scientific-api">18.2 A stable log format is not a scientific API</a></li>
+<li class="toc-level-3"><a href="#18-3-a-refactor-that-changes-floating-point-order">18.3 A refactor that changes floating-point order</a></li>
+<li class="toc-level-3"><a href="#18-4-a-fast-path-that-moves-an-error-budget">18.4 A fast path that moves an error budget</a></li>
+<li class="toc-level-2"><a href="#19-instructor-guidance-and-likely-misconceptions">19. Instructor guidance and likely misconceptions</a></li>
+<li class="toc-level-3"><a href="#19-1-scaffolding-a-mixed-btech-msc-class">19.1 Scaffolding a mixed BTech/MSc class</a></li>
+<li class="toc-level-3"><a href="#19-2-common-misconceptions-to-address-explicitly">19.2 Common misconceptions to address explicitly</a></li>
+<li class="toc-level-3"><a href="#19-3-handling-unsuccessful-laboratories">19.3 Handling unsuccessful laboratories</a></li>
+<li class="toc-level-2"><a href="#20-source-reading-map-and-practical-reference">20. Source reading map and practical reference</a></li>
+<li class="toc-level-3"><a href="#20-1-read-by-question">20.1 Read by question</a></li>
+<li class="toc-level-3"><a href="#20-2-suggested-laboratory-report-template">20.2 Suggested laboratory report template</a></li>
+<li class="toc-level-3"><a href="#20-3-rebuilding-this-html-note">20.3 Rebuilding this HTML note</a></li>
+</ul>
+        </nav>
+      </aside> <main class="content">
+        <h1 id="scientific-computing-and-software-engineering-with-planck">Scientific Computing and Software Engineering with Planck</h1>
+<p>A 14-week course note for BTech and MSc students, built around the Planck quantum chemistry program.</p>
+<p><strong>Course format:</strong> one 90-minute lecture and one 2-hour laboratory each week, with approximately 2–3 hours of independent work. Students use Planck to perform experiments, read the implementation, and develop small, reviewable improvements. Basic Python is assumed; the required C++, numerical analysis, and electronic structure ideas are introduced in the course.</p>
+<p><strong>Relationship to the teaching guide:</strong> the <a href="PLANCK_TEACHING_GUIDE.md">Planck Teaching Guide</a> explains the scientific methods from theory to code. This companion explains how to develop, test, maintain, and evaluate scientific software using those methods. Read the two together: this course supplies the engineering questions, while the teaching guide supplies deeper algorithmic derivations.</p>
+<p><strong>Source basis:</strong> prepared from the local checkout at revision <code>1024ba31</code>, inspected on 12 December 2026, including local documentation updates. Paths and named functions below refer to that checkout. Historical comments and documentation are evidence to investigate, not substitutes for inspecting executable code. Proposed classroom extensions are explicitly identified; they are not claims that Planck already provides those features.</p>
+<h2 id="1-why-use-planck-to-teach-scientific-computing">1. Why use Planck to teach scientific computing?</h2>
+<p>Scientific computing connects a model of nature to a numerical approximation and then to an executable program. A calculation can fail at any of these boundaries. Correct C++ cannot repair an inappropriate physical model. A sound equation can produce an incorrect answer if tensor indices are permuted. A correct kernel can become unreliable when the surrounding workflow reuses an old checkpoint or interprets a gradient in the wrong units.</p>
+<p>Planck makes these connections concrete. Its inputs describe molecules and methods; its C++ implementation constructs integrals and solves numerical problems; its Python wrapper supports experiments; its tests compare algorithms, enforce contracts, and exercise failures. A small water calculation gives students a tractable entry point into a substantial research code.</p>
+<p>The central course question is:</p>
+<blockquote><p>What evidence would justify trusting this result, and what software design makes that evidence inexpensive to obtain again?</p></blockquote>
+<p>A student should leave able to explain the answer for one calculation and one code change. Merely reproducing an energy printed in a handout is insufficient.</p>
+<h3 id="1-1-learning-outcomes">1.1 Learning outcomes</h3>
+<p>By the end of the course, students should be able to:</p>
+<ul>
+<li>Trace a result from input parsing through numerical kernels to structured output.</li>
+<li>State a function&#x27;s scientific assumptions, units, shapes, invariants, and failure behavior.</li>
+<li>Distinguish model error, discretization error, iterative error, floating-point error, and implementation defects.</li>
+<li>Design tests using small analytic examples, independent implementations, invariances, and end-to-end regressions.</li>
+<li>Diagnose a failure using a minimal reproducer, controlled experiments, and intermediate quantities.</li>
+<li>Maintain an acyclic module dependency graph and enforce architectural boundaries with executable checks.</li>
+<li>Make a small source change with tests, documentation, and a readable review description.</li>
+<li>Measure performance while controlling accuracy, workload, initialization, and execution environment.</li>
+<li>Explain the limits of a validation claim and produce an experiment another student can reproduce.</li>
+</ul>
+<h3 id="1-2-what-students-need-before-starting">1.2 What students need before starting</h3>
+<p>Students need Python functions, loops, lists, dictionaries, files, and basic NumPy; matrix multiplication, eigenvalues, derivatives, and norms; and elementary command-line navigation. They do not need prior coupled-cluster theory or experience writing large C++ programs.</p>
+<p>Provide a short preparatory exercise covering a NumPy matrix product, reading JSON, running a shell command, and making a Git commit. Use the results to assign support, rather than to exclude students. BTech students can emphasize interfaces, builds, and performance; MSc students can emphasize numerical assumptions and scientific validation. Both groups must complete the common core.</p>
+<h3 id="1-3-the-minimum-scientific-vocabulary">1.3 The minimum scientific vocabulary</h3>
+<p>An atomic orbital (AO) is a basis function used to represent an electron&#x27;s spatial behavior. A molecular orbital (MO) is a linear combination of AOs. A density matrix summarizes occupied orbitals. Hartree–Fock (HF) approximates the many-electron problem with a self-consistent one-electron problem. Restricted HF (RHF) uses paired electrons in common spatial orbitals; unrestricted HF (UHF) allows different alpha and beta spin orbitals.</p>
+<p>A basis such as STO-3G is a finite approximation space. Self-consistent field (SCF) iteration seeks a density consistent with the operator it generates. Density functional theory (DFT) changes the energy model and introduces, in Planck, numerical grid evaluation of exchange-correlation terms. A gradient is the derivative of energy with respect to nuclear coordinates; force is its negative.</p>
+<p>Keep RHF and small molecules as the common running example. Introduce DFT, density fitting, and generated coupled-cluster code only when they illuminate an engineering principle. The course does not require students to implement a production electronic structure method from scratch.</p>
+<h2 id="2-course-organization-and-assessment">2. Course organization and assessment</h2>
+<h3 id="2-1-semester-map">2.1 Semester map</h3>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Week</th>
+<th>Scientific computing question</th>
+<th>Engineering focus</th>
+<th>Laboratory evidence</th>
+</tr></thead>
+<tbody>
+<tr><td>1</td><td>What exactly produced this number?</td><td>Reproducible execution and provenance</td><td>First calculation and run record</td></tr>
+<tr><td>2</td><td>Where does a result come from?</td><td>Architecture and data ownership</td><td>Source trace and contract map</td></tr>
+<tr><td>3</td><td>How should an experiment be automated?</td><td>Python APIs, errors, and structured data</td><td>Serial batch runner and failure ledger</td></tr>
+<tr><td>4</td><td>When does linear algebra become unreliable?</td><td>Conditioning and numerical contracts</td><td>Orthogonalization experiment</td></tr>
+<tr><td>5</td><td>Has an iterative solver actually converged?</td><td>State, residuals, and stopping rules</td><td>SCF convergence study</td></tr>
+<tr><td>6</td><td>How do we test without an exact answer?</td><td>Oracles, invariants, and regression design</td><td>Layered test proposal and implementation</td></tr>
+<tr><td>7</td><td>Is the derivative correct?</td><td>Units, frames, and finite differences</td><td>Gradient validation report</td></tr>
+<tr><td>8</td><td>How do we isolate a defect?</td><td>Debugging and evidence-based diagnosis</td><td>Minimal reproducer and regression</td></tr>
+<tr><td>9</td><td>How do we change code safely?</td><td>C++, ownership, interfaces, and refactoring</td><td>Small reviewed patch</td></tr>
+<tr><td>10</td><td>How do we maintain an acyclic architecture?</td><td>Dependency DAGs, CMake, and CI</td><td>DAG audit, boundary fixture, and test inventory</td></tr>
+<tr><td>11</td><td>What actually limits performance?</td><td>Complexity, memory, profiling, and benchmarking</td><td>Accuracy-controlled benchmark</td></tr>
+<tr><td>12</td><td>What changes when work runs in parallel?</td><td>Reductions, races, and reproducibility</td><td>Thread-scaling study</td></tr>
+<tr><td>13</td><td>Can generated scientific code be trusted?</td><td>Intermediate representations and independent checks</td><td>Generator pipeline audit</td></tr>
+<tr><td>14</td><td>Can someone else defend and reproduce the work?</td><td>Review, release evidence, and scientific communication</td><td>Capstone demonstration and handoff</td></tr>
+</tbody></table></div>
+<h3 id="2-2-teaching-rhythm">2.2 Teaching rhythm</h3>
+<p>Use the lecture for a 10-minute prediction, 30 minutes of concepts, a 25-minute source walkthrough, a 15-minute worked example, and a 10-minute exit question. In the laboratory, spend 15 minutes establishing a baseline, 65 minutes investigating, 25 minutes comparing evidence, and 15 minutes recording conclusions. Pair students and rotate the person operating the computer and the person reviewing assumptions.</p>
+<p>Do not begin each class with an unbounded tour of the repository. Give students two or three named functions to inspect and a question those functions can answer. An initial source trace should fit on one page.</p>
+<h3 id="2-3-assessment">2.3 Assessment</h3>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Component</th>
+<th>Weight</th>
+<th>What earns credit</th>
+</tr></thead>
+<tbody>
+<tr><td>Laboratory portfolio</td><td>35%</td><td>Reproducible inputs, appropriate comparisons, interpretation, and limitations</td></tr>
+<tr><td>Individual debugging exercise</td><td>15%</td><td>A justified diagnosis and a test that detects the defect</td></tr>
+<tr><td>Mid-course practical</td><td>15%</td><td>Trace an unfamiliar result and design a credible validation plan</td></tr>
+<tr><td>Capstone project</td><td>25%</td><td>A small useful change or investigation with independent evidence</td></tr>
+<tr><td>Individual explanation and peer review</td><td>10%</td><td>Explain assumptions, critique evidence, and respond to review</td></tr>
+</tbody></table></div>
+<p>Do not grade the last decimal place without specifying the method, geometry, numerical settings, and tolerance. A well-diagnosed failed calculation is more valuable than an unexplained successful run. Group submissions should include an individual explanation so that every student demonstrates understanding.</p>
+<h2 id="3-instructor-preparation-and-classroom-environment">3. Instructor preparation and classroom environment</h2>
+<h3 id="3-1-freeze-a-teaching-baseline">3.1 Freeze a teaching baseline</h3>
+<p>Choose a revision before the semester and record it in the course repository. Preserve the input fixtures, source, compiler configuration, and expected test selection together. Avoid silently moving students to a newer branch halfway through an assignment. A deliberate baseline update should explain what changed and which results must be regenerated.</p>
+<p>Provide a prepared build for the first classes. The <a href="../QUICKSTART.md">Quickstart</a> and <a href="../README.md">main README</a> give platform-specific dependencies. The current project uses C++23 and CMake; a first configure can fetch external dependencies. The first class should teach experiments, not spend its entire time downloading and compiling dependencies.</p>
+<p>Planck&#x27;s scientific executables require an issued runtime license. Arrange authorized classroom access before assigning molecular calculations. For a build-tree executable, the documented runtime location is <code>build/runtime/license.json</code>. Do not put license contents in student submissions. If access is unavailable, use the explicitly unlicensed checks and instructor-supplied archived outputs; label analysis of those outputs as such, rather than claiming a fresh molecular run. See <a href="LICENSE_GATE.md">license behavior</a> and <a href="CI.md">CI coverage</a>.</p>
+<p>A typical build command, after the platform dependencies and runtime access have been arranged, is:</p>
+<pre><code class="language-bash">
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build --target hartree-fock planck-dft --parallel 4
+</code></pre>
+<p>The compiler flags on macOS may need the explicit choices documented in the Quickstart. For classroom variants, use separate build directories such as <code>build-course-serial</code> and <code>build-course-openmp</code>. Compiler and dependency settings belong to the build record.</p>
+<h3 id="3-2-keep-experiments-separate-from-fixtures">3.2 Keep experiments separate from fixtures</h3>
+<p>Run all commands in this note from the repository root unless stated otherwise. Put copied inputs and outputs under a student experiment directory. Planck may write checkpoint and other sidecar files near inputs. Do not repeatedly run a shared tracked fixture in place and then distribute its altered directory as a clean baseline.</p>
+<pre><code class="language-bash">
+mkdir -p course-work/week01
+cp tests/inputs/regression/hf/water_rhf_energy_engine_compare.hfinp course-work/week01/water.hfinp
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./build/hartree-fock course-work/week01/water.hfinp --json course-work/week01/water.json &gt; course-work/week01/water.log 2&gt;&amp;1
+</code></pre>
+<p>Check the exit status immediately after the run with <code>echo $?</code>; zero indicates successful process completion. Then inspect the log and JSON. A process exit status alone does not establish scientific adequacy.</p>
+<p>Record the revision and local changes:</p>
+<pre><code class="language-bash">
+git rev-parse HEAD
+git status --short
+</code></pre>
+<p>Use different filenames for different geometries and parameter settings. For fresh-start comparisons use the same initial-guess policy, such as <code>guess hcore</code>, and do not introduce checkpoint restart in just one variant.</p>
+<h3 id="3-3-a-run-record-is-part-of-the-result">3.3 A run record is part of the result</h3>
+<p>Each laboratory record should contain the scientific question, complete input, input checksum, source revision and patch if dirty, executable location, build type, compiler, relevant dependencies, platform, thread settings, command, exit status, log, structured result, and analysis script. Record seeds for stochastic experiments, while recognizing that a seed alone does not guarantee parallel bitwise reproducibility.</p>
+<p>Separate observations from interpretation. “The two total energies differ by this amount” is an observation. “The implementations agree within the stated error budget on this case” is a bounded conclusion. “The implementations are correct” needs much broader evidence.</p>
+<h2 id="4-week-1-a-calculation-as-a-reproducible-experiment">4. Week 1 — A calculation as a reproducible experiment</h2>
+<h3 id="concepts-and-source-reading">Concepts and source reading</h3>
+<p>Begin with the copied water fixture from Section 3. Read its <code>%begin_control</code>, <code>%begin_scf</code>, <code>%begin_geom</code>, and <code>%begin_coords</code> blocks. The fixture selects RHF, STO-3G, Cartesian functions, the OS integral engine, an H-core initial guess, and no symmetry. It explicitly sets <code>max_cycles</code>, <code>tol_energy</code>, and <code>tol_density</code>.</p>
+<p>Explain the five distinct choices in a result: physical model, approximation space, numerical algorithm, implementation, and environment. Changing STO-3G to a larger basis is a scientific approximation change. Changing an integral engine should preserve the intended integral values within numerical tolerance. Changing thread count changes execution, not the intended model.</p>
+<p>Read <a href="../src/driver.cpp">the executable entry point</a> and <a href="../src/io/results_json.h">the JSON serializer</a>. Ask students to locate the command-line path from input file to result output rather than infer it from filenames alone.</p>
+<h3 id="laboratory">Laboratory</h3>
+<p>Run the baseline, repeat it with the same settings, and compare the JSON scalars. Then change only the basis to <code>6-31g</code> in a copied input. Record the changed energy, elapsed time, and basis dimension reported in the log. Keep the geometry and RHF model fixed.</p>
+<p>Students write a short run manifest and identify every uncontrolled variable they initially forgot. They must distinguish total energy from electronic energy and nuclear repulsion. For this plain RHF calculation without dispersion or correlation, electronic energy plus nuclear repulsion should reconstruct the total to serialization and rounding accuracy.</p>
+<h3 id="expected-observations-and-assessment">Expected observations and assessment</h3>
+<p>The larger basis generally changes the energy and increases computational work. For nested variational spaces and comparable converged states, an enlarged HF space cannot raise the minimum variational energy; an arbitrary change of basis or solution branch is not automatically that experiment. Do not supply a universal water reference energy: geometry matters.</p>
+<p><strong>Submission:</strong> two inputs, two structured results, logs, and a one-page explanation of what was held fixed. <strong>Exit question:</strong> if two students obtain different energies, what information should they compare before changing code?</p>
+<h2 id="5-week-2-architecture-data-flow-and-scientific-contracts">5. Week 2 — Architecture, data flow, and scientific contracts</h2>
+<h3 id="concepts-and-source-reading-2">Concepts and source reading</h3>
+<p>Trace this concrete path using <a href="../src/io/io.cpp">input parsing</a>, <a href="../src/base/types.h">core types</a>, <a href="../src/hf_driver.cpp">the HF driver</a>, and <a href="../src/scf/scf.cpp">SCF implementation</a>:</p>
+<pre><code class="language-text">
+.hfinp input
+  -&gt; parsed options and molecular geometry
+  -&gt; coordinate preparation and basis construction
+  -&gt; overlap, kinetic, nuclear-attraction, and electron-repulsion integrals
+  -&gt; SCF iteration
+  -&gt; optional downstream methods and properties
+  -&gt; structured results and human-readable diagnostics
+</code></pre>
+<p><code>Calculator</code> carries options, molecular and basis data, numerical state, and results. This makes cross-stage information readily available, but creates a useful design discussion about coupling: a function that accepts the entire object may depend on more state than its signature reveals.</p>
+<p>In <code>Molecule</code>, input and working coordinates have different roles. The guide documents <code>coordinates</code> and <code>standard</code> in Angstrom, and <code>_coordinates</code> and <code>_standard</code> in Bohr. The JSON writer exports <code>_standard</code> as <code>coordinates_bohr</code>. Units and frames are therefore part of the interface, even when the language type is just a matrix.</p>
+<h3 id="worked-contract">Worked contract</h3>
+<p>For <code>SCF::build_orthogonalizer(S, threshold)</code>, write the contract before reading its implementation: a real symmetric overlap matrix with eigenvalues above a chosen floor is expected; success returns a matrix X satisfying approximately X-transpose S X = I; failure returns a diagnostic rather than a valid-looking matrix. The implementation uses <code>std::expected</code> and rejects a near-singular overlap matrix instead of silently deleting basis directions.</p>
+<p>A full contract includes dimensions, units, domain restrictions, ownership, effects on shared state, and failure behavior. “Takes a matrix and returns a matrix” is not enough.</p>
+<h3 id="laboratory-and-assessment">Laboratory and assessment</h3>
+<p>Follow <code>tol_energy</code> from an input keyword through its option field to the convergence check. Separately follow geometry from input to <code>coordinates_bohr</code>. Produce a small dependency diagram and two contract cards. Identify one dependency on mutable state and one place where a more explicit interface could help.</p>
+<p><strong>Expected observation:</strong> directory organization alone does not reveal every dependency; inspect function calls and ownership. <strong>Submission:</strong> source links, a data-flow diagram, and contract cards. <strong>Exit question:</strong> how could a units error pass all shape checks?</p>
+<h2 id="6-week-3-python-workflows-and-reliable-interfaces">6. Week 3 — Python workflows and reliable interfaces</h2>
+<h3 id="concepts-and-source-reading-3">Concepts and source reading</h3>
+<p>Read <a href="../python/planck.py">python/planck.py</a> alongside <a href="../src/io/results_json.h">results_json.h</a>. <code>planck.run</code> launches a binary with <code>--json</code>, captures its diagnostic output, raises on a nonzero return code, and parses the JSON. It adds <code>log</code> and <code>returncode</code>, and supplies <code>None</code> for certain absent optional properties.</p>
+<p>The JSON contract is distinct from the human log. In the inspected serializer, <code>scf_total_energy</code> describes the SCF total and <code>total_energy</code> uses the current total, which may include correlation. <code>electronic_energy</code> excludes nuclear repulsion and dispersion but includes the PCM solvation contribution. Adding <code>solvation_energy</code> to it again would double-count that term. Read <a href="RESULTS_JSON_ENERGY_TERMS.md">energy-term semantics</a> before writing generic energy-accounting assertions.</p>
+<p>The current payload does not expose every diagnostic a workflow might want. Do not invent a <code>converged</code> or iteration-count field. Identify the actual schema first; an explicitly documented diagnostic field can be a later student extension.</p>
+<h3 id="worked-python-example">Worked Python example</h3>
+<p>Run this from the repository root after Week 1:</p>
+<pre><code class="language-python">
+import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(&quot;python&quot;).resolve()))
+import planck
+
+result = planck.run(
+    Path(&quot;course-work/week01/water.hfinp&quot;).resolve(),
+    binary=Path(&quot;build/hartree-fock&quot;).resolve(),
+    timeout=120,
+)
+energy = result[&quot;total_energy&quot;]
+if not isinstance(energy, (int, float)) or not math.isfinite(energy):
+    raise ValueError(&quot;Expected a finite total energy&quot;)
+print(f&quot;E = {energy:.12f} Eh&quot;)
+print(&quot;Gradient available:&quot;, result[&quot;gradient&quot;] is not None)
+</code></pre>
+<p>The <code>python/pyproject.toml</code> package is for <code>ccgen</code>; do not assume installing that package also installs a general <code>planck</code> Python distribution. The explicit local import above makes the classroom dependency visible.</p>
+<h3 id="laboratory-and-assessment-2">Laboratory and assessment</h3>
+<p>Build a serial batch script around <code>run</code>, with a separate input path for each case. Save a record for success or failure, including input identity and exception type. Test a successful calculation, a missing input, a nonexistent executable, and a bounded timeout using a controlled test process. A failed case must remain distinguishable from an energy of zero.</p>
+<p>Inspect automatic executable selection: the current wrapper searches input text for <code>%begin_dft</code>. Discuss comments, case handling, and the benefit of an explicit binary in controlled experiments. These are interface design questions, not permission to silently alter the parser.</p>
+<p><strong>Expected observation:</strong> robust automation requires failure semantics as well as successful parsing. <strong>Submission:</strong> batch script, results, and failure examples. <strong>Extension:</strong> investigate <code>run_many</code> in Week 12; do not rely on it for the first serial exercise.</p>
+<h2 id="7-week-4-numerical-linear-algebra-and-conditioning">7. Week 4 — Numerical linear algebra and conditioning</h2>
+<h3 id="the-mathematics-behind-a-contract">The mathematics behind a contract</h3>
+<p>In a nonorthogonal AO basis, the orbital problem is</p>
+<p><span class="math-display">\[
+FC = SC\varepsilon.
+\]</span></p>
+<p>For a positive-definite overlap matrix with eigendecomposition S = U s U-transpose, symmetric orthogonalization forms</p>
+<p><span class="math-display">\[
+X = U s^{-1/2} U^T, \qquad X^T S X = I.
+\]</span></p>
+<p>The transformed problem uses F-prime = X-transpose F X. Small eigenvalues of S amplify errors through the inverse square root. A tiny residual from the eigensolver does not make an ill-conditioned physical representation well-conditioned.</p>
+<p>Read <code>build_orthogonalizer</code> and <code>initial_density</code> in <a href="../src/scf/scf.cpp">scf.cpp</a>. Relate each matrix expression to the equations. Discuss the deliberate failure path for near-singular S. A pseudoinverse or truncated subspace would be a different algorithm with additional choices and tests.</p>
+<h3 id="laboratory-2">Laboratory</h3>
+<p>First use a small pedagogical NumPy model, independent of the integral engine:</p>
+<pre><code class="language-python">
+import numpy as np
+
+for delta in (1e-2, 1e-6, 1e-10, 1e-14):
+    S = np.array([[1.0, 1.0 - delta], [1.0 - delta, 1.0]])
+    values, U = np.linalg.eigh(S)
+    X = (U * values**-0.5) @ U.T
+    defect = np.linalg.norm(X.T @ S @ X - np.eye(2))
+    print(delta, values.min(), np.linalg.cond(S), defect)
+</code></pre>
+<p>This intentionally explores difficult matrices without implementing Planck&#x27;s threshold guard. Add that guard as a second version and compare the meaning of “returned an answer” with “satisfied a stated numerical contract.” Then identify how the corresponding C++ routine reports failure.</p>
+<p>Use a dimensionless orthogonality residual and a justified tolerance; do not choose a tolerance just because it accepts today&#x27;s output. Discuss how matrix size, scale, and conditioning affect a useful threshold.</p>
+<h3 id="expected-observations-and-assessment-2">Expected observations and assessment</h3>
+<p>As delta decreases, the condition number grows and numerical error can increase. Exact behavior depends on floating-point arithmetic and the linear algebra library. The smallest delta need not give a smoothly increasing measured residual.</p>
+<p><strong>Submission:</strong> a table or plot, derivation of the two eigenvalues, and a proposed boundary test. <strong>Exit question:</strong> why does testing only S = I tell us little about numerical robustness?</p>
+<h2 id="8-week-5-iterative-methods-state-and-convergence">8. Week 5 — Iterative methods, state, and convergence</h2>
+<h3 id="concepts-and-source-reading-4">Concepts and source reading</h3>
+<p>SCF repeatedly constructs an operator from a density and solves for a new density. A schematic closed-shell iteration is:</p>
+<pre><code class="language-text">
+P_old -&gt; F(P_old) -&gt; solve generalized eigenproblem -&gt; P_new
+      -&gt; evaluate energy and convergence metrics
+      -&gt; accept, accelerate, or continue
+</code></pre>
+<p>For a spin-summed closed-shell density, P = 2 C-occupied C-occupied-transpose. An occupation convention changes factors in the Fock and energy expressions; students must write that convention next to the formula.</p>
+<p>Read <code>restricted_iteration_metrics</code>, <code>unrestricted_iteration_metrics</code>, and <code>is_converged</code> in <a href="../src/scf/scf.cpp">scf.cpp</a>. The inspected stopping rule checks energy change, RMS and maximum density changes, and a DIIS residual guard. The DIIS criterion has a floor because residual arithmetic has a different noise behavior from subtracting successive densities. A stationary SCF solution still need not be the global minimum or stable against every orbital perturbation.</p>
+<p>DIIS combines previous iterates using residual information. Read <a href="../src/base/diis_coefficients.h">the coefficient solver</a> and <a href="../tests/diis_conditioning.cpp">its conditioning tests</a>. Near-dependent residuals produce an ill-conditioned small solve: acceleration has its own numerical problem inside the larger numerical problem.</p>
+<h3 id="laboratory-3">Laboratory</h3>
+<p>Copy the water input into variants with <code>tol_energy</code> and <code>tol_density</code> set to matched sequences such as 1e-6, 1e-8, and 1e-10. Keep <code>guess hcore</code>, engine, basis, and thread count fixed. Compare energy differences relative to the tightest successful run, iteration counts from the log, and runtime. Do not label the tightest run an exact physical reference.</p>
+<p>Compare <code>use_diis .true.</code> and <code>.false.</code> on one instructor-qualified case. Set <code>max_cycles 1</code> in a separate copy to examine nonconvergence behavior. Record the process status and wrapper exception rather than allowing an incomplete result into a dataset.</p>
+<h3 id="expected-observations-and-assessment-3">Expected observations and assessment</h3>
+<p>Tighter thresholds may require more iterations but do not guarantee a visibly different final energy. DIIS may help substantially, while difficult cases can stall or reach a different branch. Successive tiny changes can indicate stagnation; a residual asks whether the defining equation is actually satisfied.</p>
+<p><strong>Submission:</strong> convergence table and an explanation of why energy change alone is insufficient. <strong>MSc extension:</strong> explain cancellation in total-density changes for unrestricted calculations and why spin-resolved residual information matters. <strong>Exit question:</strong> should a test require exactly the same iteration count on every platform?</p>
+<h2 id="9-week-6-testing-when-exact-answers-are-scarce">9. Week 6 — Testing when exact answers are scarce</h2>
+<h3 id="a-hierarchy-of-evidence">A hierarchy of evidence</h3>
+<p>Verification asks whether the implementation solves the intended mathematical problem. Validation asks whether the model and approximations are adequate for the scientific purpose. Agreement with another implementation is useful verification evidence, but shared approximations or shared defects can survive that comparison.</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Test level</th>
+<th>Example in Planck</th>
+<th>What it can reveal</th>
+<th>What it cannot establish alone</th>
+</tr></thead>
+<tbody>
+<tr><td>Algebraic or local</td><td>DIIS coefficients remain finite and sum to one</td><td>Defective small linear solve</td><td>Correct molecular energies</td></tr>
+<tr><td>Independent kernel oracle</td><td>Fused accumulation versus explicit tensor contraction</td><td>Indexing and multiplicity errors</td><td>Correct integral values if both consume the same bad integrals</td></tr>
+<tr><td>Metamorphic or invariance</td><td>Energy under translation or atom permutation</td><td>Coordinate and assembly defects</td><td>Correct absolute energy</td></tr>
+<tr><td>Differential</td><td>Integral engines or external reference program</td><td>Disagreement between implementations</td><td>Which implementation is right without further evidence</td></tr>
+<tr><td>End-to-end regression</td><td>Input, executable, expected metric, tolerance</td><td>Broken user-visible workflow</td><td>Coverage of untested methods or molecules</td></tr>
+<tr><td>Structural contract</td><td>Evaluated CMake dependency graph</td><td>Forbidden coupling or wrong test registration</td><td>Numerical correctness</td></tr>
+</tbody></table></div>
+<p>Read <a href="../tests/fock_accumulate.cpp">fock_accumulate.cpp</a>, <a href="../tests/regression_cases.json">the regression manifest</a>, and <a href="../tests/run_regressions.py">the runner</a>. The accumulation tests compare symmetry-aware operations with explicit contractions, including repeated-index cases. Some file-header comments describe earlier development stages; identify current calls before concluding that an implementation is unused.</p>
+<h3 id="tolerances-are-scientific-decisions">Tolerances are scientific decisions</h3>
+<p>A common comparison uses</p>
+<p><span class="math-display">\[
+|a-b| \leq \mathrm{atol} + \mathrm{rtol}|b|.
+\]</span></p>
+<p>For a near-zero quantity, absolute tolerance dominates. For total energies, a permissive relative tolerance can hide a scientifically significant absolute difference. A gradient tolerance carries energy-per-length units. Every submission must name the quantity, units, norm, reference, and reason for its tolerance.</p>
+<p>Reject non-finite values explicitly. A comparison involving NaN can otherwise behave unexpectedly. Do not update reference numbers merely because a code change produced different numbers.</p>
+<h3 id="laboratory-and-assessment-3">Laboratory and assessment</h3>
+<p>Use <code>python3 tests/run_regressions.py --suite smoke --list</code> to inspect available cases. Select a small existing case appropriate to the classroom build, then run it with <code>--case CASE_ID</code> using the exact listed identifier and compatible suite. Write a new focused test or a small independent classroom check that would detect a specified defect.</p>
+<p>Add a translation or atom-permutation experiment with symmetry disabled and tight, fixed solver settings. Compare scalar energies first. For gradients, reorder atom rows and account for frame transformations before comparing components.</p>
+<p><strong>Submission:</strong> one implemented check and a coverage table identifying its blind spots. <strong>Exit question:</strong> why can a thousand copies of the same comparison be weaker than three independent tests?</p>
+<h2 id="10-week-7-derivatives-units-and-coordinate-frames">10. Week 7 — Derivatives, units, and coordinate frames</h2>
+<h3 id="mathematical-error-budget">Mathematical error budget</h3>
+<p>The central finite-difference estimate of a coordinate derivative is</p>
+<p><span class="math-display">\[
+g_i^{FD}(h) = \frac{E(R+h e_i)-E(R-h e_i)}{2h}.
+\]</span></p>
+<p>For sufficiently smooth E, truncation error is of order h squared. Energy noise contributes roughly noise divided by h. Reducing h indefinitely eventually makes the derivative worse. SCF error and changes of solution branch can dominate before floating-point roundoff does.</p>
+<p>Read <a href="../src/gradient">the gradient directory</a>, <a href="../src/freq">frequency analysis</a>, and <a href="../src/io/results_json.h">results_json.h</a>. The serializer uses 17 significant digits for numbers because finite differences need more information than a rounded human energy table. Output precision preserves information; it does not create physical accuracy.</p>
+<h3 id="a-frame-safe-introductory-experiment">A frame-safe introductory experiment</h3>
+<p>Use a small H2 RHF calculation at a moderate bond length, with the two atoms on an axis and the second atom displaced along the bond. Select <code>calculation gradient</code> for the reference and <code>calculation energy</code> for displaced geometries. Keep symmetry disabled, the same basis and initial guess, and tightly converged SCF settings.</p>
+<p>Let r be the H–H distance. For the central result, obtain the unit bond vector u from the returned <code>coordinates_bohr</code>. Project the second atom&#x27;s gradient onto u:</p>
+<p><span class="math-display">\[
+\frac{dE}{dr} = \mathbf g_2 \cdot \mathbf u.
+\]</span></p>
+<p>This scalar is unchanged by a common rigid rotation of the coordinates and gradient. It avoids comparing an input-frame Cartesian component with an automatically oriented output component. Check atom ordering explicitly. If varying both atoms symmetrically, derive the chain rule for that path instead of reusing a one-atom displacement formula without explanation.</p>
+<p>If the input displacement h is in Angstrom, multiply it by the repository&#x27;s Angstrom-to-Bohr conversion factor before using it in the denominator for a derivative in Eh/Bohr. Record that factor from the code. Do not compare Eh/Angstrom directly with Eh/Bohr. Force equals minus the gradient.</p>
+<h3 id="laboratory-and-assessment-4">Laboratory and assessment</h3>
+<p>Use at least four displacement sizes, for example 1e-2 through 1e-5 Angstrom, and two SCF tolerances. Plot absolute disagreement with the analytic projected gradient versus displacement on logarithmic axes. Inspect the central and displaced runs for convergence and consistent electronic states.</p>
+<p><strong>Expected observation:</strong> an intermediate range may show second-order improvement, followed by a plateau or deterioration. Treat these as hypotheses to test; do not fabricate a U-shaped curve if the sampled range does not show one. <strong>Submission:</strong> data, plotting script, unit conversion, and a justified useful step range. <strong>Extension:</strong> repeat for a water directional derivative with explicit frame handling. <strong>Exit question:</strong> why can tighter energy convergence improve a numerical gradient without changing the printed energy?</p>
+<h2 id="11-week-8-debugging-scientific-software">11. Week 8 — Debugging scientific software</h2>
+<h3 id="a-disciplined-diagnosis">A disciplined diagnosis</h3>
+<p>Begin with a symptom and at least two competing explanations. For an incorrect gradient, possibilities include units, sign, atom order, coordinate frame, incomplete SCF convergence, or a missing response term. For a wrong Fock matrix, possibilities include tensor layout, repeated-index multiplicity, density convention, or the integrals themselves.</p>
+<p>Use this sequence: reproduce; minimize; write down the expected contract; inspect intermediate quantities; discriminate between hypotheses; repair; add a regression; check nearby behavior. A smaller case is valuable only if it retains the failure mechanism.</p>
+<p>Read <a href="../src/integrals/fock_accumulate.h">fock_accumulate.h</a> and its test. Explain why cases with all distinct indices do not cover i = j, k = l, or identical index pairs. A defect in a symmetry factor can vanish in one class of tensors and dominate another.</p>
+<h3 id="laboratory-4">Laboratory</h3>
+<p>The instructor supplies a small intentionally faulty classroom script, separate from the production code. Suitable defects include an omitted factor of two in a closed-shell density, a gradient sign error, a Bohr/Angstrom mismatch, or accidental reuse of the same output filename for two geometries. Give students the symptom without the injected change.</p>
+<p>Students produce a failing test before the repair, then show that the repaired script passes that test and a second independent check. For a density-factor defect, electron count through trace(P S) is useful under the stated spin-summed convention. A molecular energy alone is harder to localize.</p>
+<p>Introduce debugger breakpoints and matrix summaries where useful. Print dimensions, norms, minima, maxima, and finite-value counts before dumping huge matrices. Never hide a solver failure by replacing its output with zero or widening tolerances without an explanation.</p>
+<h3 id="expected-observations-and-assessment-4">Expected observations and assessment</h3>
+<p>The best reproducer may be a two-by-two matrix rather than a molecule. The most useful intermediate quantity is the first one that violates a contract, not necessarily the final number that looks wrong.</p>
+<p><strong>Submission:</strong> symptom, hypotheses, discriminating experiment, minimal reproducer, repair, and regression. <strong>Exit question:</strong> what evidence would distinguish a bad integral engine from bad Fock accumulation?</p>
+<h2 id="12-week-9-c-design-and-safe-scientific-refactoring">12. Week 9 — C++ design and safe scientific refactoring</h2>
+<h3 id="the-c-students-actually-need">The C++ students actually need</h3>
+<p>Introduce <code>const</code>, references, value ownership, <code>std::vector</code>, namespaces, headers, source files, and <code>std::expected</code>. Relate them to Python ideas, while explaining where Python intuition fails: C++ references and views can outlive their owners, and a matrix expression can alias its destination.</p>
+<p>Use <a href="../src/base/types.h">core types</a> for <code>Shell</code>, <code>ContractedView</code>, and <code>Calculator</code>. A <code>ContractedView</code> references a parent shell; the shell&#x27;s lifetime is part of correctness. Discuss resource acquisition is initialization (RAII) as deterministic resource lifetime, useful for memory, files, and temporary state. No manual-memory exercise is needed before students can read these interfaces.</p>
+<p>Compare a pure function of explicit matrices with a method that mutates <code>Calculator</code>. Pure functions can be easier to test and reason about; workflow state still needs an owner. The design goal is to make assumptions visible, not to eliminate every stateful object.</p>
+<h3 id="laboratory-a-small-proposed-improvement">Laboratory: a small proposed improvement</h3>
+<p>Choose one bounded classroom change: improve a diagnostic for malformed input; extract a small calculation behind an explicit interface; or document and test a previously implicit unit/shape contract. Confirm that the behavior is actually missing before implementing it. Keep numerical algorithm changes separate from mechanical refactoring.</p>
+<p>Before editing, record the existing behavior and one numerical invariant. After editing, inspect the diff, run the relevant test, and exercise the failure path. A refactor should preserve intended behavior; a bug fix should explain the intentional difference.</p>
+<p>Use Git in the student fork or course checkout. Make one coherent commit and exchange it for review. The reviewer must explain the scientific contract, not merely comment on formatting. Do not edit generated C++ as the durable source of a fix; Week 13 explains why.</p>
+<h3 id="expected-observations-and-assessment-5">Expected observations and assessment</h3>
+<p>A short change may require more explanation of its contract than of its syntax. A function with fewer lines is not automatically clearer if it hides units or dependencies.</p>
+<p><strong>Submission:</strong> patch, focused validation, and a two-paragraph review description stating the problem, resulting behavior, and limits. <strong>Exit question:</strong> which changes require numerical regression even when the algebra appears unchanged?</p>
+<h2 id="13-week-10-maintaining-a-dependency-dag-builds-and-ci">13. Week 10 — Maintaining a dependency DAG, builds, and CI</h2>
+<h3 id="13-1-builds-are-part-of-the-scientific-implementation">13.1 Builds are part of the scientific implementation</h3>
+<p>A research executable depends on more than its source files. Compiler options, generated sources, external libraries, compile definitions, and runtime resources all affect what is built and what can run. Distinguish configure, compile, link, and execute failures.</p>
+<p>Read <a href="../CMakeLists.txt">CMakeLists.txt</a>, <a href="../.github/workflows/cmake-multi-platform.yml">the CI workflow</a>, <a href="../tests/run_unlicensed_checks.py">the strict check runner</a>, and <a href="BUILD_CONTRACTS.md">build contracts</a>. The project separates unlicensed checks from licensed molecular validation. A skipped licensed job supplies no evidence about the missing molecular calculations.</p>
+<p>The build-contract checker reads CMake&#x27;s evaluated File API codemodel and CTest inventory. This is stronger than searching CMake text for a filename: helper functions and transitive dependencies can change the effective graph. Structural checks and numerical oracle execution answer different questions and both can be necessary.</p>
+<h3 id="13-2-what-is-a-dependency-dag-and-why-maintain-one">13.2 What is a dependency DAG, and why maintain one?</h3>
+<p>A directed acyclic graph (DAG) represents dependencies without a directed cycle. For this lesson, a node is a software module or build target, and an edge <strong>A → B means A depends on B</strong>. Following arrows takes us from a consumer toward the facilities it needs. A cycle such as A → B → C → A means the proposed modules cannot be understood as independent layers under that dependency relation.</p>
+<p>Distinguish three graphs before drawing conclusions:</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Graph</th>
+<th>Nodes and edges</th>
+<th>Question it answers</th>
+</tr></thead>
+<tbody>
+<tr><td>Module dependency graph</td><td>Modules and their use of other modules</td><td>Can lower-level numerical facilities be reused without importing higher-level workflows?</td></tr>
+<tr><td>Build dependency graph</td><td>CMake targets and their prerequisites</td><td>What must be built, and which policies and dependencies propagate to a consumer?</td></tr>
+<tr><td>Runtime task or call graph</td><td>Operations or functions and their execution relationships</td><td>What happens during a calculation?</td></tr>
+</tbody></table></div>
+<p>An SCF iteration is a repeated numerical process. Its repetition is not an architectural cycle. The software can run an iterative solver while its module dependency graph remains acyclic. Similarly, a runtime callback can be supplied through a low-level interface without requiring the interface&#x27;s module to depend on the concrete high-level implementation.</p>
+<p>Maintaining a DAG matters in scientific software because research features often begin as convenient calls into an existing method. A generic orbital solver placed inside CASSCF can make an unrelated SCF method depend on CASSCF. A reusable derivative primitive placed beside a complete MP2 workflow can create dependencies in both directions. Over time these edges make small tests harder to build, extend compilation time, complicate compile policies, and obscure which scientific assumptions a reusable component actually needs.</p>
+<p>The goal is a defensible dependency direction: workflows compose numerical services; services use operators and primitives; primitives do not import the workflows that happen to call them. Acyclicity alone is insufficient—a graph can be acyclic and still contain an unwanted dependency. We also need rules about <strong>which nodes a consumer may reach</strong>.</p>
+<h3 id="13-3-read-the-generated-planck-dag">13.3 Read the generated Planck DAG</h3>
+<p><img src="posthf_dft_boundary_dag.svg" alt="Planck module dependency DAG, with callers above callees and correlated-method nodes forbidden to DFT shown in red"></p>
+<p><strong>Figure 1. Planck&#x27;s generated module dependency DAG.</strong> This is the existing <a href="posthf_dft_boundary_dag.svg">SVG diagram</a> accompanying <a href="POSTHF_DFT_BOUNDARY.md">the DFT/post-HF boundary analysis</a>. Open the SVG directly to inspect labels at full size. Arrows point from consumers to dependencies. Grey nodes are executables, green nodes are DFT components, yellow nodes are HF workflows and optimization/frequency components, blue nodes are libraries, and red nodes identify correlated-method components that the DFT targets must not reach.</p>
+<p>The important reading exercise is to follow complete paths, not just arrows leaving an executable. The intended contract is that <code>planck-dft</code> cannot reach CASSCF/CI, CC, or <code>planck_cc_generated</code>, even through an intermediate library. The HF and MPI workflows may use these methods. MP2 support and AO-to-MO transforms are allowed on the DFT side; their location under <code>post_hf/</code> does not itself make them forbidden.</p>
+<p>The diagram is produced by <a href="render_boundary_dag.py">render_boundary_dag.py</a>. It combines CMake File API library dependencies with symbol-based relationships from <code>nm</code> for code still compiled by consumers. It collapses serial/OpenMP/MPI policy variants into module nodes, checks the resulting graph for cycles, and performs a <strong>transitive reduction</strong> for readability. If A depends on C both directly and through B, the reduced drawing can omit A → C while retaining A → B → C. Reachability is preserved; the drawing does not list every original build edge.</p>
+<p>This is a measured architectural view with limits. External dependencies are omitted, collapsed policy variants hide policy details, and symbol analysis does not capture every header-only, inline, or indirect runtime relationship. The accompanying boundary analysis explicitly identifies remaining header-level dependencies. Treat the SVG as a snapshot and navigation aid, and inspect the underlying graph and source for the property being asserted. The present note reuses the existing generated SVG; it does not claim that the figure has been regenerated for every later edit.</p>
+<h3 id="13-4-how-planck-removed-architectural-cycles">13.4 How Planck removed architectural cycles</h3>
+<p>Use these concrete changes from the boundary analysis to teach the distinction between scientific functionality and its original directory location:</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Original dependency problem</th>
+<th>Design change</th>
+<th>Reusable engineering lesson</th>
+</tr></thead>
+<tbody>
+<tr><td>SCF used generic augmented-Hessian and orbital-rotation routines housed in CASSCF</td><td>Move the routines into SCF solver facilities that CASSCF can also use</td><td>Place shared numerical algorithms below their workflows</td></tr>
+<tr><td>Gradient code called MP2 workflows, while MP2 gradients needed gradient primitives</td><td>Move MP2 workflow wrappers to the MP2 side and expose the shared gradient primitive</td><td>Separate primitive derivatives from method orchestration</td></tr>
+<tr><td>SCF used the orbital Hessian, which called Fock builders housed in the SCF loop implementation</td><td>Extract Fock-building operations into <code>scf/fock_build.{h,cpp}</code></td><td>Separate operator evaluation from the solver that iterates it</td></tr>
+<tr><td>Input parsing needed a concrete libxc name resolver</td><td>Accept an optional resolver supplied by the DFT/MPI front ends</td><td>Pass specialized behavior through an interface instead of importing the high-level provider</td></tr>
+<tr><td>FCIDUMP output constructed transformed integrals itself</td><td>Accept an <code>MOERIBuilder</code> supplied by the HF driver</td><td>Keep output representation separate from expensive scientific preparation</td></tr>
+</tbody></table></div>
+<p>For each row, ask students to draw the old and new edges. For example, the intended repaired relationship is conceptually:</p>
+<pre><code class="language-text">
+Before:
+SCF loop -&gt; orbital Hessian -&gt; SCF loop&#x27;s Fock implementation
+
+After:
+SCF loop -&gt; orbital Hessian -&gt; Fock operators
+SCF loop -------------------&gt; Fock operators
+</code></pre>
+<p>The scientific operations need not change when their ownership changes. Nevertheless, verify numerical behavior: moving an implementation into a library can change its compile flags, macros, linked engine variants, or object lifetime. An architecture improvement is not evidence by itself that the same scientific computation still runs.</p>
+<p>Do not break a cycle merely by renaming a directory, hiding an edge behind a broad archive, or suppressing its display. If two components truly have inseparable responsibilities, reconsider the module boundary. Where there is a shared primitive, extract it with an explicit contract. Where only specialized behavior is required, consider a callback or interface whose types belong to the lower layer.</p>
+<h3 id="13-5-a-maintenance-workflow-for-every-development-change">13.5 A maintenance workflow for every development change</h3>
+<p>Treat dependency structure as a maintained property of the code, not a diagram drawn once for a presentation.</p>
+<ol>
+<li><strong>Record the baseline.</strong> Name the source revision, configured build, target selection, compile policies, and graph extraction method. Use current build metadata and live objects; stale artifacts can create misleading edges.</li>
+<li><strong>State the intended edge change.</strong> Identify the caller, the new dependency, and why the caller needs it. Check whether adding A → B would close a path B → … → A, or make a protected consumer reach a forbidden component.</li>
+<li><strong>Choose the ownership before the build wiring.</strong> Decide whether the new code is a primitive, reusable operator, solver, or workflow. Extract shared facilities or introduce an explicit interface where appropriate.</li>
+<li><strong>Implement a small slice.</strong> Update source ownership and target dependencies together. Preserve compatible compile policies. Avoid combining a numerical-method change with a broad architecture refactor.</li>
+<li><strong>Check structure automatically.</strong> Detect cycles in the chosen module graph and enforce forbidden reachability on the evaluated build graph. Check direct source compilation as well as library dependencies.</li>
+<li><strong>Check scientific behavior independently.</strong> Run the relevant kernel oracle and molecular regression where applicable. A graph check cannot detect a sign error; an energy check cannot demonstrate that an unwanted dependency was removed.</li>
+<li><strong>Refresh the teaching view and review the graph difference.</strong> Regenerate the figure from a qualified build when dependencies change. Review added and removed paths, then record what was measured and what remains outside the graph model.</li>
+</ol>
+<p>With consumer-to-dependency arrows, dependency-first compilation proceeds in reverse topological order. Students should state the arrow convention before using “topological order”; some build tools draw prerequisite arrows in the opposite direction.</p>
+<p>For a configured and built tree with the required File API reply, <code>compile_commands.json</code>, and object/archive files, the existing generator can write a separate classroom snapshot:</p>
+<pre><code class="language-bash">
+mkdir -p course-work/week10
+python3 docs/render_boundary_dag.py build course-work/week10/module-dag.svg
+</code></pre>
+<p>The current script assumes a build directory directly under the repository when deriving the source path and uses <code>nm</code> output and compile metadata. Inspect those assumptions before applying it to another layout or toolchain. Do not interpret an incomplete extraction as proof that the missing dependencies do not exist.</p>
+<h3 id="13-6-turn-the-architecture-rule-into-an-executable-contract">13.6 Turn the architecture rule into an executable contract</h3>
+<p>Read <code>reachable</code>, <code>compiled_sources</code>, and <code>check_dft_boundary</code> in <a href="../tests/check_build_contracts.py">check_build_contracts.py</a>. Starting at each protected DFT target, the checker traverses transitive build dependencies, examines compiled sources, and rejects forbidden correlated-method sources or the generated-CC target. Checking sources matters because some method implementations are compiled directly by consumers rather than owned by dedicated libraries.</p>
+<p>This is stronger than maintaining a list of “allowed files” that can become stale as calls move. It states an architectural property over the evaluated graph. It is also narrower than proving the entire repository has an acyclic module architecture: the boundary check enforces selected reachability rules, while the diagram generator separately rejects cycles in its extracted, collapsed graph.</p>
+<p>The classroom change should include both positive and negative tests. <a href="../tests/test_dft_boundary_contract.py">test_dft_boundary_contract.py</a> accepts legitimate MP2/transform dependencies and rejects direct CC compilation, CASSCF reached through an intermediate library, forbidden FCI in a protected test target, and generated-CC dependencies. These synthetic fixtures show that the guard detects a violation without altering the production build.</p>
+<pre><code class="language-bash">
+python3 -m unittest discover -s tests -p &#x27;test_dft_boundary_contract.py&#x27; -v
+</code></pre>
+<p>This command runs structural fixtures and requires CMake and a usable C++ toolchain; it does not validate molecular energies. The full checker can also inspect the real configured build using the prerequisites and commands in <a href="BUILD_CONTRACTS.md">BUILD_CONTRACTS.md</a>. Keep its structural result separate from the numerical tests required for an actual refactor.</p>
+<h3 id="13-7-laboratory-audit-and-maintain-the-dag">13.7 Laboratory — audit and maintain the DAG</h3>
+<p>Inspect the current inventory before selecting tests:</p>
+<pre><code class="language-bash">
+ctest --test-dir build -N
+python3 tests/run_unlicensed_checks.py python --list
+python3 tests/run_unlicensed_checks.py native --list
+</code></pre>
+<p>An inventory is not a test run. For a lightweight native example, build and run the DIIS conditioning target:</p>
+<pre><code class="language-bash">
+cmake --build build --target planck-diis-conditioning --parallel 2
+./build/planck-diis-conditioning
+</code></pre>
+<p>Where a matching CTest is registered, select its exact name from the inventory. Explain why a missing executable, an empty selection, or a skipped test must not be reported as a passing numerical check.</p>
+<p>Inspect one dependency rule in <a href="../tests/check_build_contracts.py">check_build_contracts.py</a> and a fixture in <a href="../tests/test_build_contracts.py">test_build_contracts.py</a>. Compare it with the <a href="POSTHF_DFT_BOUNDARY.md">DFT/post-HF boundary</a>: a DFT executable may use MP2-related support without needing the entire coupled-cluster or CI machinery. Do not infer correctness solely from directory names.</p>
+<h3 id="13-8-expected-observations-and-assessment">13.8 Expected observations and assessment</h3>
+<p>The smallest useful test target may need far fewer dependencies than a production executable. Separate compile policies, such as serial and OpenMP, need consistent ownership and flags across linked components.</p>
+<p>Use the two-hour lab for a bounded exercise: 20 minutes reading the SVG and identifying allowed/forbidden paths; 25 minutes drawing the old and repaired Fock-operator dependency; 40 minutes running and examining the boundary fixtures; 20 minutes proposing one additional transitive violation fixture; and 15 minutes recording the evidence. Treat a full graph regeneration or production refactor as follow-up work if the required build is not already available.</p>
+<p><strong>Submission:</strong> an annotated DAG, an explanation of one cycle-removing change, a proposed or implemented boundary fixture, and a table of checks actually run, skipped, or unavailable. Identify at least one dependency the displayed SVG cannot establish. <strong>Exit questions:</strong> why does checking only direct dependencies miss an architectural violation? Why can an acyclic graph still violate a scientific software boundary?</p>
+<h2 id="14-week-11-performance-as-an-accuracy-controlled-experiment">14. Week 11 — Performance as an accuracy-controlled experiment</h2>
+<h3 id="complexity-and-memory">Complexity and memory</h3>
+<p>A dense four-index tensor over n basis functions contains n to the fourth values. With eight-byte doubles, raw storage is</p>
+<p><span class="math-display">\[
+M = 8n^4 \text{ bytes}.
+\]</span></p>
+<p>At n = 100 this is 0.8 GB in decimal units; at n = 200 it is 12.8 GB. These are estimates for an uncompressed dense tensor, not measured total Planck memory. Symmetry, auxiliary data, working buffers, and representation choices change actual memory use.</p>
+<p>Read <a href="../src/scf/fock_build.cpp">the Fock-build interface</a>, <a href="../src/integrals/fused_fock.h">the fused direct path</a>, and <a href="../src/post_hf/ri/ri_eri.cpp">density fitting</a>. Conventional storage reuses computed integrals; direct evaluation contracts contributions without retaining the full dense ERI tensor; RI introduces an auxiliary representation and an approximation to qualify. None is universally fastest at every size.</p>
+<h3 id="laboratory-5">Laboratory</h3>
+<p>Compare <code>scf_mode conventional</code> and <code>scf_mode direct</code> on instructor-qualified small and medium fixtures. Keep basis, geometry, engine, screening thresholds, SCF tolerances, initial guess, and threads fixed. Verify energy agreement before interpreting timings. Use a Release build for performance measurements.</p>
+<p>Record a warm-up separately, then at least five measured runs. Report median and spread, individual observations, iteration counts, machine, and thread settings. Separate end-to-end subprocess time from kernel timing if both are discussed. Startup and file I/O can dominate tiny molecules.</p>
+<p>Use an available profiler to identify one costly region. Predict an optimization before implementing anything: what work or data movement would it remove, and what check would preserve correctness? A perfectly acceptable outcome is evidence that the proposed change would target an insignificant fraction of runtime.</p>
+<h3 id="expected-observations-and-assessment-6">Expected observations and assessment</h3>
+<p>A memory-saving path can be slower on a small case and essential on a larger one. An apparent speedup caused by fewer iterations, changed thresholds, or a different model is not evidence of a faster equivalent kernel.</p>
+<p><strong>Submission:</strong> benchmark table or plot, accuracy comparison, raw timings, and one evidence-backed recommendation. <strong>Exit question:</strong> when is an asymptotic operation count a poor predictor of wall time?</p>
+<h2 id="15-week-12-parallelism-and-reproducibility">15. Week 12 — Parallelism and reproducibility</h2>
+<h3 id="concepts-and-source-reading-5">Concepts and source reading</h3>
+<p>Separate parallelizing independent molecules from parallelizing work within one molecule. Multiple Python worker processes, each launching a multithreaded executable, can oversubscribe the machine. Budget concurrency explicitly. Keep BLAS and Planck thread controls in the experiment record.</p>
+<p>Floating-point addition is not associative. A parallel reduction may change summation order and the last digits without violating an accuracy contract. A data race is different: unsynchronized conflicting access is a program defect and can create much larger or intermittent changes. Repeatability alone does not prove race freedom.</p>
+<p>Read OpenMP regions in <a href="../src/integrals/fused_fock.h">fused_fock.h</a>, then inspect <a href="../src/base/mpi_env.h">mpi_env.h</a> as an optional comparison of shared-memory and distributed-memory interfaces. MPI requires a suitable build and is an extension, not a prerequisite for the common laboratory.</p>
+<h3 id="laboratory-6">Laboratory</h3>
+<p>Use the same qualified calculation with 1, 2, and 4 OpenMP threads, within available hardware limits. Keep other threading controlled. Repeat measurements and compare both energy differences and runtime. Define speedup as T1/Tp and efficiency as speedup divided by p. Apply Amdahl&#x27;s model to explain a plausible ceiling, while recognizing memory bandwidth, scheduling, and synchronization costs.</p>
+<p>Then inspect <code>run_many</code> in <a href="../python/planck.py">planck.py</a>. In the inspected revision its worker is a nested function passed to <code>ProcessPoolExecutor</code>. Standard process-pool tasks must be serializable, and nested functions are normally not picklable. This is a concrete investigation target, not a dependable batching API for the course baseline.</p>
+<p><strong>Proposed extension:</strong> reproduce the serialization failure with a two-item test; move a worker to module scope in a student branch; use a main-entry guard in the calling script; and test result ordering, failure records, timeout behavior, and temporary-file cleanup. Do not claim success from a serial fallback alone. Verify behavior on the platform and start method used in class.</p>
+<h3 id="expected-observations-and-assessment-7">Expected observations and assessment</h3>
+<p>Small jobs may slow down with more threads. Low-order numeric differences can be acceptable if justified against the error budget. Large or erratic discrepancies need investigation.</p>
+<p><strong>Submission:</strong> scaling and accuracy results, plus either a process-pool diagnosis or a tested bounded fix. <strong>Exit question:</strong> what would you measure to distinguish oversubscription from insufficient parallel work?</p>
+<h2 id="16-week-13-generated-code-and-multiple-levels-of-trust">16. Week 13 — Generated code and multiple levels of trust</h2>
+<h3 id="concepts-and-source-reading-6">Concepts and source reading</h3>
+<p>Planck includes a Python coupled-cluster equation generator. Students do not need to derive high-rank coupled-cluster equations to understand the engineering problem: a compact scientific description is transformed through several representations before becoming executable C++.</p>
+<p>Use <a href="CCGEN_TEACHING_GUIDE.md">the CC generator guide</a>, <a href="../python/ccgen/expr.py">expression representation</a>, <a href="../python/ccgen/wick.py">Wick operations</a>, <a href="../python/ccgen/emit/planck_tensor_cpp.py">the C++ emitter</a>, and <a href="../src/post_hf/cc/generated_kernel_registry.cpp">kernel registration</a>.</p>
+<pre><code class="language-text">
+Scientific operator description
+  -&gt; symbolic expansion and contraction
+  -&gt; canonical expressions and tensor/index conventions
+  -&gt; lowered execution representation
+  -&gt; generated C++
+  -&gt; compiler and kernel registry
+  -&gt; numerical solver
+</code></pre>
+<p>A compiler accepting the generated source proves only a limited set of properties. It does not prove that signs, coefficients, spin conventions, or tensor permutations match the intended equations. Likewise, evaluating the same mistaken intermediate representation through two emitters can produce agreement without scientific correctness.</p>
+<h3 id="laboratory-7">Laboratory</h3>
+<p>Choose a tiny example from the generator&#x27;s existing tests. Trace one expression through representation and emission. Record shape, index domain, sign, and symmetry assumptions at each stage. Use a small direct or independently derived numerical reference where the selected test supplies one.</p>
+<p>Classify the evidence in <a href="CCGEN_GENERATION_AND_VALIDATION.md">generation and validation</a>: symbolic identities, representation checks, compilation, emitted-kernel comparisons, and molecular references. Explain which mistakes each layer could miss.</p>
+<p>Do not assign an unrestricted high-rank production build as a two-hour lab. Preselect a small example and confirm its runtime before class. Generated output belongs to a particular source and configuration; retain provenance, and fix the generator when regeneration would otherwise discard a manual patch.</p>
+<h3 id="expected-observations-and-assessment-8">Expected observations and assessment</h3>
+<p>Generated code expands the testing problem across transformations. It can reduce repetitive hand coding while requiring careful contracts between stages.</p>
+<p><strong>Submission:</strong> a pipeline trace and a validation argument with at least two independent evidence sources. <strong>BTech extension:</strong> investigate deterministic generation and dependency invalidation. <strong>MSc extension:</strong> derive a small sign or symmetry identity independently. <strong>Exit question:</strong> when are two agreeing implementations not independent oracles?</p>
+<h2 id="17-week-14-capstone-review-and-scientific-handoff">17. Week 14 — Capstone review and scientific handoff</h2>
+<h3 id="project-scope">Project scope</h3>
+<p>Projects should be small enough that students can explain every changed line or every measurement. Start topic selection in Week 6, submit a validation plan in Week 8, show a baseline in Week 10, and complete implementation or measurement by Week 13.</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Project</th>
+<th>Concrete output</th>
+<th>Required evidence</th>
+<th>Scope boundary</th>
+</tr></thead>
+<tbody>
+<tr><td>Reliable experiment runner</td><td>Serial runner or qualified parallel extension</td><td>Success, failure, ordering, timeout, and provenance checks</td><td>No general workflow platform</td></tr>
+<tr><td>Gradient validation</td><td>Reusable directional-derivative study</td><td>Step-size and SCF-tolerance sweeps with correct units and frame</td><td>One method and a few small molecules</td></tr>
+<tr><td>Fock-build benchmark</td><td>Accuracy-controlled timing and memory investigation</td><td>Equivalent settings, repeated runs, relevant kernel checks</td><td>No unsupported universal speed claim</td></tr>
+<tr><td>Numerical solver contract</td><td>Small test or diagnostic improvement</td><td>A failing boundary case and an independent invariant</td><td>No wholesale SCF rewrite</td></tr>
+<tr><td>Build architecture and DAG maintenance</td><td>Graph audit and focused dependency fixture</td><td>Cycle/reachability reasoning, evaluated graph, and relevant numerical check for a refactor</td><td>One boundary; no broad CMake reorganization</td></tr>
+<tr><td>Generated-kernel audit</td><td>Tiny traced expression and independent comparison</td><td>Representation and numerical evidence</td><td>No high-rank production solver implementation</td></tr>
+</tbody></table></div>
+<p>All these are proposed classroom projects. Inspect the baseline before deciding which behavior still needs implementation.</p>
+<h3 id="final-handoff">Final handoff</h3>
+<p>Submit a question or problem statement, source revision, patch or scripts, exact commands, fixtures, results, tests, interpretation, and limitations. Another pair should reproduce the central result from the submitted instructions without oral help. Record their difficulties and revise the handoff.</p>
+<p>In the presentation, require a live explanation of one design decision, one numerical assumption, one failure mode, and one boundary the tests do not cover. Students should be able to answer: “What evidence would make you retract your conclusion?”</p>
+<h3 id="capstone-rubric">Capstone rubric</h3>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Criterion</th>
+<th>Share of capstone mark</th>
+<th>Strong evidence</th>
+</tr></thead>
+<tbody>
+<tr><td>Scientific and numerical reasoning</td><td>30%</td><td>Correct conventions, meaningful tolerance, bounded claims</td></tr>
+<tr><td>Validation quality</td><td>25%</td><td>Independent comparison, failure cases, and visible coverage limits</td></tr>
+<tr><td>Software design</td><td>20%</td><td>Small coherent change, clear interfaces, maintainable implementation</td></tr>
+<tr><td>Reproducibility</td><td>15%</td><td>Complete inputs, environment, commands, and rerun evidence</td></tr>
+<tr><td>Explanation and review response</td><td>10%</td><td>Understandable rationale and reasoned response to criticism</td></tr>
+</tbody></table></div>
+<p>A smaller, reproducible contribution with credible tests should score higher than a large feature supported only by a successful demonstration.</p>
+<h2 id="18-worked-engineering-case-studies">18. Worked engineering case studies</h2>
+<h3 id="18-1-a-plausible-energy-with-a-broken-contract">18.1 A plausible energy with a broken contract</h3>
+<p>Suppose two code versions give almost identical RHF energies, but one produces a density with the wrong electron count. The scalar agreement does not rescue the implementation. With the spin-summed density convention used in this course, check trace(P S) against the number of electrons and check orbital orthonormality through C-transpose S C. These are complementary observables, not guarantees of complete correctness.</p>
+<p>This is a useful lesson in test selection: choose intermediate invariants that correspond to the mathematics, rather than collecting only more final energies.</p>
+<h3 id="18-2-a-stable-log-format-is-not-a-scientific-api">18.2 A stable log format is not a scientific API</h3>
+<p>A script that scrapes the first line containing “Total Energy” can accidentally capture the wrong stage of a multistep calculation. Planck&#x27;s Python front end uses structured JSON, while its regression runner also checks human-visible output and extracts selected metrics. Those serve different purposes.</p>
+<p>When maintaining a text extractor, test ambiguity explicitly. The current runner contains examples where root tables and SCF iteration tables need distinct patterns. When building new user automation, prefer the structured contract and document any missing fields rather than hiding assumptions in a regular expression.</p>
+<h3 id="18-3-a-refactor-that-changes-floating-point-order">18.3 A refactor that changes floating-point order</h3>
+<p>Combining loops or changing a reduction tree can preserve symbolic algebra but change rounding. First establish a tolerance that reflects the observable and intended use. Then test kernel quantities, final energies, and sensitive downstream properties where relevant. Do not demand bitwise identity automatically, and do not dismiss every difference as harmless roundoff.</p>
+<p>If a tiny orbital change moves a later nonlinear calculation into another basin, record that mechanism. The change may be numerically small at one stage and scientifically material downstream.</p>
+<h3 id="18-4-a-fast-path-that-moves-an-error-budget">18.4 A fast path that moves an error budget</h3>
+<p>Screening can avoid small integral contributions. A larger screening threshold may improve timing while changing the numerical problem&#x27;s accuracy. Treat threshold selection as part of the experiment: plot observable error against runtime and justify an acceptable region.</p>
+<p>The same reasoning applies to DFT grid quality and density fitting. These are excellent extensions after students understand the RHF baseline. Use the project&#x27;s qualified fixtures and <a href="DFT_GRID_CONVERGENCE.md">DFT grid convergence discussion</a>, and qualify energies and derivatives separately.</p>
+<h2 id="19-instructor-guidance-and-likely-misconceptions">19. Instructor guidance and likely misconceptions</h2>
+<h3 id="19-1-scaffolding-a-mixed-btech-msc-class">19.1 Scaffolding a mixed BTech/MSc class</h3>
+<p>Use mixed pairs where practical, but rotate responsibilities so that one student does not permanently become “the coder” and the other “the scientist.” Supply a short glossary, a minimal linear algebra refresher, and guided source-reading prompts. Provide a successful small baseline before asking students to investigate a failure.</p>
+<p>For weaker C++ preparation, permit the early practicals in Python and focus the source reading on types and data flow. By Week 9, every student should make or review a small C++-related contract change. For stronger students, increase the independence of validation rather than simply increasing molecule size.</p>
+<h3 id="19-2-common-misconceptions-to-address-explicitly">19.2 Common misconceptions to address explicitly</h3>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Misconception</th>
+<th>Classroom response</th>
+</tr></thead>
+<tbody>
+<tr><td>“It compiled, so it works.”</td><td>Compilation cannot establish a scientific equation or runtime resource contract.</td></tr>
+<tr><td>“It converged, so it is the right answer.”</td><td>Convergence is relative to a criterion, model, basis, and possibly a local solution branch.</td></tr>
+<tr><td>“More printed digits mean more accuracy.”</td><td>Separate serialization precision from numerical and physical accuracy.</td></tr>
+<tr><td>“A reference program is ground truth.”</td><td>Match conventions and seek independent evidence; disagreements need diagnosis.</td></tr>
+<tr><td>“A smaller finite-difference step is always better.”</td><td>Examine truncation and energy-noise amplification together.</td></tr>
+<tr><td>“Every passing CI job means numerical validation ran.”</td><td>Inspect test selection, skips, runtime prerequisites, and result inventories.</td></tr>
+<tr><td>“More threads always help.”</td><td>Measure startup, serial work, memory bandwidth, and oversubscription.</td></tr>
+<tr><td>“A unit test must use a real molecule.”</td><td>Tiny synthetic matrices and tensors often isolate defects better.</td></tr>
+<tr><td>“A mature codebase should be copied without criticism.”</td><td>Read current behavior, identify tradeoffs, and support proposed changes with evidence.</td></tr>
+</tbody></table></div>
+<h3 id="19-3-handling-unsuccessful-laboratories">19.3 Handling unsuccessful laboratories</h3>
+<p>Maintain an instructor baseline for each exercise and a small archived result set for infrastructure failures. If a student cannot run a licensed or expensive path, let them analyze the archive and design the next experiment, but record the distinction in assessment. A build failure should become a dependency diagnosis when it serves the lesson; it should not erase an entire numerical-analysis session.</p>
+<p>Expected observations throughout this note are teaching hypotheses, not fabricated benchmark results. Students must report what they actually observe and explain discrepancies. The entire semester is not certified by executing the introductory example once.</p>
+<h2 id="20-source-reading-map-and-practical-reference">20. Source reading map and practical reference</h2>
+<h3 id="20-1-read-by-question">20.1 Read by question</h3>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Question</th>
+<th>Primary source</th>
+</tr></thead>
+<tbody>
+<tr><td>How is an input interpreted?</td><td><a href="../src/io/io.cpp">src/io/io.cpp</a></td></tr>
+<tr><td>Who owns options, geometry, and results?</td><td><a href="../src/base/types.h">src/base/types.h</a></td></tr>
+<tr><td>How does the HF workflow coordinate stages?</td><td><a href="../src/hf_driver.cpp">src/hf_driver.cpp</a></td></tr>
+<tr><td>What does orthogonalization or convergence do?</td><td><a href="../src/scf/scf.cpp">src/scf/scf.cpp</a></td></tr>
+<tr><td>How is DIIS made numerically robust?</td><td><a href="../src/base/diis_coefficients.h">src/base/diis_coefficients.h</a></td></tr>
+<tr><td>What does the direct contraction compute?</td><td><a href="../src/integrals/fock_accumulate.h">src/integrals/fock_accumulate.h</a> and <a href="../src/integrals/fused_fock.h">fused_fock.h</a></td></tr>
+<tr><td>What is the machine-readable result contract?</td><td><a href="../src/io/results_json.h">src/io/results_json.h</a> and <a href="../python/planck.py">python/planck.py</a></td></tr>
+<tr><td>Where are local numerical tests?</td><td><a href="../tests/diis_conditioning.cpp">tests/diis_conditioning.cpp</a> and <a href="../tests/fock_accumulate.cpp">tests/fock_accumulate.cpp</a></td></tr>
+<tr><td>Where are executable regression cases?</td><td><a href="../tests/regression_cases.json">tests/regression_cases.json</a> and <a href="../tests/run_regressions.py">tests/run_regressions.py</a></td></tr>
+<tr><td>What can run without molecular runtime access?</td><td><a href="../tests/run_unlicensed_checks.py">tests/run_unlicensed_checks.py</a> and <a href="CI.md">CI.md</a></td></tr>
+<tr><td>How is the dependency DAG drawn and maintained?</td><td><a href="render_boundary_dag.py">render_boundary_dag.py</a>, <a href="posthf_dft_boundary_dag.svg">the SVG</a>, and <a href="POSTHF_DFT_BOUNDARY.md">POSTHF_DFT_BOUNDARY.md</a></td></tr>
+<tr><td>How is build architecture enforced?</td><td><a href="../tests/check_build_contracts.py">tests/check_build_contracts.py</a> and <a href="BUILD_CONTRACTS.md">BUILD_CONTRACTS.md</a></td></tr>
+<tr><td>How does symbolic code become a kernel?</td><td><a href="CCGEN_TEACHING_GUIDE.md">CCGEN_TEACHING_GUIDE.md</a> and <a href="CCGEN_GENERATION_AND_VALIDATION.md">CCGEN_GENERATION_AND_VALIDATION.md</a></td></tr>
+</tbody></table></div>
+<h3 id="20-2-suggested-laboratory-report-template">20.2 Suggested laboratory report template</h3>
+<pre><code class="language-text">
+Question and prediction:
+Scientific model, basis, geometry, and conventions:
+Revision, local patch, build, and runtime environment:
+Exact inputs and commands:
+Observable, units, norm, reference, and tolerance:
+Results, including failures and individual timing samples:
+Interpretation and competing explanations:
+Checks performed and checks not performed:
+Reproduction instructions and limitations:
+</code></pre>
+<h3 id="20-3-rebuilding-this-html-note">20.3 Rebuilding this HTML note</h3>
+<p>The Markdown is the source of truth. This note uses the same repository-local renderer as the Planck Teaching Guide:</p>
+<pre><code class="language-bash">
+python3 docs/build_teaching_site.py --input docs/PLANCK_SCIENTIFIC_COMPUTING_COURSE.md --output docs/scientific-computing-course.html --title &quot;Scientific Computing with Planck&quot; --subtitle &quot;A 14-week BTech and MSc course in numerical methods, scientific software engineering, and reproducible research.&quot;
+</code></pre>
+<p>The generated file has embedded styles and a linked contents panel. Like the original guide, mathematical typesetting loads MathJax from a CDN; an offline browser can read the text and code but may display raw mathematical notation. Keep the HTML beside the Markdown and <code>posthf_dft_boundary_dag.svg</code> in <code>docs/</code> so the diagram and relative repository links resolve. When distributing the HTML, include <code>posthf_dft_boundary_dag.svg</code> alongside it; linked source files still require the repository or a corresponding hosted tree.</p>
+      </main>
+    </div>
+  </div> <script>
+    (function () {
+      var    btn    =    document.querySelector('.toc-toggle');   var   nav   =
+      document.getElementById('toc-nav');    if    (!btn   ||   !nav)   return;
+      btn.addEventListener('click', function () {
+        var            open           =           nav.classList.toggle('open');
+        btn.setAttribute('aria-expanded', String(open)); btn.innerHTML = open ?
+        'Contents &#9652;' : 'Contents &#9662;';
+      });
+    })();
+  </script>
+</body> </html>

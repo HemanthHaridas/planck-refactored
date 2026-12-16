@@ -654,7 +654,7 @@ namespace HartreeFock::Correlation::CC
 
             if (std::abs(delta_energy) < tol_energy && residual_rms < tol_residual)
             {
-                calculator._correlation_energy = energy;
+                calculator._results.correlation_energy = energy;
                 HartreeFock::Logger::logging(
                     HartreeFock::LogLevel::Info,
                     "RCCSD :",
@@ -749,7 +749,7 @@ namespace HartreeFock::Correlation::CC
         if (!corr_res)
             return std::unexpected("run_uccsd: " + corr_res.error());
 
-        calculator._correlation_energy = *corr_res;
+        calculator._results.correlation_energy = *corr_res;
         return {};
     }
 } // namespace HartreeFock::Correlation::CC

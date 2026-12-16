@@ -1112,3 +1112,39 @@ namespace HartreeFock::Correlation
         return out;
     }
 } // namespace HartreeFock::Correlation
+
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_rmp2_gradient(
+    HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs)
+{
+    if (calc._correlation != HartreeFock::PostHF::RMP2)
+        return std::unexpected(std::string("RMP2 gradient requested without correlation = RMP2"));
+    if (calc._scf._scf != HartreeFock::SCFType::RHF || calc._info._scf.is_uhf)
+        return std::unexpected(std::string("RMP2 gradient requires an RHF reference"));
+
+    auto mp2_res = HartreeFock::Correlation::rmp2_kernel(calc, shell_pairs, calc._mp2);
+    if (!mp2_res)
+        return std::unexpected(std::string("RMP2 gradient MP2 kernel failed: ") + mp2_res.error());
+    auto grad_res = HartreeFock::Correlation::build_rmp2_gradient_intermediates(calc, shell_pairs, *mp2_res);
+    if (!grad_res)
+        return std::unexpected(std::string("RMP2 gradient build failed: ") + grad_res.error());
+    return grad_res->electronic_gradient + compute_nuclear_repulsion_gradient(calc);
+}
+
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_ump2_gradient(
+    HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs)
+{
+    if (calc._correlation != HartreeFock::PostHF::UMP2)
+        return std::unexpected(std::string("UMP2 gradient requested without correlation = UMP2"));
+    if (calc._scf._scf != HartreeFock::SCFType::UHF || !calc._info._scf.is_uhf)
+        return std::unexpected(std::string("UMP2 gradient requires a UHF reference"));
+
+    auto mp2_res = HartreeFock::Correlation::ump2_kernel(calc, shell_pairs, calc._mp2);
+    if (!mp2_res)
+        return std::unexpected(std::string("UMP2 gradient MP2 kernel failed: ") + mp2_res.error());
+    auto grad_res = HartreeFock::Correlation::build_ump2_gradient_intermediates(calc, shell_pairs, *mp2_res);
+    if (!grad_res)
+        return std::unexpected(std::string("UMP2 gradient build failed: ") + grad_res.error());
+    return grad_res->electronic_gradient + compute_nuclear_repulsion_gradient(calc);
+}

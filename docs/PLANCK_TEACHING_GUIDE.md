@@ -11180,7 +11180,7 @@ so the integral is computed once and read by every channel. It is one more termi
 \mathbf A\mathbf x = \mathbf A\mathbf x_0 + (\mathbf A\mathbf Z)\,\mathbf y
 \]
 
-comes from products already in hand. `DFT::Response::gmres_batch` (`src/dft/response_gmres.h`) computes the residual that way and spends a fresh application only to *confirm* a column whose residual passes. If the confirmed residual disagrees (rounding drift), the column restarts from it. Every response solve had been paying about twice the applications it needed, and nobody noticed, because solvers are usually judged by iteration counts. Count operator applications instead.
+comes from products already in hand. `DFT::Response::gmres_batch` (`src/base/response_gmres.h`) computes the residual that way and spends a fresh application only to *confirm* a column whose residual passes. If the confirmed residual disagrees (rounding drift), the column restarts from it. Every response solve had been paying about twice the applications it needed, and nobody noticed, because solvers are usually judged by iteration counts. Count operator applications instead.
 
 The same routine runs the \(k\) solves in lockstep: each iteration collects one new direction from every unconverged column and applies the operator to all of them in one batched call.
 
@@ -11426,7 +11426,7 @@ driver.cpp
           if SOSCF window active (RHF or UHF, §7):
               g, A = build orbital gradient/Hessian from PREVIOUS C, THIS F
                      (OrbitalHessian, orbital_hessian.cpp — applied, never formed)
-              solve_augmented_hessian(g, A) → κ  (aug-hessian.h, shared with CASSCF)
+              solve_augmented_hessian(g, A) → κ  (scf/aug_hessian.h, shared with CASSCF)
               C = apply_orbital_rotation(C_prev, κ)   → new C directly (per spin for UHF)
           else:
               F' = X^T F X
@@ -11567,7 +11567,7 @@ driver.cpp
 | CASSCF root tracking, SA helpers | `src/post_hf/casscf/casscf_driver_internal.cpp` | `build_weighted_root_orbital_gradient`, candidate-step assembly |
 | Orbital gradient (generalized Fock) | `src/post_hf/casscf/orbital.cpp` | `compute_orbital_gradient`, `build_inactive_fock_mo`, `build_active_fock_mo`, `compute_Q_matrix` |
 | Orbital Hessian action | `src/post_hf/casscf/orbital.cpp` | `hessian_action`, `fixed_ci_orbital_gradient` |
-| Augmented-Hessian orbital step | `src/post_hf/casscf/aug-hessian.cpp`, `src/post_hf/casscf/aug-hessian-orbital.cpp` | `solve_augmented_hessian`, `solve_orbital_augmented_hessian_step` |
+| Augmented-Hessian orbital step | `src/scf/aug_hessian.cpp`, `src/post_hf/casscf/aug-hessian-orbital.cpp` | `solve_augmented_hessian`, `solve_orbital_augmented_hessian_step` |
 | SA coupled orbital/CI solve | `src/post_hf/casscf/response.cpp` | `solve_sa_coupled_orbital_ci_step` |
 | RHF gradient | `src/gradient/gradient.cpp` | `compute_rhf_gradient` |
 | UHF gradient | `src/gradient/gradient.cpp` | `compute_uhf_gradient` |
@@ -11617,7 +11617,7 @@ driver.cpp
 | (A + B) and (A − B) in one pass for dynamic response | `src/post_hf/orbital_hessian.cpp`, `src/dft/ks_orbital_hessian.cpp`, `src/scf/scf.cpp` | `OrbitalHessian::apply_pair`, `build_uks_orbital_hessian_pair_op`, `SCF::fock_batch` |
 | IR intensities, Raman activities and cross-sections | `src/freq/hessian.cpp` | `compute_hessian` (property columns), `vibrational_properties`, `vibrational_intensities`, `log_vibrational_spectrum` |
 | Batched Fock build (several densities, one integral pass) | `src/integrals/fock_accumulate.h`, `src/integrals/fused_fock.h`, `src/integrals/base.h`, `src/scf/scf.cpp` | `FockChannel`, `channel_accumulate`, `_compute_2e_fock_batch`, `SCF::fock_batch` |
-| Block response solve | `src/dft/response_gmres.h`, `src/post_hf/orbital_hessian.cpp`, `src/populations/polarizability.cpp` | `gmres_batch`, `OrbitalHessian::apply`, `static_response_solver` |
+| Block response solve | `src/base/response_gmres.h`, `src/post_hf/orbital_hessian.cpp`, `src/populations/polarizability.cpp` | `gmres_batch`, `OrbitalHessian::apply`, `static_response_solver` |
 | Batched KS response operator and f_xc kernel | `src/dft/ks_orbital_hessian.cpp`, `src/dft/analytic_hessian.cpp` | `build_uks_orbital_hessian_batch_op`, `UKSXCKernel::apply_batch` |
 | Analytic RHF Hessian: response, assembly, driver entry | `src/freq/analytic_hessian.cpp` | `solve_nuclear_response`, `analytic_rhf_hessian`, `nuclear_repulsion_hessian`, `compute_analytic_hessian` |
 | Analytic Hessian explicit terms and derivative Fock matrices | `src/integrals/os.cpp`, `src/integrals/hgp_deriv2_block_eri.h` | `_compute_1e_first_derivatives`, `_compute_1e_hessian`, `_compute_eri_hessian`, `HgpDeriv2BlockKernel`, `_compute_derivative_fock` |

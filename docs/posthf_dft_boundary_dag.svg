@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="1034" viewBox="0 0 980 1034" font-family="Helvetica, Arial, sans-serif" font-size="12">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="30" y="36" font-size="15" font-weight="bold">Planck module DAG (callers above callees; an arrow is a direct dependency)</text>
+<path d="M490.0,490.0 C490.0,672.0 611.5,672.0 611.5,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M490.0,490.0 C490.0,525.0 725.5,525.0 725.5,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M490.0,490.0 C490.0,525.0 226.5,525.0 226.5,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M431.5,392.0 C431.5,427.0 490.0,427.0 490.0,462.0" fill="none" stroke="#b42318" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M431.5,392.0 C431.5,427.0 303.0,427.0 303.0,462.0" fill="none" stroke="#b42318" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M431.5,392.0 C431.5,574.0 366.0,574.0 366.0,756.0" fill="none" stroke="#b42318" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M431.0,196.0 C431.0,280.0 431.5,280.0 431.5,364.0" fill="none" stroke="#b42318" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M431.0,196.0 C431.0,280.0 541.5,280.0 541.5,364.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M431.0,196.0 C431.0,378.0 396.0,378.0 396.0,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M431.0,196.0 C431.0,231.0 490.0,231.0 490.0,266.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M431.0,196.0 C431.0,525.0 77.5,525.0 77.5,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M535.5,784.0 C535.5,819.0 823.0,819.0 823.0,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M541.5,392.0 C541.5,427.0 566.0,427.0 566.0,462.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M303.0,490.0 C303.0,672.0 174.5,672.0 174.5,854.0" fill="none" stroke="#b42318" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M303.0,490.0 C303.0,525.0 226.5,525.0 226.5,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M366.0,784.0 C366.0,819.0 174.5,819.0 174.5,854.0" fill="none" stroke="#b42318" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M323.5,588.0 C323.5,672.0 463.0,672.0 463.0,756.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M323.5,588.0 C323.5,623.0 528.0,623.0 528.0,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M323.5,588.0 C323.5,623.0 441.5,623.0 441.5,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M545.5,196.0 C545.5,280.0 541.5,280.0 541.5,364.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M545.5,196.0 C545.5,378.0 323.5,378.0 323.5,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M545.5,196.0 C545.5,378.0 396.0,378.0 396.0,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M545.5,196.0 C545.5,231.0 490.0,231.0 490.0,266.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M463.0,784.0 C463.0,819.0 722.5,819.0 722.5,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M597.5,784.0 C597.5,819.0 823.0,819.0 823.0,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M396.0,588.0 C396.0,623.0 528.0,623.0 528.0,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M396.5,490.0 C396.5,623.0 597.5,623.0 597.5,756.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M396.5,490.0 C396.5,574.0 441.5,574.0 441.5,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M396.5,490.0 C396.5,525.0 472.0,525.0 472.0,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M386.0,98.0 C386.0,133.0 431.0,133.0 431.0,168.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M528.0,686.0 C528.0,721.0 535.5,721.0 535.5,756.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M528.0,686.0 C528.0,770.0 271.5,770.0 271.5,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M528.0,686.0 C528.0,770.0 375.5,770.0 375.5,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M649.0,784.0 C649.0,819.0 823.0,819.0 823.0,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M483.0,392.0 C483.0,427.0 396.5,427.0 396.5,462.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M483.0,392.0 C483.0,623.0 490.0,623.0 490.0,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M483.0,392.0 C483.0,476.0 583.0,476.0 583.0,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M483.0,392.0 C483.0,623.0 611.5,623.0 611.5,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M483.0,392.0 C483.0,476.0 226.5,476.0 226.5,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M490.0,294.0 C490.0,329.0 483.0,329.0 483.0,364.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M490.0,294.0 C490.0,378.0 659.5,378.0 659.5,462.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M490.0,294.0 C490.0,378.0 566.0,378.0 566.0,462.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M601.0,98.0 C601.0,133.0 545.5,133.0 545.5,168.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M497.0,98.0 C497.0,133.0 431.0,133.0 431.0,168.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M497.0,98.0 C497.0,133.0 545.5,133.0 545.5,168.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M659.5,490.0 C659.5,525.0 583.0,525.0 583.0,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M441.5,686.0 C441.5,721.0 535.5,721.0 535.5,756.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M441.5,686.0 C441.5,770.0 271.5,770.0 271.5,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M566.0,490.0 C566.0,623.0 649.0,623.0 649.0,756.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M566.0,490.0 C566.0,525.0 583.0,525.0 583.0,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M566.0,490.0 C566.0,672.0 611.5,672.0 611.5,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M566.0,490.0 C566.0,525.0 472.0,525.0 472.0,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M566.0,490.0 C566.0,525.0 725.5,525.0 725.5,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M566.0,490.0 C566.0,525.0 226.5,525.0 226.5,560.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M583.0,588.0 C583.0,672.0 597.5,672.0 597.5,756.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M583.0,588.0 C583.0,623.0 528.0,623.0 528.0,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M583.0,588.0 C583.0,623.0 441.5,623.0 441.5,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M583.0,588.0 C583.0,721.0 913.0,721.0 913.0,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M472.0,588.0 C472.0,623.0 528.0,623.0 528.0,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M725.5,588.0 C725.5,623.0 528.0,623.0 528.0,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M725.5,588.0 C725.5,721.0 913.0,721.0 913.0,854.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.35" marker-end="url(#arrow)"/>
+<path d="M226.5,588.0 C226.5,623.0 528.0,623.0 528.0,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<path d="M226.5,588.0 C226.5,623.0 441.5,623.0 441.5,658.0" fill="none" stroke="#6b7280" stroke-width="1.1" stroke-opacity="0.75" marker-end="url(#arrow)"/>
+<rect x="449.5" y="462.0" width="81.0" height="28" rx="5" fill="#fde2e1" stroke="#b42318"/>
+<text x="490.0" y="480.0" text-anchor="middle">CASSCF/CI</text>
+<rect x="415.5" y="364.0" width="32.0" height="28" rx="5" fill="#fde2e1" stroke="#b42318"/>
+<text x="431.5" y="382.0" text-anchor="middle">CC</text>
+<rect x="383.5" y="168.0" width="95.0" height="28" rx="5" fill="#fef3c7" stroke="#b45309"/>
+<text x="431.0" y="186.0" text-anchor="middle">HF workflow</text>
+<rect x="509.0" y="756.0" width="53.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="535.5" y="774.0" text-anchor="middle">basis</text>
+<rect x="224.0" y="854.0" width="95.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="271.5" y="872.0" text-anchor="middle">boys_loader</text>
+<rect x="518.5" y="364.0" width="46.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="541.5" y="382.0" text-anchor="middle">bsse</text>
+<rect x="262.5" y="462.0" width="81.0" height="28" rx="5" fill="#fde2e1" stroke="#b42318"/>
+<text x="303.0" y="480.0" text-anchor="middle">cc_blocks</text>
+<rect x="141.0" y="854.0" width="67.0" height="28" rx="5" fill="#fde2e1" stroke="#b42318"/>
+<text x="174.5" y="872.0" text-anchor="middle">cc_core</text>
+<rect x="315.0" y="756.0" width="102.0" height="28" rx="5" fill="#fde2e1" stroke="#b42318"/>
+<text x="366.0" y="774.0" text-anchor="middle">cc_generated</text>
+<rect x="286.5" y="560.0" width="74.0" height="28" rx="5" fill="#dcfce7" stroke="#15803d"/>
+<text x="323.5" y="578.0" text-anchor="middle">dft_core</text>
+<rect x="675.0" y="854.0" width="95.0" height="28" rx="5" fill="#dcfce7" stroke="#15803d"/>
+<text x="722.5" y="872.0" text-anchor="middle">dft_support</text>
+<rect x="494.5" y="168.0" width="102.0" height="28" rx="5" fill="#dcfce7" stroke="#15803d"/>
+<text x="545.5" y="186.0" text-anchor="middle">dft_workflow</text>
+<rect x="433.0" y="756.0" width="60.0" height="28" rx="5" fill="#dcfce7" stroke="#15803d"/>
+<text x="463.0" y="774.0" text-anchor="middle">dft_xc</text>
+<rect x="578.0" y="756.0" width="39.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="597.5" y="774.0" text-anchor="middle">ecp</text>
+<rect x="786.0" y="854.0" width="74.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="823.0" y="872.0" text-anchor="middle">elements</text>
+<rect x="376.5" y="560.0" width="39.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="396.0" y="578.0" text-anchor="middle">esp</text>
+<rect x="359.5" y="462.0" width="74.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="396.5" y="480.0" text-anchor="middle">gradient</text>
+<rect x="335.0" y="70.0" width="102.0" height="28" rx="5" fill="#e5e7eb" stroke="#4b5563"/>
+<text x="386.0" y="88.0" text-anchor="middle">hartree-fock</text>
+<rect x="487.5" y="658.0" width="81.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="528.0" y="676.0" text-anchor="middle">integrals</text>
+<rect x="633.0" y="756.0" width="32.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="649.0" y="774.0" text-anchor="middle">io</text>
+<rect x="463.5" y="364.0" width="39.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="483.0" y="382.0" text-anchor="middle">mp2</text>
+<rect x="432.0" y="854.0" width="116.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="490.0" y="872.0" text-anchor="middle">mp2_t2_storage</text>
+<rect x="453.0" y="266.0" width="74.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="490.0" y="284.0" text-anchor="middle">opt_freq</text>
+<rect x="557.0" y="70.0" width="88.0" height="28" rx="5" fill="#e5e7eb" stroke="#4b5563"/>
+<text x="601.0" y="88.0" text-anchor="middle">planck-dft</text>
+<rect x="453.0" y="70.0" width="88.0" height="28" rx="5" fill="#e5e7eb" stroke="#4b5563"/>
+<text x="497.0" y="88.0" text-anchor="middle">planck-mpi</text>
+<rect x="601.5" y="462.0" width="116.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="659.5" y="480.0" text-anchor="middle">polarizability</text>
+<rect x="30.0" y="854.0" width="95.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="77.5" y="872.0" text-anchor="middle">populations</text>
+<rect x="411.5" y="658.0" width="60.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="441.5" y="676.0" text-anchor="middle">ri_eri</text>
+<rect x="335.0" y="854.0" width="81.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="375.5" y="872.0" text-anchor="middle">rys_roots</text>
+<rect x="546.5" y="462.0" width="39.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="566.0" y="480.0" text-anchor="middle">scf</text>
+<rect x="528.5" y="560.0" width="109.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="583.0" y="578.0" text-anchor="middle">scf_operators</text>
+<rect x="564.0" y="854.0" width="95.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="611.5" y="872.0" text-anchor="middle">scf_solvers</text>
+<rect x="431.5" y="560.0" width="81.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="472.0" y="578.0" text-anchor="middle">solvation</text>
+<rect x="876.0" y="854.0" width="74.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="913.0" y="872.0" text-anchor="middle">symmetry</text>
+<rect x="653.5" y="560.0" width="144.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="725.5" y="578.0" text-anchor="middle">symmetry_integrals</text>
+<rect x="182.5" y="560.0" width="88.0" height="28" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="226.5" y="578.0" text-anchor="middle">transforms</text>
+<rect x="30.0" y="952" width="14" height="14" rx="3" fill="#dbeafe" stroke="#1d4ed8"/>
+<text x="50.0" y="963">policy library</text>
+<rect x="166.4" y="952" width="14" height="14" rx="3" fill="#fef3c7" stroke="#b45309"/>
+<text x="186.4" y="963">HF workflow (compiled by consumers)</text>
+<rect x="441.4" y="952" width="14" height="14" rx="3" fill="#dcfce7" stroke="#15803d"/>
+<text x="461.4" y="963">DFT libraries</text>
+<rect x="571.2" y="952" width="14" height="14" rx="3" fill="#fde2e1" stroke="#b42318"/>
+<text x="591.2" y="963">unreachable from the DFT targets (contract)</text>
+<rect x="30.0" y="974" width="14" height="14" rx="3" fill="#e5e7eb" stroke="#4b5563"/>
+<text x="50.0" y="985">executable</text>
+<text x="30" y="1012" fill="#4b5563">Generated by docs/render_boundary_dag.py from the CMake File API and nm. Policy variants are one node; external builds are omitted.</text>
+</svg>

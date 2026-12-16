@@ -11,7 +11,7 @@
 #include "ecp.h"
 #include "hgp.h"
 #include "os.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "rys.h"
 
 // Thin dispatch layer shared by SCF, DFT, gradients, and post-HF code. Callers

@@ -18,6 +18,7 @@
 #include "freq/analytic_hessian.h"
 #include "freq/hessian.h"
 #include "gradient/gradient.h"
+#include "post_hf/mp2_gradient.h"
 #include "integrals/base.h"
 #include "integrals/shellpair.h"
 #include "io/checkpoint.h"
@@ -28,13 +29,14 @@
 #include "lookup/elements.h"
 #include "opt/geomopt.h"
 #include "populations/esp.h"
-#include "populations/multipole.h"
+#include "integrals/multipole.h"
 #include "populations/polarizability.h"
 #include "populations/population.h"
 #include "post_hf/casscf.h"
 #include "post_hf/cc.h"
 #include "post_hf/fci.h"
 #include "post_hf/fciqmc_driver.h"
+#include "post_hf/integrals.h"
 #include "post_hf/mp2.h"
 #include "scf/scf.h"
 #include "scf/working_state.h"
@@ -82,12 +84,77 @@ static void log_multipole_report(
         return;
     }
 
-    calculator._multipole = *moments;   // cache for the JSON results dump
-    calculator._have_multipole = true;
+    calculator._results.multipole = *moments;   // cache for the JSON results dump
+    calculator._results.have_multipole = true;
     HartreeFock::Logger::multipole_moments(*moments);
     HartreeFock::Logger::blank();
 }
 
+
+// The SAO basis and, on it, the full point-group operations, both built in the
+// current standard frame. Called at setup and by the post-optimization symmetry
+// SCF, whose frame and point group may differ from the setup's.
+static void enable_symmetry_blocking(HartreeFock::Calculator &calculator)
+{
+    auto sao = HartreeFock::Symmetry::build_sao_basis(calculator);
+    if (!sao)
+    {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
+                                     "SAO Basis :", std::format("Skipped: {}", sao.error()));
+    }
+    else if (sao->valid)
+    {
+        calculator._sao_transform = std::move(sao->transform);
+        calculator._sao_irrep_index = std::move(sao->sao_irrep_index);
+        calculator._sao_irrep_names = std::move(sao->irrep_names);
+        calculator._sao_block_sizes = std::move(sao->block_sizes);
+        calculator._sao_block_offsets = std::move(sao->block_offsets);
+        calculator._use_sao_blocking = true;
+
+        // Log irrep distribution, e.g. "A1(4)  B1(1)  B2(2)"
+        std::string dist;
+        for (std::size_t g = 0; g < calculator._sao_irrep_names.size(); ++g)
+        {
+            if (g > 0)
+                dist += "  ";
+            dist += calculator._sao_irrep_names[g] + "(" +
+                    std::to_string(calculator._sao_block_sizes[g]) + ")";
+        }
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "SAO Basis :", dist);
+        HartreeFock::Logger::blank();
+
+        // ── Full point-group operation matrices for direct-SCF ERI reduction ──
+        // Only meaningful when SAO blocking is active (it guarantees the
+        // symmetry-adapted density the skeleton+symmetrization scheme requires).
+        // Works in BOTH Cartesian and spherical mode: build_group_operations emits
+        // the correct spherical O_R (= S_sph⁻¹ C S_cart O_cart Cᵀ) when the basis
+        // is spherical (Step 1'); the SCF loop dispatches to the spherical Fock
+        // pipeline (Step 2). The direct-vs-conventional decision is made in the
+        // SCF loop, so we build the operations whenever the prerequisites hold.
+        // Not under RI-JK: its fitted Fock build does not fold symmetry orbits
+        // and runs first in every SCF loop, so the operations (and the exact
+        // skeleton ERI a direct SCF would build from them) would go unused.
+        if (!calculator._scf._ri_jk)
+        {
+            auto ops = HartreeFock::Symmetry::build_group_operations(calculator);
+            if (!ops)
+            {
+                HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
+                                             "Full Symmetry :", std::format("Skipped: {}", ops.error()));
+            }
+            else if (ops->valid)
+            {
+                calculator._group_operations = std::move(*ops);
+                calculator._use_full_symmetry = true;
+                HartreeFock::Logger::logging(
+                    HartreeFock::LogLevel::Info, "Full Symmetry :",
+                    std::format("{} point-group operations enabled for direct-SCF ERI reduction (|G| = {})",
+                                calculator._group_operations.order, calculator._group_operations.order));
+                HartreeFock::Logger::blank();
+            }
+        }
+    }
+}
 
 static void log_population_report(const HartreeFock::Calculator &calculator)
 {
@@ -562,11 +629,11 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     // ── RI-MP2 workflow gate: RHF/UHF single point, gradient, geomopt, frequencies
     // The RI front-end caches the auxiliary basis, the 2-center Coulomb metric,
     // and the packed 3-center tensor on the Calculator (_ri_aux_basis / _ri_j2c /
-    // _ri_j3c). The caches self-invalidate on a geometry change (G1:
-    // Calculator::_ri_cache_geometry + ri_invalidate_if_geometry_moved in
-    // ri_eri.cpp), keyed off _molecule._standard — which the geomopt inner loop
-    // updates at every step (sync_coordinate_frames_from_standard). So RI energies
-    // and gradients are correct at every displaced geometry.
+    // _ri_j3c). The caches self-invalidate when the geometry, orbital basis,
+    // auxiliary basis or ri_lindep changes (Calculator::_ri_cache_key +
+    // ri_invalidate_if_key_changed in ri_eri.cpp); the geomopt inner loop moves
+    // _molecule._standard at every step. So RI energies and gradients are correct
+    // at every displaced geometry.
     //
     // Admitted, for both RHF and UHF:
     //   * Gradient — single-shot analytic derivatives at the input geometry. The
@@ -638,9 +705,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                 ? "PCM"
                 : nullptr;
         std::string reason;
-        if (calculator._use_full_symmetry)
-            reason = "full point-group symmetry (RI J/K does not fold symmetry orbits)";
-        else if (derivative_workflow && derivative_gap != nullptr)
+        if (derivative_workflow && derivative_gap != nullptr)
             reason = std::string("gradients, geometry optimization or frequencies with a ") +
                      derivative_gap + " (the RI-JK gradient covers HF references without correlation or PCM)";
         if (!reason.empty())
@@ -855,60 +920,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         calculator._molecule._point_group != "Kh" &&
         calculator._molecule._point_group.find("inf") == std::string::npos)
     {
-        auto sao = HartreeFock::Symmetry::build_sao_basis(calculator);
-        if (!sao)
-        {
-            HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
-                                         "SAO Basis :", std::format("Skipped: {}", sao.error()));
-        }
-        else if (sao->valid)
-        {
-            calculator._sao_transform = std::move(sao->transform);
-            calculator._sao_irrep_index = std::move(sao->sao_irrep_index);
-            calculator._sao_irrep_names = std::move(sao->irrep_names);
-            calculator._sao_block_sizes = std::move(sao->block_sizes);
-            calculator._sao_block_offsets = std::move(sao->block_offsets);
-            calculator._use_sao_blocking = true;
-
-            // Log irrep distribution, e.g. "A1(4)  B1(1)  B2(2)"
-            std::string dist;
-            for (std::size_t g = 0; g < calculator._sao_irrep_names.size(); ++g)
-            {
-                if (g > 0)
-                    dist += "  ";
-                dist += calculator._sao_irrep_names[g] + "(" +
-                        std::to_string(calculator._sao_block_sizes[g]) + ")";
-            }
-            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "SAO Basis :", dist);
-            HartreeFock::Logger::blank();
-
-            // ── Full point-group operation matrices for direct-SCF ERI reduction ──
-            // Only meaningful when SAO blocking is active (it guarantees the
-            // symmetry-adapted density the skeleton+symmetrization scheme requires).
-            // Works in BOTH Cartesian and spherical mode: build_group_operations emits
-            // the correct spherical O_R (= S_sph⁻¹ C S_cart O_cart Cᵀ) when the basis
-            // is spherical (Step 1'); the SCF loop dispatches to the spherical Fock
-            // pipeline (Step 2). The direct-vs-conventional decision is made in the
-            // SCF loop, so we build the operations whenever the prerequisites hold.
-            {
-                auto ops = HartreeFock::Symmetry::build_group_operations(calculator);
-                if (!ops)
-                {
-                    HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
-                                                 "Full Symmetry :", std::format("Skipped: {}", ops.error()));
-                }
-                else if (ops->valid)
-                {
-                    calculator._group_operations = std::move(*ops);
-                    calculator._use_full_symmetry = true;
-                    HartreeFock::Logger::logging(
-                        HartreeFock::LogLevel::Info, "Full Symmetry :",
-                        std::format("{} point-group operations enabled for direct-SCF ERI reduction (|G| = {})",
-                                    calculator._group_operations.order, calculator._group_operations.order));
-                    HartreeFock::Logger::blank();
-                }
-            }
-        }
+        enable_symmetry_blocking(calculator);
     }
 
     if (calculator._output._print_matrices)
@@ -1127,7 +1139,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                                          std::format("Save failed: {}", res.error()));
     }
 
-    HartreeFock::Logger::converged_energy(calculator._total_energy, calculator._nuclear_repulsion);
+    HartreeFock::Logger::converged_energy(calculator._results.total_energy, calculator._nuclear_repulsion);
     log_population_report(calculator);
     // Apparent charges for `include_reaction_field`. evaluate_pcm_reaction_field
     // is a pure function of (state, density), so the converged charges come back
@@ -1166,7 +1178,16 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     if (calculator._info._is_converged && !calculator._active_space.fcidump_path.empty())
     {
         auto dump_res = HartreeFock::IO::write_fcidump(
-            calculator, shellpairs, calculator._active_space.fcidump_path);
+            calculator,
+            [&](const Eigen::MatrixXd &C)
+            {
+                std::vector<double> eri_local;
+                const std::vector<double> &eri = HartreeFock::Correlation::ensure_eri(
+                    calculator, shellpairs, eri_local, "FCIDUMP :");
+                return HartreeFock::Correlation::transform_eri_internal(
+                    eri, calculator.working_nbasis(), C);
+            },
+            calculator._active_space.fcidump_path);
         if (!dump_res)
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,
@@ -1178,8 +1199,8 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     // ── Post-HF correlation ───────────────────────────────────────────────────
     if (calculator._info._is_converged)
     {
-        calculator._correlated_total_energy = 0.0;
-        calculator._have_correlated_total_energy = false;
+        calculator._results.correlated_total_energy = 0.0;
+        calculator._results.have_correlated_total_energy = false;
         calculator._have_ccsd_reference_energy = false;
         calculator._ccsd_reference_correlation_energy = 0.0;
         std::expected<void, std::string> corr_res;
@@ -1285,13 +1306,13 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         else if (calculator._correlation == HartreeFock::PostHF::CASSCF)
         {
             corr_tag = "CASSCF :";
-            calculator._casscf_rhf_energy = calculator._total_energy;
+            calculator._casscf_rhf_energy = calculator._results.total_energy;
             corr_res = HartreeFock::Correlation::run_casscf(calculator, shellpairs);
         }
         else if (calculator._correlation == HartreeFock::PostHF::RASSCF)
         {
             corr_tag = "RASSCF :";
-            calculator._casscf_rhf_energy = calculator._total_energy;
+            calculator._casscf_rhf_energy = calculator._results.total_energy;
             corr_res = HartreeFock::Correlation::run_rasscf(calculator, shellpairs);
         }
         else if (calculator._correlation == HartreeFock::PostHF::FCI)
@@ -1324,7 +1345,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
             {
                 HartreeFock::Logger::casscf_summary(
                     calculator._casscf_rhf_energy,
-                    calculator._total_energy,
+                    calculator._results.total_energy,
                     calculator._cas_nat_occ,
                     calculator._active_space.nroots,
                     calculator._active_space.nactorb,
@@ -1333,6 +1354,15 @@ std::expected<int, std::string> HartreeFock::Driver::run(
             }
             else
             {
+                // MP2 and coupled cluster return a correction to the SCF energy.
+                // FCI and FCIQMC already supply their own total directly.
+                auto &results = calculator._results;
+                if (!results.have_correlated_total_energy)
+                {
+                    results.correlated_total_energy = results.total_energy + results.correlation_energy;
+                    results.have_correlated_total_energy = true;
+                }
+
                 if (calculator._correlation == HartreeFock::PostHF::RMP2)
                 {
                     auto mp2_res = HartreeFock::Correlation::rmp2_kernel(calculator, shellpairs, calculator._mp2);
@@ -1362,9 +1392,9 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                                                                                          calculator._scf._cc_generated_rank)
                                                                                          .substr(1);
                     HartreeFock::Logger::ccsdt_energy_summary(
-                        calculator._total_energy,
+                        calculator._results.total_energy,
                         calculator._ccsd_reference_correlation_energy,
-                        calculator._correlation_energy,
+                        calculator._results.correlation_energy,
                         ccsd_label,
                         ccsdt_label);
                 }
@@ -1393,7 +1423,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                            calculator._scf._cc_triples)                             ? "UCCSD(T)"
                                                                                     : "Correlated";
                     HartreeFock::Logger::correlation_energy(
-                        calculator._total_energy, calculator._correlation_energy, method_label);
+                        calculator._results.total_energy, calculator._results.correlation_energy, method_label);
                 }
             }
 
@@ -1423,8 +1453,6 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Gradient :",
                                          "Using analytic RMP2 gradient (relaxed density + pair density + Z-vector)");
-            calculator._correlated_total_energy = calculator._total_energy + calculator._correlation_energy;
-            calculator._have_correlated_total_energy = true;
             auto grad_res = HartreeFock::Gradient::compute_rmp2_gradient(calculator, shellpairs);
             if (!grad_res)
             {
@@ -1437,8 +1465,6 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Gradient :",
                                          "Using analytic UMP2 gradient (spin-resolved density + pair density)");
-            calculator._correlated_total_energy = calculator._total_energy + calculator._correlation_energy;
-            calculator._have_correlated_total_energy = true;
             auto grad_res = HartreeFock::Gradient::compute_ump2_gradient(calculator, shellpairs);
             if (!grad_res)
             {
@@ -1500,7 +1526,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
             }
             grad += *pcm_grad;
         }
-        calculator._gradient = grad;
+        calculator._results.gradient = grad;
 
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Nuclear Gradient (Ha/Bohr) :", "");
         const std::size_t natoms_g = calculator._molecule.natoms;
@@ -1554,11 +1580,11 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         }
 
         // Store for completeness
-        calculator._hessian = freq_result->hessian;
-        calculator._frequencies = freq_result->frequencies;
-        calculator._normal_modes = freq_result->normal_modes;
-        calculator._vibrational_symmetry = freq_result->mode_symmetry;
-        calculator._zpe = freq_result->zpe;
+        calculator._results.hessian = freq_result->hessian;
+        calculator._results.frequencies = freq_result->frequencies;
+        calculator._results.normal_modes = freq_result->normal_modes;
+        calculator._results.vibrational_symmetry = freq_result->mode_symmetry;
+        calculator._results.zpe = freq_result->zpe;
 
         if (freq_result->n_imaginary == 0)
         {
@@ -1689,51 +1715,21 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                                          "Point Group :", calculator._molecule._point_group);
             HartreeFock::Logger::blank();
 
-            // Rebuild basis from the symmetry-reoriented standard frame
-            const std::string gbs_path_sym =
-                calculator._basis._basis_path + "/" + calculator._basis._basis_name;
-            auto sym_basis_res = HartreeFock::BasisFunctions::read_gbs_basis(
-                gbs_path_sym, calculator._molecule, calculator._basis._basis);
-            if (!sym_basis_res)
+            // Move to the symmetry-reoriented standard frame, from a fresh guess.
+            // The geometry is the optimized one, only reoriented, so the
+            // optimization's results stay published; the symmetric SCF below
+            // replaces its SCF energy.
+            auto optimized = std::move(calculator._results);
+            auto sym_move = HartreeFock::SCF::move_to_geometry(
+                calculator, HartreeFock::SCF::DensityReuse::None);
+            calculator._results = std::move(optimized);
+            if (!sym_move)
             {
                 HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
-                                             "Final Symmetry SCF :",
-                                             std::format("Basis rebuild failed: {}", sym_basis_res.error()));
+                                             "Final Symmetry SCF :", sym_move.error());
                 goto skip_final_symmetry_scf;
             }
-            calculator._shells = std::move(*sym_basis_res);
-
-            // Reset SCF state. Use working_nbasis() — in Cartesian mode this
-            // equals nbasis(); in spherical mode it is nbasis_sph(), the
-            // dimension SCF actually allocates density/Fock matrices at.
-            calculator._info._scf = HartreeFock::DataSCF(
-                calculator._scf._scf != HartreeFock::SCFType::RHF);
-            calculator._info._scf.initialize(calculator.working_nbasis());
-            calculator._scf.set_scf_mode_auto(calculator.working_nbasis());
-            calculator._info._is_converged = false;
-            calculator._use_sao_blocking = false;
-
-            if (auto nuclear_repulsion = calculator.recompute_nuclear_repulsion(); !nuclear_repulsion)
-            {
-                HartreeFock::Logger::logging(
-                    HartreeFock::LogLevel::Warning,
-                    "Final Symmetry SCF :",
-                    nuclear_repulsion.error());
-                goto skip_final_symmetry_scf;
-            }
-
-            // Rebuild the geometry-derived working state via the spherical-aware
-            // helper (writes _overlap/_hcore in the working basis). Same call shape as the geomopt/freq inner loops.
-            auto sp_sym_res = HartreeFock::SCF::rebuild_basis_dependent_state(calculator);
-            if (!sp_sym_res)
-            {
-                HartreeFock::Logger::logging(
-                    HartreeFock::LogLevel::Warning,
-                    "Final Symmetry SCF :",
-                    std::format("Working-state rebuild failed: {}", sp_sym_res.error()));
-                goto skip_final_symmetry_scf;
-            }
-            std::vector<HartreeFock::ShellPair> sp_sym = std::move(*sp_sym_res);
+            std::vector<HartreeFock::ShellPair> sp_sym = std::move(sym_move->shell_pairs);
 
             // The final SCF runs in the symmetry-reoriented frame, so the PCM
             // cavity is rebuilt there (a disabled state without solvation);
@@ -1755,33 +1751,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                 calculator._molecule._point_group != "Kh" &&
                 calculator._molecule._point_group.find("inf") == std::string::npos)
             {
-                auto sao = HartreeFock::Symmetry::build_sao_basis(calculator);
-                if (!sao)
-                {
-                    HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
-                                                 "SAO Basis :", std::format("Skipped: {}", sao.error()));
-                }
-                else if (sao->valid)
-                {
-                    calculator._sao_transform = std::move(sao->transform);
-                    calculator._sao_irrep_index = std::move(sao->sao_irrep_index);
-                    calculator._sao_irrep_names = std::move(sao->irrep_names);
-                    calculator._sao_block_sizes = std::move(sao->block_sizes);
-                    calculator._sao_block_offsets = std::move(sao->block_offsets);
-                    calculator._use_sao_blocking = true;
-
-                    std::string dist;
-                    for (std::size_t g = 0; g < calculator._sao_irrep_names.size(); ++g)
-                    {
-                        if (g > 0)
-                            dist += "  ";
-                        dist += calculator._sao_irrep_names[g] + "(" +
-                                std::to_string(calculator._sao_block_sizes[g]) + ")";
-                    }
-                    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info,
-                                                 "SAO Basis :", dist);
-                    HartreeFock::Logger::blank();
-                }
+                enable_symmetry_blocking(calculator);
             }
 
             // Run SCF
@@ -1856,7 +1826,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                     HartreeFock::Logger::blank();
                 }
 
-                HartreeFock::Logger::converged_energy(calculator._total_energy, calculator._nuclear_repulsion);
+                HartreeFock::Logger::converged_energy(calculator._results.total_energy, calculator._nuclear_repulsion);
                 log_multipole_report(calculator, sp_sym);
                 HartreeFock::Logger::blank();
 
@@ -1900,15 +1870,15 @@ std::expected<int, std::string> HartreeFock::Driver::run(
         }
 
         // Store results on the calculator
-        calculator._hessian = freq_result->hessian;
-        calculator._frequencies = freq_result->frequencies;
-        calculator._normal_modes = freq_result->normal_modes;
-        calculator._vibrational_symmetry = freq_result->mode_symmetry;
-        calculator._zpe = freq_result->zpe;
-        calculator._ir_intensities = freq_result->ir_intensities;
-        calculator._raman_activities = freq_result->raman_activities;
-        calculator._depolarization_ratios = freq_result->depolarization;
-        calculator._raman_cross_sections = freq_result->raman_cross_sections;
+        calculator._results.hessian = freq_result->hessian;
+        calculator._results.frequencies = freq_result->frequencies;
+        calculator._results.normal_modes = freq_result->normal_modes;
+        calculator._results.vibrational_symmetry = freq_result->mode_symmetry;
+        calculator._results.zpe = freq_result->zpe;
+        calculator._results.ir_intensities = freq_result->ir_intensities;
+        calculator._results.raman_activities = freq_result->raman_activities;
+        calculator._results.depolarization_ratios = freq_result->depolarization;
+        calculator._results.raman_cross_sections = freq_result->raman_cross_sections;
 
         // ── Print frequency table ─────────────────────────────────────────
         HartreeFock::Logger::blank();
