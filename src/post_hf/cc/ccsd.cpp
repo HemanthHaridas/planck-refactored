@@ -255,87 +255,144 @@ namespace
             .wmbej = Tensor4D(reference.n_occ, reference.n_virt, reference.n_virt, reference.n_occ, 0.0),
         };
 
-        for (int m = 0; m < reference.n_occ; ++m)
-            for (int e = 0; e < reference.n_virt; ++e)
-                for (int n = 0; n < reference.n_occ; ++n)
-                    for (int f = 0; f < reference.n_virt; ++f)
+        const int no = reference.n_occ;
+        const int nv = reference.n_virt;
+        const Eigen::Index no_i = no;
+        const Eigen::Index nv_i = nv;
+        const Eigen::Index no2 = no_i * no_i;
+        const Eigen::Index nv2 = nv_i * nv_i;
+        const Eigen::Index no3 = no2 * no_i;
+        const Eigen::Index nv3 = nv2 * nv_i;
+        const Eigen::Index nonv = no_i * nv_i;
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
+        const Eigen::Map<const RowMat> t1_mat(amps.t1.data.data(), no_i, nv_i);
+        const Eigen::Map<const RowMat> oovv_mat(blocks.oovv.data.data(), no2, nv2);
+        const Eigen::Map<const RowMat> tau_mat(tau_cache.tau.data.data(), no2, nv2);
+
+        for (int m = 0; m < no; ++m)
+            for (int e = 0; e < nv; ++e)
+                for (int n = 0; n < no; ++n)
+                    for (int f = 0; f < nv; ++f)
                         out.fme(m, e) += amps.t1(n, f) * blocks.oovv(m, n, e, f);
 
-        for (int a = 0; a < reference.n_virt; ++a)
-            for (int e = 0; e < reference.n_virt; ++e)
+        for (int a = 0; a < nv; ++a)
+            for (int e = 0; e < nv; ++e)
             {
                 double value = (a == e) ? reference.eps_virt(a) : 0.0;
-                for (int m = 0; m < reference.n_occ; ++m)
-                    for (int f = 0; f < reference.n_virt; ++f)
+                for (int m = 0; m < no; ++m)
+                    for (int f = 0; f < nv; ++f)
                         value += amps.t1(m, f) * blocks.ovvv(m, a, f, e);
-                for (int m = 0; m < reference.n_occ; ++m)
-                    for (int n = 0; n < reference.n_occ; ++n)
-                        for (int f = 0; f < reference.n_virt; ++f)
-                            value -= 0.5 * tau_cache.tau_tilde(m, n, a, f) * blocks.oovv(m, n, e, f);
                 out.fae(a, e) = value;
             }
+        {
+            // -0.5 * sum_{m,n,f} tau_tilde(m,n,a,f) * oovv(m,n,e,f)
+            RowMat tt_a(nv_i, no2 * nv_i), oo_e(nv_i, no2 * nv_i);
+            for (int m = 0; m < no; ++m)
+                for (int n = 0; n < no; ++n)
+                {
+                    const Eigen::Index mn = static_cast<Eigen::Index>(m) * no_i + n;
+                    for (int a = 0; a < nv; ++a)
+                        for (int f = 0; f < nv; ++f)
+                            tt_a(a, mn * nv_i + f) = tau_cache.tau_tilde(m, n, a, f);
+                    for (int e = 0; e < nv; ++e)
+                        for (int f = 0; f < nv; ++f)
+                            oo_e(e, mn * nv_i + f) = blocks.oovv(m, n, e, f);
+                }
+            Eigen::Map<RowMat> fae_mat(out.fae.data.data(), nv_i, nv_i);
+            fae_mat.noalias() -= 0.5 * tt_a * oo_e.transpose();
+        }
 
-        for (int m = 0; m < reference.n_occ; ++m)
-            for (int i = 0; i < reference.n_occ; ++i)
+        for (int m = 0; m < no; ++m)
+            for (int i = 0; i < no; ++i)
             {
                 double value = (m == i) ? reference.eps_occ(i) : 0.0;
-                for (int n = 0; n < reference.n_occ; ++n)
-                    for (int e = 0; e < reference.n_virt; ++e)
+                for (int n = 0; n < no; ++n)
+                    for (int e = 0; e < nv; ++e)
                         value += amps.t1(n, e) * blocks.ooov(m, n, i, e);
-                for (int n = 0; n < reference.n_occ; ++n)
-                    for (int e = 0; e < reference.n_virt; ++e)
-                        for (int f = 0; f < reference.n_virt; ++f)
+                for (int n = 0; n < no; ++n)
+                    for (int e = 0; e < nv; ++e)
+                        for (int f = 0; f < nv; ++f)
                             value += 0.5 * tau_cache.tau_tilde(i, n, e, f) * blocks.oovv(m, n, e, f);
                 out.fmi(m, i) = value;
             }
 
-        for (int m = 0; m < reference.n_occ; ++m)
-            for (int n = 0; n < reference.n_occ; ++n)
-                for (int i = 0; i < reference.n_occ; ++i)
-                    for (int j = 0; j < reference.n_occ; ++j)
-                    {
-                        double value = blocks.oooo(m, n, i, j);
-                        for (int e = 0; e < reference.n_virt; ++e)
-                            value += amps.t1(j, e) * blocks.ooov(m, n, i, e) -
-                                     amps.t1(i, e) * blocks.ooov(m, n, j, e);
-                        for (int e = 0; e < reference.n_virt; ++e)
-                            for (int f = 0; f < reference.n_virt; ++f)
-                                value += 0.25 * tau_cache.tau(i, j, e, f) * blocks.oovv(m, n, e, f);
-                        out.wmnij(m, n, i, j) = value;
-                    }
+        // wmnij(m, n, i, j)
+        {
+            out.wmnij.data = blocks.oooo.data;
+            const Eigen::Map<const RowMat> ooov_mat(blocks.ooov.data.data(), no3, nv_i);
+            RowMat t1_ooov = ooov_mat * t1_mat.transpose(); // (no^3, no)
+            for (int m = 0; m < no; ++m)
+                for (int n = 0; n < no; ++n)
+                    for (int i = 0; i < no; ++i)
+                        for (int j = 0; j < no; ++j)
+                            out.wmnij(m, n, i, j) +=
+                                t1_ooov((static_cast<Eigen::Index>(m) * no_i + n) * no_i + i, j) -
+                                t1_ooov((static_cast<Eigen::Index>(m) * no_i + n) * no_i + j, i);
+            Eigen::Map<RowMat> wmnij_mat(out.wmnij.data.data(), no2, no2);
+            wmnij_mat.noalias() += 0.25 * oovv_mat * tau_mat.transpose();
+        }
 
-        for (int a = 0; a < reference.n_virt; ++a)
-            for (int b = 0; b < reference.n_virt; ++b)
-                for (int e = 0; e < reference.n_virt; ++e)
-                    for (int f = 0; f < reference.n_virt; ++f)
-                    {
-                        double value = blocks.vvvv(a, b, e, f);
-                        for (int m = 0; m < reference.n_occ; ++m)
-                            value += amps.t1(m, b) * blocks.ovvv(m, a, e, f) -
-                                     amps.t1(m, a) * blocks.ovvv(m, b, e, f);
-                        for (int m = 0; m < reference.n_occ; ++m)
-                            for (int n = 0; n < reference.n_occ; ++n)
-                                value += 0.25 * tau_cache.tau(m, n, a, b) * blocks.oovv(m, n, e, f);
-                        out.wabef(a, b, e, f) = value;
-                    }
+        // wabef(a, b, e, f)
+        {
+            out.wabef.data = blocks.vvvv.data;
+            const Eigen::Map<const RowMat> ovvv_mat(blocks.ovvv.data.data(), no_i, nv3);
+            RowMat t1_ovvv = t1_mat.transpose() * ovvv_mat; // (nv, nv^3) = (b, a*nv^2 + e*nv + f)
+            for (int a = 0; a < nv; ++a)
+                for (int b = 0; b < nv; ++b)
+                    for (int e = 0; e < nv; ++e)
+                        for (int f = 0; f < nv; ++f)
+                        {
+                            const Eigen::Index ef = static_cast<Eigen::Index>(e) * nv_i + f;
+                            out.wabef(a, b, e, f) +=
+                                t1_ovvv(b, static_cast<Eigen::Index>(a) * nv2 + ef) -
+                                t1_ovvv(a, static_cast<Eigen::Index>(b) * nv2 + ef);
+                        }
+            Eigen::Map<RowMat> wabef_mat(out.wabef.data.data(), nv2, nv2);
+            wabef_mat.noalias() += 0.25 * tau_mat.transpose() * oovv_mat;
+        }
 
-        for (int m = 0; m < reference.n_occ; ++m)
-            for (int b = 0; b < reference.n_virt; ++b)
-                for (int e = 0; e < reference.n_virt; ++e)
-                    for (int j = 0; j < reference.n_occ; ++j)
-                    {
-                        double value = blocks.ovvo(m, b, e, j);
-                        for (int f = 0; f < reference.n_virt; ++f)
-                            value += amps.t1(j, f) * blocks.ovvv(m, b, e, f);
-                        for (int n = 0; n < reference.n_occ; ++n)
-                            value += amps.t1(n, b) * blocks.ooov(m, n, j, e);
-                        for (int n = 0; n < reference.n_occ; ++n)
-                            for (int f = 0; f < reference.n_virt; ++f)
-                                value -= (0.5 * amps.t2(j, n, f, b) +
-                                          amps.t1(j, f) * amps.t1(n, b)) *
-                                         blocks.oovv(m, n, e, f);
-                        out.wmbej(m, b, e, j) = value;
-                    }
+        // wmbej(m, b, e, j)
+        {
+            out.wmbej.data = blocks.ovvo.data;
+            const Eigen::Map<const RowMat> ovvv_flat(blocks.ovvv.data.data(), no_i * nv2, nv_i);
+            Eigen::Map<RowMat> wmbej_flat(out.wmbej.data.data(), no_i * nv2, no_i);
+            wmbej_flat.noalias() += ovvv_flat * t1_mat.transpose();
+
+            for (int m = 0; m < no; ++m)
+                for (int b = 0; b < nv; ++b)
+                    for (int e = 0; e < nv; ++e)
+                        for (int j = 0; j < no; ++j)
+                        {
+                            double val = 0.0;
+                            for (int n = 0; n < no; ++n)
+                                val += amps.t1(n, b) * blocks.ooov(m, n, j, e);
+                            out.wmbej(m, b, e, j) += val;
+                        }
+
+            RowMat O_mat(nonv, nonv), X_mat(nonv, nonv);
+            for (int m = 0; m < no; ++m)
+                for (int e = 0; e < nv; ++e)
+                    for (int n = 0; n < no; ++n)
+                        for (int f = 0; f < nv; ++f)
+                            O_mat(static_cast<Eigen::Index>(m) * nv_i + e,
+                                  static_cast<Eigen::Index>(n) * nv_i + f) = blocks.oovv(m, n, e, f);
+            for (int n = 0; n < no; ++n)
+                for (int f = 0; f < nv; ++f)
+                    for (int j = 0; j < no; ++j)
+                        for (int b = 0; b < nv; ++b)
+                            X_mat(static_cast<Eigen::Index>(n) * nv_i + f,
+                                  static_cast<Eigen::Index>(j) * nv_i + b) =
+                                0.5 * amps.t2(j, n, f, b) + amps.t1(j, f) * amps.t1(n, b);
+            RowMat P_mat = O_mat * X_mat;
+            for (int m = 0; m < no; ++m)
+                for (int b = 0; b < nv; ++b)
+                    for (int e = 0; e < nv; ++e)
+                        for (int j = 0; j < no; ++j)
+                            out.wmbej(m, b, e, j) -=
+                                P_mat(static_cast<Eigen::Index>(m) * nv_i + e,
+                                      static_cast<Eigen::Index>(j) * nv_i + b);
+        }
 
         return out;
     }
@@ -352,27 +409,36 @@ namespace
             .r2 = Tensor4D(reference.n_occ, reference.n_occ, reference.n_virt, reference.n_virt, 0.0),
         };
 
-        for (int i = 0; i < reference.n_occ; ++i)
-            for (int a = 0; a < reference.n_virt; ++a)
+        const int no = reference.n_occ;
+        const int nv = reference.n_virt;
+        const Eigen::Index no_i = no;
+        const Eigen::Index nv_i = nv;
+        const Eigen::Index no2 = no_i * no_i;
+        const Eigen::Index nv2 = nv_i * nv_i;
+        const Eigen::Index nonv = no_i * nv_i;
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
+        for (int i = 0; i < no; ++i)
+            for (int a = 0; a < nv; ++a)
             {
                 double value = 0.0;
-                for (int e = 0; e < reference.n_virt; ++e)
+                for (int e = 0; e < nv; ++e)
                     value += amps.t1(i, e) * ints.fae(a, e);
-                for (int m = 0; m < reference.n_occ; ++m)
+                for (int m = 0; m < no; ++m)
                     value -= amps.t1(m, a) * ints.fmi(m, i);
-                for (int m = 0; m < reference.n_occ; ++m)
-                    for (int e = 0; e < reference.n_virt; ++e)
+                for (int m = 0; m < no; ++m)
+                    for (int e = 0; e < nv; ++e)
                         value += amps.t2(i, m, a, e) * ints.fme(m, e);
-                for (int n = 0; n < reference.n_occ; ++n)
-                    for (int f = 0; f < reference.n_virt; ++f)
+                for (int n = 0; n < no; ++n)
+                    for (int f = 0; f < nv; ++f)
                         value -= amps.t1(n, f) * blocks.ovov(n, a, i, f);
-                for (int m = 0; m < reference.n_occ; ++m)
-                    for (int e = 0; e < reference.n_virt; ++e)
-                        for (int f = 0; f < reference.n_virt; ++f)
+                for (int m = 0; m < no; ++m)
+                    for (int e = 0; e < nv; ++e)
+                        for (int f = 0; f < nv; ++f)
                             value -= 0.5 * amps.t2(i, m, e, f) * blocks.ovvv(m, a, e, f);
-                for (int m = 0; m < reference.n_occ; ++m)
-                    for (int n = 0; n < reference.n_occ; ++n)
-                        for (int e = 0; e < reference.n_virt; ++e)
+                for (int m = 0; m < no; ++m)
+                    for (int n = 0; n < no; ++n)
+                        for (int e = 0; e < nv; ++e)
                             value += 0.5 * amps.t2(m, n, a, e) * blocks.ooov(n, m, i, e);
                 out.r1(i, a) = value;
             }
@@ -382,63 +448,160 @@ namespace
         // corrections are O(t1^2 t2) and must not be dropped.
         Tensor2D fae2 = ints.fae;
         Tensor2D fmi2 = ints.fmi;
-        for (int m = 0; m < reference.n_occ; ++m)
-            for (int e = 0; e < reference.n_virt; ++e)
+        for (int m = 0; m < no; ++m)
+            for (int e = 0; e < nv; ++e)
             {
                 const double f = ints.fme(m, e);
-                for (int b = 0; b < reference.n_virt; ++b)
+                for (int b = 0; b < nv; ++b)
                     fae2(b, e) -= 0.5 * amps.t1(m, b) * f;
-                for (int j = 0; j < reference.n_occ; ++j)
+                for (int j = 0; j < no; ++j)
                     fmi2(m, j) += 0.5 * amps.t1(j, e) * f;
             }
 
-        for (int i = 0; i < reference.n_occ; ++i)
-            for (int j = 0; j < reference.n_occ; ++j)
-                for (int a = 0; a < reference.n_virt; ++a)
-                    for (int b = 0; b < reference.n_virt; ++b)
-                    {
-                        double value = blocks.oovv(i, j, a, b);
-                        for (int e = 0; e < reference.n_virt; ++e)
-                            value += amps.t2(i, j, a, e) * fae2(b, e) -
-                                     amps.t2(i, j, b, e) * fae2(a, e);
-                        for (int m = 0; m < reference.n_occ; ++m)
-                            value -= amps.t2(i, m, a, b) * fmi2(m, j) -
-                                     amps.t2(j, m, a, b) * fmi2(m, i);
-                        for (int m = 0; m < reference.n_occ; ++m)
-                            for (int n = 0; n < reference.n_occ; ++n)
-                                value += 0.5 * tau_cache.tau(m, n, a, b) * ints.wmnij(m, n, i, j);
-                        for (int e = 0; e < reference.n_virt; ++e)
-                            for (int f = 0; f < reference.n_virt; ++f)
-                                value += 0.5 * tau_cache.tau(i, j, e, f) * ints.wabef(a, b, e, f);
-                        for (int m = 0; m < reference.n_occ; ++m)
-                            for (int e = 0; e < reference.n_virt; ++e)
-                            {
-                                value += amps.t2(i, m, a, e) * ints.wmbej(m, b, e, j);
-                                value -= amps.t2(i, m, b, e) * ints.wmbej(m, a, e, j);
-                                value -= amps.t2(j, m, a, e) * ints.wmbej(m, b, e, i);
-                                value += amps.t2(j, m, b, e) * ints.wmbej(m, a, e, i);
+        const Eigen::Map<const RowMat> t1_mat(amps.t1.data.data(), no_i, nv_i);
+        const Eigen::Map<const RowMat> tau_mat(tau_cache.tau.data.data(), no2, nv2);
+        const Eigen::Map<const RowMat> wmnij_mat(ints.wmnij.data.data(), no2, no2);
+        const Eigen::Map<const RowMat> wabef_mat(ints.wabef.data.data(), nv2, nv2);
+        const Eigen::Map<const RowMat> fae2_mat(fae2.data.data(), nv_i, nv_i);
+        const Eigen::Map<const RowMat> fmi2_mat(fmi2.data.data(), no_i, no_i);
 
-                                // Match PySCF GCCSD's P(ij)P(ab)-antisymmetrized
-                                // T1*T1*ovov correction exactly.
-                                value += amps.t1(i, e) * amps.t1(m, a) * blocks.ovov(m, b, j, e);
-                                value -= amps.t1(i, e) * amps.t1(m, b) * blocks.ovov(m, a, j, e);
-                                value -= amps.t1(j, e) * amps.t1(m, a) * blocks.ovov(m, b, i, e);
-                                value += amps.t1(j, e) * amps.t1(m, b) * blocks.ovov(m, a, i, e);
-                            }
-                        // GCCSD keeps the singles-driven ovvv and ooov pieces
-                        // explicit in the doubles residual.
-                        for (int e = 0; e < reference.n_virt; ++e)
+        out.r2.data = blocks.oovv.data;
+        Eigen::Map<RowMat> r2_mat(out.r2.data.data(), no2, nv2);
+
+        // + 0.5 * wmnij^T * tau + 0.5 * tau * wabef^T
+        r2_mat.noalias() += 0.5 * wmnij_mat.transpose() * tau_mat;
+        r2_mat.noalias() += 0.5 * tau_mat * wabef_mat.transpose();
+
+        // + sum_e (t2(i,j,a,e)*fae2(b,e) - t2(i,j,b,e)*fae2(a,e))
+        {
+            const Eigen::Map<const RowMat> t2_flat(amps.t2.data.data(), no2 * nv_i, nv_i);
+            RowMat T_fae = t2_flat * fae2_mat.transpose();
+            for (int i = 0; i < no; ++i)
+                for (int j = 0; j < no; ++j)
+                {
+                    const Eigen::Index ij = static_cast<Eigen::Index>(i) * no_i + j;
+                    for (int a = 0; a < nv; ++a)
+                        for (int b = 0; b < nv; ++b)
+                            out.r2(i, j, a, b) +=
+                                T_fae(ij * nv_i + a, b) - T_fae(ij * nv_i + b, a);
+                }
+        }
+
+        // - sum_m (t2(i,m,a,b)*fmi2(m,j) - t2(j,m,a,b)*fmi2(m,i))
+        {
+            RowMat T_fmi(no2, nv2);
+            for (int i = 0; i < no; ++i)
+            {
+                const Eigen::Map<const RowMat> t2_i(
+                    amps.t2.data.data() + static_cast<std::size_t>(i) * no_i * nv2, no_i, nv2);
+                T_fmi.middleRows(static_cast<Eigen::Index>(i) * no_i, no_i).noalias() =
+                    fmi2_mat.transpose() * t2_i;
+            }
+            for (int i = 0; i < no; ++i)
+                for (int j = 0; j < no; ++j)
+                {
+                    const Eigen::Index ij = static_cast<Eigen::Index>(i) * no_i + j;
+                    const Eigen::Index ji = static_cast<Eigen::Index>(j) * no_i + i;
+                    for (int a = 0; a < nv; ++a)
+                        for (int b = 0; b < nv; ++b)
                         {
-                            value += amps.t1(i, e) * blocks.ovvv(j, e, b, a);
-                            value -= amps.t1(j, e) * blocks.ovvv(i, e, b, a);
+                            const Eigen::Index ab = static_cast<Eigen::Index>(a) * nv_i + b;
+                            out.r2(i, j, a, b) -= T_fmi(ij, ab) - T_fmi(ji, ab);
                         }
-                        for (int m = 0; m < reference.n_occ; ++m)
+                }
+        }
+
+        // + P(ij)P(ab) sum_{m,e} t2(i,m,a,e) * wmbej(m,b,e,j)
+        {
+            RowMat A_mat(nonv, nonv), W_mat(nonv, nonv);
+            for (int i = 0; i < no; ++i)
+                for (int a = 0; a < nv; ++a)
+                    for (int m = 0; m < no; ++m)
+                        for (int e = 0; e < nv; ++e)
+                            A_mat(static_cast<Eigen::Index>(i) * nv_i + a,
+                                  static_cast<Eigen::Index>(m) * nv_i + e) = amps.t2(i, m, a, e);
+            for (int m = 0; m < no; ++m)
+                for (int e = 0; e < nv; ++e)
+                    for (int j = 0; j < no; ++j)
+                        for (int b = 0; b < nv; ++b)
+                            W_mat(static_cast<Eigen::Index>(m) * nv_i + e,
+                                  static_cast<Eigen::Index>(j) * nv_i + b) = ints.wmbej(m, b, e, j);
+            RowMat C1 = A_mat * W_mat;
+            for (int i = 0; i < no; ++i)
+                for (int j = 0; j < no; ++j)
+                    for (int a = 0; a < nv; ++a)
+                        for (int b = 0; b < nv; ++b)
                         {
-                            value -= amps.t1(m, a) * blocks.ooov(i, j, m, b);
-                            value += amps.t1(m, b) * blocks.ooov(i, j, m, a);
+                            const Eigen::Index ia = static_cast<Eigen::Index>(i) * nv_i + a;
+                            const Eigen::Index ib = static_cast<Eigen::Index>(i) * nv_i + b;
+                            const Eigen::Index ja = static_cast<Eigen::Index>(j) * nv_i + a;
+                            const Eigen::Index jb = static_cast<Eigen::Index>(j) * nv_i + b;
+                            out.r2(i, j, a, b) += C1(ia, jb) - C1(ib, ja) - C1(ja, ib) + C1(jb, ia);
                         }
-                        out.r2(i, j, a, b) = value;
+        }
+
+        // + P(ij)P(ab) sum_{m,e} t1(i,e)*t1(m,a)*ovov(m,b,j,e)
+        {
+            const Eigen::Map<const RowMat> ovov_flat(blocks.ovov.data.data(), nonv * no_i, nv_i);
+            RowMat K = ovov_flat * t1_mat.transpose(); // (m*nv*no, i)
+            RowMat K_re(no_i, no_i * nv_i * no_i);     // (m, i*nv*no) -> i,b,j
+            for (int m = 0; m < no; ++m)
+                for (int b = 0; b < nv; ++b)
+                    for (int j = 0; j < no; ++j)
+                    {
+                        const Eigen::Index mbj = (static_cast<Eigen::Index>(m) * nv_i + b) * no_i + j;
+                        for (int i = 0; i < no; ++i)
+                            K_re(m, (static_cast<Eigen::Index>(i) * nv_i + b) * no_i + j) = K(mbj, i);
                     }
+            RowMat C2 = t1_mat.transpose() * K_re; // (a, i*nv*no) = (a, i*b*j)
+            for (int i = 0; i < no; ++i)
+                for (int j = 0; j < no; ++j)
+                    for (int a = 0; a < nv; ++a)
+                        for (int b = 0; b < nv; ++b)
+                        {
+                            const double v =
+                                C2(a, (static_cast<Eigen::Index>(i) * nv_i + b) * no_i + j) -
+                                C2(b, (static_cast<Eigen::Index>(i) * nv_i + a) * no_i + j) -
+                                C2(a, (static_cast<Eigen::Index>(j) * nv_i + b) * no_i + i) +
+                                C2(b, (static_cast<Eigen::Index>(j) * nv_i + a) * no_i + i);
+                            out.r2(i, j, a, b) += v;
+                        }
+        }
+
+        // + sum_e (t1(i,e)*ovvv(j,e,b,a) - t1(j,e)*ovvv(i,e,b,a))
+        {
+            RowMat T_ovvv(no2, nv2);
+            for (int j = 0; j < no; ++j)
+            {
+                const Eigen::Map<const RowMat> ovvv_j(
+                    blocks.ovvv.data.data() + static_cast<std::size_t>(j) * nv_i * nv2, nv_i, nv2);
+                T_ovvv.middleRows(static_cast<Eigen::Index>(j) * no_i, no_i).noalias() = t1_mat * ovvv_j;
+            }
+            for (int i = 0; i < no; ++i)
+                for (int j = 0; j < no; ++j)
+                    for (int a = 0; a < nv; ++a)
+                        for (int b = 0; b < nv; ++b)
+                        {
+                            const Eigen::Index ba = static_cast<Eigen::Index>(b) * nv_i + a;
+                            out.r2(i, j, a, b) +=
+                                T_ovvv(static_cast<Eigen::Index>(j) * no_i + i, ba) -
+                                T_ovvv(static_cast<Eigen::Index>(i) * no_i + j, ba);
+                        }
+        }
+
+        // - sum_m (t1(m,a)*ooov(i,j,m,b) - t1(m,b)*ooov(i,j,m,a))
+        {
+            for (int i = 0; i < no; ++i)
+                for (int j = 0; j < no; ++j)
+                {
+                    const Eigen::Map<const RowMat> ooov_ij(
+                        blocks.ooov.data.data() + (static_cast<std::size_t>(i) * no_i + j) * nonv, no_i, nv_i);
+                    RowMat T_ij = t1_mat.transpose() * ooov_ij; // (a, b)
+                    for (int a = 0; a < nv; ++a)
+                        for (int b = 0; b < nv; ++b)
+                            out.r2(i, j, a, b) -= T_ij(a, b) - T_ij(b, a);
+                }
+        }
 
         return out;
     }

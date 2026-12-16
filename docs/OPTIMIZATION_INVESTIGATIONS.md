@@ -19,6 +19,9 @@ This document tracks performance investigations across the `planck-refactored` c
 | 5 | DFT / Response (E2E) | Ethanol RKS PBE/6-31G* SOSCF (`grid coarse`) | 8.320 s | 2.569 s | **3.24x** | Identical SOSCF trace |
 | 6a | DFT / Grid Gradient | `becke_partition_owner_derivatives` (`natoms=12, npts=2000`) | 4.262 ms | 3.456 ms | **1.23x** | `chk=-3.68598` (exact) |
 | 6b | DFT / Gradient (E2E) | Ethanol RKS PBE/6-31G* Analytic Gradient (`grid fine`) | 1.873 s | 1.628 s | **1.15x** | Identical gradient |
+| 8 | Post-HF / RCCSD | `H2O / cc-pvdz` RCCSD (`0.95s -> 0.026s/iter`) | 13.349 s | 0.418 s | **31.9x** | `E=-76.2400830689` Ha |
+| 9 | Post-HF / RCCSDT | `planck-cc-residual-validation` (`tensor_backend.cpp`) | 47.27 s | 19.89 s | **2.38x** | 100% passed |
+| 10–12 | DFT + CI | `planck-regression-smoke` (DH XC-II, AO grid, TDDFT, CI) | 26.70 s | 16.58 s | **1.61x** | 100% passed |
 
 *(Note: SCF DIIS `O(nb^3)` GEMM halving and `V_pcm` guard in `src/scf/scf.cpp` are included in the E2E `0.446s -> 0.327s` and `0.413s -> 0.302s` SCF benchmarks; `ks_matrix.cpp` scratch hoisting is included in the E2E DFT benchmarks.)*
 
@@ -169,20 +172,101 @@ In `src/post_hf/ri/ri_eri.cpp:2901-2947` (`HartreeFock::Correlation::RI::build_r
 
 ---
 
-## Verification
+## Investigation 8: 6-Nested Scalar Loops in RCCSD `build_intermediates` & `build_residuals`
 
-- **Targeted unit/validation tests:** `planck-eri-engine-validation`, `planck-udh-ks-response`, `planck-dft-ks-response`, `planck-dft-xc-gradient-threads`, and `planck-dft-analytic-hessian-production` all passed after the final edits.
-- **Full CTest suite (`ctest --test-dir build --output-on-failure -j 4`):** `103/104` CTest targets passed. In `#98 (planck-regression-extended)`, `395/423` cases passed; the remaining `28` failures were `26` `*_mpi_*` cases where `MPI_Init` failed inside the terminal sandbox (`PML add procs failed`), plus `2` pre-existing `rccsdt_sto3g` log-string expectation mismatches (`water_rccsdt_sto3g` and `ch4_rccsdt_sto3g`, which both converged normally via the generated RCCSDT backend).
-- **Numerical invariance:** All microbenchmark checksums and end-to-end SCF/DFT energies and gradients matched the baseline identically.
+### Issue
+In `src/post_hf/cc/ccsd.cpp:258-444`, `build_intermediates` and `build_residuals` evaluated all $O(N_o^2 N_v^4)$ (`wabef`, `tau*wabef`), $O(N_o^3 N_v^3)$ (`wmbej`, `t2*wmbej`, `t1*t1*ovov`), and $O(N_o^4 N_v^2)$ (`wmnij`, `tau*wmnij`) contractions as serial 5- and 6-nested scalar loops. On `H2O / cc-pvdz` (`nocc=10, nvirt=38`), each RCCSD iteration took **0.95 s** (**13.35 s** total vs **0.04 s** in PySCF).
+
+### Optimization Tried
+Replaced the contractions with `Eigen::Map<RowMajor>` BLAS3 `dgemm` calls (directly in-place for `oovv*tau`, `tau^T*oovv`, `wmnij^T*tau`, `tau*wabef^T`, `t2*fae2^T`, `fmi2^T*t2`, `ovvv*t1^T`, and with minimal contiguous permutation buffers for `t2*wmbej` and `t1*t1*ovov`).
+
+### Blast Radius
+- **Files modified:** `src/post_hf/cc/ccsd.cpp`.
+- **Callers affected:** All spin-orbital RCCSD runs.
+- **Risk:** Low; verified against PySCF (`|dE| = 4.95e-10 Eh` on `H2O / cc-pvdz`) and `planck-cc-tensor-validation`.
+
+### Lessons Learned
+- Replacing scalar 6-nested loops with BLAS3 `dgemm` cut `H2O / cc-pvdz` RCCSD from **0.950 s/iter** to **0.026 s/iter** (**36.5x** per-iteration, **31.9x** end-to-end: `13.349 s -> 0.418 s`) with identical 14-iteration convergence.
 
 ---
 
-## Remaining Audit Candidates (Not Yet Implemented)
+## Investigation 9: Scalar 5- and 8-Nested Loops in `tensor_backend.cpp`
 
-During the repository-wide audit, the following additional suboptimal codeblocks were identified as high-value targets for future optimization sprints:
-1. **`src/post_hf/cc/tensor_backend.cpp:1794-1897` (`build_dressed_triples_residual`) & `790-837` (`dress_spin_orbital_system`):** Serial 8-nested scalar loops in RCCSDT triples residual evaluation -> `Eigen::Map` BLAS3 DGEMMs + OpenMP.
-2. **`src/post_hf/cc/ccsd.cpp:258-444` & `tensor_backend.cpp:863-1055` (`build_intermediates`, `build_residuals`):** Serial 6-nested scalar loops for `wabef`, `wmbej`, `wmnij` contractions -> `Eigen::Map` BLAS3 DGEMMs.
-3. **`src/dft/dh_pt2_gradient.cpp:1145-1643` (`build_dh_eq33_*`):** 3x redundant `d_ao` / `evaluate_density_on_grid` / LibXC passes + serial $O(N_{\text{pts}} N_{\text{ao}}^2)$ `drho_channel`/`dg_axis_spin` loops -> share ground/difference density & LibXC results and block with `kAOBlock = 128` GEMMs.
-4. **`src/dft/ao_grid.h:482-548` (`evaluate_screened_ao_basis_on_grid`):** Two-pass full AO evaluation (Pass 1 discards values, Pass 2 recomputes) + per-component `std::exp(-alpha * r2)` -> single-pass scratch buffer + shell-factored `std::exp`.
-5. **`src/dft/tddft.cpp:502` (`to_dense(ScreenedAOGrid)`):** Materializes full dense `npts x nbasis` AO matrices before `prepare_uks_xc_kernel` -> support `ScreenedAOGrid` directly in `UKSXCKernel`.
-6. **`src/post_hf/ci/ci.cpp:543-660` (`build_ci_sigma_vector`):** `occupied_orbitals` heap allocations, `std::unordered_map` lookups, and redundant `slater_condon_element` excitation re-discovery inside the inner CI loop.
+### Issue
+In `src/post_hf/cc/tensor_backend.cpp`, `build_dressed_spin_orbital_system` (`lines 790-838`) used four sequential serial 5-nested scalar loops for the $T_1$-dressed ERI transform, and `build_dressed_triples_residual` (`lines 1794-1897`) ran a serial 8-nested loop for all triples residual contractions, including the $O(N_o^3 N_v^5)$ `w_vvvv * t3` and $O(N_o^5 N_v^3)$ `w_oooo * t3` terms.
+
+### Optimization Tried
+- Converted all 4 stages of `build_dressed_spin_orbital_system` to `Eigen::Map<RowMajor>` BLAS3 `dgemm`s.
+- In `build_dressed_triples_residual`, evaluated `w_oooo * t3` as a single BLAS3 `dgemm`, parallelized the `(i, j, k)` loop with `#pragma omp parallel for collapse(3) schedule(static)`, and evaluated all three `w_vvvv * t3` terms per `(i, j, k)` via BLAS3 `dgemm`.
+
+### Blast Radius
+- **Files modified:** `src/post_hf/cc/tensor_backend.cpp`.
+- **Callers affected:** `TensorProduction` RCCSDT (`run_tensor_rccsdt`) and residual validation tests.
+- **Risk:** Low; verified with `planck-cc-tensor-validation` and `planck-cc-residual-validation`.
+
+### Lessons Learned
+- `planck-cc-residual-validation` dropped from **47.27 s** to **19.89 s** (**2.38x speedup**) while passing all residual equivalence checks.
+
+---
+
+## Investigation 10: $O(N_{\text{pts}} N_{\text{ao}}^2)$ Scalar Loops in DH-PT2 XC-II Gradients
+
+### Issue
+In `src/dft/dh_pt2_gradient.cpp` (`build_dh_eq33_xc_fixed_density_gradient`, `build_dh_eq33_xc_lda_difference_ao_gradient`, `build_dh_eq33_xc_gga_difference_ao_gradient`), serial `for (p = 0..npts)` loops called `drho_channel` and `dg_axis_spin` for every `(p, atom, q)`, performing $O(N_{\text{pts}} N_{\text{ao}}^2)$ scalar strided work.
+
+### Optimization Tried
+Precomputed `P_phi = ao.values * P_sym` (and `P_gx/y/z` for GGA) once via BLAS3 `dgemm` and parallelized the `p` loops with OpenMP using deterministic per-thread `local_grads` accumulation summed in thread order.
+
+### Blast Radius
+- **Files modified:** `src/dft/dh_pt2_gradient.cpp`.
+- **Callers affected:** Double-hybrid analytic nuclear gradients (LDA and GGA).
+- **Risk:** Low; verified with all 6 `planck-dh-*` and `planck-udh-xc-ii-*` tests passing.
+
+### Lessons Learned
+- Factoring the `P_sym` contraction out of the grid loop into 1–4 BLAS3 `dgemm`s eliminates an entire $N_{\text{ao}}$ factor from the inner loop and makes the grid loop trivially OpenMP-parallel.
+
+---
+
+## Investigation 11: Two-Pass AO Grid Evaluation & TDDFT Single-Trial Kernel Calls
+
+### Issue
+1. **`src/dft/ao_grid.h:482-548` (`evaluate_screened_ao_basis_on_grid`):** Pass 1 evaluated all AOs on every 128-point block, tested `max(|v|, |grad|) > tolerance`, discarded the computed values, and Pass 2 re-evaluated all kept AOs from scratch, copying `points` in both passes.
+2. **`src/dft/tddft.cpp:509-540`:** Called `UKSXCKernel::apply(...)` one `(j, b)` transition density at a time instead of `UKSXCKernel::apply_batch(...)`.
+
+### Optimization Tried
+1. Stored kept `(v, gx, gy, gz)` columns during Pass 1 in per-block buffers and copied them into `S.buffer` without Pass 2; changed `grid_points` to `Eigen::Ref<const Eigen::MatrixXd>` to avoid per-block copies.
+2. Batched up to 64 `(alpha, beta)` transition densities per `UKSXCKernel::apply_batch` call in `tddft.cpp`.
+
+### Blast Radius
+- **Files modified:** `src/dft/ao_grid.h`, `src/dft/tddft.cpp`.
+- **Callers affected:** All screened DFT grid setups and UKS TDDFT XC kernel assembly.
+- **Risk:** Low; verified with `planck-dft-grid-invariants`, `planck-dft-ks-response`, `planck-udh-ks-response`, and `planck-regression-smoke`.
+
+### Lessons Learned
+- Eliminating Pass 2 in `evaluate_screened_ao_basis_on_grid` removes half of all AO evaluations and `exp()` calls with zero change to the resulting `ScreenedAOGrid`.
+
+---
+
+## Investigation 12: Per-Ket Heap Allocations & Redundant `slater_condon_element` in CI Sigma Build
+
+### Issue
+In `src/post_hf/ci/ci.cpp:554-690` (`apply_ci_hamiltonian`), every ket `j` heap-allocated two `std::vector<int>`s via `occupied_orbitals`, and every same-spin and mixed-spin double excitation called `slater_condon_element` (which re-ran `popcount`, `get_excitation`, and `parity_between` despite `(q1, q2, p1, p2)` and `phase` already being known at the call site).
+
+### Optimization Tried
+Replaced `occupied_orbitals` with stack-allocated `std::array<int, 64>` bit-scans, hoisted outer annihilation/creation operators out of inner orbital loops, and computed `hij` directly from `phase * g_act(...)` via `accumulate_known`.
+
+### Blast Radius
+- **Files modified:** `src/post_hf/ci/ci.cpp`.
+- **Callers affected:** FCI/RASCI Davidson iterations and CASSCF CI solves.
+- **Risk:** Low; verified with `planck-casscf-internal` and `planck-regression-smoke` (`26.70 s -> 16.58 s`).
+
+### Lessons Learned
+- `FermionOpResult` stores `.phase` (not `.sign`), matching `slater_condon_element`'s `double_parity` convention directly when orbitals are annihilated/created in ascending order.
+
+---
+
+## Verification
+
+- **Targeted unit/validation tests:** `planck-eri-engine-validation`, `planck-udh-ks-response`, `planck-dft-ks-response`, `planck-dft-xc-gradient-threads`, `planck-dft-analytic-hessian-production`, `planck-dft-grid-invariants`, `planck-cc-tensor-validation`, `planck-cc-residual-validation`, `planck-casscf-internal`, all 6 `planck-dh-*` / `planck-udh-xc-ii-*` tests, and `planck-regression-smoke` (`26.70 s -> 16.58 s`) all passed after their respective edits.
+- **Full CTest suite (after Investigations 1–7):** `103/104` CTest targets passed; in `#98 (planck-regression-extended)`, `395/423` cases passed (`26` `*_mpi_*` cases blocked by sandbox `MPI_Init` and `2` pre-existing `rccsdt_sto3g` log-string mismatches).
+- **Numerical invariance:** All microbenchmark checksums and end-to-end SCF/DFT/CC/CASSCF energies and gradients matched the baseline and PySCF references.

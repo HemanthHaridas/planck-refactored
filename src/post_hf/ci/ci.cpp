@@ -551,6 +551,14 @@ namespace HartreeFock::Correlation::CI
         for (int j = 0; j < dim; ++j)
         {
             Eigen::VectorXd &sigma_local = partials[j / bin_size];
+            auto accumulate_known = [&](CIString bra_a, CIString bra_b, double hij, double coeff)
+            {
+                if (std::abs(hij) < 1e-15)
+                    return;
+                const auto it = space.det_lookup.find(pack_spin_det(bra_a, bra_b, n_act));
+                if (it != space.det_lookup.end())
+                    sigma_local(it->second) += hij * coeff;
+            };
             auto accumulate = [&](CIString bra_a, CIString bra_b, CIString ket_a, CIString ket_b, double coeff)
             {
                 const auto it = space.det_lookup.find(pack_spin_det(bra_a, bra_b, n_act));
@@ -569,8 +577,28 @@ namespace HartreeFock::Correlation::CI
             const auto [ia, ib] = space.dets[j];
             const CIString ket_a = a_strs[ia];
             const CIString ket_b = b_strs[ib];
-            const auto occ_alpha = occupied_orbitals(ket_a, n_act);
-            const auto occ_beta = occupied_orbitals(ket_b, n_act);
+
+            std::array<int, 64> occ_alpha{};
+            std::array<int, 64> occ_beta{};
+            int n_occ_a = 0, n_occ_b = 0;
+            {
+                CIString m = ket_a;
+                while (m)
+                {
+                    const int k = std::countr_zero(m);
+                    if (k < n_act)
+                        occ_alpha[n_occ_a++] = k;
+                    m &= m - 1;
+                }
+                m = ket_b;
+                while (m)
+                {
+                    const int k = std::countr_zero(m);
+                    if (k < n_act)
+                        occ_beta[n_occ_b++] = k;
+                    m &= m - 1;
+                }
+            }
 
             // Enumerate all determinants reachable by at most two annihilations and
             // two creations in the same active-space occupation pattern.
@@ -578,114 +606,147 @@ namespace HartreeFock::Correlation::CI
 
             // Alpha and beta excitations are handled separately so the spin labels
             // stay aligned with the Slater-Condon branch logic above.
-            for (int q : occ_alpha)
+            for (int iq = 0; iq < n_occ_a; ++iq)
+            {
+                const int q = occ_alpha[iq];
+                auto ann = apply_annihilation(ket_a, q);
+                if (!ann.valid)
+                    continue;
                 for (int p = 0; p < n_act; ++p)
                 {
                     if (ket_a & CASSCFInternal::single_bit_mask(p))
-                        continue;
-                    auto ann = apply_annihilation(ket_a, q);
-                    if (!ann.valid)
                         continue;
                     auto cre = apply_creation(ann.det, p);
                     if (!cre.valid)
                         continue;
                     accumulate(cre.det, ket_b, ket_a, ket_b, cj);
                 }
+            }
 
-            for (int q : occ_beta)
+            for (int iq = 0; iq < n_occ_b; ++iq)
+            {
+                const int q = occ_beta[iq];
+                auto ann = apply_annihilation(ket_b, q);
+                if (!ann.valid)
+                    continue;
                 for (int p = 0; p < n_act; ++p)
                 {
                     if (ket_b & CASSCFInternal::single_bit_mask(p))
-                        continue;
-                    auto ann = apply_annihilation(ket_b, q);
-                    if (!ann.valid)
                         continue;
                     auto cre = apply_creation(ann.det, p);
                     if (!cre.valid)
                         continue;
                     accumulate(ket_a, cre.det, ket_a, ket_b, cj);
                 }
+            }
 
             // Same-spin doubles must preserve spin channel and ordering within each
             // pair of removed orbitals.
-            for (std::size_t q1 = 0; q1 + 1 < occ_alpha.size(); ++q1)
-                for (std::size_t q2 = q1 + 1; q2 < occ_alpha.size(); ++q2)
+            for (int iq1 = 0; iq1 + 1 < n_occ_a; ++iq1)
+            {
+                const int q1 = occ_alpha[iq1];
+                auto ann1 = apply_annihilation(ket_a, q1);
+                if (!ann1.valid)
+                    continue;
+                for (int iq2 = iq1 + 1; iq2 < n_occ_a; ++iq2)
+                {
+                    const int q2 = occ_alpha[iq2];
+                    auto ann2 = apply_annihilation(ann1.det, q2);
+                    if (!ann2.valid)
+                        continue;
+                    const double sgn_ann = ann1.phase * ann2.phase;
                     for (int p1 = 0; p1 < n_act; ++p1)
                     {
                         if (ket_a & CASSCFInternal::single_bit_mask(p1))
+                            continue;
+                        auto cre1 = apply_creation(ann2.det, p1);
+                        if (!cre1.valid)
                             continue;
                         for (int p2 = p1 + 1; p2 < n_act; ++p2)
                         {
                             if (ket_a & CASSCFInternal::single_bit_mask(p2))
                                 continue;
-                            auto ann1 = apply_annihilation(ket_a, occ_alpha[q1]);
-                            if (!ann1.valid)
-                                continue;
-                            auto ann2 = apply_annihilation(ann1.det, occ_alpha[q2]);
-                            if (!ann2.valid)
-                                continue;
-                            auto cre1 = apply_creation(ann2.det, p1);
-                            if (!cre1.valid)
-                                continue;
                             auto cre2 = apply_creation(cre1.det, p2);
                             if (!cre2.valid)
                                 continue;
-                            accumulate(cre2.det, ket_b, ket_a, ket_b, cj);
+                            const double hij = (sgn_ann * cre1.phase * cre2.phase) *
+                                               (g_act(ga, q1, p1, q2, p2, n_act) - g_act(ga, q1, p2, q2, p1, n_act));
+                            accumulate_known(cre2.det, ket_b, hij, cj);
                         }
                     }
+                }
+            }
 
-            for (std::size_t q1 = 0; q1 + 1 < occ_beta.size(); ++q1)
-                for (std::size_t q2 = q1 + 1; q2 < occ_beta.size(); ++q2)
+            for (int iq1 = 0; iq1 + 1 < n_occ_b; ++iq1)
+            {
+                const int q1 = occ_beta[iq1];
+                auto ann1 = apply_annihilation(ket_b, q1);
+                if (!ann1.valid)
+                    continue;
+                for (int iq2 = iq1 + 1; iq2 < n_occ_b; ++iq2)
+                {
+                    const int q2 = occ_beta[iq2];
+                    auto ann2 = apply_annihilation(ann1.det, q2);
+                    if (!ann2.valid)
+                        continue;
+                    const double sgn_ann = ann1.phase * ann2.phase;
                     for (int p1 = 0; p1 < n_act; ++p1)
                     {
                         if (ket_b & CASSCFInternal::single_bit_mask(p1))
+                            continue;
+                        auto cre1 = apply_creation(ann2.det, p1);
+                        if (!cre1.valid)
                             continue;
                         for (int p2 = p1 + 1; p2 < n_act; ++p2)
                         {
                             if (ket_b & CASSCFInternal::single_bit_mask(p2))
                                 continue;
-                            auto ann1 = apply_annihilation(ket_b, occ_beta[q1]);
-                            if (!ann1.valid)
-                                continue;
-                            auto ann2 = apply_annihilation(ann1.det, occ_beta[q2]);
-                            if (!ann2.valid)
-                                continue;
-                            auto cre1 = apply_creation(ann2.det, p1);
-                            if (!cre1.valid)
-                                continue;
                             auto cre2 = apply_creation(cre1.det, p2);
                             if (!cre2.valid)
                                 continue;
-                            accumulate(ket_a, cre2.det, ket_a, ket_b, cj);
+                            const double hij = (sgn_ann * cre1.phase * cre2.phase) *
+                                               (g_act(ga, q1, p1, q2, p2, n_act) - g_act(ga, q1, p2, q2, p1, n_act));
+                            accumulate_known(ket_a, cre2.det, hij, cj);
                         }
                     }
+                }
+            }
 
             // Mixed alpha-beta doubles are the remaining nonzero two-body couplings.
-            for (int qa : occ_alpha)
-                for (int qb : occ_beta)
-                    for (int pa = 0; pa < n_act; ++pa)
+            for (int iqa = 0; iqa < n_occ_a; ++iqa)
+            {
+                const int qa = occ_alpha[iqa];
+                auto ann_a = apply_annihilation(ket_a, qa);
+                if (!ann_a.valid)
+                    continue;
+                for (int pa = 0; pa < n_act; ++pa)
+                {
+                    if (ket_a & CASSCFInternal::single_bit_mask(pa))
+                        continue;
+                    auto cre_a = apply_creation(ann_a.det, pa);
+                    if (!cre_a.valid)
+                        continue;
+                    const double sgn_a = ann_a.phase * cre_a.phase;
+                    for (int iqb = 0; iqb < n_occ_b; ++iqb)
                     {
-                        if (ket_a & CASSCFInternal::single_bit_mask(pa))
+                        const int qb = occ_beta[iqb];
+                        auto ann_b = apply_annihilation(ket_b, qb);
+                        if (!ann_b.valid)
                             continue;
                         for (int pb = 0; pb < n_act; ++pb)
                         {
                             if (ket_b & CASSCFInternal::single_bit_mask(pb))
                                 continue;
-                            auto ann_a = apply_annihilation(ket_a, qa);
-                            if (!ann_a.valid)
-                                continue;
-                            auto ann_b = apply_annihilation(ket_b, qb);
-                            if (!ann_b.valid)
-                                continue;
-                            auto cre_a = apply_creation(ann_a.det, pa);
-                            if (!cre_a.valid)
-                                continue;
                             auto cre_b = apply_creation(ann_b.det, pb);
                             if (!cre_b.valid)
                                 continue;
-                            accumulate(cre_a.det, cre_b.det, ket_a, ket_b, cj);
+                            const double hij = (sgn_a * ann_b.phase * cre_b.phase) *
+                                               g_act(ga, qa, pa, qb, pb, n_act);
+                            accumulate_known(cre_a.det, cre_b.det, hij, cj);
                         }
                     }
+                }
+            }
         }
 
         // Fixed bin order, so sigma is bitwise identical regardless of how many

@@ -787,53 +787,41 @@ namespace
                 dressed.fock(p, q) = value;
             }
 
+        const Eigen::Index nmo = system.n_mo;
+        const Eigen::Index nmo2 = nmo * nmo;
+        const Eigen::Index nmo3 = nmo2 * nmo;
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
         Tensor4D stage1(system.n_mo, system.n_mo, system.n_mo, system.n_mo, 0.0);
         Tensor4D stage2(system.n_mo, system.n_mo, system.n_mo, system.n_mo, 0.0);
         Tensor4D stage3(system.n_mo, system.n_mo, system.n_mo, system.n_mo, 0.0);
 
+        {
+            const Eigen::Map<const RowMat> eri_mat(system.eri.data.data(), nmo, nmo3);
+            Eigen::Map<RowMat> s1_mat(stage1.data.data(), nmo, nmo3);
+            s1_mat.noalias() = x * eri_mat;
+        }
         for (int p = 0; p < system.n_mo; ++p)
-            for (int v = 0; v < system.n_mo; ++v)
-                for (int u = 0; u < system.n_mo; ++u)
-                    for (int w = 0; w < system.n_mo; ++w)
-                    {
-                        double value = 0.0;
-                        for (int t = 0; t < system.n_mo; ++t)
-                            value += x(p, t) * system.eri(t, v, u, w);
-                        stage1(p, v, u, w) = value;
-                    }
-
-        for (int p = 0; p < system.n_mo; ++p)
-            for (int r = 0; r < system.n_mo; ++r)
-                for (int u = 0; u < system.n_mo; ++u)
-                    for (int w = 0; w < system.n_mo; ++w)
-                    {
-                        double value = 0.0;
-                        for (int v = 0; v < system.n_mo; ++v)
-                            value += x(r, v) * stage1(p, v, u, w);
-                        stage2(p, r, u, w) = value;
-                    }
-
-        for (int p = 0; p < system.n_mo; ++p)
-            for (int r = 0; r < system.n_mo; ++r)
-                for (int q = 0; q < system.n_mo; ++q)
-                    for (int w = 0; w < system.n_mo; ++w)
-                    {
-                        double value = 0.0;
-                        for (int u = 0; u < system.n_mo; ++u)
-                            value += y(q, u) * stage2(p, r, u, w);
-                        stage3(p, r, q, w) = value;
-                    }
-
-        for (int p = 0; p < system.n_mo; ++p)
-            for (int r = 0; r < system.n_mo; ++r)
-                for (int q = 0; q < system.n_mo; ++q)
-                    for (int s = 0; s < system.n_mo; ++s)
-                    {
-                        double value = 0.0;
-                        for (int w = 0; w < system.n_mo; ++w)
-                            value += y(s, w) * stage3(p, r, q, w);
-                        dressed.eri(p, r, q, s) = value;
-                    }
+        {
+            const Eigen::Map<const RowMat> s1_p(
+                stage1.data.data() + static_cast<std::size_t>(p) * nmo3, nmo, nmo2);
+            Eigen::Map<RowMat> s2_p(
+                stage2.data.data() + static_cast<std::size_t>(p) * nmo3, nmo, nmo2);
+            s2_p.noalias() = x * s1_p;
+        }
+        for (Eigen::Index pr = 0; pr < nmo2; ++pr)
+        {
+            const Eigen::Map<const RowMat> s2_pr(
+                stage2.data.data() + static_cast<std::size_t>(pr) * nmo2, nmo, nmo);
+            Eigen::Map<RowMat> s3_pr(
+                stage3.data.data() + static_cast<std::size_t>(pr) * nmo2, nmo, nmo);
+            s3_pr.noalias() = y * s2_pr;
+        }
+        {
+            const Eigen::Map<const RowMat> s3_mat(stage3.data.data(), nmo3, nmo);
+            Eigen::Map<RowMat> out_mat(dressed.eri.data.data(), nmo3, nmo);
+            out_mat.noalias() = s3_mat * y.transpose();
+        }
 
         return dressed;
     }
@@ -1800,17 +1788,77 @@ namespace
         if (!triples.allocated)
             return;
 
-        std::fill(triples.r3.data.begin(), triples.r3.data.end(), 0.0);
+        const int no = system.n_occ;
+        const int nv = system.n_virt;
+        const Eigen::Index nv_i = nv;
+        const Eigen::Index nv2 = nv_i * nv_i;
+        const Eigen::Index nv3 = nv2 * nv_i;
+        const Eigen::Index no_i = no;
+        const Eigen::Index no2 = no_i * no_i;
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
-        for (int i = 0; i < system.n_occ; ++i)
-            for (int j = 0; j < system.n_occ; ++j)
-                for (int k = 0; k < system.n_occ; ++k)
-                    for (int a = 0; a < system.n_virt; ++a)
-                        for (int b = 0; b < system.n_virt; ++b)
-                            for (int c = 0; c < system.n_virt; ++c)
+        std::fill(triples.r3.data.begin(), triples.r3.data.end(), 0.0);
+        if (no == 0 || nv == 0)
+            return;
+
+        // 1. O(no^5 * nv^3) w_oooo * t3 contraction via a single BLAS3 DGEMM:
+        //    W_oooo(lm, ij) -> G_oooo(ij, k*abc) = w_oooo^T * t3(lm, k*abc)
+        Tensor6D oooo_t3(no, no, no, nv, nv, nv, 0.0);
+        {
+            const Eigen::Map<const RowMat> w_oooo_mat(ints.w_oooo.data.data(), no2, no2);
+            const Eigen::Map<const RowMat> t3_mat(amps.t3.data.data(), no2, no_i * nv3);
+            Eigen::Map<RowMat> out_mat(oooo_t3.data.data(), no2, no_i * nv3);
+            out_mat.noalias() = w_oooo_mat.transpose() * t3_mat;
+        }
+
+        // 2. Parallelize over (i, j, k): each (i, j, k) owns a disjoint nv^3
+        //    slice of triples.r3, and evaluates the O(nv^5) w_vvvv * t3 terms
+        //    via BLAS3 DGEMM.
+        const Eigen::Map<const RowMat> w_vvvv_mat(ints.w_vvvv.data.data(), nv2, nv2);
+
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(3) schedule(static)
+#endif
+        for (int i = 0; i < no; ++i)
+            for (int j = 0; j < no; ++j)
+                for (int k = 0; k < no; ++k)
+                {
+                    const std::size_t ijk_off =
+                        ((static_cast<std::size_t>(i) * no + j) * no + k) * static_cast<std::size_t>(nv3);
+                    Eigen::Map<RowMat> r3_ijk(triples.r3.data.data() + ijk_off, nv2, nv_i);
+
+                    // First w_vvvv * t3 term: w_vvvv(ab, de) * t3(ijk, de, c)
+                    const Eigen::Map<const RowMat> t3_ijk(amps.t3.data.data() + ijk_off, nv2, nv_i);
+                    r3_ijk.noalias() = w_vvvv_mat * t3_ijk;
+
+                    // Second and third w_vvvv * t3 terms via GEMM on symmetrized slabs
+                    RowMat t3_ikj(nv2, nv_i), t3_jki(nv2, nv_i);
+                    for (int d = 0; d < nv; ++d)
+                        for (int e = 0; e < nv; ++e)
+                        {
+                            const Eigen::Index de = static_cast<Eigen::Index>(d) * nv_i + e;
+                            for (int x = 0; x < nv; ++x)
                             {
-                                double value = 0.0;
-                                for (int d = 0; d < system.n_virt; ++d)
+                                t3_ikj(de, x) = 0.5 * (amps.t3(i, k, j, d, e, x) + amps.t3(k, i, j, e, d, x));
+                                t3_jki(de, x) = 0.5 * (amps.t3(j, k, i, d, e, x) + amps.t3(k, j, i, e, d, x));
+                            }
+                        }
+                    RowMat w_ac = w_vvvv_mat * t3_ikj; // (ad_out? no: a,c_out -> a*nv+c_out, b)
+                    RowMat w_bc = w_vvvv_mat * t3_jki; // (b*nv+c, a)
+
+                    for (int a = 0; a < nv; ++a)
+                        for (int b = 0; b < nv; ++b)
+                            for (int c = 0; c < nv; ++c)
+                            {
+                                double value =
+                                    triples.r3(i, j, k, a, b, c) +
+                                    w_ac(static_cast<Eigen::Index>(a) * nv_i + c, b) +
+                                    w_bc(static_cast<Eigen::Index>(b) * nv_i + c, a) +
+                                    oooo_t3(i, j, k, a, b, c) +
+                                    oooo_t3(i, k, j, a, c, b) +
+                                    oooo_t3(j, k, i, b, c, a);
+
+                                for (int d = 0; d < nv; ++d)
                                 {
                                     value += ints.w_vvvo(a, b, d, j) * amps.t2(i, k, d, c);
                                     value += ints.w_vvvo(a, c, d, k) * amps.t2(i, j, d, b);
@@ -1823,7 +1871,7 @@ namespace
                                     value += ints.f_vv(b, d) * amps.t3(j, i, k, d, a, c);
                                     value += ints.f_vv(c, d) * amps.t3(k, j, i, d, b, a);
                                 }
-                                for (int l = 0; l < system.n_occ; ++l)
+                                for (int l = 0; l < no; ++l)
                                 {
                                     value -= ints.w_vooo(a, l, i, j) * amps.t2(l, k, b, c);
                                     value -= ints.w_vooo(a, l, i, k) * amps.t2(l, j, c, b);
@@ -1836,8 +1884,8 @@ namespace
                                     value -= ints.f_oo(l, j) * amps.t3(l, i, k, b, a, c);
                                     value -= ints.f_oo(l, k) * amps.t3(l, j, i, c, b, a);
                                 }
-                                for (int l = 0; l < system.n_occ; ++l)
-                                    for (int d = 0; d < system.n_virt; ++d)
+                                for (int l = 0; l < no; ++l)
+                                    for (int d = 0; d < nv; ++d)
                                     {
                                         value += 0.5 * ints.w_ovvo(l, a, d, i) *
                                                  t3_p201(amps.t3, l, j, k, d, b, c);
@@ -1870,30 +1918,9 @@ namespace
                                                  (amps.t3(i, l, j, d, a, b) +
                                                   amps.t3(j, l, i, d, b, a));
                                     }
-                                for (int l = 0; l < system.n_occ; ++l)
-                                    for (int m = 0; m < system.n_occ; ++m)
-                                    {
-                                        value += ints.w_oooo(l, m, i, j) *
-                                                 amps.t3(l, m, k, a, b, c);
-                                        value += ints.w_oooo(l, m, i, k) *
-                                                 amps.t3(l, m, j, a, c, b);
-                                        value += ints.w_oooo(l, m, j, k) *
-                                                 amps.t3(l, m, i, b, c, a);
-                                    }
-                                for (int d = 0; d < system.n_virt; ++d)
-                                    for (int e = 0; e < system.n_virt; ++e)
-                                    {
-                                        value += ints.w_vvvv(a, b, d, e) *
-                                                 amps.t3(i, j, k, d, e, c);
-                                        value += 0.5 * ints.w_vvvv(a, c, d, e) *
-                                                 (amps.t3(i, k, j, d, e, b) +
-                                                  amps.t3(k, i, j, e, d, b));
-                                        value += 0.5 * ints.w_vvvv(b, c, d, e) *
-                                                 (amps.t3(j, k, i, d, e, a) +
-                                                  amps.t3(k, j, i, e, d, a));
-                                    }
                                 triples.r3(i, j, k, a, b, c) = value;
                             }
+                }
     }
 
     void apply_restricted_t3_permutation_symmetry(Tensor6D &tensor)
