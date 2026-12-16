@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "integrals/shellpair.h"
+#include "post_hf/cc/amplitudes.h"
 #include "post_hf/cc/common.h"
 #include "post_hf/cc/mo_blocks.h"
 
@@ -62,6 +63,24 @@ namespace HartreeFock::Correlation::CC
         int max_rank,
         const std::string &log_tag,
         const DeterminantCCSpinOrbitalSeed *seed = nullptr);
+
+    struct DeterminantCCResidualEvaluation
+    {
+        double electronic_energy = 0.0;
+        std::vector<TensorND> residuals_by_rank;
+        std::vector<std::pair<std::pair<int, std::string>, TensorND>> sector_residuals;
+    };
+
+    // Evaluate determinant-space projected CC residuals
+    //   R_mu = <Phi_mu| e^{-T} H e^{T} |Phi_0>
+    // at fixed restricted amplitudes (by_rank + optional higher-Sz sectors)
+    // for ranks 1..max_rank (max_rank <= 4), returning both the electronic
+    // energy and spatial residual tensors matching the ccgen/C++ convention.
+    std::expected<DeterminantCCResidualEvaluation, std::string>
+    evaluate_determinant_rcc_residuals(
+        const SpinOrbitalSystem &system,
+        const ArbitraryOrderRCCAmplitudes &amplitudes,
+        int max_rank);
 } // namespace HartreeFock::Correlation::CC
 
 #endif // HF_POSTHF_CC_DETERMINANT_SPACE_H

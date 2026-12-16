@@ -101,6 +101,17 @@ namespace HartreeFock::IO
         }
         if (calc._results.have_polarizability)
             out << ",\n  \"polarizability_au\": " << mat_rows(calc._results.polarizability);
+        if (calc._cas_nat_occ.size() > 0)
+        {
+            out << ",\n  \"casscf_natural_occupations\": " << vec(calc._cas_nat_occ);
+            out << ",\n  \"casscf_spin_s2\": " << num(calc._cas_spin_s2);
+            if (calc._cas_root_spin_s2.size() > 0)
+                out << ",\n  \"casscf_root_spin_s2\": " << vec(calc._cas_root_spin_s2);
+            if (calc._cas_root_energies.size() > 0)
+                out << ",\n  \"casscf_root_energies\": " << vec(calc._cas_root_energies);
+        }
+        if (calc._fci_root_spin_s2.size() > 0)
+            out << ",\n  \"fci_root_spin_s2\": " << vec(calc._fci_root_spin_s2);
         out << "\n}\n";
 
         if (!out)

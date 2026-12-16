@@ -2649,5 +2649,104 @@ int main()
                      "single-root shared SA solve should keep the CI step orthogonal to the reference vector");
     }
 
+    // Spin-squared <S^2> expectation values (P1-03): compare direct determinant-space
+    // S_+ |Psi> norm against the spin-free 2-RDM identity across pure singlets,
+    // triplets, a broken-symmetry determinant, and a (4e,4o) CAS space.
+    {
+        std::vector<CIString> a2, b2;
+        build_spin_strings_unfiltered(2, 1, 1, a2, b2);
+        RASParams ras2;
+        const auto dets2 = build_ci_determinant_list(a2, b2, ras2, {}, nullptr, 0);
+        // Basis order: |0a,0b>, |0a,1b>, |1a,0b>, |1a,1b>.
+        ok &= expect(dets2.size() == 4, "2-orbital M_S=0 space must have 4 determinants");
+
+        const double inv_sqrt2 = 1.0 / std::sqrt(2.0);
+        Eigen::VectorXd closed_singlet(4);
+        closed_singlet << 1.0, 0.0, 0.0, 0.0;
+        Eigen::VectorXd open_singlet(4);
+        open_singlet << 0.0, inv_sqrt2, inv_sqrt2, 0.0;
+        Eigen::VectorXd open_triplet(4);
+        open_triplet << 0.0, inv_sqrt2, -inv_sqrt2, 0.0;
+        Eigen::VectorXd broken_det(4);
+        broken_det << 0.0, 1.0, 0.0, 0.0;
+
+        const auto check_s2 = [&](const Eigen::VectorXd &v,
+                                  const std::vector<CIString> &as,
+                                  const std::vector<CIString> &bs,
+                                  const std::vector<std::pair<int, int>> &ds,
+                                  int n_act,
+                                  int n_elec,
+                                  double expected_s2,
+                                  const char *label)
+        {
+            const double s2_direct = compute_spin_squared(v, as, bs, ds, n_act);
+            const Eigen::MatrixXd mat = v;
+            const Eigen::VectorXd w = Eigen::VectorXd::Ones(1);
+            const auto g2 = compute_2rdm(mat, w, as, bs, ds, n_act);
+            const double s2_rdm = compute_spin_squared_from_2rdm(g2, n_act, n_elec);
+            ok &= expect(std::abs(s2_direct - expected_s2) < 1e-12,
+                         std::string(label) + ": direct <S^2> mismatch");
+            ok &= expect(std::abs(s2_rdm - expected_s2) < 1e-12,
+                         std::string(label) + ": 2-RDM <S^2> mismatch");
+            ok &= expect(std::abs(s2_direct - s2_rdm) < 1e-12,
+                         std::string(label) + ": direct vs 2-RDM <S^2> mismatch");
+        };
+
+        check_s2(closed_singlet, a2, b2, dets2, 2, 2, 0.0, "2e2o closed singlet");
+        check_s2(open_singlet, a2, b2, dets2, 2, 2, 0.0, "2e2o open-shell singlet");
+        check_s2(open_triplet, a2, b2, dets2, 2, 2, 2.0, "2e2o open-shell triplet");
+        // A single opposite-spin determinant is an equal mixture of S=0 and S=1: <S^2>=1.
+        check_s2(broken_det, a2, b2, dets2, 2, 2, 1.0, "2e2o single broken-symmetry det");
+
+        // High-spin M_S=1 triplet (2 alpha, 0 beta).
+        std::vector<CIString> a2_hs, b2_hs;
+        build_spin_strings_unfiltered(2, 2, 0, a2_hs, b2_hs);
+        const auto dets2_hs = build_ci_determinant_list(a2_hs, b2_hs, ras2, {}, nullptr, 0);
+        Eigen::VectorXd high_spin_triplet = Eigen::VectorXd::Ones(1);
+        check_s2(high_spin_triplet, a2_hs, b2_hs, dets2_hs, 2, 2, 2.0, "2e2o M_S=1 triplet");
+
+        // 4-electron, 4-orbital CI eigenstates: random symmetric H gives spin eigenstates.
+        std::vector<CIString> a4, b4;
+        build_spin_strings_unfiltered(4, 2, 2, a4, b4);
+        RASParams ras4;
+        const auto dets4 = build_ci_determinant_list(a4, b4, ras4, {}, nullptr, 0);
+        Eigen::MatrixXd h4 = Eigen::MatrixXd::Zero(4, 4);
+        for (int p = 0; p < 4; ++p)
+        {
+            h4(p, p) = -0.8 + 0.35 * p;
+            if (p + 1 < 4)
+                h4(p, p + 1) = h4(p + 1, p) = -0.15;
+        }
+        std::vector<double> ga4(4 * 4 * 4 * 4, 0.0);
+        auto idx4_loc = [](int p, int q, int r, int s)
+        {
+            return ((p * 4 + q) * 4 + r) * 4 + s;
+        };
+        for (int p = 0; p < 4; ++p)
+            ga4[idx4_loc(p, p, p, p)] = 0.6;
+        for (int p = 0; p < 4; ++p)
+            for (int q = 0; q < 4; ++q)
+                if (p != q)
+                {
+                    ga4[idx4_loc(p, p, q, q)] = 0.25;
+                    ga4[idx4_loc(p, q, q, p)] = 0.08;
+                }
+        const auto ci_space4 = build_ci_space(a4, b4, ras4, h4, ga4, 4, {}, nullptr, 0, 500);
+        const auto ci4 = solve_ci(ci_space4, a4, b4, h4, ga4, 4, 4);
+        for (int r = 0; r < 4; ++r)
+        {
+            const Eigen::VectorXd v = ci4.vectors.col(r);
+            const double s2_d = compute_spin_squared(v, a4, b4, dets4, 4);
+            const Eigen::MatrixXd mat = v;
+            const auto g2 = compute_2rdm(mat, Eigen::VectorXd::Ones(1), a4, b4, dets4, 4);
+            const double s2_r = compute_spin_squared_from_2rdm(g2, 4, 4);
+            ok &= expect(std::abs(s2_d - s2_r) < 1e-11,
+                         "4e4o eigenstate direct vs 2-RDM <S^2> mismatch");
+            // Spin-free H eigenstates must have integer S(S+1) in {0, 2, 6}.
+            const double nearest = std::min({std::abs(s2_d - 0.0), std::abs(s2_d - 2.0), std::abs(s2_d - 6.0)});
+            ok &= expect(nearest < 1e-9, "4e4o eigenstate <S^2> must be pure S(S+1)");
+        }
+    }
+
     return ok ? 0 : 1;
 }

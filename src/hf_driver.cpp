@@ -1350,7 +1350,9 @@ std::expected<int, std::string> HartreeFock::Driver::run(
                     calculator._active_space.nroots,
                     calculator._active_space.nactorb,
                     calculator._cas_root_energies,
-                    calculator._active_space.weights);
+                    calculator._active_space.weights,
+                    calculator._cas_spin_s2,
+                    calculator._cas_root_spin_s2);
             }
             else
             {

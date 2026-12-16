@@ -2755,6 +2755,20 @@ if(BUILD_TESTING AND Python3_Interpreter_FOUND)
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
             USES_TERMINAL
         )
+
+        add_test(
+            NAME planck-eri-libcint-validation
+            COMMAND ${PLANCK_PYSCF_PYTHON}
+                    ${CMAKE_SOURCE_DIR}/tests/pyscf/eri_libcint_validation.py
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        )
+
+        add_test(
+            NAME planck-cc-residual-equivalence
+            COMMAND ${PLANCK_PYSCF_PYTHON}
+                    ${CMAKE_SOURCE_DIR}/tests/pyscf/cc_residual_equivalence.py
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        )
     else()
         message(STATUS
             "PySCF tests : skipped (set PLANCK_PYSCF_PYTHON to a Python with PySCF installed)")
@@ -2770,6 +2784,37 @@ if(BUILD_TESTING AND Python3_Interpreter_FOUND)
     set_target_properties(planck-boys-validation PROPERTIES
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     add_test(NAME planck-boys-validation COMMAND planck-boys-validation)
+
+    add_executable(planck-eri-engine-validation
+        ${CMAKE_SOURCE_DIR}/tests/eri_engine_validation.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-eri-engine-validation openmp basis integrals ecp)
+    target_link_libraries(planck-eri-engine-validation planck_eigen planck_lookup)
+    set_target_properties(planck-eri-engine-validation PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    add_test(NAME planck-eri-engine-validation COMMAND planck-eri-engine-validation)
+
+    add_executable(planck-cc-residual-validation
+        ${CMAKE_SOURCE_DIR}/tests/cc_residual_validation.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+        ${SRC_DIR}/post_hf/cc/determinant_space.cpp
+        ${SRC_DIR}/post_hf/cc/generated_kernel_registry.cpp
+        ${SRC_DIR}/post_hf/fci.cpp
+        ${SRC_DIR}/post_hf/ci/ci.cpp
+        ${SRC_DIR}/post_hf/ci/strings.cpp
+        ${SRC_DIR}/post_hf/casscf/casscf_driver_internal.cpp
+        ${SRC_DIR}/post_hf/casscf/orbital.cpp
+        ${SRC_DIR}/post_hf/ci/rdm.cpp
+    )
+    planck_consumer(planck-cc-residual-validation openmp scf cc_blocks ecp)
+    target_link_libraries(planck-cc-residual-validation
+        planck_eigen planck_lookup planck_msym planck_cc_generated)
+    target_include_directories(planck-cc-residual-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR})
+    target_compile_definitions(planck-cc-residual-validation PRIVATE ${_planck_posthf_cc_defs})
+    set_target_properties(planck-cc-residual-validation PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    add_test(NAME planck-cc-residual-validation COMMAND planck-cc-residual-validation)
 endif()
 
 # ── Basis set fetcher ─────────────────────────────────────────────────────────
