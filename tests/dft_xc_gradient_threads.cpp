@@ -2,7 +2,8 @@
 // count (docs/DFT_XC_GRADIENT_PERFORMANCE.md, X3): RKS and UKS, LDA and
 // GGA, on a C1 water cation with more grid blocks than accumulation bins.
 // Also (X3b): the O(natoms^2) Becke owner-weight derivative against the
-// O(natoms^3) form it replaced, kept below as the oracle.
+// O(natoms^3) form it replaced, kept below as the oracle, at two geometries
+// in turn (its pair-geometry cache must not go stale).
 // Also (S2b, docs/DFT_DEFAULT_GRID_SCOPE.md): the KS XC matrix
 // (assemble_xc_matrix) is bitwise identical at any thread count, and equals
 // a per-point oracle (the pre-S2b algorithm, written out below).
@@ -247,20 +248,32 @@ namespace
         m.coordinates << 0.00, 0.00, 0.00, 1.41, 0.12, -0.05, -0.38, 1.02, 0.11, -0.41, -0.53, 0.88,
             -0.29, -0.47, -0.93, 1.72, -0.71, 0.33, 2.9, 1.1, 0.6;
         calc._basis._basis = HartreeFock::BasisType::Cartesian;
-        calc.prepare_coordinates();
-        m.set_standard_from_bohr(m._coordinates);
-        const auto grid = require(MakeMolecularGrid(m, GridLevel::Coarse));
-        double max_ref = 0.0, max_diff = 0.0;
-        for (Eigen::Index ip = 0; ip < grid.points.rows(); ++ip)
+        bool pass = true;
+        // Twice: the second geometry moves one atom, so the derivative's
+        // thread_local pair-geometry cache, warm from the first, must rebuild.
+        for (int geometry = 0; geometry < 2; ++geometry)
         {
-            const M ref = require(becke_oracle(grid, m, ip));
-            const M got = require(Gradient::becke_partition_owner_derivatives(grid, m, ip));
-            max_ref = std::max(max_ref, ref.cwiseAbs().maxCoeff());
-            max_diff = std::max(max_diff, (got - ref).cwiseAbs().maxCoeff());
+            if (geometry == 1)
+            {
+                m.coordinates(6, 0) += 0.37;
+                m._is_bohr = false; // prepare_coordinates converts only once
+            }
+            calc.prepare_coordinates();
+            m.set_standard_from_bohr(m._coordinates);
+            const auto grid = require(MakeMolecularGrid(m, GridLevel::Coarse));
+            double max_ref = 0.0, max_diff = 0.0;
+            for (Eigen::Index ip = 0; ip < grid.points.rows(); ++ip)
+            {
+                const M ref = require(becke_oracle(grid, m, ip));
+                const M got = require(Gradient::becke_partition_owner_derivatives(grid, m, ip));
+                max_ref = std::max(max_ref, ref.cwiseAbs().maxCoeff());
+                max_diff = std::max(max_diff, (got - ref).cwiseAbs().maxCoeff());
+            }
+            std::cout << "Becke derivative vs oracle, geometry " << geometry << ": " << grid.points.rows()
+                      << " points, max |diff| " << max_diff << ", max |ref| " << max_ref << '\n';
+            pass = pass && max_ref > 1e-3 && max_diff <= 1e-13 * max_ref;
         }
-        std::cout << "Becke derivative vs oracle: " << grid.points.rows() << " points, max |diff| " << max_diff
-                  << ", max |ref| " << max_ref << '\n';
-        return max_ref > 1e-3 && max_diff <= 1e-13 * max_ref;
+        return pass;
     }
     // A C1 doublet in 6-31G* on a `normal` grid, with core-Hamiltonian
     // densities (n_alpha = n_beta + 1 occupied orbitals).
