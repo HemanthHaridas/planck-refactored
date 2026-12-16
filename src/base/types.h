@@ -1045,7 +1045,8 @@ namespace HartreeFock
                     pp.zeta = zeta;
                     pp.inv_zeta = inv_zeta;
                     pp.coeff_product = cA * cB * A._shell->_normalizations[i] * B._shell->_normalizations[j] * A._component_norm * B._component_norm;
-                    pp.prefactor = std::pow(std::numbers::pi * inv_zeta, 1.5) * std::exp(-alpha_beta_over_zeta * R2);
+                    const double pi_inv_zeta = std::numbers::pi * inv_zeta;
+                    pp.prefactor = pi_inv_zeta * std::sqrt(pi_inv_zeta) * std::exp(-alpha_beta_over_zeta * R2);
 
                     // Drop primitive pairs whose overlap prefactor has underflowed
                     // to nothing: tight primitives on distant atoms, where

@@ -30,6 +30,7 @@ Almost all of the non-physics overhead came from four recurring patterns:
 | Integrals / OS Fock | `ObaraSaika::_compute_fock_uhf` (`nb=48`) | 1.685 ms | 0.965 ms | **1.75x** | `chk=-86.5538` (exact) |
 | Integrals + SCF | Ethanol RHF/6-31G* Conventional OS / HGP | 0.446 s / 0.413 s | 0.327 s / 0.302 s | **1.36x / 1.37x** | `E=-154.0705214742` Ha |
 | Suite (Mixed) | `planck-regression-smoke` | 26.70 s | 16.58 s | **1.61x** | 100% passed |
+| Direct ERI / Fock | `12xH2O / 6-31G*` direct RHF (`0.209s -> 0.186s/iter`) | 3.24 s | 2.86 s | **1.13x** | `E=-912.0543427568` Ha |
 
 ---
 
@@ -121,6 +122,13 @@ Almost all of the non-physics overhead came from four recurring patterns:
 - **Optimization tried:** Replaced `occupied_orbitals` with stack `std::array<int, 64>` bit-scans, hoisted outer fermion operators out of inner loops, and computed `hij` directly from `phase * g_act(...)` via `accumulate_known`.
 - **Blast radius:** `src/post_hf/ci/ci.cpp`; affects FCI/RASCI Davidson iterations and CASSCF CI solves. Low risk.
 - **Lessons learned:** `FermionOpResult` stores `.phase` (not `.sign`), matching `slater_condon_element`'s `double_parity` convention directly when orbitals are ordered. Contributed to `planck-regression-smoke` dropping from **26.70 s** to **16.58 s** (**1.61x**).
+
+### 13. Direct/block ERI micro-optimizations (`ShellPair`, `hgp_block::hrr`, `low_l_eri`, `fused_fock`)
+
+- **Issue:** `ShellPair::ShellPair` (`src/base/types.h:1048`) used `std::pow(pi * inv_zeta, 1.5)`; `hgp_block::hrr` (`src/integrals/hgp_block_eri.h:280–300`) stored `K[c * Nd + d]` with stride-`Nd` inner loops; `low_l_shell_eri` (`src/integrals/low_l_eri.h:67–96`) recomputed `delta`, `rho`, and `PQ` in Pass 2; and `fused_fock.h` lacked `Q(i,j)*qmax[ket]` hoisting in `bra_body` (`line 660`) and used stride-`nb` `d`-writes in `dense_body` (`lines 935–946`).
+- **Optimization tried:** Replaced `std::pow(x, 1.5)` with `x * std::sqrt(x)`, transposed `K` in `hgp_block::hrr` to `K[d * nfk + (c - f0)]` for unit-stride ket HRR, cached `(PQ, inv_delta, base)` from Pass 1 in `low_l_shell_eri`'s `boys_scratch`, hoisted `Q(i,j)*qmax[ket]` in `bra_body`, and converted `d`-writes in `dense_body` to unit-stride (exact under the trailing `0.5*(out + out^T)` symmetrization).
+- **Blast radius:** `src/base/types.h`, `src/integrals/hgp_block_eri.h`, `src/integrals/low_l_eri.h`, `src/integrals/fused_fock.h`; affects all direct and conventional ERI paths. Low risk.
+- **Lessons learned:** On `12xH2O / 6-31G*` direct RHF, wall time improved from **3.24 s** (`0.209 s/iter`) to **2.86 s** (`0.186 s/iter`, **1.13x**), while `cc-pvdz` (`0.053 s/iter`) and `cc-pvtz` (`0.365 s/iter`) remained within noise because their runtime is dominated by `HgpBlockKernel::vrr_lanes` (`VL` working-set size and `(e, f)` stride on `cc-pvtz`) and `Boys + closed forms` on `cc-pvdz`.
 
 ---
 

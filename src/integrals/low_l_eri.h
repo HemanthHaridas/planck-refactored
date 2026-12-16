@@ -60,21 +60,42 @@ namespace HartreeFock::Integrals
 
         const std::size_t n_quartets = spAB.primitive_pairs.size() * spCD.primitive_pairs.size();
         const std::size_t width = static_cast<std::size_t>(n_raise) + 1;
-        grow_to(boys_scratch, n_quartets * (width + 1));
+        const std::size_t stride_q = (n_raise == 0) ? 1 : 5;
+        grow_to(boys_scratch, n_quartets * (width + 1 + stride_q));
         double *const Ts = boys_scratch.data();
         double *const Fs = Ts + n_quartets;
+        double *const geom = Fs + n_quartets * width;
         {
             std::size_t q = 0;
             for (const auto &ab : spAB.primitive_pairs)
+            {
+                const double ab_pref = ab.coeff_product * ab.prefactor * two_over_sqrt_pi;
                 for (const auto &cd : spCD.primitive_pairs)
                 {
                     const double delta = ab.zeta + cd.zeta;
-                    const double rho = ab.zeta * cd.zeta / delta;
-                    const double PQ[3] = {ab.center[0] - cd.center[0],
-                                          ab.center[1] - cd.center[1],
-                                          ab.center[2] - cd.center[2]};
-                    Ts[q++] = rho * (PQ[0] * PQ[0] + PQ[1] * PQ[1] + PQ[2] * PQ[2]);
+                    const double inv_delta = 1.0 / delta;
+                    const double rho = ab.zeta * cd.zeta * inv_delta;
+                    const double pq0 = ab.center[0] - cd.center[0];
+                    const double pq1 = ab.center[1] - cd.center[1];
+                    const double pq2 = ab.center[2] - cd.center[2];
+                    Ts[q] = rho * (pq0 * pq0 + pq1 * pq1 + pq2 * pq2);
+                    const double base = ab_pref * cd.coeff_product * cd.prefactor * std::sqrt(rho);
+                    if (n_raise == 0)
+                    {
+                        geom[q] = base;
+                    }
+                    else
+                    {
+                        double *g = geom + 5 * q;
+                        g[0] = pq0;
+                        g[1] = pq1;
+                        g[2] = pq2;
+                        g[3] = inv_delta;
+                        g[4] = base;
+                    }
+                    ++q;
                 }
+            }
         }
         HartreeFock::Lookup::boys_batch(std::span<const double>(Ts, n_quartets), n_raise,
                                         std::span<double>(Fs, n_quartets * width));
@@ -84,27 +105,22 @@ namespace HartreeFock::Integrals
         {
             for (const auto &cd : spCD.primitive_pairs)
             {
-                const double delta = ab.zeta + cd.zeta;
-                const double rho = ab.zeta * cd.zeta / delta;
-                const double PQ[3] = {ab.center[0] - cd.center[0],
-                                      ab.center[1] - cd.center[1],
-                                      ab.center[2] - cd.center[2]};
-                const double *const F = Fs + width * q++;
-                const double base = ab.coeff_product * cd.coeff_product *
-                                    ab.prefactor * cd.prefactor *
-                                    two_over_sqrt_pi * std::sqrt(rho);
-
+                const double *const F = Fs + width * q;
                 if (n_raise == 0)
                 {
-                    out[0] += base * F[0];
+                    out[0] += geom[q++] * F[0];
                     continue;
                 }
+                const double *const g = geom + 5 * q++;
+                const double PQ[3] = {g[0], g[1], g[2]};
+                const double inv_delta = g[3];
+                const double base = g[4];
 
                 // W-P = (eta/delta)(Q-P) on the bra, W-Q = (zeta/delta)(P-Q) on the ket.
                 const auto d_of = [&](int c) -> const Eigen::Vector3d &
                 { return c == 0 ? ab.pA : c == 1 ? ab.pB : c == 2 ? cd.pA : cd.pB; };
                 const auto w_scale = [&](int c)
-                { return c < 2 ? -cd.zeta / delta : ab.zeta / delta; };
+                { return c < 2 ? -cd.zeta * inv_delta : ab.zeta * inv_delta; };
                 const int c1 = c[0], c2 = c[1], c3 = c[2];
                 const Eigen::Vector3d &d1 = d_of(c1);
                 const double s1 = w_scale(c1);
@@ -131,10 +147,10 @@ namespace HartreeFock::Integrals
                     const auto cpl = [&](int y, int x, const double *X, int m)
                     {
                         if (y < 2 && x < 2)
-                            return (X[m] - (rho / ab.zeta) * X[m + 1]) * (0.5 / ab.zeta);
+                            return (X[m] - (cd.zeta * inv_delta) * X[m + 1]) * (0.5 * ab.inv_zeta);
                         if (y >= 2 && x >= 2)
-                            return (X[m] - (rho / cd.zeta) * X[m + 1]) * (0.5 / cd.zeta);
-                        return X[m + 1] * (0.5 / delta);
+                            return (X[m] - (ab.zeta * inv_delta) * X[m + 1]) * (0.5 * cd.inv_zeta);
+                        return X[m + 1] * (0.5 * inv_delta);
                     };
                     double A[3][3], A2[3][2], B[3][3][2];
                     for (int i = 0; i < 3; ++i)
@@ -173,9 +189,9 @@ namespace HartreeFock::Integrals
                     R1[i] = d1[i] * t1 + w1 * t2;
                 }
                 const double kappa =
-                    c2 < 2 ? (t0 - (rho / ab.zeta) * t1) * (0.5 / ab.zeta)
-                    : c1 >= 2 ? (t0 - (rho / cd.zeta) * t1) * (0.5 / cd.zeta)
-                              : t1 * (0.5 / delta);
+                    c2 < 2 ? (t0 - (cd.zeta * inv_delta) * t1) * (0.5 * ab.inv_zeta)
+                    : c1 >= 2 ? (t0 - (ab.zeta * inv_delta) * t1) * (0.5 * cd.inv_zeta)
+                              : t1 * (0.5 * inv_delta);
                 for (int i = 0; i < 3; ++i)
                     for (int j = 0; j < 3; ++j)
                         out[3 * i + j] += d2[j] * R0[i] + s2 * PQ[j] * R1[i];
