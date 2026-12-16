@@ -227,12 +227,18 @@ namespace HartreeFock::Correlation::CASSCF
 #pragma omp parallel for schedule(static)
 #endif
         for (int p = 0; p < nbasis; ++p)
+        {
+            // Active-active entries are zeroed below; skipping them here avoids
+            // concurrent writes to G_CI(q, p) across threads.
+            if (p >= n_core && p < n_core + n_act)
+                continue;
             for (int t = 0; t < n_act; ++t)
             {
                 const int q = n_core + t;
                 G_CI(p, q) += 2.0 * Q1(p, t);
                 G_CI(q, p) -= 2.0 * Q1(p, t);
             }
+        }
         G_CI.topLeftCorner(n_core, n_core).setZero();
         G_CI.block(n_core, n_core, n_act, n_act).setZero();
         G_CI.bottomRightCorner(n_virt, n_virt).setZero();
