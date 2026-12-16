@@ -83,6 +83,19 @@ namespace
             G.clear();
             inc_steps = 0;
         }
+
+        // At convergence: a loop whose last Fock came from an incremental or
+        // screened build must recheck with a full unscreened build. Returns
+        // true (and arms that build) when the recheck is needed. The rebuild
+        // and the recheck stay in each loop: they are its own Fock assembly,
+        // diagonalization and store, which differ by reference.
+        bool begin_final_verify(bool used_incremental) noexcept
+        {
+            if (!used_incremental || last_build_was_full_tight)
+                return false;
+            prepare_full_tight_rebuild();
+            return true;
+        }
     };
 
     inline Eigen::MatrixXd commutator_error_matrix(
@@ -1150,9 +1163,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
 
         if (is_converged(calculator._scf, metrics, iter))
         {
-            if (used_direct_inc && !fock_ref.last_build_was_full_tight)
+            if (fock_ref.begin_final_verify(used_direct_inc))
             {
-                fock_ref.prepare_full_tight_rebuild();
                 auto G_full_res = direct_fock_rhf(calculator, shell_pairs, P, tol_eri, fock_ref);
                 if (!G_full_res)
                     return std::unexpected(G_full_res.error());
@@ -1892,9 +1904,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
 
         if (is_converged(calculator._scf, metrics, iter))
         {
-            if (used_direct_inc && !fock_ref.last_build_was_full_tight)
+            if (fock_ref.begin_final_verify(used_direct_inc))
             {
-                fock_ref.prepare_full_tight_rebuild();
                 auto G_full_res = direct_fock_uhf(calculator, shell_pairs, Pa, Pb, tol_eri, fock_ref);
                 if (!G_full_res)
                     return std::unexpected(G_full_res.error());
@@ -2490,9 +2501,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
 
         if (is_converged(calculator._scf, metrics, iter))
         {
-            if (used_direct_inc && !fock_ref.last_build_was_full_tight)
+            if (fock_ref.begin_final_verify(used_direct_inc))
             {
-                fock_ref.prepare_full_tight_rebuild();
                 auto G_full_res = direct_fock_uhf(calculator, shell_pairs, Pa, Pb, tol_eri, fock_ref);
                 if (!G_full_res)
                     return std::unexpected(G_full_res.error());
