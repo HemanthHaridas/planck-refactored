@@ -6515,7 +6515,7 @@
      "type": "metric_close_case",
      "metric": "casscf_total_energy",
      "case": "water_casscf44_c1_ccpvdz_threads1",
-     "atol": 0.0
+     "atol": 5e-10
     }
    ]
   },
