@@ -583,7 +583,8 @@ endfunction()
 
 # The prepared system (A3 S2): symmetry, basis, checkpoint restart, the SAO
 # basis, grids, PCM and the initial KS guess for one geometry, and the KS SCF
-# (A3 S3) that converges it. It runs the HF
+# (A3 S3) that converges it, and response on the converged state (A3 S5:
+# TDDFT, KS stability, the CPKS polarizability). It runs the HF
 # SCF's guess, SAD and geometry transition and reaches libmsym through symmetry
 # detection, so it sits above the core, whose oracle tests see neither. It reads
 # no USE_MPI itself but calls the MPI-distinct engines, so mpi is distinct.
@@ -593,13 +594,16 @@ function(_planck_dft_scf_library out policy)
     _planck_scf_library(scf ${policy})
     _planck_symmetry_integrals_library(symmetry_integrals ${policy})
     _planck_solvation_library(solvation ${policy})
+    _planck_polarizability_library(polarizability ${policy})
     _planck_io_library()
     _planck_symmetry_library()
     _planck_policy_library(planck_dft_scf_${policy} ${policy}
         SOURCES
+            ${SRC_DIR}/dft/ks_response.cpp
             ${SRC_DIR}/dft/ks_scf.cpp
             ${SRC_DIR}/dft/prepared_system.cpp
-        PUBLIC ${core} ${scf} ${symmetry_integrals} ${solvation} planck_io planck_symmetry)
+            ${SRC_DIR}/dft/tddft.cpp
+        PUBLIC ${core} ${scf} ${symmetry_integrals} ${solvation} ${polarizability} planck_io planck_symmetry)
     set(${out} planck_dft_scf_${policy} PARENT_SCOPE)
 endfunction()
 

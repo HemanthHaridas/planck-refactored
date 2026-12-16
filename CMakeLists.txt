@@ -1371,6 +1371,15 @@ if(BUILD_TESTING)
     target_link_libraries(planck-dft-ks-scf planck_eigen planck_lookup planck_xc planck_msym)
     add_test(NAME planck-dft-ks-scf COMMAND planck-dft-ks-scf)
 
+    # A3 S5: KS stability, polarizability and TDDFT through planck_dft_scf_*.
+    add_executable(planck-dft-ks-response
+        ${CMAKE_SOURCE_DIR}/tests/dft_ks_response.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-dft-ks-response openmp dft_scf)
+    target_link_libraries(planck-dft-ks-response planck_eigen planck_lookup planck_xc planck_msym)
+    add_test(NAME planck-dft-ks-response COMMAND planck-dft-ks-response)
+
     # A3 S4: the KS evaluator's displacement runner drives compute_hessian.
     add_executable(planck-dft-ks-evaluator
         ${CMAKE_SOURCE_DIR}/tests/dft_ks_evaluator.cpp

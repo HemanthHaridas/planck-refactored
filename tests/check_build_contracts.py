@@ -266,7 +266,7 @@ POLICY_MODULES = {
                      mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libxc", "libecpint_ep"}),
     # The prepared system runs the HF guess and symmetry detection, so it sits
     # above the core and may reach libmsym; the KS SCF (S3) converges it.
-    "DFT SCF": dict(directory="src/dft", sources=("ks_scf", "prepared_system"),
+    "DFT SCF": dict(directory="src/dft", sources=("ks_response", "ks_scf", "prepared_system", "tddft"),
                     partial_directory=True, libraries={"planck_dft_scf_" + p: p for p in (*THREADING, "mpi")},
                     mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libxc", "libecpint_ep", "libmsym"}),
     "DFT workflow": dict(directory="src/dft", sources=("dispersion", "driver", "ks_evaluator"),
