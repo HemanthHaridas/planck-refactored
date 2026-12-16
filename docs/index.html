@@ -149,10 +149,7 @@
 </head> <body>
   <div class="page">
     <section class="hero">
-      <h1>Planck</h1>  <p>A  teaching-first,  theory-linked  walkthrough  of  the
-      Planck codebase
-         and  its  quantum  chemistry  algorithms  — from Gaussian integrals to
-         CASSCF and vibrational analysis.</p>
+      <h1>Planck</h1>  <p>A teaching-first, theory-linked walkthrough of the Planck codebase and its quantum chemistry algorithms — from Gaussian integrals to CASSCF and vibrational analysis.</p>
     </section> <div class="layout">
       <aside class="sidebar">
         <button             class="toc-toggle"            aria-expanded="false"
@@ -238,7 +235,7 @@
 <li class="toc-level-3"><a href="#screened-and-range-separated-kernels">Screened and Range-Separated Kernels</a></li>
 <li class="toc-level-3"><a href="#symmetry-reduced-hgp">Symmetry-Reduced HGP</a></li>
 <li class="toc-level-3"><a href="#hgp-vs-os-vs-rys-in-practice-measured-timings">HGP vs OS vs Rys in Practice — Measured Timings</a></li>
-<li class="toc-level-3"><a href="#implementation-files">Implementation Files</a></li>
+<li class="toc-level-3"><a href="#implementation-files-2">Implementation Files</a></li>
 <li class="toc-level-3"><a href="#reference">Reference</a></li>
 <li class="toc-level-2"><a href="#13-mp2-correlation-energy">13. MP2 Correlation Energy</a></li>
 <li class="toc-level-3"><a href="#second-order-perturbation-theory">Second-Order Perturbation Theory</a></li>
@@ -375,7 +372,7 @@
 <li class="toc-level-3"><a href="#static-polarizability-coupled-perturbed-hf-and-ks">Static Polarizability: Coupled-Perturbed HF and KS</a></li>
 <li class="toc-level-3"><a href="#dynamic-polarizability">Dynamic Polarizability <span class="math-inline">\(\boldsymbol\alpha(\omega)\)</span></a></li>
 <li class="toc-level-3"><a href="#many-right-hand-sides-at-once-the-block-response-solve">Many Right-Hand Sides at Once: the Block Response Solve</a></li>
-<li class="toc-level-3"><a href="#rmp2-natural-orbitals">RMP2 Natural Orbitals</a></li>
+<li class="toc-level-3"><a href="#rmp2-natural-orbitals-2">RMP2 Natural Orbitals</a></li>
 <li class="toc-level-3"><a href="#mo-symmetry-labels">MO Symmetry Labels</a></li>
 <li class="toc-level-3"><a href="#cartesian-to-spherical-mo-transformation">Cartesian-to-Spherical MO Transformation</a></li>
 <li class="toc-level-2"><a href="#26-checkpoint-and-restart">26. Checkpoint and Restart</a></li>
@@ -2263,7 +2260,7 @@ r_{12})/r_{12}\)</span>) drop in exactly as in OS: the long-range damping enters
 <li><strong>The full group is the bigger lever.</strong> For any one engine, <code>nosym</code> → <code>full</code> gains 2.2–5.5× here, far more than the gap between OS and HGP. <code>d2h</code> gets only part of that, and on H₂O / 6-31G\<em>\</em> OS&#x27;s <code>d2h</code> (5.41 ms) even edges out its own <code>full</code> (5.48 ms).</li>
 </ol>
 <p>For production direct SCF the comparison that matters is different. There, Auto goes through the block kernels, and an explicit engine does not: the memory-direct build is several times faster with Auto than with explicit HGP (§9). Choose explicit engines for cross-checks, not for speed.</p>
-<h3 id="implementation-files">Implementation Files</h3>
+<h3 id="implementation-files-2">Implementation Files</h3>
 <div class="table-wrap"><table>
 <thead><tr>
 <th>File</th>
@@ -4492,7 +4489,7 @@ V^{xc}_{\mu\nu} = \sum_g w_g\, v_{\rho,g}\, \phi_\mu(\mathbf r_g)\, \phi_\nu(\ma
 <li>At each iteration: a. Build the Coulomb matrix <span class="math-inline">\(J[P]\)</span> using the standard ERI or direct path b. Evaluate the density <span class="math-inline">\(\rho\)</span> and gradient <span class="math-inline">\(\nabla\rho\)</span> on the molecular grid c. Call libxc to get <span class="math-inline">\(\varepsilon_{xc}\)</span>, <span class="math-inline">\(v_\rho\)</span>, <span class="math-inline">\(v_\sigma\)</span> on the grid d. Assemble <span class="math-inline">\(V^{xc}_{\mu\nu}\)</span> by numerical quadrature e. Form the KS Fock matrix <span class="math-inline">\(F^{KS} = h + J + V^{xc}\)</span> f. Solve the KS secular equation, update <span class="math-inline">\(P\)</span>, check convergence</li>
 </ol>
 <p>For RKS the alpha and beta XC contributions are identical; for UKS they differ because <span class="math-inline">\(\rho_\alpha \neq \rho_\beta\)</span>.</p>
-<p>Step 2f can optionally be replaced by a second-order Newton step in orbital rotation space (§7, SOSCF), for LDA, GGA, global-hybrid and range-separated-hybrid functionals. The main DFT-specific piece is the orbital Hessian&#x27;s XC contribution: instead of a stored ERI transform, it is an analytic contraction of libxc&#x27;s second-derivative kernel <span class="math-inline">\(f_{xc}\)</span> against the trial response density on the grid (<code>compute_analytic_xc_hessian_vector_product</code>, <code>src/dft/analytic_hessian.cpp</code>); hybrids add a direct exchange response on the same trial density. PCM and symmetry blocking fall back to DIIS with a warning. See §7&#x27;s &quot;DFT: the Hessian Has No Single Matrix&quot;.</p>
+<p>Step 2f can optionally be replaced by a second-order Newton step in orbital rotation space (§7, SOSCF), for LDA, GGA, global-hybrid and range-separated-hybrid functionals. The main DFT-specific piece is the orbital Hessian&#x27;s XC contribution: instead of a stored ERI transform, it is an analytic contraction of libxc&#x27;s second-derivative kernel <span class="math-inline">\(f_{xc}\)</span> against the trial response density on the grid via a precomputed XC second-derivative kernel (<code>prepare_{rks,uks}_xc_kernel</code> and <code>kernel-&gt;apply</code> in <code>src/dft/analytic_hessian.cpp</code>, composed in <code>src/dft/ks_orbital_hessian.cpp</code>); hybrids add a direct exchange response on the same trial density. PCM and symmetry blocking fall back to DIIS with a warning. See §7&#x27;s &quot;DFT: the Hessian Has No Single Matrix&quot;.</p>
 <h3 id="dft-code-map">DFT Code Map</h3>
 <div class="table-wrap"><table>
 <thead><tr>
@@ -4512,7 +4509,7 @@ V^{xc}_{\mu\nu} = \sum_g w_g\, v_{\rho,g}\, \phi_\mu(\mathbf r_g)\, \phi_\nu(\ma
 <tr><td>XC matrix <span class="math-inline">\(V^{xc}_{\mu\nu}\)</span></td><td><code>src/dft/ks_matrix.cpp</code></td><td><code>assemble_xc_matrix</code></td></tr>
 <tr><td>Full KS potential</td><td><code>src/dft/ks_matrix.cpp</code></td><td><code>combine_ks_potential</code></td></tr>
 <tr><td>KS-DFT main loop</td><td><code>src/dft/driver.cpp</code></td><td><code>DFT::Driver::run</code>, <code>run_ks_scf_scaffold</code></td></tr>
-<tr><td>Analytic XC Hessian-vector product (<code>fxc</code>, for SOSCF)</td><td><code>src/dft/analytic_hessian.cpp</code></td><td><code>compute_analytic_xc_hessian_vector_product{,_polarized}</code>, <code>orbital_energy_difference_diagonal</code></td></tr>
+<tr><td>Analytic XC Hessian-vector product (<code>fxc</code>, for SOSCF)</td><td><code>src/dft/analytic_hessian.cpp</code>, <code>src/dft/ks_orbital_hessian.cpp</code></td><td><code>prepare_{rks,uks}_xc_kernel</code>, <code>RKSXCKernel::apply</code>, <code>UKSXCKernel::apply</code>, <code>orbital_energy_difference_diagonal</code></td></tr>
 <tr><td>libxc <code>fxc</code> wrapper</td><td><code>src/dft/base/wrapper.h</code></td><td><code>evaluate_{lda,gga}_fxc</code></td></tr>
 <tr><td>D3 and D4 dispersion energy and gradient</td><td><code>src/dft/dispersion.cpp</code></td><td><code>DFT::Dispersion::compute</code> (the <code>d4</code> branch calls dftd4), <code>parameter_set_name</code></td></tr>
 <tr><td>Meta-GGA τ on the grid</td><td><code>src/dft/xc_grid.cpp</code></td><td><code>evaluate_density_channel</code> (only when <code>needs_tau</code>)</td></tr>
@@ -5357,7 +5354,7 @@ E(\mathbf F) = E(0) - \boldsymbol\mu\cdot\mathbf F - \tfrac12\, \mathbf F\cdot\b
 <tr><td>RKS B3LYP, unpruned 150 × 590 grid</td><td>89.1 s (15×)</td><td>18.8 s (2.8×)</td></tr>
 </tbody></table></div>
 <p>The shared integral pass is also exactly what an analytic Hessian needs: its <span class="math-inline">\(3N\)</span> coupled-perturbed solves are the same situation with more right-hand sides (Section 21, &quot;Toward an Analytic Hessian&quot;).</p>
-<h3 id="rmp2-natural-orbitals">RMP2 Natural Orbitals</h3>
+<h3 id="rmp2-natural-orbitals-2">RMP2 Natural Orbitals</h3>
 <p><strong>Theory</strong></p>
 <p>Natural orbitals (NOs) diagonalise the one-particle density matrix (1-PDM).  For RMP2, the unrelaxed 1-PDM in the MO basis has two non-trivial blocks.</p>
 <p><em>Occupied–occupied block</em> (correlation-induced depopulation of occupied MOs):</p>
@@ -5607,7 +5604,7 @@ driver.cpp
 <tr><td>ROHF SCF</td><td><code>src/scf/scf.cpp</code></td><td><code>run_rohf</code>, <code>_rohf_effective_fock</code>, <code>_reorder_rohf_orbitals</code></td></tr>
 <tr><td>DIIS</td><td><code>src/base/types.h</code></td><td><code>DIISState::push</code>, <code>DIISState::extrapolate</code></td></tr>
 <tr><td>SOSCF (RHF/UHF augmented-Hessian orbital step)</td><td><code>src/scf/scf.cpp</code></td><td>the SOSCF branch inside <code>run_rhf</code> / <code>run_uhf</code>, applying <code>OrbitalHessian</code> (<code>orbital_hessian.cpp</code>) and the shared <code>solve_augmented_hessian</code> / <code>apply_orbital_rotation</code> from CASSCF</td></tr>
-<tr><td>SOSCF (RKS/UKS analytic-<code>fxc</code> orbital step)</td><td><code>src/dft/driver.cpp</code></td><td>the SOSCF branch inside <code>run_ks_scf_scaffold</code>, composing <code>orbital_energy_difference_diagonal</code> + Coulomb response + <code>compute_analytic_xc_hessian_vector_product{,_polarized}</code> (<code>src/dft/analytic_hessian.cpp</code>) into <code>h_op</code></td></tr>
+<tr><td>SOSCF (RKS/UKS analytic-<code>fxc</code> orbital step)</td><td><code>src/dft/ks_scf.cpp</code>, <code>src/dft/ks_orbital_hessian.cpp</code></td><td>the SOSCF branch inside <code>run_ks_scf_scaffold</code>, composing <code>orbital_energy_difference_diagonal</code> + Coulomb/exchange response + precomputed <code>prepare_{rks,uks}_xc_kernel</code> (<code>kernel-&gt;apply</code>, <code>src/dft/analytic_hessian.cpp</code>) into <code>h_op</code></td></tr>
 <tr><td>Symmetry detection</td><td><code>src/symmetry/symmetry.cpp</code></td><td><code>detectSymmetry</code></td></tr>
 <tr><td>SAO basis</td><td><code>src/symmetry/mo_symmetry.cpp</code></td><td><code>build_sao_basis</code></td></tr>
 <tr><td>MO irrep labels</td><td><code>src/symmetry/mo_symmetry.cpp</code></td><td><code>assign_mo_symmetry</code></td></tr>
@@ -5735,7 +5732,7 @@ driver.cpp
 <tr><td>Schwarz screening</td><td>Complete</td></tr>
 <tr><td>DIIS acceleration</td><td>Complete</td></tr>
 <tr><td>SOSCF (RHF/UHF, augmented-Hessian orbital step)</td><td>Complete. Runs as a transient window (default 3 iterations, <code>scf_soscf_cycles</code>) that hands back to DIIS; trigger by fixed iteration (<code>scf_soscf_start</code>) or DIIS-error threshold (<code>scf_soscf_diis_tol</code>/<code>scf_soscf_min_iter</code>). Reuses the CASSCF augmented-Hessian solver and applies the matrix-free RHF/UHF orbital Hessian (<code>OrbitalHessian</code>) that the MP2 Z-vector uses (UHF: per-spin Cayley step). Off by default. ROHF, SAO, and PCM not yet covered; UHF and an active level shift are mutually exclusive</td></tr>
-<tr><td>SOSCF (RKS/UKS, analytic-<code>fxc</code> orbital step)</td><td>Complete for LDA, GGA, global hybrids (B3LYP, PBE0) and range-separated hybrids (HSE06). Same transient-window machinery. The KS orbital Hessian has no single matrix: <code>h_op</code> = orbital-energy diagonal + Coulomb response on the trial density + (hybrids) a direct exact-exchange response + an analytic XC second-derivative contraction (<code>compute_analytic_xc_hessian_vector_product{,_polarized}</code>, LDA + GGA), wired through libxc&#x27;s <code>xc_{lda,gga}_fxc</code>. PCM and SAO blocking print a warning and fall back to DIIS. Off by default</td></tr>
+<tr><td>SOSCF (RKS/UKS, analytic-<code>fxc</code> orbital step)</td><td>Complete for LDA, GGA, meta-GGA, global hybrids (B3LYP, PBE0) and range-separated hybrids (HSE06). Same transient-window machinery. The KS orbital Hessian has no single matrix: <code>h_op</code> = orbital-energy diagonal + Coulomb response on the trial density + (hybrids) a direct exact-exchange response + a cached analytic XC second-derivative contraction (<code>prepare_{rks,uks}_xc_kernel</code> once per macro-step, <code>kernel-&gt;apply</code> per GMRES step), wired through libxc&#x27;s <code>xc_{lda,gga,mgga}_fxc</code>. PCM and SAO blocking print a warning and fall back to DIIS. Off by default</td></tr>
 <tr><td>Level shifting</td><td>Complete</td></tr>
 <tr><td>Point group detection and SAO blocking</td><td>Complete</td></tr>
 <tr><td>MO irrep labeling</td><td>Complete</td></tr>
