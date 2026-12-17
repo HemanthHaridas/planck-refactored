@@ -26,8 +26,10 @@ namespace
         double e_ss = 0.0;
         const int n_pairs = nocc * (nocc + 1) / 2;
         const double b_tri = 2.0 * static_cast<double>(nocc) + 1.0;
+        // Per-pair partials summed in pair order below (thread-count invariant).
+        std::vector<double> pair_e(static_cast<std::size_t>(n_pairs));
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) reduction(+ : e_ss)
+#pragma omp parallel for schedule(static)
 #endif
         for (int ij = 0; ij < n_pairs; ++ij)
         {
@@ -67,8 +69,10 @@ namespace
                     }
                 }
             }
-            e_ss += sym_factor * pair_ss;
+            pair_e[ij] = sym_factor * pair_ss;
         }
+        for (const double e : pair_e)
+            e_ss += e;
         return e_ss;
     }
 
@@ -98,13 +102,16 @@ namespace
                ump2_same_spin_channel(eris.OVOV, epsb, noccb, nvirb, with_t2, t2bb);
 
         e_os = 0.0;
+        // One partial per (i, j), summed in pair order below (thread-count invariant).
+        std::vector<double> pair_os(static_cast<std::size_t>(nocca) * noccb, 0.0);
 #ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static) reduction(+ : e_os)
+#pragma omp parallel for collapse(2) schedule(static)
 #endif
         for (int i = 0; i < nocca; ++i)
             for (int j = 0; j < noccb; ++j)
             {
                 const double eij = epsa(i) + epsb(j);
+                double &e_ij = pair_os[static_cast<std::size_t>(i) * noccb + j];
                 for (int a = 0; a < nvira; ++a)
                 {
                     const double eija = eij - epsa(nocca + a);
@@ -115,12 +122,14 @@ namespace
                         const double g = g_row[b];
                         const double denom = eija - epsb(noccb + b);
                         const double t = g / denom;
-                        e_os += t * g;
+                        e_ij += t * g;
                         if (t2_row)
                             t2_row[b] = t;
                     }
                 }
             }
+        for (const double e : pair_os)
+            e_os += e;
     }
 }
 
