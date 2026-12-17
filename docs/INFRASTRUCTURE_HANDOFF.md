@@ -1,6 +1,6 @@
 # Infrastructure audit: remaining work, ordered by dependency
 
-Handoff, 2026-12-16. Holds the order of the work left in
+Handoff, 2026-12-17. Holds the order of the work left in
 [the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md) and the state of its branches.
 The answer docs hold the design, measurements and ruled-out routes. Delete this
 file once the steps below are done or moved into their docs. Status of record
@@ -10,9 +10,9 @@ stays in `vault/Status/`.
 
 | Branch | Base | State |
 | --- | --- | --- |
-| `devel` | — | `e5e68114`, S5's merge; protected (below) |
-| `paper` | S5's head `c69f7205` | 18 commits, no PR: nine of optimizations, `<S^2>` for CASSCF/FCI and validation targets, six from the re-audit (R1, R5–R8), a CC residual tolerance and the re-audit docs. Qualified locally 2026-12-16 (step 1) |
-| `a3/s6` | `paper` at `da6e3379` | empty; reset to `devel` once `paper` merges (step 3) |
+| `devel` | — | `832bf3c3`, `paper`'s merge (#235); protected (below) |
+| `paper` | S5's head `c69f7205` | merged as #235 (2026-12-17), 27 commits; the remote branch is still there, delete it |
+| `a3/s6` | `devel` at `832bf3c3` | the second re-audit's docs; S6 goes on top (step 3) |
 
 **Branch protection on `devel`** (applied 2026-12-14): required checks are
 Python contracts and generator oracles, Generated UCC compiler checks,
@@ -59,11 +59,16 @@ marked independent and can run in any gap.
        included), with only the two RCCSDT failures above.
 
      No regression reference moved.
-2. **Merge `paper`.** Waits on 1. Its own PR on `devel`; merge on a green
-   hosted run (~70–80 min).
+2. **Merge `paper`.** Done, 2026-12-17: #235, green hosted run on `d6219ba4`.
+   Nine commits landed after the qualification of step 1; see the second
+   re-audit below (R10–R12).
+   - **R11 is open and comes before S6's baseline:** restore `atol 0` on
+     `water_casscf44_c1_ccpvdz_threads4` once its Linux nondeterminism is
+     found.
+   - R10 and R12 are independent.
 3. **A3 S6, capabilities** (`validate_*`, `initialize_functionals`,
    `resolve_functional_id` to `dft/capabilities.{h,cpp}`). Waits on 2.
-   - Reset `a3/s6` to `devel`; its PR then carries only S6.
+   - `a3/s6` is reset to `devel`; its PR carries S6 and the re-audit docs.
    - New log-gate baseline (R4): the S1 binaries in `build/MinSizeRel/` predate
      `paper`, whose iteration traces (the incremental-Fock final check), last
      digits (BLAS-routed contractions, `omp simd` in the OS Fock) and `<S^2>`
@@ -130,6 +135,23 @@ four C++ and two PySCF validation targets. The configured build contracts pass.
 | R7 (A2) | The new `<S^2>` fields lived on `Calculator`, not cleared by a move; the JSON was gated on `_cas_nat_occ`, which a checkpoint restores | `a21237d4`: `Results::{cas_spin_s2, have_cas_spin_s2, cas_root_spin_s2, fci_root_spin_s2}`; JSON gated on `have_cas_spin_s2`. The rest goes to B8 |
 | R8 (A2) | A value-keyed `thread_local` pair-geometry cache in the Becke derivative ([dft_gradient.cpp](../src/dft/dft_gradient.cpp)) | correct as written; `52502671` checks it at two geometries in turn, and without the coordinate key the second misses by 0.077 |
 | R9 | Open Work said the hand-written `tensor_backend.cpp` has no OpenMP | corrected: the dressed triples residual is threaded |
+
+## Second re-audit, after the merge (2026-12-17)
+
+Audited `8724fd7b..d6219ba4`, the nine commits after step 1's qualification:
+ERI kernels (`fused_fock.h`, `hgp_block_eri.h`, `low_l_eri.h`), shell-pair
+prototypes, `transform_eri` (Q1 slab GEMM, shared-bra variant), RMP2/UMP2, a
+CASSCF race, the `tensor_backend` triples, and CI's `OPENBLAS_NUM_THREADS=1`.
+`dft/driver.cpp` and the A3 files are untouched, so S6–S8 stand as scoped.
+Hosted CI on the merged head is green, core suite included.
+
+| Item | Finding | Resolution |
+| --- | --- | --- |
+| R10 (C6) | [mp2_rmp2.cpp](../src/post_hf/mp2_rmp2.cpp) and [mp2_ump2.cpp](../src/post_hf/mp2_ump2.cpp) sum the pair energies with `omp parallel for reduction(+ : …)` (three loops), so the MP2 energy depends on the thread count in its last bits. Printed energies agree at 1/3/4/8 threads (HI def2-SVP RMP2) | open: per-pair partials into an array, summed in pair order (as `d365e0b7`) |
+| R11 (C6) | `d6219ba4` relaxed `water_casscf44_c1_ccpvdz_threads4` from `atol 0` to `5e-10` as "1-ULP rounding". It is not 1 ULP: hosted Linux printed -76.0781256226 against -76.0781256225, and intermittently: `8724fd7b` passed, `b6a3da6b` (docs only, same code) failed, as did `dbacb0e7`, `7ce9b3d6` and `af282c20`–`317d2850`; `b5536b8b` passed. The `G_CI` race fixed in `7ce9b3d6` was a real race but not this one, and `OPENBLAS_NUM_THREADS=1` did not stop it. The gate held from 2026-11-01 until `paper`. Not reproduced on macOS: twelve runs at 1 and 4 threads are identical | open: reproduce on Linux (libgomp, OpenBLAS), with `paper`'s first commits `5d44c3c8`/`f3bf7041`/`6a062b19` as suspects; then restore `atol 0` |
+| R12 | [types.h](../src/base/types.h) `ShellPair` holds two copies of the primitive-pair loop and the 1e-24 cutoff (legacy constructor and the prototype one, `0381a8eb`). The prototype also rounds `coeff_product` in a different order, so pairs are no longer bitwise legacy; no reference moved | open: the legacy constructor as `from_prototype(build_shell_prototype(…))`, one loop |
+| — | The exchange placement in the dense fused Fock was transposed (`O[d,b]` → `O[b,d]`) | correct: every dense output is symmetrized before return |
+| — | Six new parallel loops in `tensor_backend.cpp` | correct: each writes its own elements, no reduction |
 
 ## Done
 
