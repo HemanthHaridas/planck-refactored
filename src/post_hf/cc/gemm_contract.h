@@ -79,31 +79,86 @@ namespace HartreeFock::Correlation::CC
             const bool filter = pair_half && group.find('i') != std::string_view::npos &&
                                 group.find('j') != std::string_view::npos;
             std::vector<std::ptrdiff_t> out{0};
-            std::vector<int> vi{0}, vj{0};  // values of i and j per combination
+            std::vector<int> vi, vj;
+            if (filter) {
+                vi.push_back(0);
+                vj.push_back(0);
+            }
             for (char c : group) {
                 const std::size_t p = labels.find(c);
                 assert(p != std::string_view::npos && "cc_gemm_contract: label not in tensor");
                 std::vector<std::ptrdiff_t> next;
-                std::vector<int> ni, nj;
                 next.reserve(out.size() * static_cast<std::size_t>(dims[p]));
-                for (std::size_t q = 0; q < out.size(); ++q)
-                    for (int x = 0; x < dims[p]; ++x) {
-                        next.push_back(out[q] + x * stride[p]);
-                        ni.push_back(c == 'i' ? x : vi[q]);
-                        nj.push_back(c == 'j' ? x : vj[q]);
-                    }
+                if (filter) {
+                    std::vector<int> ni, nj;
+                    ni.reserve(out.size() * static_cast<std::size_t>(dims[p]));
+                    nj.reserve(out.size() * static_cast<std::size_t>(dims[p]));
+                    for (std::size_t q = 0; q < out.size(); ++q)
+                        for (int x = 0; x < dims[p]; ++x) {
+                            next.push_back(out[q] + x * stride[p]);
+                            ni.push_back(c == 'i' ? x : vi[q]);
+                            nj.push_back(c == 'j' ? x : vj[q]);
+                        }
+                    vi = std::move(ni);
+                    vj = std::move(nj);
+                } else {
+                    for (std::size_t q = 0; q < out.size(); ++q)
+                        for (int x = 0; x < dims[p]; ++x)
+                            next.push_back(out[q] + x * stride[p]);
+                }
                 out = std::move(next);
-                vi = std::move(ni);
-                vj = std::move(nj);
             }
             if (filter) {
                 std::vector<std::ptrdiff_t> kept;
+                kept.reserve(out.size());
                 for (std::size_t q = 0; q < out.size(); ++q)
                     if (vj[q] >= vi[q])
                         kept.push_back(out[q]);
                 out = std::move(kept);
             }
             return out;
+        }
+
+        enum class CCLayout
+        {
+            Direct,
+            Transposed,
+            Strided,
+        };
+
+        // O(rank) contiguity check avoiding cc_group_offsets allocations on the
+        // common direct/transposed cases.
+        inline CCLayout cc_contiguous_layout(std::string_view labels,
+                                             const std::vector<int> &dims,
+                                             std::string_view r,
+                                             std::string_view c,
+                                             bool pair_half,
+                                             Eigen::Index &rows,
+                                             Eigen::Index &cols)
+        {
+            if (pair_half &&
+                ((r.find('i') != std::string_view::npos && r.find('j') != std::string_view::npos) ||
+                 (c.find('i') != std::string_view::npos && c.find('j') != std::string_view::npos)))
+                return CCLayout::Strided;
+            if (r.size() + c.size() != labels.size())
+                return CCLayout::Strided;
+            const bool direct = labels.starts_with(r) && labels.ends_with(c);
+            const bool transposed = !direct && labels.starts_with(c) && labels.ends_with(r);
+            if (!direct && !transposed)
+                return CCLayout::Strided;
+            rows = 1;
+            for (char ch : r) {
+                const std::size_t p = labels.find(ch);
+                assert(p != std::string_view::npos && "cc_gemm_contract: label not in tensor");
+                rows *= dims[p];
+            }
+            cols = 1;
+            for (char ch : c) {
+                const std::size_t p = labels.find(ch);
+                assert(p != std::string_view::npos && "cc_gemm_contract: label not in tensor");
+                cols *= dims[p];
+            }
+            return direct ? CCLayout::Direct : CCLayout::Transposed;
         }
 
         inline bool cc_is_range(const std::vector<std::ptrdiff_t> &o, std::ptrdiff_t step)
@@ -137,9 +192,19 @@ namespace HartreeFock::Correlation::CC
         inline CCMatrix cc_matrix(const CCOperand &x, std::string_view labels,
                                   std::string_view r, std::string_view c, bool pair_half)
         {
+            CCMatrix m;
+            const CCLayout fast = cc_contiguous_layout(labels, x.dims, r, c, pair_half, m.rows, m.cols);
+            if (fast == CCLayout::Direct) {
+                m.data = x.data;
+                return m;
+            }
+            if (fast == CCLayout::Transposed) {
+                m.data = x.data;
+                m.transposed = true;
+                return m;
+            }
             const auto ro = cc_group_offsets(labels, x.dims, r, pair_half);
             const auto co = cc_group_offsets(labels, x.dims, c, pair_half);
-            CCMatrix m;
             m.rows = static_cast<Eigen::Index>(ro.size());
             m.cols = static_cast<Eigen::Index>(co.size());
             if (cc_is_range(co, 1) && cc_is_range(ro, m.cols)) {
@@ -258,6 +323,8 @@ namespace HartreeFock::Correlation::CC
         const CCMatrix am = cc_matrix(a, a_labels, m, k, pair_half);
         const CCMatrix bm = cc_matrix(b, b_labels, k, n, pair_half);
         const Eigen::Index M = am.rows, K = am.cols, N = bm.cols;
+        if (M == 0 || N == 0 || K == 0)
+            return;
 
         const CCMap a_map(am.data, am.transposed ? K : M, am.transposed ? M : K);
         const CCMap b_map(bm.data, bm.transposed ? N : K, bm.transposed ? K : N);
@@ -295,7 +362,74 @@ namespace HartreeFock::Correlation::CC
             return m[0] == 'i' ? std::pair{x * C, N} : std::pair{Eigen::Index{0}, (x + 1) * C};
         };
 
-        CCRowMat prod(M, N);
+        Eigen::Index out_rows = 0, out_cols = 0;
+        const CCLayout out_layout =
+            cc_contiguous_layout(out_labels, out_dims, m, n, pair_half, out_rows, out_cols);
+        const bool out_direct =
+            (out_layout == CCLayout::Direct) && (out_rows == M) && (out_cols == N) &&
+            (out != am.data) && (out != bm.data);
+        const bool out_transposed =
+            (out_layout == CCLayout::Transposed) && (out_rows == M) && (out_cols == N) &&
+            (out != am.data) && (out != bm.data);
+
+#ifdef EIGEN_USE_BLAS
+        // Under external BLAS (Accelerate / OpenBLAS), issue one large dgemm
+        // outside OpenMP so BLAS threads and saturates AMX/SIMD without nested
+        // thread contention, and accumulate directly into contiguous outputs.
+        if (out_direct) {
+            Eigen::Map<CCRowMat> out_map(out, M, N);
+            with_operands([&](const auto &A, const auto &B)
+            {
+                if (stair) {
+                    for (Eigen::Index x = 0; x < steps; ++x) {
+                        const auto [c0, c1] = col_range(x);
+                        if (c1 > c0)
+                            out_map.block(x * R, c0, R, c1 - c0).noalias() +=
+                                coeff * (A.middleRows(x * R, R) * B.middleCols(c0, c1 - c0));
+                    }
+                } else {
+                    out_map.noalias() += coeff * (A * B);
+                }
+            });
+            return;
+        }
+        if (out_transposed) {
+            Eigen::Map<CCRowMat> out_map(out, N, M);
+            with_operands([&](const auto &A, const auto &B)
+            {
+                if (stair) {
+                    for (Eigen::Index x = 0; x < steps; ++x) {
+                        const auto [c0, c1] = col_range(x);
+                        if (c1 > c0)
+                            out_map.block(c0, x * R, c1 - c0, R).noalias() +=
+                                coeff * (B.middleCols(c0, c1 - c0).transpose() *
+                                         A.middleRows(x * R, R).transpose());
+                    }
+                } else {
+                    out_map.noalias() += coeff * (B.transpose() * A.transpose());
+                }
+            });
+            return;
+        }
+        thread_local CCRowMat prod;
+        prod.resize(M, N);
+        with_operands([&](const auto &A, const auto &B)
+        {
+            if (stair) {
+                for (Eigen::Index x = 0; x < steps; ++x) {
+                    const auto [c0, c1] = col_range(x);
+                    if (c1 > c0)
+                        prod.block(x * R, c0, R, c1 - c0).noalias() =
+                            A.middleRows(x * R, R) * B.middleCols(c0, c1 - c0);
+                }
+            } else {
+                prod.noalias() = A * B;
+            }
+        });
+#else
+        thread_local CCRowMat prod;
+        prod.resize(M, N);
+        CCRowMat &prod_mut = prod;
         constexpr Eigen::Index block = 64;
         with_operands([&](const auto &A, const auto &B)
         {
@@ -309,7 +443,7 @@ namespace HartreeFock::Correlation::CC
 #pragma omp parallel for schedule(dynamic, 1) if (M * N * K >= cc_parallel_min)
                 for (std::size_t t = 0; t < tasks.size(); ++t) {
                     const auto [x, s, w] = tasks[t];
-                    prod.block(x * R, s, R, w).noalias() = A.middleRows(x * R, R) * B.middleCols(s, w);
+                    prod_mut.block(x * R, s, R, w).noalias() = A.middleRows(x * R, R) * B.middleCols(s, w);
                 }
                 return;
             }
@@ -320,19 +454,21 @@ namespace HartreeFock::Correlation::CC
             for (Eigen::Index t = 0; t < n_blocks; ++t) {
                 const Eigen::Index s = t * block, w = std::min(block, extent - s);
                 if (by_rows)
-                    prod.middleRows(s, w).noalias() = A.middleRows(s, w) * B;
+                    prod_mut.middleRows(s, w).noalias() = A.middleRows(s, w) * B;
                 else
-                    prod.middleCols(s, w).noalias() = A * B.middleCols(s, w);
+                    prod_mut.middleCols(s, w).noalias() = A * B.middleCols(s, w);
             }
         });
+#endif
 
+        const CCRowMat &prod_ref = prod;
         const auto mo = cc_group_offsets(out_labels, out_dims, m, pair_half);
         const auto no = cc_group_offsets(out_labels, out_dims, n, pair_half);
 #pragma omp parallel for schedule(static) if (M * N >= cc_parallel_min)
         for (Eigen::Index i = 0; i < M; ++i) {
             const auto [c0, c1] = col_range(i / R);
             for (Eigen::Index j = c0; j < c1; ++j)
-                out[mo[i] + no[j]] += coeff * prod(i, j);
+                out[mo[i] + no[j]] += coeff * prod_ref(i, j);
         }
     }
 } // namespace HartreeFock::Correlation::CC
