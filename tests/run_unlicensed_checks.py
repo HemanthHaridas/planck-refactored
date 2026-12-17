@@ -37,6 +37,7 @@ PYTHON_TESTS = (
     "test_opt_freq_build_ownership",
     "test_dft_boundary_contract",
     "test_executable_sources_contract",
+    "test_link_archives_contract",
     "test_solvation_gradient_build_ownership",
     "test_io_build_ownership",
     "test_target_dependencies",
