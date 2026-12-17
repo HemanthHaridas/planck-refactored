@@ -118,7 +118,15 @@ namespace HartreeFock::Correlation
             const std::size_t kISlab = std::max<std::size_t>(
                 1, std::min<std::size_t>(n1, kMaxSlabBytes / (nb3 * sizeof(double))));
 
-            std::vector<double> T1(kISlab * nb3), T2(n2 * nb2), T3(n2 * max_n3 * nb);
+            // Every GEMM below runs inside Planck's own OpenMP loops, on blocks whose
+            // shape does not depend on the thread count. Called from serial code, the
+            // OpenMP OpenBLAS threads a large GEMM by omp_get_max_threads() (it ignores
+            // OPENBLAS_NUM_THREADS), and on some x86 kernels the threaded partition
+            // changes the rounding: CASSCF then differed between 1 and 4 threads (R11).
+            constexpr std::size_t kColBlock = 4096;
+            const std::size_t n_col_blocks = (nb3 + kColBlock - 1) / kColBlock;
+
+            std::vector<double> T1(kISlab * nb3);
             const Eigen::Map<const RowMat> eri_mat(
                 eri.data(), static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb3));
 
@@ -127,14 +135,26 @@ namespace HartreeFock::Correlation
                 const std::size_t k = std::min(kISlab, n1 - i0);
 
                 // Quarter 1: T1[0..k-1, ν*λ*σ] = C1(:, i0..i0+k)^T * eri[μ, ν*λ*σ]
+                const Eigen::MatrixXd C1_slab_t =
+                    C1.middleCols(static_cast<Eigen::Index>(i0), static_cast<Eigen::Index>(k)).transpose();
+                Eigen::Map<RowMat> T1_slab(
+                    T1.data(), static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(nb3));
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                for (std::size_t cb = 0; cb < n_col_blocks; ++cb)
                 {
-                    Eigen::Map<RowMat> T1_slab(
-                        T1.data(), static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(nb3));
-                    T1_slab.noalias() = C1.middleCols(static_cast<Eigen::Index>(i0), static_cast<Eigen::Index>(k)).transpose() * eri_mat;
+                    const auto c0 = static_cast<Eigen::Index>(cb * kColBlock);
+                    const auto nc = static_cast<Eigen::Index>(std::min(kColBlock, nb3 - cb * kColBlock));
+                    T1_slab.middleCols(c0, nc).noalias() = C1_slab_t * eri_mat.middleCols(c0, nc);
                 }
 
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
                 for (std::size_t ii = 0; ii < k; ++ii)
                 {
+                    std::vector<double> T2(n2 * nb2), T3(n2 * max_n3 * nb);
                     const std::size_t i = i0 + ii;
                     const double *t1_i = T1.data() + ii * nb3;
 
