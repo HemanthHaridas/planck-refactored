@@ -612,7 +612,8 @@ function(planck_link_dft_scf consumer policy)
     target_link_libraries(${consumer} ${library})
 endfunction()
 
-# The KS workflow (DFT::Driver::run), the KS evaluator (A3 S4) and dispersion.
+# The KS workflow (DFT::Driver::run), the KS evaluator (A3 S4), the
+# capability checks (A3 S6) and dispersion.
 # The drivers read USE_MPI and call the SCF loops, MP2, bsse and the property
 # code, so mpi is distinct. Dispersion keeps D3/D4 out of the core; oracle tests
 # link the core, never this library.
@@ -640,6 +641,7 @@ function(_planck_dft_workflow_library out policy)
     _planck_io_library()
     _planck_policy_library(planck_dft_workflow_${policy} ${policy}
         SOURCES
+            ${SRC_DIR}/dft/capabilities.cpp
             ${SRC_DIR}/dft/dispersion.cpp
             ${SRC_DIR}/dft/driver.cpp
             ${SRC_DIR}/dft/ks_evaluator.cpp
