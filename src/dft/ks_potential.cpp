@@ -201,22 +201,75 @@ namespace DFT::Driver
         // RI-JK: the fitted J is built in the working basis below, after the
         // projection, so the direct build is skipped here.
         const bool ri_j = calculator._scf._ri_jk;
-        const Eigen::MatrixXd coulomb =
-            ri_j ? Eigen::MatrixXd(Eigen::MatrixXd::Zero(nbasis, nbasis))
-                 : _compute_2e_j_direct(
-                       prepared.shell_pairs,
-                       total_density,
-                       calculator._shells.nbasis(),
-                       calculator._integral._engine,
-                       HartreeFock::ERIKernel::Coulomb,
-                       0.0,
-                       calculator._integral._tol_eri,
-                       calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-
+        const bool uks = calculator._scf._scf == HartreeFock::SCFType::UHF;
         const double full_range_exchange_coefficient = xc_grid.full_range_exchange_coefficient;
         const double short_range_exchange_coefficient = xc_grid.short_range_exchange_coefficient;
         const double exact_exchange_coefficient =
             full_range_exchange_coefficient + short_range_exchange_coefficient;
+        const bool has_fr_k = std::abs(full_range_exchange_coefficient) > 1.0e-14;
+        const bool has_sr_k = std::abs(short_range_exchange_coefficient) > 1.0e-14;
+        const auto *sym_ops =
+            calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr;
+
+        Eigen::MatrixXd coulomb;
+        Eigen::MatrixXd fr_ka;
+        Eigen::MatrixXd fr_kb;
+        if (ri_j)
+        {
+            coulomb = Eigen::MatrixXd::Zero(nbasis, nbasis);
+        }
+        else if (has_fr_k)
+        {
+            // Fuse Coulomb J and full-range exchange K into a single direct
+            // quartet traversal (preserving raw unscaled J and K components).
+            if (uks)
+            {
+                const HartreeFock::Integrals::FockChannel channels[3] = {
+                    {&total_density, 1.0, nullptr, 0.0},
+                    {nullptr, 0.0, &alpha_density, 1.0},
+                    {nullptr, 0.0, &beta_density, 1.0},
+                };
+                auto jk = _compute_2e_fock_batch(
+                    prepared.shell_pairs,
+                    std::span<const HartreeFock::Integrals::FockChannel>(channels, 3),
+                    calculator._shells.nbasis(),
+                    calculator._integral._engine,
+                    HartreeFock::ERIKernel::Coulomb,
+                    0.0,
+                    calculator._integral._tol_eri,
+                    sym_ops);
+                coulomb = std::move(jk[0]);
+                fr_ka = std::move(jk[1]);
+                fr_kb = std::move(jk[2]);
+            }
+            else
+            {
+                auto [J, K_fr] = _compute_2e_jk_direct(
+                    prepared.shell_pairs,
+                    total_density,
+                    calculator._shells.nbasis(),
+                    calculator._integral._engine,
+                    HartreeFock::ERIKernel::Coulomb,
+                    0.0,
+                    calculator._integral._tol_eri,
+                    sym_ops);
+                coulomb = std::move(J);
+                fr_ka = std::move(K_fr);
+            }
+        }
+        else
+        {
+            coulomb = _compute_2e_j_direct(
+                prepared.shell_pairs,
+                total_density,
+                calculator._shells.nbasis(),
+                calculator._integral._engine,
+                HartreeFock::ERIKernel::Coulomb,
+                0.0,
+                calculator._integral._tol_eri,
+                sym_ops);
+        }
+
         Eigen::MatrixXd exact_exchange_alpha;
         Eigen::MatrixXd exact_exchange_beta;
         double exact_exchange_energy = 0.0;
@@ -230,30 +283,20 @@ namespace DFT::Driver
         // functional (wB97, LC-wPBE) has c_fr = 1, c_sr = -1, sum zero, and
         // its exchange K_full - K_erfc = K_erf is not zero. Guarding on the
         // sum dropped it (water/6-31G* wB97 at -74.3401 instead of -76.3858).
-        if (!ri_j && (std::abs(full_range_exchange_coefficient) > 1.0e-14 ||
-                      std::abs(short_range_exchange_coefficient) > 1.0e-14))
+        if (!ri_j && (has_fr_k || has_sr_k))
         {
-            if (calculator._scf._scf == HartreeFock::SCFType::UHF)
+            if (uks)
             {
                 Eigen::MatrixXd exchange_alpha = Eigen::MatrixXd::Zero(nbasis, nbasis);
                 Eigen::MatrixXd exchange_beta = Eigen::MatrixXd::Zero(nbasis, nbasis);
 
-                // Both spin channels from ONE quartet sweep per kernel — the UHF
-                // entry fills K_alpha from Pa and K_beta from Pb together, so a
-                // UKS hybrid does not pay the traversal twice.
-                if (std::abs(full_range_exchange_coefficient) > 1.0e-14)
+                if (has_fr_k)
                 {
-                    const auto [Ka, Kb] = _compute_2e_k_uhf_direct(
-                        prepared.shell_pairs, alpha_density, beta_density,
-                        calculator._shells.nbasis(), calculator._integral._engine,
-                        HartreeFock::ERIKernel::Coulomb, 0.0,
-                        calculator._integral._tol_eri,
-                        calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-                    exchange_alpha.noalias() += full_range_exchange_coefficient * Ka;
-                    exchange_beta.noalias() += full_range_exchange_coefficient * Kb;
+                    exchange_alpha.noalias() += full_range_exchange_coefficient * fr_ka;
+                    exchange_beta.noalias() += full_range_exchange_coefficient * fr_kb;
                 }
 
-                if (std::abs(short_range_exchange_coefficient) > 1.0e-14)
+                if (has_sr_k)
                 {
                     const auto [Ka, Kb] = _compute_2e_k_uhf_direct(
                         prepared.shell_pairs, alpha_density, beta_density,
@@ -261,7 +304,7 @@ namespace DFT::Driver
                         HartreeFock::ERIKernel::ShortRange,
                         xc_grid.range_separation_omega,
                         calculator._integral._tol_eri,
-                        calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
+                        sym_ops);
                     exchange_alpha.noalias() += short_range_exchange_coefficient * Ka;
                     exchange_beta.noalias() += short_range_exchange_coefficient * Kb;
                 }
@@ -276,18 +319,11 @@ namespace DFT::Driver
             else
             {
                 Eigen::MatrixXd exchange = Eigen::MatrixXd::Zero(nbasis, nbasis);
-                if (std::abs(full_range_exchange_coefficient) > 1.0e-14)
+                if (has_fr_k)
                 {
-                    exchange.noalias() +=
-                        full_range_exchange_coefficient *
-                        _compute_2e_k_direct(
-                            prepared.shell_pairs, alpha_density,
-                            calculator._shells.nbasis(), calculator._integral._engine,
-                            HartreeFock::ERIKernel::Coulomb, 0.0,
-                            calculator._integral._tol_eri,
-                            calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
+                    exchange.noalias() += full_range_exchange_coefficient * fr_ka;
                 }
-                if (std::abs(short_range_exchange_coefficient) > 1.0e-14)
+                if (has_sr_k)
                 {
                     exchange.noalias() +=
                         short_range_exchange_coefficient *
@@ -297,7 +333,7 @@ namespace DFT::Driver
                             HartreeFock::ERIKernel::ShortRange,
                             xc_grid.range_separation_omega,
                             calculator._integral._tol_eri,
-                            calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
+                            sym_ops);
                 }
 
                 exact_exchange_alpha = -0.5 * exchange;

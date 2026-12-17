@@ -113,6 +113,22 @@ namespace DFT::Gradient
     std::expected<UDHSpinMatrices, std::string>
     UDHKSResponseOperator::apply(const UDHSpinMatrices &trial) const
     {
+        if (fused_jk)
+        {
+            if (!valid_config(*this) || !valid_pair(trial, nbasis))
+                return std::unexpected("UDH U2: invalid configuration or symmetric AO trial densities.");
+            const Eigen::MatrixXd sum = trial.alpha + trial.beta;
+            if (!sum.allFinite())
+                return std::unexpected("UDH U2: nonfinite total trial density.");
+            auto jk = xc_action(fused_jk, trial, nbasis, "UDH U2 J/K");
+            if (!jk) return std::unexpected(jk.error());
+            auto x = xc_action(xc, trial, nbasis, "UDH U2 XC");
+            if (!x) return std::unexpected(x.error());
+            UDHSpinMatrices total{jk->alpha + x->alpha, jk->beta + x->beta};
+            if (!valid_pair(total, nbasis))
+                return std::unexpected("UDH U2: invalid assembled physical response.");
+            return total;
+        }
         auto result = apply_channels(trial);
         if (!result) return std::unexpected(result.error());
         return std::move(result->total);
@@ -174,6 +190,34 @@ namespace DFT::Gradient
             if (!value) return std::unexpected(value.error());
             return UDHSpinMatrices{std::move(value->first), std::move(value->second)};
         };
-        return make_udh_ks_response_operator(n, inputs.exact_exchange, std::move(j), std::move(k), std::move(xc));
+        auto op = make_udh_ks_response_operator(
+            n, inputs.exact_exchange, std::move(j), std::move(k), std::move(xc));
+        if (!op)
+            return std::unexpected(op.error());
+        op->fused_jk = [pairs = inputs.shell_pairs, n, engine = inputs.engine,
+                        tol = inputs.tol_eri, ax = inputs.exact_exchange]
+            (const UDHSpinMatrices &q) -> std::expected<UDHSpinMatrices, std::string>
+        {
+            const Eigen::MatrixXd sum = q.alpha + q.beta;
+            if (ax == 0.0)
+            {
+                const HartreeFock::Integrals::FockChannel ch{&sum, 1.0, nullptr, 0.0};
+                auto out = _compute_2e_fock_batch(
+                    *pairs, std::span<const HartreeFock::Integrals::FockChannel>(&ch, 1),
+                    static_cast<std::size_t>(n), engine, HartreeFock::ERIKernel::Coulomb,
+                    0.0, tol, nullptr);
+                return UDHSpinMatrices{out[0], out[0]};
+            }
+            const HartreeFock::Integrals::FockChannel ch[2] = {
+                {&sum, 1.0, &q.alpha, -ax},
+                {&sum, 1.0, &q.beta, -ax},
+            };
+            auto out = _compute_2e_fock_batch(
+                *pairs, std::span<const HartreeFock::Integrals::FockChannel>(ch, 2),
+                static_cast<std::size_t>(n), engine, HartreeFock::ERIKernel::Coulomb,
+                0.0, tol, nullptr);
+            return UDHSpinMatrices{std::move(out[0]), std::move(out[1])};
+        };
+        return op;
     }
 }
