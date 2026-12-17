@@ -1012,65 +1012,13 @@ namespace HartreeFock
 
         std::vector<PrimitivePair> primitive_pairs;
 
+        // One primitive-pair loop for every ShellPair: the shell-level
+        // prototype, scaled by this pair's component norms.
         explicit ShellPair(const ContractedView &sA, const ContractedView &sB)
-            : A(sA), B(sB)
+            : ShellPair(sA, sB,
+                        ShellPair(sA, sB, std::abs(sA._component_norm * sB._component_norm), true),
+                        false)
         {
-            R = A._shell->_center - B._shell->_center;
-            R2 = R.squaredNorm();
-            Rnorm = std::sqrt(R2);
-            screening = 0.0;
-
-            const std::size_t nA = A._shell->nprimitives();
-            const std::size_t nB = B._shell->nprimitives();
-
-            primitive_pairs.reserve(nA * nB);
-
-            for (std::size_t i = 0; i < nA; ++i)
-            {
-                const double alpha = A._shell->_primitives[i];
-                const double cA = A._shell->_coefficients[i];
-
-                for (std::size_t j = 0; j < nB; ++j)
-                {
-                    const double beta = B._shell->_primitives[j];
-                    const double cB = B._shell->_coefficients[j];
-
-                    const double zeta = alpha + beta;
-                    const double inv_zeta = 1.0 / zeta;
-                    const double alpha_beta_over_zeta = alpha * beta * inv_zeta;
-
-                    PrimitivePair pp;
-                    pp.alpha = alpha;
-                    pp.beta = beta;
-                    pp.zeta = zeta;
-                    pp.inv_zeta = inv_zeta;
-                    pp.coeff_product = cA * cB * A._shell->_normalizations[i] * B._shell->_normalizations[j] * A._component_norm * B._component_norm;
-                    const double pi_inv_zeta = std::numbers::pi * inv_zeta;
-                    pp.prefactor = pi_inv_zeta * std::sqrt(pi_inv_zeta) * std::exp(-alpha_beta_over_zeta * R2);
-
-                    // Drop primitive pairs whose overlap prefactor has underflowed
-                    // to nothing: tight primitives on distant atoms, where
-                    // exp(-alpha beta R^2 / zeta) is ~e^-55 or smaller. Every
-                    // integral over the pair is bounded by this times polynomial
-                    // and exponent factors, so it contributes nothing at double
-                    // precision. On water clusters these were ~19 % of all ERI
-                    // primitive quartets; dropping them left G bit-identical on
-                    // every probe fixture (docs/ERI_SHELL_QUARTET_FOCK_BUILD.md, P1).
-                    // ponytail: fixed absolute cutoff, independent of tol_eri;
-                    // tie it to the screening tolerance only if a case needs it.
-                    constexpr double kNegligiblePrimitivePair = 1e-24;
-                    if (std::abs(pp.coeff_product * pp.prefactor) < kNegligiblePrimitivePair)
-                        continue;
-
-                    // Gaussian product center
-                    pp.center = (alpha * A._shell->_center + beta * B._shell->_center) * inv_zeta;
-
-                    pp.pA = pp.center - A._shell->_center;
-                    pp.pB = pp.center - B._shell->_center;
-
-                    primitive_pairs.emplace_back(pp);
-                }
-            }
         }
 
         // Build a component-norm-free shell-level prototype for (sA, sB),
@@ -1113,7 +1061,7 @@ namespace HartreeFock
             for (std::size_t i = 0; i < nA; ++i)
             {
                 const double alpha = A._shell->_primitives[i];
-                const double cA_norm = A._shell->_coefficients[i] * A._shell->_normalizations[i];
+                const double cA = A._shell->_coefficients[i];
                 for (std::size_t j = 0; j < nB; ++j)
                 {
                     const double beta = B._shell->_primitives[j];
@@ -1126,10 +1074,21 @@ namespace HartreeFock
                     pp.beta = beta;
                     pp.zeta = zeta;
                     pp.inv_zeta = inv_zeta;
-                    pp.coeff_product = cA_norm * B._shell->_coefficients[j] * B._shell->_normalizations[j];
+                    // Left to right as the pre-prototype constructor did, so with
+                    // the component norms applied below every pair rounds as before.
+                    pp.coeff_product = cA * B._shell->_coefficients[j] * A._shell->_normalizations[i] *
+                                       B._shell->_normalizations[j];
                     const double pi_inv_zeta = std::numbers::pi * inv_zeta;
                     pp.prefactor = pi_inv_zeta * std::sqrt(pi_inv_zeta) * std::exp(-alpha_beta_over_zeta * R2);
 
+                    // Drop primitive pairs whose overlap prefactor has underflowed:
+                    // tight primitives on distant atoms (exp(-alpha beta R^2 / zeta)
+                    // ~e^-55). They contribute nothing at double precision and were
+                    // ~19 % of ERI primitive quartets on water clusters
+                    // (docs/ERI_SHELL_QUARTET_FOCK_BUILD.md, P1). The prototype keeps
+                    // every pair that survives for some component pair; the AO pair
+                    // applies the exact 1e-24 cutoff below.
+                    // ponytail: fixed absolute cutoff, independent of tol_eri.
                     if (std::abs(pp.coeff_product * pp.prefactor) < cutoff)
                         continue;
 
@@ -1145,8 +1104,7 @@ namespace HartreeFock
                   const ShellPair &proto, bool unit_max_norm)
             : A(sA), B(sB), R(proto.R), R2(proto.R2), Rnorm(proto.Rnorm), screening(0.0)
         {
-            const double scale = sA._component_norm * sB._component_norm;
-            if (unit_max_norm && scale == 1.0)
+            if (unit_max_norm && sA._component_norm == 1.0 && sB._component_norm == 1.0)
             {
                 primitive_pairs = proto.primitive_pairs;
                 return;
@@ -1155,7 +1113,7 @@ namespace HartreeFock
             primitive_pairs.reserve(proto.primitive_pairs.size());
             for (PrimitivePair pp : proto.primitive_pairs)
             {
-                pp.coeff_product *= scale;
+                pp.coeff_product = pp.coeff_product * sA._component_norm * sB._component_norm;
                 if (std::abs(pp.coeff_product * pp.prefactor) < kNegligiblePrimitivePair)
                     continue;
                 primitive_pairs.emplace_back(pp);
