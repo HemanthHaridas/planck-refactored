@@ -62,8 +62,12 @@ namespace
         // energy contributions and mirroring T2(j, i, b, a) = T2(i, j, a, b).
         const int n_pairs = n_occ * (n_occ + 1) / 2;
         const double b_tri = 2.0 * static_cast<double>(n_occ) + 1.0;
+        // Per-pair partials summed in pair order below, so the energy does not
+        // depend on the thread count (no OpenMP reduction).
+        std::vector<double> pair_e_ss(static_cast<std::size_t>(n_pairs));
+        std::vector<double> pair_e_os(static_cast<std::size_t>(n_pairs));
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) reduction(+ : e_ss, e_os)
+#pragma omp parallel for schedule(static)
 #endif
         for (int ij = 0; ij < n_pairs; ++ij)
         {
@@ -108,8 +112,13 @@ namespace
                     }
                 }
             }
-            e_ss += sym_factor * pair_ss;
-            e_os += sym_factor * pair_os;
+            pair_e_ss[ij] = sym_factor * pair_ss;
+            pair_e_os[ij] = sym_factor * pair_os;
+        }
+        for (int ij = 0; ij < n_pairs; ++ij)
+        {
+            e_ss += pair_e_ss[ij];
+            e_os += pair_e_os[ij];
         }
         return {};
     }

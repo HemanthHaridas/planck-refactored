@@ -303,9 +303,12 @@ Why this order:
     merged (2026-12-15), and S4 (the KS evaluator, `dft/ks_evaluator.{h,cpp}`,
     with the gradient and displacement runner factories; #233, 2026-12-16).
     S5 (response: `dft/ks_response` and `dft/tddft` in `planck_dft_scf_*`;
-    #234, 2026-12-16) is merged; S6, capabilities, is next, after the `paper`
-    branch merges (re-audited and qualified locally 2026-12-16; see the
-    handoff). Then B1 tensor/spin types,
+    #234, 2026-12-16) is merged; `paper` merged (#235, 2026-12-17), and
+    S6 (capabilities, `dft/capabilities.{h,cpp}`) is done on `a3/s6`;
+    S7, reporting, is next. The second re-audit fixed R10 (MP2
+    thread-order reductions) and R12 (duplicated shell-pair loop) and left
+    R11 open: an intermittent Linux thread-count difference in CASSCF, its
+    gate relaxed to 5e-10 (see the handoff). Then B1 tensor/spin types,
     B2 capability representation. Merge order and branch state:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any

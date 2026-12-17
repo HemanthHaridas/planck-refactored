@@ -269,7 +269,7 @@ POLICY_MODULES = {
     "DFT SCF": dict(directory="src/dft", sources=("ks_response", "ks_scf", "prepared_system", "tddft"),
                     partial_directory=True, libraries={"planck_dft_scf_" + p: p for p in (*THREADING, "mpi")},
                     mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libxc", "libecpint_ep", "libmsym"}),
-    "DFT workflow": dict(directory="src/dft", sources=("dispersion", "driver", "ks_evaluator"),
+    "DFT workflow": dict(directory="src/dft", sources=("capabilities", "dispersion", "driver", "ks_evaluator"),
                          partial_directory=True,
                          libraries={"planck_dft_workflow_" + p: p for p in (*THREADING, "mpi")},
                          mpi_distinct=True, forbidden={"planck_cc_generated"}),
