@@ -311,11 +311,13 @@ namespace HartreeFock::Integrals
         int max_l = 4 * MAX_L;
         bool allow_attenuated = false; // erf/erfc kernels (the RI builds); see the header
 
-        explicit HgpBlockKernel(int lo = 0, int hi = 4 * MAX_L) noexcept : min_l(lo), max_l(hi) {}
+        explicit HgpBlockKernel(int lo = 0, int hi = 4 * MAX_L, bool attenuated = false) noexcept
+            : min_l(lo), max_l(hi), allow_attenuated(attenuated) {}
 
         bool covers(int total_l, HartreeFock::ERIKernel k) const noexcept
         {
-            return total_l >= min_l && total_l <= max_l && k == HartreeFock::ERIKernel::Coulomb;
+            return total_l >= min_l && total_l <= max_l &&
+                   (k == HartreeFock::ERIKernel::Coulomb || allow_attenuated);
         }
         bool prepare(const BlockEriRequest &r)
         {
