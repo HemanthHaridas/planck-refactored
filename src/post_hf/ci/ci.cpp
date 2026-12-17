@@ -147,16 +147,22 @@ namespace HartreeFock::Correlation::CI
 
             Eigen::VectorXd theta = Eigen::VectorXd::Zero(nr);
             Eigen::MatrixXd ritz = Eigen::MatrixXd::Zero(dim, nr);
+            Eigen::MatrixXd AV(dim, 0);
+            Eigen::VectorXd sigma(dim);
+            int av_cols = 0;
 
             for (int iter = 0; iter < max_iter; ++iter)
             {
                 const int m = static_cast<int>(V.cols());
-                Eigen::MatrixXd AV(dim, m);
-                for (int k = 0; k < m; ++k)
+                if (av_cols < m)
                 {
-                    Eigen::VectorXd sigma(dim);
-                    apply(V.col(k), sigma);
-                    AV.col(k) = sigma;
+                    AV.conservativeResize(dim, m);
+                    for (int k = av_cols; k < m; ++k)
+                    {
+                        apply(V.col(k), sigma);
+                        AV.col(k) = sigma;
+                    }
+                    av_cols = m;
                 }
 
                 // Solve the small projected problem and form residuals for each root.
@@ -208,12 +214,15 @@ namespace HartreeFock::Correlation::CI
                 for (int i = 0; i < static_cast<int>(corrections.size()); ++i)
                     V.col(old_cols + i) = corrections[i];
 
-                // Reorthogonalize after subspace expansion so the next projection stays
-                // numerically stable.
-                for (int k = 0; k < static_cast<int>(V.cols()); ++k)
+                // Orthogonalize only the newly appended vectors against the existing
+                // orthonormal basis (two-pass MGS) so cached AV columns remain exact.
+                for (int k = old_cols; k < static_cast<int>(V.cols()); ++k)
                 {
-                    for (int j = 0; j < k; ++j)
-                        V.col(k) -= V.col(j).dot(V.col(k)) * V.col(j);
+                    for (int pass = 0; pass < 2; ++pass)
+                    {
+                        for (int j = 0; j < k; ++j)
+                            V.col(k) -= V.col(j).dot(V.col(k)) * V.col(j);
+                    }
                     const double norm = V.col(k).norm();
                     if (norm < 1e-14)
                     {
@@ -225,6 +234,8 @@ namespace HartreeFock::Correlation::CI
                     else
                         V.col(k) /= norm;
                 }
+                if (static_cast<int>(V.cols()) == old_cols)
+                    break;
             }
 
             return {theta, ritz};
