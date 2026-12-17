@@ -167,22 +167,30 @@ namespace DFT::Driver
                     pack_hessian_vector_product_cphf_order(djk, Co_w, Cv_w) +
                     pack_hessian_vector_product_cphf_order(*dvxc, in.C_occ, in.C_virt));
             }
-            const Eigen::MatrixXd dj = _compute_2e_j_direct(
-                *in.shell_pairs, dp, nb, in.engine, HartreeFock::ERIKernel::Coulomb,
-                0.0, in.tol_eri, in.sym_ops);
-            Eigen::MatrixXd dk = Eigen::MatrixXd::Zero(dj.rows(), dj.cols());
+            Eigen::MatrixXd djk;
             if (in.full_range_exchange_coefficient != 0.0)
-                dk.noalias() += in.full_range_exchange_coefficient * _compute_2e_k_direct(
+            {
+                const HartreeFock::Integrals::FockChannel channel{
+                    &dp, 1.0, &dp, -0.5 * in.full_range_exchange_coefficient};
+                djk = std::move(_compute_2e_fock_batch(
+                    *in.shell_pairs,
+                    std::span<const HartreeFock::Integrals::FockChannel>(&channel, 1),
+                    nb, in.engine, HartreeFock::ERIKernel::Coulomb,
+                    0.0, in.tol_eri, in.sym_ops)[0]);
+            }
+            else
+            {
+                djk = _compute_2e_j_direct(
                     *in.shell_pairs, dp, nb, in.engine, HartreeFock::ERIKernel::Coulomb,
                     0.0, in.tol_eri, in.sym_ops);
+            }
             if (in.short_range_exchange_coefficient != 0.0)
-                dk.noalias() += in.short_range_exchange_coefficient * _compute_2e_k_direct(
+                djk.noalias() -= 0.5 * in.short_range_exchange_coefficient * _compute_2e_k_direct(
                     *in.shell_pairs, dp, nb, in.engine, HartreeFock::ERIKernel::ShortRange,
                     in.range_separation_omega, in.tol_eri, in.sym_ops);
-            return diag.cwiseProduct(x) + in.kernel_scale * (
-                pack_hessian_vector_product_cphf_order(dj, in.C_occ, in.C_virt) +
-                pack_hessian_vector_product_cphf_order(*dvxc, in.C_occ, in.C_virt) +
-                pack_hessian_vector_product_cphf_order(-0.5 * dk, in.C_occ, in.C_virt));
+            djk.noalias() += *dvxc;
+            return diag.cwiseProduct(x) + in.kernel_scale *
+                pack_hessian_vector_product_cphf_order(djk, in.C_occ, in.C_virt);
         });
     }
 

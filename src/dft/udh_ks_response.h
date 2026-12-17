@@ -40,6 +40,7 @@ namespace DFT::Gradient
         double exact_exchange = 0.0;
         UDHMatrixResponseFn coulomb, exchange; // raw J and K (no coefficients)
         UDHXCResponseFn xc;                  // physical polarized dVxc/dP
+        UDHXCResponseFn fused_jk = {};       // optional single-pass J[Qa+Qb] - a_x K[Q_sigma]
 
         [[nodiscard]] std::expected<UDHKSResponseChannels, std::string>
         apply_channels(const UDHSpinMatrices &trial) const;
