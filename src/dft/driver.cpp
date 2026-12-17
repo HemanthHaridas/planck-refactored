@@ -1,65 +1,31 @@
 #include "driver.h"
 
-#include "analytic_hessian.h"
 #include "capabilities.h"
-#include "report.h"
-#include "bsse/counterpoise.h"
-#include "post_hf/ri/ri_eri.h"
-#include "dispersion.h"
 #include "ks_evaluator.h"
 #include "ks_response.h"
+#include "report.h"
 
-#include <cstdlib>
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <format>
-#include <iomanip>
-#include <limits>
-#include <memory>
-#include <numeric>
-#include <optional>
-#include <sstream>
 #include <string>
 
-#include "base/mpi_env.h"
 #include "base/wrapper.h"
-#include "basis/basis.h"
-#include "dft_gradient.h"
 #include "freq/hessian.h"
-#include "gradient/gradient.h"
-#include "integrals/base.h"
-#include "integrals/os.h"
 #include "io/checkpoint.h"
 #include "io/logging.h"
-#include "io/results_json.h"
 #include "opt/geomopt.h"
-#include "populations/esp.h"
-#include "integrals/multipole.h"
 #include "populations/polarizability.h"
-#include "post_hf/integrals.h"
 #include "post_hf/mp2.h"
-#include "basis/spherical.h"
-#include "scf/sad.h"
+#include "scf/scf.h"
 #include "scf/stability.h"
 #include "scf/working_state.h"
-#include "scf/scf.h"
-#include "symmetry/integral_symmetry.h"
-#include "symmetry/mo_symmetry.h"
-#include "symmetry/symmetry.h"
 
 namespace DFT::Driver
 {
 
     namespace
     {
-        Eigen::MatrixXd rotate_gradient_rows(
-            const Eigen::Ref<const Eigen::MatrixXd> &gradient,
-            const Eigen::Matrix3d &rotation)
-        {
-            return (gradient * rotation).eval();
-        }
-
         std::expected<Result, std::string> run_initial_single_point(
             HartreeFock::Calculator &calculator,
             const Options &options,
@@ -161,20 +127,6 @@ namespace DFT::Driver
             }
 
             return result;
-        }
-
-        Eigen::MatrixXd rotate_gradient_to_requested_frame_if_needed(
-            HartreeFock::Calculator &calculator,
-            const Eigen::Ref<const Eigen::MatrixXd> &gradient_standard_frame,
-            const Eigen::Ref<const Eigen::MatrixXd> &requested_frame_bohr)
-        {
-            if (!calculator._geometry._use_symm || !calculator._molecule._symmetry)
-                return gradient_standard_frame;
-
-            (void)requested_frame_bohr;
-            return rotate_gradient_rows(
-                gradient_standard_frame,
-                calculator._molecule._symmetry_alignment_transform);
         }
 
         std::expected<HartreeFock::Freq::HessianResult, std::string> run_frequency_analysis(

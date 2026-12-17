@@ -103,7 +103,28 @@ namespace DFT::Driver
             double c_pt2,
             const Gradient::DHZVectorOptions &solver_options = {});
 
+        Eigen::MatrixXd rotate_gradient_rows(
+            const Eigen::Ref<const Eigen::MatrixXd> &gradient,
+            const Eigen::Matrix3d &rotation)
+        {
+            return (gradient * rotation).eval();
+        }
     } // namespace
+
+    Eigen::MatrixXd rotate_gradient_to_requested_frame_if_needed(
+        HartreeFock::Calculator &calculator,
+        const Eigen::Ref<const Eigen::MatrixXd> &gradient_standard_frame,
+        const Eigen::Ref<const Eigen::MatrixXd> &requested_frame_bohr)
+    {
+        if (!calculator._geometry._use_symm || !calculator._molecule._symmetry)
+            return gradient_standard_frame;
+
+        (void)requested_frame_bohr;
+        return rotate_gradient_rows(
+            gradient_standard_frame,
+            calculator._molecule._symmetry_alignment_transform);
+    }
+
 
         // The KS SCF with its caller-owned inputs (A3 S3, decisions 2 and 3):
         // the dispersion energy and whether PT2 needs a stationary state.

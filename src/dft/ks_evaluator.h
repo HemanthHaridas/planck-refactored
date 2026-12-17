@@ -71,6 +71,13 @@ namespace DFT::Driver
         const InitializedFunctionals &functionals,
         Eigen::VectorXd *properties = nullptr);
 
+    // A gradient computed in the symmetry-standardized frame, rotated back to
+    // the input frame when symmetry reoriented the molecule (A3 S8).
+    Eigen::MatrixXd rotate_gradient_to_requested_frame_if_needed(
+        HartreeFock::Calculator &calculator,
+        const Eigen::Ref<const Eigen::MatrixXd> &gradient_standard_frame,
+        const Eigen::Ref<const Eigen::MatrixXd> &requested_frame_bohr);
+
     // The C4 runners over run_analytic_gradient_current_geometry. They hold a
     // reference to `functionals`, which must outlive them.
     HartreeFock::Opt::GradientRunner make_gradient_runner(const InitializedFunctionals &functionals);
