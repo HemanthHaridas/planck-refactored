@@ -1342,6 +1342,17 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
         pair_of[ia * nb + ib] = &sp;
         pair_of[ib * nb + ia] = &sp;
     }
+    std::vector<int> group_L(ngroups, 0);
+    std::vector<double> norm_ratio(nb, 1.0);
+    for (std::size_t g = 0; g < ngroups; ++g)
+    {
+        const HartreeFock::ContractedView &first = *ao_views[groups[g].first_ao];
+        const auto &c = first._cartesian;
+        group_L[g] = c[0] + c[1] + c[2];
+        for (std::size_t comp = 0; comp < groups[g].n_components; ++comp)
+            norm_ratio[groups[g].first_ao + comp] =
+                ao_views[groups[g].first_ao + comp]->_component_norm / first._component_norm;
+    }
     std::vector<double> qmax(ngp, 0.0);
     for (std::size_t gp = 0; gp < ngp; ++gp)
     {
@@ -1360,154 +1371,183 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
         qmax[gp] = m;
     }
 
-#pragma omp parallel for schedule(dynamic, 8)
-    for (std::size_t bra = 0; bra < ngp; ++bra)
+#pragma omp parallel
     {
-        if (mpi_size > 1 &&
-            static_cast<int>(bra % static_cast<std::size_t>(mpi_size)) != mpi_rank)
-            continue;
-        const RysShellGroup &gA = groups[group_pairs[bra].a];
-        const RysShellGroup &gB = groups[group_pairs[bra].b];
+        auto block = HartreeFock::Integrals::auto_block_kernel();
+        HartreeFock::Integrals::BlockEriRequest request;
+        request.norm_ratio = norm_ratio.data();
+        request.kernel = kernel;
+        request.omega = omega;
+        std::vector<double> hoist_block;
 
-        // Iterate every ket shell pair; the per-component bra-ket canonical
-        // check ((k,l) >=_lex (i,j)) is the exact filter, so we must not prune
-        // ket shell pairs by their flat index.
-        for (std::size_t ket = 0; ket < ngp; ++ket)
+#pragma omp for schedule(dynamic, 8)
+        for (std::size_t bra = 0; bra < ngp; ++bra)
         {
-            if (qmax[bra] * qmax[ket] < tol_eri)
+            if (mpi_size > 1 &&
+                static_cast<int>(bra % static_cast<std::size_t>(mpi_size)) != mpi_rank)
                 continue;
-            const RysShellGroup &gC = groups[group_pairs[ket].a];
-            const RysShellGroup &gD = groups[group_pairs[ket].b];
+            const std::size_t sa = group_pairs[bra].a;
+            const std::size_t sb = group_pairs[bra].b;
+            const RysShellGroup &gA = groups[sa];
+            const RysShellGroup &gB = groups[sb];
 
-            // The engine choice is constant across the quartet's components
-            // (it keys on shell-level total L), so decide once here off the
-            // component-0 views — cheaply, without building ShellPairs. The
-            // shell's total L is the component-0 cartesian sum (component 0 of an
-            // L-shell carries all L on one axis), so this matches _auto_engine
-            // exactly. HGP- and Rys-chosen quartets use the hoisted block fast
-            // path (one shared contraction per quartet, B-3); OS-chosen quartets
-            // fall to the per-component path via _auto_contracted_eri.
-            const auto total_L = [](const HartreeFock::ContractedView &v)
+            // Groups are AO-contiguous, so any ket pair with sc < sa has k < i
+            // for every component and holds no canonical quartet. Start at (sa, sa).
+            for (std::size_t ket = bra - (sb - sa); ket < ngp; ++ket)
             {
-                return v._cartesian[0] + v._cartesian[1] + v._cartesian[2];
-            };
-            const int L_AB = total_L(*ao_views[gA.first_ao]) + total_L(*ao_views[gB.first_ao]);
-            const int L_CD = total_L(*ao_views[gC.first_ao]) + total_L(*ao_views[gD.first_ao]);
-            const HartreeFock::IntegralMethod quartet_engine = _auto_engine(L_AB, L_CD);
-            const bool quartet_uses_hgp =
-                quartet_engine == HartreeFock::IntegralMethod::HeadGordonPople;
-            const bool quartet_uses_rys =
-                quartet_engine == HartreeFock::IntegralMethod::RysQuadrature;
+                if (qmax[bra] * qmax[ket] < tol_eri)
+                    continue;
+                const std::size_t sc = group_pairs[ket].a;
+                const std::size_t sd = group_pairs[ket].b;
+                const RysShellGroup &gC = groups[sc];
+                const RysShellGroup &gD = groups[sd];
 
-            const std::size_t nCq = gC.n_components;
-            const std::size_t nDq = gD.n_components;
-            const std::size_t nCDq = nCq * nDq;
-            // HGP- and Rys-chosen quartets each use a single shared hoisted
-            // contraction (one block, filled lazily on the first surviving
-            // component); OS-chosen quartets stay on the per-component path.
-            std::vector<double> hoist_block; // filled lazily on first survivor
-            bool hoist_block_ready = false;
-            auto ensure_hoist_block = [&]()
-            {
-                if (hoist_block_ready)
-                    return;
-                hoist_block.assign(
-                    gA.n_components * gB.n_components * nCDq, 0.0);
-                const HartreeFock::ContractedView *const *vA =
-                    ao_views.data() + gA.first_ao;
-                const HartreeFock::ContractedView *const *vB =
-                    ao_views.data() + gB.first_ao;
-                const HartreeFock::ContractedView *const *vC =
-                    ao_views.data() + gC.first_ao;
-                const HartreeFock::ContractedView *const *vD =
-                    ao_views.data() + gD.first_ao;
-                if (quartet_uses_rys)
-                    HartreeFock::RysQuad::_contracted_eri_block_hoisted_views(
-                        vA, gA.n_components, vB, gB.n_components,
-                        vC, nCq, vD, nDq, kernel, omega, hoist_block.data());
-                else
-                    HartreeFock::HeadGordonPople::_contracted_eri_block_hoisted_views(
-                        vA, gA.n_components, vB, gB.n_components,
-                        vC, nCq, vD, nDq, kernel, omega, hoist_block.data());
-                hoist_block_ready = true;
-            };
+                const int L_AB = group_L[sa] + group_L[sb];
+                const int L_CD = group_L[sc] + group_L[sd];
+                const HartreeFock::IntegralMethod quartet_engine = _auto_engine(L_AB, L_CD);
+                const bool quartet_uses_hgp =
+                    quartet_engine == HartreeFock::IntegralMethod::HeadGordonPople;
+                const bool quartet_uses_rys =
+                    quartet_engine == HartreeFock::IntegralMethod::RysQuadrature;
 
-            for (std::size_t ca = 0; ca < gA.n_components; ++ca)
-            {
-                const HartreeFock::ContractedView &cvA = *ao_views[gA.first_ao + ca];
-                const std::size_t i = cvA._index;
-                const int lAx = cvA._cartesian[0], lAy = cvA._cartesian[1], lAz = cvA._cartesian[2];
-
-                for (std::size_t cb = 0; cb < gB.n_components; ++cb)
+                const std::size_t nCq = gC.n_components;
+                const std::size_t nDq = gD.n_components;
+                const std::size_t nCDq = nCq * nDq;
+                // -1: unasked, 1: AutoBlockKernel prepared, 0: declined (use fallback)
+                int block_state = -1;
+                bool hoist_block_ready = false;
+                auto ensure_hoist_block = [&]()
                 {
-                    const HartreeFock::ContractedView &cvB = *ao_views[gB.first_ao + cb];
-                    const std::size_t j = cvB._index;
-                    if (j < i) // bra upper triangle: j >= i
-                        continue;
-                    const int lBx = cvB._cartesian[0], lBy = cvB._cartesian[1], lBz = cvB._cartesian[2];
+                    if (hoist_block_ready)
+                        return;
+                    hoist_block.assign(
+                        gA.n_components * gB.n_components * nCDq, 0.0);
+                    const HartreeFock::ContractedView *const *vA =
+                        ao_views.data() + gA.first_ao;
+                    const HartreeFock::ContractedView *const *vB =
+                        ao_views.data() + gB.first_ao;
+                    const HartreeFock::ContractedView *const *vC =
+                        ao_views.data() + gC.first_ao;
+                    const HartreeFock::ContractedView *const *vD =
+                        ao_views.data() + gD.first_ao;
+                    if (quartet_uses_rys)
+                        HartreeFock::RysQuad::_contracted_eri_block_hoisted_views(
+                            vA, gA.n_components, vB, gB.n_components,
+                            vC, nCq, vD, nDq, kernel, omega, hoist_block.data());
+                    else
+                        HartreeFock::HeadGordonPople::_contracted_eri_block_hoisted_views(
+                            vA, gA.n_components, vB, gB.n_components,
+                            vC, nCq, vD, nDq, kernel, omega, hoist_block.data());
+                    hoist_block_ready = true;
+                };
 
-                    for (std::size_t cc = 0; cc < gC.n_components; ++cc)
+                for (std::size_t ca = 0; ca < gA.n_components; ++ca)
+                {
+                    const HartreeFock::ContractedView &cvA = *ao_views[gA.first_ao + ca];
+                    const std::size_t i = cvA._index;
+                    const int lAx = cvA._cartesian[0], lAy = cvA._cartesian[1], lAz = cvA._cartesian[2];
+
+                    for (std::size_t cb = 0; cb < gB.n_components; ++cb)
                     {
-                        const HartreeFock::ContractedView &cvC = *ao_views[gC.first_ao + cc];
-                        const std::size_t k = cvC._index;
-                        const int lCx = cvC._cartesian[0], lCy = cvC._cartesian[1], lCz = cvC._cartesian[2];
+                        const HartreeFock::ContractedView &cvB = *ao_views[gB.first_ao + cb];
+                        const std::size_t j = cvB._index;
+                        if (j < i) // bra upper triangle: j >= i
+                            continue;
+                        const int lBx = cvB._cartesian[0], lBy = cvB._cartesian[1], lBz = cvB._cartesian[2];
 
-                        for (std::size_t cd = 0; cd < gD.n_components; ++cd)
+                        for (std::size_t cc = 0; cc < gC.n_components; ++cc)
                         {
-                            const HartreeFock::ContractedView &cvD = *ao_views[gD.first_ao + cd];
-                            const std::size_t l = cvD._index;
-                            if (l < k) // ket upper triangle: l >= k
-                                continue;
-                            // bra-ket canonical: (k,l) >=_lex (i,j)
-                            if (k < i || (k == i && l < j))
-                                continue;
+                            const HartreeFock::ContractedView &cvC = *ao_views[gC.first_ao + cc];
+                            const std::size_t k = cvC._index;
+                            const int lCx = cvC._cartesian[0], lCy = cvC._cartesian[1], lCz = cvC._cartesian[2];
 
-                            const int lDx = cvD._cartesian[0], lDy = cvD._cartesian[1], lDz = cvD._cartesian[2];
-
-                            if (Q[i * nb + j] * Q[k * nb + l] < tol_eri)
-                                continue;
-
-                            std::vector<QuartetOrbitElem> orbit;
-                            if (use_sym)
+                            for (std::size_t cd = 0; cd < gD.n_components; ++cd)
                             {
-                                auto [orb, forced_zero] =
-                                    build_quartet_orbit(i, j, k, l, *sym_ops);
-                                if (forced_zero)
+                                const HartreeFock::ContractedView &cvD = *ao_views[gD.first_ao + cd];
+                                const std::size_t l = cvD._index;
+                                if (l < k) // ket upper triangle: l >= k
                                     continue;
-                                orbit = std::move(orb);
-                                if (orbit.front().i != i || orbit.front().j != j ||
-                                    orbit.front().k != k || orbit.front().l != l)
+                                // bra-ket canonical: (k,l) >=_lex (i,j)
+                                if (k < i || (k == i && l < j))
                                     continue;
-                            }
 
-                            double val;
-                            if (quartet_uses_hgp || quartet_uses_rys)
-                            {
-                                ensure_hoist_block();
-                                val = hoist_block[((ca * gB.n_components + cb) * nCq + cc) * nDq + cd];
-                            }
-                            else
-                            {
-                                const HartreeFock::ShellPair &spAB = *pair_of[i * nb + j];
-                                const HartreeFock::ShellPair &spCD = *pair_of[k * nb + l];
-                                val = _auto_contracted_eri(
-                                    spAB, spCD,
-                                    lAx, lAy, lAz, lBx, lBy, lBz,
-                                    lCx, lCy, lCz, lDx, lDy, lDz,
-                                    kernel, omega);
-                            }
+                                const int lDx = cvD._cartesian[0], lDy = cvD._cartesian[1], lDz = cvD._cartesian[2];
 
-                            if (!use_sym)
-                            {
-                                write_eri_permutations(eri, nb, nb2, nb3, i, j, k, l, val);
-                                continue;
-                            }
+                                if (Q[i * nb + j] * Q[k * nb + l] < tol_eri)
+                                    continue;
 
-                            for (const auto &elem : orbit)
-                                write_eri_permutations(
-                                    eri, nb, nb2, nb3,
-                                    elem.i, elem.j, elem.k, elem.l,
-                                    static_cast<double>(elem.sign) * val);
+                                std::vector<QuartetOrbitElem> orbit;
+                                if (use_sym)
+                                {
+                                    auto [orb, forced_zero] =
+                                        build_quartet_orbit(i, j, k, l, *sym_ops);
+                                    if (forced_zero)
+                                        continue;
+                                    orbit = std::move(orb);
+                                    if (orbit.front().i != i || orbit.front().j != j ||
+                                        orbit.front().k != k || orbit.front().l != l)
+                                        continue;
+                                }
+
+                                if (block_state < 0)
+                                {
+                                    const HartreeFock::ShellPair *sp_ab0 =
+                                        pair_of[gA.first_ao * nb + gB.first_ao];
+                                    const HartreeFock::ShellPair *sp_cd0 =
+                                        pair_of[gC.first_ao * nb + gD.first_ao];
+                                    if (sp_ab0 && sp_cd0)
+                                    {
+                                        request.ab = sp_ab0;
+                                        request.cd = sp_cd0;
+                                        request.L[0] = group_L[sa]; request.L[1] = group_L[sb];
+                                        request.L[2] = group_L[sc]; request.L[3] = group_L[sd];
+                                        request.views[0] = ao_views.data() + gA.first_ao;
+                                        request.views[1] = ao_views.data() + gB.first_ao;
+                                        request.views[2] = ao_views.data() + gC.first_ao;
+                                        request.views[3] = ao_views.data() + gD.first_ao;
+                                        request.n[0] = gA.n_components; request.n[1] = gB.n_components;
+                                        request.n[2] = gC.n_components; request.n[3] = gD.n_components;
+                                        block_state = block.prepare(request) ? 1 : 0;
+                                    }
+                                    else
+                                    {
+                                        block_state = 0;
+                                    }
+                                }
+
+                                double val;
+                                if (block_state == 1)
+                                {
+                                    val = block.value(ca, cb, cc, cd);
+                                }
+                                else if (quartet_uses_hgp || quartet_uses_rys)
+                                {
+                                    ensure_hoist_block();
+                                    val = hoist_block[((ca * gB.n_components + cb) * nCq + cc) * nDq + cd];
+                                }
+                                else
+                                {
+                                    const HartreeFock::ShellPair &spAB = *pair_of[i * nb + j];
+                                    const HartreeFock::ShellPair &spCD = *pair_of[k * nb + l];
+                                    val = _auto_contracted_eri(
+                                        spAB, spCD,
+                                        lAx, lAy, lAz, lBx, lBy, lBz,
+                                        lCx, lCy, lCz, lDx, lDy, lDz,
+                                        kernel, omega);
+                                }
+
+                                if (!use_sym)
+                                {
+                                    write_eri_permutations(eri, nb, nb2, nb3, i, j, k, l, val);
+                                    continue;
+                                }
+
+                                for (const auto &elem : orbit)
+                                    write_eri_permutations(
+                                        eri, nb, nb2, nb3,
+                                        elem.i, elem.j, elem.k, elem.l,
+                                        static_cast<double>(elem.sign) * val);
+                            }
                         }
                     }
                 }
@@ -1546,6 +1586,7 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
     {
         std::size_t first = 0;
         std::size_t n = 0;
+        bool is_identity = false;
         Eigen::MatrixXd T; // n × n_components
     };
     std::vector<SphShell> sph(ngroups);
@@ -1569,6 +1610,9 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
         sph[g].n = n_rows;
         sph[g].T = cart_to_sph.block(static_cast<Eigen::Index>(next_row), c0,
                                      static_cast<Eigen::Index>(n_rows), ncg);
+        sph[g].is_identity =
+            (static_cast<Eigen::Index>(n_rows) == ncg) &&
+            (sph[g].T - Eigen::MatrixXd::Identity(ncg, ncg)).cwiseAbs().maxCoeff() == 0.0;
         nnz_blocks += (sph[g].T.array() != 0.0).count();
         next_row += n_rows;
     }
@@ -1601,6 +1645,26 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
     std::vector<double> eri(ns * ns * ns * ns, 0.0);
     const std::size_t ns2 = ns * ns, ns3 = ns2 * ns;
 
+    std::vector<const HartreeFock::ShellPair *> pair_of(nc * nc, nullptr);
+    for (const auto &sp : shell_pairs)
+    {
+        const std::size_t ia = sp.A._index;
+        const std::size_t ib = sp.B._index;
+        pair_of[ia * nc + ib] = &sp;
+        pair_of[ib * nc + ia] = &sp;
+    }
+    std::vector<int> group_L(ngroups, 0);
+    std::vector<double> norm_ratio(nc, 1.0);
+    for (std::size_t g = 0; g < ngroups; ++g)
+    {
+        const HartreeFock::ContractedView &first = *ao_views[groups[g].first_ao];
+        const auto &c = first._cartesian;
+        group_L[g] = c[0] + c[1] + c[2];
+        for (std::size_t comp = 0; comp < groups[g].n_components; ++comp)
+            norm_ratio[groups[g].first_ao + comp] =
+                ao_views[groups[g].first_ao + comp]->_component_norm / first._component_norm;
+    }
+
     // MPI: each rank takes every size-th bra shell pair; the allreduce(SUM)
     // after the loop merges the disjoint canonical sets. Same scheme as the
     // Cartesian builds.
@@ -1609,6 +1673,11 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
 
 #pragma omp parallel
     {
+        auto block = HartreeFock::Integrals::auto_block_kernel();
+        HartreeFock::Integrals::BlockEriRequest request;
+        request.norm_ratio = norm_ratio.data();
+        request.kernel = kernel;
+        request.omega = omega;
         std::vector<double> cart, t1, t2;
 
 #pragma omp for schedule(dynamic, 8)
@@ -1641,41 +1710,81 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
                 const HartreeFock::ContractedView *const *vC = ao_views.data() + gC.first_ao;
                 const HartreeFock::ContractedView *const *vD = ao_views.data() + gD.first_ao;
 
-                // ── Cartesian block [a][b][c][d], the same kernels as _compute_2e ──
+                // ── Cartesian block [a][b][c][d], routed via AutoBlockKernel when Auto ──
                 cart.assign(nA * nB * nC * nD, 0.0);
-                const auto total_L = [](const HartreeFock::ContractedView &v)
-                { return v._cartesian[0] + v._cartesian[1] + v._cartesian[2]; };
-                HartreeFock::IntegralMethod quartet_engine = engine;
+                bool used_block = false;
                 if (engine == HartreeFock::IntegralMethod::Auto)
-                    quartet_engine = _auto_engine(total_L(*vA[0]) + total_L(*vB[0]),
-                                                  total_L(*vC[0]) + total_L(*vD[0]));
-                if (quartet_engine == HartreeFock::IntegralMethod::HeadGordonPople)
-                    HartreeFock::HeadGordonPople::_contracted_eri_block_hoisted_views(
-                        vA, nA, vB, nB, vC, nC, vD, nD, kernel, omega, cart.data());
-                else if (quartet_engine == HartreeFock::IntegralMethod::RysQuadrature)
-                    HartreeFock::RysQuad::_contracted_eri_block_hoisted_views(
-                        vA, nA, vB, nB, vC, nC, vD, nD, kernel, omega, cart.data());
-                else
                 {
-                    std::size_t idx = 0;
-                    for (std::size_t a = 0; a < nA; ++a)
-                        for (std::size_t b = 0; b < nB; ++b)
+                    const HartreeFock::ShellPair *sp_ab0 = pair_of[gA.first_ao * nc + gB.first_ao];
+                    const HartreeFock::ShellPair *sp_cd0 = pair_of[gC.first_ao * nc + gD.first_ao];
+                    if (sp_ab0 && sp_cd0)
+                    {
+                        request.ab = sp_ab0;
+                        request.cd = sp_cd0;
+                        request.L[0] = group_L[sa]; request.L[1] = group_L[sb];
+                        request.L[2] = group_L[sc]; request.L[3] = group_L[sd];
+                        request.views[0] = vA; request.views[1] = vB;
+                        request.views[2] = vC; request.views[3] = vD;
+                        request.n[0] = nA; request.n[1] = nB;
+                        request.n[2] = nC; request.n[3] = nD;
+                        if (block.prepare(request))
                         {
-                            const HartreeFock::ShellPair spAB(*vA[a], *vB[b]);
-                            for (std::size_t c = 0; c < nC; ++c)
-                                for (std::size_t d = 0; d < nD; ++d, ++idx)
+                            used_block = true;
+                            std::size_t idx = 0;
+                            for (std::size_t a = 0; a < nA; ++a)
+                                for (std::size_t b = 0; b < nB; ++b)
                                 {
-                                    const HartreeFock::ShellPair spCD(*vC[c], *vD[d]);
-                                    const int *lA = vA[a]->_cartesian.data(), *lB = vB[b]->_cartesian.data();
-                                    const int *lC = vC[c]->_cartesian.data(), *lD = vD[d]->_cartesian.data();
-                                    cart[idx] = HartreeFock::ObaraSaika::_contracted_eri_elem(
-                                        spAB, spCD, lA[0], lA[1], lA[2], lB[0], lB[1], lB[2],
-                                        lC[0], lC[1], lC[2], lD[0], lD[1], lD[2], kernel, omega);
+                                    const double qab = Q[(gA.first_ao + a) * nc + gB.first_ao + b];
+                                    for (std::size_t c = 0; c < nC; ++c)
+                                        for (std::size_t d = 0; d < nD; ++d, ++idx)
+                                            if (qab * Q[(gC.first_ao + c) * nc + gD.first_ao + d] >= tol_eri)
+                                                cart[idx] = block.value(a, b, c, d);
                                 }
                         }
+                    }
                 }
-                // Per-component screen, as the Cartesian tensor applies it.
+                if (!used_block)
                 {
+                    HartreeFock::IntegralMethod quartet_engine = engine;
+                    if (engine == HartreeFock::IntegralMethod::Auto)
+                        quartet_engine = _auto_engine(group_L[sa] + group_L[sb],
+                                                      group_L[sc] + group_L[sd]);
+                    if (quartet_engine == HartreeFock::IntegralMethod::HeadGordonPople)
+                        HartreeFock::HeadGordonPople::_contracted_eri_block_hoisted_views(
+                            vA, nA, vB, nB, vC, nC, vD, nD, kernel, omega, cart.data());
+                    else if (quartet_engine == HartreeFock::IntegralMethod::RysQuadrature)
+                        HartreeFock::RysQuad::_contracted_eri_block_hoisted_views(
+                            vA, nA, vB, nB, vC, nC, vD, nD, kernel, omega, cart.data());
+                    else
+                    {
+                        std::size_t idx = 0;
+                        for (std::size_t a = 0; a < nA; ++a)
+                            for (std::size_t b = 0; b < nB; ++b)
+                            {
+                                const std::size_t ia = vA[a]->_index, ib = vB[b]->_index;
+                                const HartreeFock::ShellPair *spAB_ptr = pair_of[ia * nc + ib];
+                                std::optional<HartreeFock::ShellPair> spAB_own;
+                                if (!spAB_ptr)
+                                    spAB_ptr = &spAB_own.emplace(*vA[a], *vB[b]);
+                                const HartreeFock::ShellPair &spAB = *spAB_ptr;
+                                for (std::size_t c = 0; c < nC; ++c)
+                                    for (std::size_t d = 0; d < nD; ++d, ++idx)
+                                    {
+                                        const std::size_t ic = vC[c]->_index, id = vD[d]->_index;
+                                        const HartreeFock::ShellPair *spCD_ptr = pair_of[ic * nc + id];
+                                        std::optional<HartreeFock::ShellPair> spCD_own;
+                                        if (!spCD_ptr)
+                                            spCD_ptr = &spCD_own.emplace(*vC[c], *vD[d]);
+                                        const HartreeFock::ShellPair &spCD = *spCD_ptr;
+                                        const int *lA = vA[a]->_cartesian.data(), *lB = vB[b]->_cartesian.data();
+                                        const int *lC = vC[c]->_cartesian.data(), *lD = vD[d]->_cartesian.data();
+                                        cart[idx] = HartreeFock::ObaraSaika::_contracted_eri_elem(
+                                            spAB, spCD, lA[0], lA[1], lA[2], lB[0], lB[1], lB[2],
+                                            lC[0], lC[1], lC[2], lD[0], lD[1], lD[2], kernel, omega);
+                                    }
+                            }
+                    }
+                    // Per-component screen, as the Cartesian tensor applies it.
                     std::size_t idx = 0;
                     for (std::size_t a = 0; a < nA; ++a)
                         for (std::size_t b = 0; b < nB; ++b)
@@ -1688,44 +1797,62 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
                         }
                 }
 
-                // ── Four one-index transforms with the shells' C blocks ──
+                // ── Four one-index transforms with the shells' C blocks (skipping s/p identities) ──
                 const SphShell &pA = sph[sa], &pB = sph[sb], &pC = sph[sc], &pD = sph[sd];
                 const std::size_t mA = pA.n, mB = pB.n, mC = pC.n, mD = pD.n;
-                // d -> s: t1[a][b][c][s]
-                t1.assign(nA * nB * nC * mD, 0.0);
-                for (std::size_t abc = 0; abc < nA * nB * nC; ++abc)
-                    for (std::size_t s = 0; s < mD; ++s)
-                    {
-                        double acc = 0.0;
-                        for (std::size_t d = 0; d < nD; ++d)
-                            acc += pD.T(s, d) * cart[abc * nD + d];
-                        t1[abc * mD + s] = acc;
-                    }
-                // c -> r: t2[a][b][r][s]
-                t2.assign(nA * nB * mC * mD, 0.0);
-                for (std::size_t ab = 0; ab < nA * nB; ++ab)
-                    for (std::size_t r = 0; r < mC; ++r)
-                        for (std::size_t c = 0; c < nC; ++c)
+                // d -> s: s1[a][b][c][s]
+                const double *s1 = cart.data();
+                if (!pD.is_identity)
+                {
+                    t1.assign(nA * nB * nC * mD, 0.0);
+                    for (std::size_t abc = 0; abc < nA * nB * nC; ++abc)
+                        for (std::size_t s = 0; s < mD; ++s)
                         {
-                            const double t = pC.T(r, c);
-                            if (t == 0.0)
-                                continue;
-                            for (std::size_t s = 0; s < mD; ++s)
-                                t2[(ab * mC + r) * mD + s] += t * t1[(ab * nC + c) * mD + s];
+                            double acc = 0.0;
+                            for (std::size_t d = 0; d < nD; ++d)
+                                acc += pD.T(s, d) * cart[abc * nD + d];
+                            t1[abc * mD + s] = acc;
                         }
-                // b -> q: t1[a][q][r][s] (reused)
+                    s1 = t1.data();
+                }
+                // c -> r: s2[a][b][r][s]
+                const double *s2 = s1;
+                if (!pC.is_identity)
+                {
+                    t2.assign(nA * nB * mC * mD, 0.0);
+                    for (std::size_t ab = 0; ab < nA * nB; ++ab)
+                        for (std::size_t r = 0; r < mC; ++r)
+                            for (std::size_t c = 0; c < nC; ++c)
+                            {
+                                const double t = pC.T(r, c);
+                                if (t == 0.0)
+                                    continue;
+                                for (std::size_t s = 0; s < mD; ++s)
+                                    t2[(ab * mC + r) * mD + s] += t * s1[(ab * nC + c) * mD + s];
+                            }
+                    s2 = t2.data();
+                }
+                // b -> q: s3[a][q][r][s]
                 const std::size_t mCD = mC * mD;
-                t1.assign(nA * mB * mCD, 0.0);
-                for (std::size_t a = 0; a < nA; ++a)
-                    for (std::size_t q = 0; q < mB; ++q)
-                        for (std::size_t b = 0; b < nB; ++b)
-                        {
-                            const double t = pB.T(q, b);
-                            if (t == 0.0)
-                                continue;
-                            for (std::size_t rs = 0; rs < mCD; ++rs)
-                                t1[(a * mB + q) * mCD + rs] += t * t2[(a * nB + b) * mCD + rs];
-                        }
+                const double *s3 = s2;
+                if (!pB.is_identity)
+                {
+                    // Note: s2 may alias t1 if pD was non-identity and pC was identity;
+                    // use the buffer that s2 does not point to.
+                    std::vector<double> &dst = (s2 == t1.data()) ? t2 : t1;
+                    dst.assign(nA * mB * mCD, 0.0);
+                    for (std::size_t a = 0; a < nA; ++a)
+                        for (std::size_t q = 0; q < mB; ++q)
+                            for (std::size_t b = 0; b < nB; ++b)
+                            {
+                                const double t = pB.T(q, b);
+                                if (t == 0.0)
+                                    continue;
+                                for (std::size_t rs = 0; rs < mCD; ++rs)
+                                    dst[(a * mB + q) * mCD + rs] += t * s2[(a * nB + b) * mCD + rs];
+                            }
+                    s3 = dst.data();
+                }
                 // a -> p, scattered as it is formed: only canonical elements
                 // (q >= p, s >= r, (r,s) >=_lex (p,q)), each with its 8
                 // permutations, so the tensor is exactly symmetric. Distinct
@@ -1744,8 +1871,15 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
                                 if (l < k || k < i || (k == i && l < j))
                                     continue;
                                 double val = 0.0;
-                                for (std::size_t a = 0; a < nA; ++a)
-                                    val += pA.T(p, a) * t1[(a * mB + q) * mCD + r * mD + s];
+                                if (pA.is_identity)
+                                {
+                                    val = s3[(p * mB + q) * mCD + r * mD + s];
+                                }
+                                else
+                                {
+                                    for (std::size_t a = 0; a < nA; ++a)
+                                        val += pA.T(p, a) * s3[(a * mB + q) * mCD + r * mD + s];
+                                }
                                 eri[i * ns3 + j * ns2 + k * ns + l] = val;
                                 eri[j * ns3 + i * ns2 + k * ns + l] = val;
                                 eri[i * ns3 + j * ns2 + l * ns + k] = val;
