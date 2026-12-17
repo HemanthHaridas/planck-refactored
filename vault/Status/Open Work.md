@@ -304,8 +304,8 @@ Why this order:
     with the gradient and displacement runner factories; #233, 2026-12-16).
     S5 (response: `dft/ks_response` and `dft/tddft` in `planck_dft_scf_*`;
     #234, 2026-12-16) is merged; `paper` merged (#235, 2026-12-17), and
-    S6 (capabilities, `dft/capabilities.{h,cpp}`) is done on `a3/s6`;
-    S7, reporting, is next. The second re-audit fixed R10 (MP2
+    S6 (capabilities, `dft/capabilities.{h,cpp}`, #236) and S7
+    (reporting, `dft/report.{h,cpp}`, on `a3/s7`) are done; S8 is next. The second re-audit fixed R10 (MP2
     thread-order reductions) and R12 (duplicated shell-pair loop) and left
     R11 open: an intermittent Linux thread-count difference in CASSCF, its
     gate relaxed to 5e-10 (see the handoff). Then B1 tensor/spin types,

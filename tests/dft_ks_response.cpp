@@ -135,12 +135,13 @@ int main()
     ok = check("alpha_yy", (*alpha)(1, 1), 5.02728972, 1e-7) && ok;
     ok = check("alpha_zz", (*alpha)(2, 2), 2.20457399, 1e-7) && ok;
 
-    auto roots = DFT::Driver::run_linear_response(calculator, {}, functionals.exchange, functionals.correlation);
-    if (!roots || roots->size() != 4)
+    auto response = DFT::Driver::run_linear_response(calculator, {}, functionals.exchange, functionals.correlation);
+    if (!response || response->reported_roots.size() != 4)
     {
-        std::cerr << "FAIL: TDDFT " << (roots ? "root count" : roots.error()) << '\n';
+        std::cerr << "FAIL: TDDFT " << (response ? "root count" : response.error()) << '\n';
         return 1;
     }
+    const auto *roots = &response->reported_roots;
     constexpr std::array<double, 4> omega = {0.42900247, 0.51399495, 0.53336254, 0.65709234};
     constexpr std::array<double, 4> f = {0.002346, 0.000000, 0.063815, 0.060541};
     for (std::size_t k = 0; k < omega.size(); ++k)
