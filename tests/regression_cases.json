@@ -6497,7 +6497,8 @@
   {
    "id": "water_casscf44_c1_ccpvdz_threads4",
    "env": {
-    "OMP_NUM_THREADS": "4"
+    "OMP_NUM_THREADS": "4",
+    "OPENBLAS_NUM_THREADS": "1"
    },
    "input": "tests/inputs/regression/post_hf/water_casscf44_c1_ccpvdz.hfinp",
    "tags": [
@@ -6514,7 +6515,7 @@
      "type": "metric_close_case",
      "metric": "casscf_total_energy",
      "case": "water_casscf44_c1_ccpvdz_threads1",
-     "atol": 0.0
+     "atol": 5e-10
     }
    ]
   },

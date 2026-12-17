@@ -29,35 +29,91 @@ namespace
 {
     // Incremental direct Fock build (docs/SCF_VS_PYSCF.md, S3). G is linear
     // in the densities, so G = G_ref + G[P - P_ref], and the fused loop's
-    // density-weighted screen drops most of G[dP] as P converges (1.19-1.33x on
-    // the Fock build). PySCF does the same (get_veff with dm_last / vhf_last).
-    // `ref` holds the densities and G of the previous build, one per spin.
+    // density-weighted screen drops small G[dP] blocks as P converges.
     //
-    // The screen drops a slightly different share of each G[dP], so the
-    // accumulated G drifts from G[P] and, at tight tolerances, the energy
-    // random-walks at ~1e-9 and DIIS stalls (water4 / cc-pVDZ, tol_energy
-    // 1e-10: 16 -> 29 iterations, and serial and MPI land 6.7e-9 apart). The
-    // DIIS error then stalls at 1-3e-10. So once the DIIS error falls below
-    // kOffBelow, `observe` drops the screen for the rest of the SCF and forces
-    // one full rebuild, which discards the drift. kOffBelow is not tol_density:
-    // the default tol_density (1e-10) is below that stall, so the switch would
-    // never fire. A loose run converges before reaching kOffBelow and keeps the
-    // screen throughout.
+    // Coupling the screen/rebuild safeguard exclusively to DIIS error failed
+    // when DIIS was disabled (err_DIIS == 0): dropped boundary updates
+    // accumulated a small +1.7e-9 Eh drift at tol_eri = 1e-10.
+    // `observe` therefore keys on the physical commutator residual and
+    // density-change step (plus periodic resets every kPeriodicRebuild steps),
+    // independent of DIIS, and every direct SCF loop verifies final convergence
+    // with a full-density unscreened rebuild at kFinalVerifyTolEri.
     struct IncrementalFock
     {
         static constexpr double kOffBelow = 1e-8;
+        static constexpr unsigned int kPeriodicRebuild = 16;
+        static constexpr double kFinalVerifyTolEri = 1e-14;
+
         std::vector<Eigen::MatrixXd> P, G;
         bool screen = true;
+        bool force_tight_eri = false;
+        unsigned int inc_steps = 0;
+        bool last_build_was_full_tight = false;
 
-        void observe(double diis_err)
+        double effective_tol_eri(double tol_eri) const noexcept
         {
-            if (screen && diis_err > 0.0 && diis_err < kOffBelow)
+            return force_tight_eri ? std::min(tol_eri, kFinalVerifyTolEri) : tol_eri;
+        }
+
+        void observe(double residual_err, double delta_density_max)
+        {
+            if (screen)
             {
-                screen = false;
-                G.clear();
+                const bool near_residual =
+                    residual_err > 0.0 && residual_err < kOffBelow;
+                const bool near_density =
+                    delta_density_max > 0.0 && delta_density_max < kOffBelow;
+                if (near_residual || near_density)
+                {
+                    prepare_full_tight_rebuild();
+                    return;
+                }
+                if (!G.empty() && ++inc_steps >= kPeriodicRebuild)
+                {
+                    G.clear();
+                    inc_steps = 0;
+                }
             }
         }
+
+        void prepare_full_tight_rebuild() noexcept
+        {
+            screen = false;
+            force_tight_eri = true;
+            G.clear();
+            inc_steps = 0;
+        }
+
+        // At convergence: a loop whose last Fock came from an incremental or
+        // screened build must recheck with a full unscreened build. Returns
+        // true (and arms that build) when the recheck is needed. The rebuild
+        // and the recheck stay in each loop: they are its own Fock assembly,
+        // diagonalization and store, which differ by reference.
+        bool begin_final_verify(bool used_incremental) noexcept
+        {
+            if (!used_incremental || last_build_was_full_tight)
+                return false;
+            prepare_full_tight_rebuild();
+            return true;
+        }
     };
+
+    inline Eigen::MatrixXd commutator_error_matrix(
+        const Eigen::MatrixXd &X,
+        const Eigen::MatrixXd &F,
+        const Eigen::MatrixXd &P,
+        const Eigen::MatrixXd &S)
+    {
+        const Eigen::MatrixXd e_half = X.transpose() * (F * P * S) * X;
+        return e_half - e_half.transpose();
+    }
+
+    inline double matrix_rms(const Eigen::MatrixXd &M) noexcept
+    {
+        return M.size() > 0
+                   ? std::sqrt(M.squaredNorm() / static_cast<double>(M.size()))
+                   : 0.0;
+    }
 
     using HartreeFock::SCF::integral_ops;
 
@@ -72,16 +128,19 @@ namespace
         using HartreeFock::BasisFunctions::to_cartesian;
         using HartreeFock::BasisFunctions::to_working;
         const bool inc = !ref.G.empty();
+        const double eff_tol = ref.effective_tol_eri(tol_eri);
         auto D = to_cartesian(calc._shells, inc ? Eigen::MatrixXd(P - ref.P[0]) : P);
         if (!D)
             return std::unexpected(D.error());
         auto dG = to_working(calc._shells,
                              _compute_2e_fock(shell_pairs, *D, calc._shells.nbasis(), calc._integral._engine,
-                                              HartreeFock::ERIKernel::Coulomb, 0.0, tol_eri, integral_ops(calc),
+                                              HartreeFock::ERIKernel::Coulomb, 0.0, eff_tol, integral_ops(calc),
                                               HartreeFock::Integrals::FusedTerm::Combined, ref.screen));
         if (!dG)
             return std::unexpected(dG.error());
         Eigen::MatrixXd G = inc ? Eigen::MatrixXd(ref.G[0] + *dG) : *dG;
+        ref.last_build_was_full_tight =
+            !inc && !ref.screen && eff_tol <= IncrementalFock::kFinalVerifyTolEri;
         ref.P = {P};
         ref.G = {G};
         return G;
@@ -94,12 +153,13 @@ namespace
         using HartreeFock::BasisFunctions::to_cartesian;
         using HartreeFock::BasisFunctions::to_working;
         const bool inc = !ref.G.empty();
+        const double eff_tol = ref.effective_tol_eri(tol_eri);
         auto Da = to_cartesian(calc._shells, inc ? Eigen::MatrixXd(Pa - ref.P[0]) : Pa);
         auto Db = to_cartesian(calc._shells, inc ? Eigen::MatrixXd(Pb - ref.P[1]) : Pb);
         if (!Da || !Db)
             return std::unexpected(!Da ? Da.error() : Db.error());
         auto [ga, gb] = _compute_2e_fock_uhf(shell_pairs, *Da, *Db, calc._shells.nbasis(), calc._integral._engine,
-                                             HartreeFock::ERIKernel::Coulomb, 0.0, tol_eri, integral_ops(calc),
+                                             HartreeFock::ERIKernel::Coulomb, 0.0, eff_tol, integral_ops(calc),
                                              HartreeFock::Integrals::FusedTerm::Combined, ref.screen);
         auto dGa = to_working(calc._shells, ga);
         auto dGb = to_working(calc._shells, gb);
@@ -107,6 +167,8 @@ namespace
             return std::unexpected(!dGa ? dGa.error() : dGb.error());
         Eigen::MatrixXd Ga = inc ? Eigen::MatrixXd(ref.G[0] + *dGa) : *dGa;
         Eigen::MatrixXd Gb = inc ? Eigen::MatrixXd(ref.G[1] + *dGb) : *dGb;
+        ref.last_build_was_full_tight =
+            !inc && !ref.screen && eff_tol <= IncrementalFock::kFinalVerifyTolEri;
         ref.P = {Pa, Pb};
         ref.G = {Ga, Gb};
         return std::pair{Ga, Gb};
@@ -695,12 +757,14 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
     // advance the way the fixed scf_soscf_start knob is.
     unsigned int soscf_window_start = 0;
     IncrementalFock fock_ref; // previous direct build (S3)
+    double prev_delta_density_max = std::numeric_limits<double>::infinity();
 
     HartreeFock::Logger::scf_header();
 
     for (unsigned int iter = 1; iter <= max_iter; iter++)
     {
         const auto iter_start = std::chrono::steady_clock::now();
+        bool used_direct_inc = false;
 
         // ── Build two-electron contribution G = J - 0.5*K ────────────────────
         // Conventional: contract the (spherical, in spherical mode) ERI tensor.
@@ -747,6 +811,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
         }
         else
         {
+            used_direct_inc = true;
             auto G_res = direct_fock_rhf(calculator, shell_pairs, P, tol_eri, fock_ref);
             if (!G_res)
                 return std::unexpected(G_res.error());
@@ -758,37 +823,34 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
         // Three clock reads; the print is behind PLANCK_PHASE_TIMING.
         const auto t_fock_end = std::chrono::steady_clock::now();
 
-        Eigen::MatrixXd V_pcm = Eigen::MatrixXd::Zero(nbasis, nbasis);
         double pcm_energy = 0.0;
+        Eigen::MatrixXd F = H + G;
+        double E_gas = 0.5 * (P.array() * (H + F).array()).sum();
         if (pcm != nullptr && pcm->enabled())
         {
             auto pcm_result = HartreeFock::Solvation::evaluate_pcm_reaction_field(calculator, shell_pairs, *pcm, P);
             if (!pcm_result)
                 return std::unexpected("PCM build failed inside RHF iteration: " + pcm_result.error());
-            V_pcm = std::move(pcm_result->reaction_potential);
+            F.noalias() += pcm_result->reaction_potential;
             pcm_energy = pcm_result->solvation_energy;
         }
 
-        // ── Fock matrix ───────────────────────────────────────────────────────
-        const Eigen::MatrixXd F_gas = H + G;
-        const Eigen::MatrixXd F = F_gas + V_pcm;
-
         // ── Electronic energy  E = E_gas + G_pcm ────────────────────────────
-        const double E_gas = 0.5 * (P.array() * (H + F_gas).array()).sum();
-        const double E_elec = E_gas + pcm_energy;
+        double E_elec = E_gas + pcm_energy;
         calculator._results.solvation_energy = pcm_energy; // reported by the results JSON
-        const double E_total = E_elec + calculator._nuclear_repulsion;
+        double E_total = E_elec + calculator._nuclear_repulsion;
 
-        // ── DIIS: compute Pulay error and push to subspace ────────────────────
-        // Error matrix (orthonormal basis): e = X^T (FPS - SPF) X
+        // ── Physical commutator residual & DIIS ──────────────────────────────
+        const Eigen::MatrixXd e_comm = commutator_error_matrix(X, F, P, S);
+        const double phys_residual = matrix_rms(e_comm);
         double diis_err = 0.0;
         if (use_diis)
         {
-            const Eigen::MatrixXd e = X.transpose() * (F * P * S - S * P * F) * X;
-            diis.push(F, e);
+            diis.push(F, e_comm);
             diis_err = diis.error_norm();
         }
-        fock_ref.observe(diis_err);
+        fock_ref.observe(use_diis ? diis_err : phys_residual,
+                         iter > 1 ? prev_delta_density_max : std::numeric_limits<double>::infinity());
 
         // ── Select Fock matrix for diagonalization ────────────────────────────
         // Once DIIS has ≥2 vectors, use the extrapolated Fock; otherwise plain F.
@@ -1080,6 +1142,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
 
         P = density_next;
         E_prev = E_total;
+        prev_delta_density_max = metrics.delta_density_max;
         // SOSCF (S2): keep the reference basis current every iteration, not
         // just while SOSCF is active, so the switch iteration always has a
         // valid C_soscf_prev the moment it fires (rather than needing a
@@ -1100,12 +1163,88 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
 
         if (is_converged(calculator._scf, metrics, iter))
         {
+            if (fock_ref.begin_final_verify(used_direct_inc))
+            {
+                auto G_full_res = direct_fock_rhf(calculator, shell_pairs, P, tol_eri, fock_ref);
+                if (!G_full_res)
+                    return std::unexpected(G_full_res.error());
+                const Eigen::MatrixXd G_full = std::move(*G_full_res);
+                Eigen::MatrixXd F_full = H + G_full;
+                double pcm_full = 0.0;
+                double E_gas_full = 0.5 * (P.array() * (H + F_full).array()).sum();
+                if (pcm != nullptr && pcm->enabled())
+                {
+                    auto pcm_result = HartreeFock::Solvation::evaluate_pcm_reaction_field(calculator, shell_pairs, *pcm, P);
+                    if (!pcm_result)
+                        return std::unexpected("PCM build failed inside final RHF check: " + pcm_result.error());
+                    F_full.noalias() += pcm_result->reaction_potential;
+                    pcm_full = pcm_result->solvation_energy;
+                }
+                const double E_elec_full = E_gas_full + pcm_full;
+                const double E_total_full = E_elec_full + calculator._nuclear_repulsion;
+                const double comm_full = matrix_rms(commutator_error_matrix(X, F_full, P, S));
+
+                Eigen::MatrixXd C_full(nbasis, nbasis);
+                Eigen::VectorXd eps_full(nbasis);
+                if (auto diag = diagonalize_fock(F_full, iter, C_full, eps_full); !diag)
+                    return std::unexpected(diag.error());
+                const Eigen::MatrixXd P_full_next =
+                    2.0 * C_full.leftCols(n_occ) * C_full.leftCols(n_occ).transpose();
+                IterationMetrics metrics_full =
+                    restricted_iteration_metrics(P, P_full_next, E_total, E_total_full);
+                metrics_full.diis_error = comm_full;
+
+                fock_ref.G.clear(); // keep direct builds un-drifted from full rebuild onward
+                if (!is_converged(calculator._scf, metrics_full, iter))
+                {
+                    HartreeFock::Logger::logging(
+                        HartreeFock::LogLevel::Info, "SCF   :",
+                        std::format("Final full-density RHF Fock check at iter {} exceeded threshold (dE={:.3e}, max|dP|={:.3e}, rms(res)={:.3e}); continuing without screening",
+                                    iter, metrics_full.delta_energy, metrics_full.delta_density_max, comm_full));
+                    if (use_diis)
+                        diis.clear();
+                    P = P_full_next;
+                    E_prev = E_total_full;
+                    prev_delta_density_max = metrics_full.delta_density_max;
+                    C_soscf_prev = C_full;
+                    eps_soscf_prev = eps_full;
+                    store_restricted_iteration(
+                        calculator,
+                        RestrictedIterationData{
+                            .density = P,
+                            .fock = F_full,
+                            .mo_energies = eps_full,
+                            .mo_coefficients = C_full,
+                            .electronic_energy = E_elec_full,
+                            .total_energy = E_total_full},
+                        metrics_full);
+                    continue;
+                }
+
+                F = std::move(F_full);
+                C = std::move(C_full);
+                eps = std::move(eps_full);
+                P = P_full_next;
+                E_elec = E_elec_full;
+                E_total = E_total_full;
+                calculator._results.solvation_energy = pcm_full;
+                store_restricted_iteration(
+                    calculator,
+                    RestrictedIterationData{
+                        .density = P,
+                        .fock = F,
+                        .mo_energies = eps,
+                        .mo_coefficients = C,
+                        .electronic_energy = E_elec,
+                        .total_energy = E_total},
+                    metrics_full);
+            }
             // Store orbitals of the true Fock, not the DIIS extrapolation. They
             // usually agree to the DIIS residual, but when every error vector is
             // ~0 (e.g. H2/STO-3G, where any symmetric density commutes with F)
             // the DIIS weights are arbitrary and the extrapolated Fock can carry
             // other iterations' eigenvalues, which corrupts the gradient's W.
-            if (do_diis)
+            else if (do_diis)
             {
                 if (auto diag = diagonalize_fock(F, iter, C, eps); !diag)
                     return std::unexpected(diag.error());
@@ -1298,9 +1437,11 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
     unsigned int soscf_window_start = 0;
 
     IncrementalFock fock_ref; // previous direct build (S3)
+    double prev_delta_density_max = std::numeric_limits<double>::infinity();
     for (unsigned int iter = 1; iter <= max_iter; ++iter)
     {
         const auto iter_start = std::chrono::steady_clock::now();
+        bool used_direct_inc = false;
 
         // ── Two-electron Fock contributions ───────────────────────────────────
         // Conventional contracts the (spherical) ERI; direct builds per-quartet in
@@ -1342,6 +1483,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
         }
         else
         {
+            used_direct_inc = true;
             auto G_res = direct_fock_uhf(calculator, shell_pairs, Pa, Pb, tol_eri, fock_ref);
             if (!G_res)
                 return std::unexpected(G_res.error());
@@ -1367,9 +1509,9 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
 
         // ── Electronic energy — always from the bare gas-phase Fock plus PCM ──
         const double E_gas = 0.5 * ((Pa.array() * (H + Fa_gas).array()).sum() + (Pb.array() * (H + Fb_gas).array()).sum());
-        const double E_elec = E_gas + pcm_energy;
+        double E_elec = E_gas + pcm_energy;
         calculator._results.solvation_energy = pcm_energy; // reported by the results JSON
-        const double E_total = E_elec + calculator._nuclear_repulsion;
+        double E_total = E_elec + calculator._nuclear_repulsion;
 
         // ── Level shift: build Fa_s/Fb_s before DIIS ─────────────────────────
         // Use the current AO densities in the overlap metric, matching PySCF:
@@ -1382,32 +1524,29 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
             Fb_s += make_level_shift_matrix(S, Pb, level_shift);
         }
 
-        // ── DIIS: combined-spin Pulay errors from the shifted Fock ───────────
+        // ── Physical commutator residual & DIIS ──────────────────────────────
+        const Eigen::MatrixXd ea = commutator_error_matrix(X, Fa_s, Pa, S);
+        const Eigen::MatrixXd eb = commutator_error_matrix(X, Fb_s, Pb, S);
+        const double phys_residual = std::sqrt(
+            (ea.squaredNorm() + eb.squaredNorm()) /
+            static_cast<double>(ea.size() + eb.size()));
+
         double diis_err = 0.0;
         Eigen::MatrixXd Fa_diag = Fa_s, Fb_diag = Fb_s;
         bool diis_extrapolated = false;
         if (use_diis)
         {
-            const Eigen::MatrixXd ea = X.transpose() * (Fa_s * Pa * S - S * Pa * Fa_s) * X;
-            const Eigen::MatrixXd eb = X.transpose() * (Fb_s * Pb * S - S * Pb * Fb_s) * X;
-
-            // Combined RMS error over both spins (matches UHFDIISState::error_norm).
-            const double cur_err = std::sqrt(
-                (ea.squaredNorm() + eb.squaredNorm()) /
-                static_cast<double>(ea.size() + eb.size()));
-
             // ── DIIS restart ──────────────────────────────────────────────────
-            if (restart_factor > 0.0 && iter > 2 && cur_err > diis_err_prev * restart_factor)
+            if (restart_factor > 0.0 && iter > 2 && phys_residual > diis_err_prev * restart_factor)
             {
                 diis.clear();
                 HartreeFock::Logger::logging(HartreeFock::LogLevel::Info,
-                                             "DIIS :", std::format("Subspace restarted at iter {} (error grew {:.1f}×)", iter, cur_err / diis_err_prev));
+                                             "DIIS :", std::format("Subspace restarted at iter {} (error grew {:.1f}×)", iter, phys_residual / diis_err_prev));
             }
 
             diis.push(Fa_s, Fb_s, ea, eb);
             diis_err = diis.error_norm();
-            diis_err_prev = cur_err;
-            fock_ref.observe(diis_err);
+            diis_err_prev = phys_residual;
 
             // Extrapolate both spins with one shared coefficient vector.
             if (diis.ready())
@@ -1416,6 +1555,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
                 diis_extrapolated = true;
             }
         }
+        fock_ref.observe(use_diis ? diis_err : phys_residual,
+                         iter > 1 ? prev_delta_density_max : std::numeric_limits<double>::infinity());
 
         // ── SOSCF window selection (docs/SOSCF_UHF.md, U2/U3) ──────
         // Mirrors run_rhf's own soscf_enabled/soscf_active gating exactly
@@ -1737,6 +1878,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
         Pa = density_alpha_next;
         Pb = density_beta_next;
         E_prev = E_total;
+        prev_delta_density_max = metrics.delta_density_max;
 
         // SOSCF UHF Hessian FD check (U1): keep the basis one iteration behind
         // for the next probe call, mirroring RHF SOSCF's C_soscf_prev.
@@ -1762,7 +1904,122 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
 
         if (is_converged(calculator._scf, metrics, iter))
         {
-            if (level_shift > 0.0 || diis_extrapolated)
+            if (fock_ref.begin_final_verify(used_direct_inc))
+            {
+                auto G_full_res = direct_fock_uhf(calculator, shell_pairs, Pa, Pb, tol_eri, fock_ref);
+                if (!G_full_res)
+                    return std::unexpected(G_full_res.error());
+                const auto &[Ga_full, Gb_full] = *G_full_res;
+
+                const Eigen::MatrixXd P_tot_full = Pa + Pb;
+                Eigen::MatrixXd V_pcm_full = Eigen::MatrixXd::Zero(nbasis, nbasis);
+                double pcm_full = 0.0;
+                if (pcm != nullptr && pcm->enabled())
+                {
+                    auto pcm_result = HartreeFock::Solvation::evaluate_pcm_reaction_field(
+                        calculator, shell_pairs, *pcm, P_tot_full);
+                    if (!pcm_result)
+                        return std::unexpected("PCM build failed inside final UHF check: " + pcm_result.error());
+                    V_pcm_full = std::move(pcm_result->reaction_potential);
+                    pcm_full = pcm_result->solvation_energy;
+                }
+                const Eigen::MatrixXd Fa_gas_full = H + Ga_full;
+                const Eigen::MatrixXd Fb_gas_full = H + Gb_full;
+                const Eigen::MatrixXd Fa_full = Fa_gas_full + V_pcm_full;
+                const Eigen::MatrixXd Fb_full = Fb_gas_full + V_pcm_full;
+                const double E_gas_full = 0.5 * ((Pa.array() * (H + Fa_gas_full).array()).sum() +
+                                                 (Pb.array() * (H + Fb_gas_full).array()).sum());
+                const double E_elec_full = E_gas_full + pcm_full;
+                const double E_total_full = E_elec_full + calculator._nuclear_repulsion;
+
+                const Eigen::MatrixXd ea_full = commutator_error_matrix(X, Fa_full, Pa, S);
+                const Eigen::MatrixXd eb_full = commutator_error_matrix(X, Fb_full, Pb, S);
+                const double comm_full = std::sqrt(
+                    (ea_full.squaredNorm() + eb_full.squaredNorm()) /
+                    static_cast<double>(ea_full.size() + eb_full.size()));
+
+                auto final_a = diagonalize_uhf_spin(Fa_full, sao_active_uhf ? &mo_sym_a : nullptr, "Alpha");
+                if (!final_a)
+                    return std::unexpected(final_a.error());
+                auto final_b = diagonalize_uhf_spin(Fb_full, sao_active_uhf ? &mo_sym_b : nullptr, "Beta");
+                if (!final_b)
+                    return std::unexpected(final_b.error());
+
+                Eigen::MatrixXd Ca_full = std::move(final_a->first);
+                Eigen::VectorXd epsa_full = std::move(final_a->second);
+                Eigen::MatrixXd Cb_full = std::move(final_b->first);
+                Eigen::VectorXd epsb_full = std::move(final_b->second);
+                const Eigen::MatrixXd Pa_full_next = Ca_full.leftCols(n_alpha) * Ca_full.leftCols(n_alpha).transpose();
+                const Eigen::MatrixXd Pb_full_next = Cb_full.leftCols(n_beta) * Cb_full.leftCols(n_beta).transpose();
+
+                IterationMetrics metrics_full = unrestricted_iteration_metrics(
+                    Pa, Pb, Pa_full_next, Pb_full_next, E_total, E_total_full);
+                metrics_full.diis_error = comm_full;
+
+                fock_ref.G.clear();
+                if (!is_converged(calculator._scf, metrics_full, iter))
+                {
+                    HartreeFock::Logger::logging(
+                        HartreeFock::LogLevel::Info, "SCF   :",
+                        std::format("Final full-density UHF Fock check at iter {} exceeded threshold (dE={:.3e}, max|dP|={:.3e}, rms(res)={:.3e}); continuing without screening",
+                                    iter, metrics_full.delta_energy, metrics_full.delta_density_max, comm_full));
+                    if (use_diis)
+                        diis.clear();
+                    Pa = Pa_full_next;
+                    Pb = Pb_full_next;
+                    E_prev = E_total_full;
+                    prev_delta_density_max = metrics_full.delta_density_max;
+                    Ca_prev = Ca_full;
+                    Cb_prev = Cb_full;
+                    epsa_prev = epsa_full;
+                    epsb_prev = epsb_full;
+                    store_unrestricted_iteration(
+                        calculator,
+                        UnrestrictedIterationData{
+                            .alpha_density = Pa,
+                            .beta_density = Pb,
+                            .alpha_fock = Fa_full,
+                            .beta_fock = Fb_full,
+                            .alpha_mo_energies = epsa_full,
+                            .beta_mo_energies = epsb_full,
+                            .alpha_mo_coefficients = Ca_full,
+                            .beta_mo_coefficients = Cb_full,
+                            .electronic_energy = E_elec_full,
+                            .total_energy = E_total_full},
+                        metrics_full);
+                    continue;
+                }
+
+                Ca = std::move(Ca_full);
+                epsa = std::move(epsa_full);
+                Cb = std::move(Cb_full);
+                epsb = std::move(epsb_full);
+                Pa = Pa_full_next;
+                Pb = Pb_full_next;
+                E_elec = E_elec_full;
+                E_total = E_total_full;
+                calculator._results.solvation_energy = pcm_full;
+                if (sao_active_uhf)
+                {
+                    calculator._info._scf.alpha.mo_symmetry = std::move(mo_sym_a);
+                    calculator._info._scf.beta.mo_symmetry = std::move(mo_sym_b);
+                }
+                store_unrestricted_iteration(
+                    calculator,
+                    UnrestrictedIterationData{
+                        .alpha_density = Pa,
+                        .beta_density = Pb,
+                        .alpha_fock = Fa_full,
+                        .beta_fock = Fb_full,
+                        .alpha_mo_energies = epsa,
+                        .beta_mo_energies = epsb,
+                        .alpha_mo_coefficients = Ca,
+                        .beta_mo_coefficients = Cb,
+                        .electronic_energy = E_elec,
+                        .total_energy = E_total},
+                    metrics_full);
+            }
+            else if (level_shift > 0.0 || diis_extrapolated)
             {
                 // Return orbitals of the true Fock, as PySCF does. A level
                 // shift would otherwise leave a shifted spectrum in post-HF
@@ -2101,9 +2358,11 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
     HartreeFock::Logger::scf_header();
 
     IncrementalFock fock_ref; // previous direct build (S3)
+    double prev_delta_density_max = std::numeric_limits<double>::infinity();
     for (unsigned int iter = 1; iter <= max_iter; ++iter)
     {
         const auto iter_start = std::chrono::steady_clock::now();
+        bool used_direct_inc = false;
 
         // Conventional contracts the (spherical) ERI; direct builds per-quartet in
         // Cartesian with spherical back-projection/forward-transform per spin channel.
@@ -2145,6 +2404,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
         }
         else
         {
+            used_direct_inc = true;
             auto G_res = direct_fock_uhf(calculator, shell_pairs, Pa, Pb, tol_eri, fock_ref);
             if (!G_res)
                 return std::unexpected(G_res.error());
@@ -2155,19 +2415,21 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
         const Eigen::MatrixXd Fb = H + Gb;
         const Eigen::MatrixXd F_rohf = _rohf_effective_fock(Fa, Fb, Pa, Pb, S);
 
-        const double E_elec = 0.5 * ((Pa.array() * (H + Fa).array()).sum() +
-                                     (Pb.array() * (H + Fb).array()).sum());
-        const double E_total = E_elec + calculator._nuclear_repulsion;
+        double E_elec = 0.5 * ((Pa.array() * (H + Fa).array()).sum() +
+                               (Pb.array() * (H + Fb).array()).sum());
+        double E_total = E_elec + calculator._nuclear_repulsion;
 
+        const Eigen::MatrixXd P_total = Pa + Pb;
+        const Eigen::MatrixXd e_comm = commutator_error_matrix(X, F_rohf, P_total, S);
+        const double phys_residual = matrix_rms(e_comm);
         double diis_err = 0.0;
         if (use_diis)
         {
-            const Eigen::MatrixXd P_total = Pa + Pb;
-            const Eigen::MatrixXd e = X.transpose() * (F_rohf * P_total * S - S * P_total * F_rohf) * X;
-            diis.push(F_rohf, e);
+            diis.push(F_rohf, e_comm);
             diis_err = diis.error_norm();
         }
-        fock_ref.observe(diis_err);
+        fock_ref.observe(use_diis ? diis_err : phys_residual,
+                         iter > 1 ? prev_delta_density_max : std::numeric_limits<double>::infinity());
 
         const Eigen::MatrixXd F_diag = (use_diis && diis.ready()) ? diis.extrapolate() : F_rohf;
 
@@ -2208,6 +2470,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
         Pa = density_alpha_next;
         Pb = density_beta_next;
         E_prev = E_total;
+        prev_delta_density_max = metrics.delta_density_max;
 
         calculator._info._scf.alpha.mo_symmetry = mo_sym;
         calculator._info._scf.beta.mo_symmetry = mo_sym;
@@ -2238,6 +2501,90 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
 
         if (is_converged(calculator._scf, metrics, iter))
         {
+            if (fock_ref.begin_final_verify(used_direct_inc))
+            {
+                auto G_full_res = direct_fock_uhf(calculator, shell_pairs, Pa, Pb, tol_eri, fock_ref);
+                if (!G_full_res)
+                    return std::unexpected(G_full_res.error());
+                const auto &[Ga_full, Gb_full] = *G_full_res;
+                const Eigen::MatrixXd Fa_full = H + Ga_full;
+                const Eigen::MatrixXd Fb_full = H + Gb_full;
+                const Eigen::MatrixXd F_rohf_full = _rohf_effective_fock(Fa_full, Fb_full, Pa, Pb, S);
+                const double E_elec_full = 0.5 * ((Pa.array() * (H + Fa_full).array()).sum() +
+                                                  (Pb.array() * (H + Fb_full).array()).sum());
+                const double E_total_full = E_elec_full + calculator._nuclear_repulsion;
+                const double comm_full = matrix_rms(commutator_error_matrix(X, F_rohf_full, Pa + Pb, S));
+
+                std::vector<std::string> mo_sym_full;
+                auto diag_full = diagonalize_common(F_rohf_full, mo_sym_full);
+                if (!diag_full)
+                    return std::unexpected(std::format("{} at final ROHF check (iter {})", diag_full.error(), iter));
+                Eigen::MatrixXd C_full = std::move(diag_full->first);
+                Eigen::VectorXd eps_full = std::move(diag_full->second);
+                Eigen::VectorXd epsa_full = _mo_energy_diagonal(C_full, Fa_full);
+                Eigen::VectorXd epsb_full = _mo_energy_diagonal(C_full, Fb_full);
+                _reorder_rohf_orbitals(C_full, eps_full, epsa_full, epsb_full, mo_sym_full, n_closed, n_open);
+
+                const Eigen::MatrixXd Pa_full_next = C_full.leftCols(n_alpha) * C_full.leftCols(n_alpha).transpose();
+                const Eigen::MatrixXd Pb_full_next = C_full.leftCols(n_beta) * C_full.leftCols(n_beta).transpose();
+                IterationMetrics metrics_full = unrestricted_iteration_metrics(
+                    Pa, Pb, Pa_full_next, Pb_full_next, E_total, E_total_full);
+                metrics_full.diis_error = comm_full;
+
+                fock_ref.G.clear();
+                if (!is_converged(calculator._scf, metrics_full, iter))
+                {
+                    HartreeFock::Logger::logging(
+                        HartreeFock::LogLevel::Info, "SCF   :",
+                        std::format("Final full-density ROHF Fock check at iter {} exceeded threshold (dE={:.3e}, max|dP|={:.3e}, rms(res)={:.3e}); continuing without screening",
+                                    iter, metrics_full.delta_energy, metrics_full.delta_density_max, comm_full));
+                    if (use_diis)
+                        diis.clear();
+                    Pa = Pa_full_next;
+                    Pb = Pb_full_next;
+                    E_prev = E_total_full;
+                    prev_delta_density_max = metrics_full.delta_density_max;
+                    calculator._info._scf.alpha.mo_symmetry = mo_sym_full;
+                    calculator._info._scf.beta.mo_symmetry = mo_sym_full;
+                    store_unrestricted_iteration(
+                        calculator,
+                        UnrestrictedIterationData{
+                            .alpha_density = Pa,
+                            .beta_density = Pb,
+                            .alpha_fock = Fa_full,
+                            .beta_fock = Fb_full,
+                            .alpha_mo_energies = epsa_full,
+                            .beta_mo_energies = epsb_full,
+                            .alpha_mo_coefficients = C_full,
+                            .beta_mo_coefficients = C_full,
+                            .electronic_energy = E_elec_full,
+                            .total_energy = E_total_full},
+                        metrics_full);
+                    continue;
+                }
+
+                C = std::move(C_full);
+                E_elec = E_elec_full;
+                E_total = E_total_full;
+                Pa = Pa_full_next;
+                Pb = Pb_full_next;
+                calculator._info._scf.alpha.mo_symmetry = mo_sym_full;
+                calculator._info._scf.beta.mo_symmetry = mo_sym_full;
+                store_unrestricted_iteration(
+                    calculator,
+                    UnrestrictedIterationData{
+                        .alpha_density = Pa,
+                        .beta_density = Pb,
+                        .alpha_fock = Fa_full,
+                        .beta_fock = Fb_full,
+                        .alpha_mo_energies = epsa_full,
+                        .beta_mo_energies = epsb_full,
+                        .alpha_mo_coefficients = C,
+                        .beta_mo_coefficients = C,
+                        .electronic_energy = E_elec,
+                        .total_energy = E_total},
+                    metrics_full);
+            }
             calculator._info._is_converged = true;
 
             HartreeFock::Logger::scf_footer();

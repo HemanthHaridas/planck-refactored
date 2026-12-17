@@ -79,6 +79,107 @@ namespace HartreeFock::Correlation
 
     // ── transform_eri ─────────────────────────────────────────────────────────────
 
+    namespace
+    {
+        struct TransformKetTarget
+        {
+            const Eigen::MatrixXd *C3;
+            const Eigen::MatrixXd *C4;
+            std::vector<double> *out;
+        };
+
+        void transform_eri_impl(
+            const std::vector<double> &eri,
+            std::size_t nb,
+            const Eigen::MatrixXd &C1,
+            const Eigen::MatrixXd &C2,
+            TransformKetTarget *kets,
+            std::size_t n_kets)
+        {
+            const std::size_t n1 = static_cast<std::size_t>(C1.cols());
+            const std::size_t n2 = static_cast<std::size_t>(C2.cols());
+            std::size_t max_n3 = 0;
+            for (std::size_t k_idx = 0; k_idx < n_kets; ++k_idx)
+            {
+                const std::size_t n3 = static_cast<std::size_t>(kets[k_idx].C3->cols());
+                const std::size_t n4 = static_cast<std::size_t>(kets[k_idx].C4->cols());
+                kets[k_idx].out->assign(n1 * n2 * n3 * n4, 0.0);
+                max_n3 = std::max(max_n3, n3);
+            }
+
+            if (n1 == 0 || n2 == 0 || max_n3 == 0 || nb == 0)
+                return;
+
+            const std::size_t nb2 = nb * nb;
+            const std::size_t nb3 = nb * nb2;
+
+            using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+            constexpr std::size_t kMaxSlabBytes = 64ULL * 1024ULL * 1024ULL;
+            const std::size_t kISlab = std::max<std::size_t>(
+                1, std::min<std::size_t>(n1, kMaxSlabBytes / (nb3 * sizeof(double))));
+
+            std::vector<double> T1(kISlab * nb3), T2(n2 * nb2), T3(n2 * max_n3 * nb);
+            const Eigen::Map<const RowMat> eri_mat(
+                eri.data(), static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb3));
+
+            for (std::size_t i0 = 0; i0 < n1; i0 += kISlab)
+            {
+                const std::size_t k = std::min(kISlab, n1 - i0);
+
+                // Quarter 1: T1[0..k-1, ν*λ*σ] = C1(:, i0..i0+k)^T * eri[μ, ν*λ*σ]
+                {
+                    Eigen::Map<RowMat> T1_slab(
+                        T1.data(), static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(nb3));
+                    T1_slab.noalias() = C1.middleCols(static_cast<Eigen::Index>(i0), static_cast<Eigen::Index>(k)).transpose() * eri_mat;
+                }
+
+                for (std::size_t ii = 0; ii < k; ++ii)
+                {
+                    const std::size_t i = i0 + ii;
+                    const double *t1_i = T1.data() + ii * nb3;
+
+                    // Quarter 2: T2[a,λ*σ] = Σ_ν C2(ν,a) T1[ν,λ*σ]   shape n2 × nb²
+                    {
+                        const Eigen::Map<const RowMat> T1_mat(
+                            t1_i, static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb2));
+                        Eigen::Map<RowMat> T2_mat(
+                            T2.data(), static_cast<Eigen::Index>(n2), static_cast<Eigen::Index>(nb2));
+                        T2_mat.noalias() = C2.transpose() * T1_mat;
+                    }
+
+                    for (std::size_t k_idx = 0; k_idx < n_kets; ++k_idx)
+                    {
+                        const Eigen::MatrixXd &C3 = *kets[k_idx].C3;
+                        const Eigen::MatrixXd &C4 = *kets[k_idx].C4;
+                        const std::size_t n3 = static_cast<std::size_t>(C3.cols());
+                        const std::size_t n4 = static_cast<std::size_t>(C4.cols());
+                        if (n3 == 0 || n4 == 0)
+                            continue;
+
+                        // Quarter 3: T3[a][j,σ] = Σ_λ C3(λ,j) T2[a][λ,σ]
+                        for (std::size_t a = 0; a < n2; ++a)
+                        {
+                            const Eigen::Map<const RowMat> T2_a(
+                                T2.data() + a * nb2, static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb));
+                            Eigen::Map<RowMat> T3_a(
+                                T3.data() + a * n3 * nb, static_cast<Eigen::Index>(n3), static_cast<Eigen::Index>(nb));
+                            T3_a.noalias() = C3.transpose() * T2_a;
+                        }
+
+                        // Quarter 4: out[i][a*n3+j, b] = Σ_σ T3[a*n3+j, σ] C4(σ,b)
+                        const Eigen::Map<const RowMat> T3_mat(
+                            T3.data(), static_cast<Eigen::Index>(n2 * n3), static_cast<Eigen::Index>(nb));
+                        Eigen::Map<RowMat> out_i(
+                            kets[k_idx].out->data() + i * n2 * n3 * n4,
+                            static_cast<Eigen::Index>(n2 * n3),
+                            static_cast<Eigen::Index>(n4));
+                        out_i.noalias() = T3_mat * C4;
+                    }
+                }
+            }
+        }
+    } // namespace
+
     std::vector<double> transform_eri(
         const std::vector<double> &eri,
         std::size_t nb,
@@ -87,102 +188,30 @@ namespace HartreeFock::Correlation
         const Eigen::MatrixXd &C3,
         const Eigen::MatrixXd &C4)
     {
-        const std::size_t n1 = static_cast<std::size_t>(C1.cols());
-        const std::size_t n2 = static_cast<std::size_t>(C2.cols());
-        const std::size_t n3 = static_cast<std::size_t>(C3.cols());
-        const std::size_t n4 = static_cast<std::size_t>(C4.cols());
-
-        // Flat row-major buffers, same indexing convention as the AO tensor.
-        const std::size_t nb2 = nb * nb;
-        const std::size_t nb3 = nb * nb2;
-
-        // Batched over the leading index i: each i runs all four quarter
-        // transforms into its own output slice, so the intermediates are slabs
-        // (nb³ + n2·nb² + n2·n3·nb doubles) instead of full n1-sized tensors.
-        // Building the CC vvvv block kept n1·nb³ and n1·n2·nb² alive at once
-        // (1.3 + 1.2 GB on water dimer / cc-pVTZ; docs/CCSD_T_SIZE_SCOPE.md).
-        // Every element still sums its contracted index in ascending order, so
-        // the result is bitwise identical to the unbatched form.
-        //
-        // Within one i, each quarter is parallelized over two output indices
-        // that stride disjoint slices; no thread shares a write target.
-        // transform_eri is never called from inside an OpenMP parallel region.
-        // The contracted index sits outside the contiguous inner loop so both
-        // tensors stream with unit stride (with mu innermost the AO read strode
-        // nb³ and quarter 1 was 37 % of a water/cc-pVTZ CASSCF run).
-        std::vector<double> out(n1 * n2 * n3 * n4, 0.0);
-        std::vector<double> T1(nb3), T2(n2 * nb2), T3(n2 * n3 * nb);
-
-        for (std::size_t i = 0; i < n1; ++i)
-        {
-            // T1[ν,λ,σ] = Σ_μ C1(μ,i) eri[μνλσ]   shape nb × nb × nb
-            std::fill(T1.begin(), T1.end(), 0.0);
-#ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static)
-#endif
-            for (std::size_t nu = 0; nu < nb; ++nu)
-                for (std::size_t lam = 0; lam < nb; ++lam)
-                {
-                    double *t = T1.data() + nu * nb2 + lam * nb;
-                    for (std::size_t mu = 0; mu < nb; ++mu)
-                    {
-                        const double c = C1(mu, i);
-                        const double *e = eri.data() + mu * nb3 + nu * nb2 + lam * nb;
-                        for (std::size_t sig = 0; sig < nb; ++sig)
-                            t[sig] += c * e[sig];
-                    }
-                }
-
-            // T2[a,λ,σ] = Σ_ν C2(ν,a) T1[ν,λ,σ]   shape n2 × nb × nb
-            std::fill(T2.begin(), T2.end(), 0.0);
-#ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static)
-#endif
-            for (std::size_t a = 0; a < n2; ++a)
-                for (std::size_t lam = 0; lam < nb; ++lam)
-                {
-                    double *t = T2.data() + a * nb2 + lam * nb;
-                    for (std::size_t nu = 0; nu < nb; ++nu)
-                    {
-                        const double c = C2(nu, a);
-                        const double *e = T1.data() + nu * nb2 + lam * nb;
-                        for (std::size_t sig = 0; sig < nb; ++sig)
-                            t[sig] += c * e[sig];
-                    }
-                }
-
-            // T3[a,j,σ] = Σ_λ C3(λ,j) T2[a,λ,σ]   shape n2 × n3 × nb
-            std::fill(T3.begin(), T3.end(), 0.0);
-#ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static)
-#endif
-            for (std::size_t a = 0; a < n2; ++a)
-                for (std::size_t j = 0; j < n3; ++j)
-                {
-                    double *t = T3.data() + a * n3 * nb + j * nb;
-                    for (std::size_t lam = 0; lam < nb; ++lam)
-                    {
-                        const double c = C3(lam, j);
-                        const double *e = T2.data() + a * nb2 + lam * nb;
-                        for (std::size_t sig = 0; sig < nb; ++sig)
-                            t[sig] += c * e[sig];
-                    }
-                }
-
-            // out[i,a,j,b] = Σ_σ C4(σ,b) T3[a,j,σ]
-            double *o = out.data() + i * n2 * n3 * n4;
-#ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static)
-#endif
-            for (std::size_t a = 0; a < n2; ++a)
-                for (std::size_t j = 0; j < n3; ++j)
-                    for (std::size_t b = 0; b < n4; ++b)
-                        for (std::size_t sig = 0; sig < nb; ++sig)
-                            o[a * n3 * n4 + j * n4 + b] +=
-                                C4(sig, b) * T3[a * n3 * nb + j * nb + sig];
-        }
-
+        std::vector<double> out;
+        TransformKetTarget ket{&C3, &C4, &out};
+        transform_eri_impl(eri, nb, C1, C2, &ket, 1);
         return out;
+    }
+
+    std::pair<std::vector<double>, std::vector<double>> transform_eri_shared_bra(
+        const std::vector<double> &eri,
+        std::size_t nb,
+        const Eigen::MatrixXd &C1,
+        const Eigen::MatrixXd &C2,
+        const Eigen::MatrixXd &C3_a,
+        const Eigen::MatrixXd &C4_a,
+        const Eigen::MatrixXd &C3_b,
+        const Eigen::MatrixXd &C4_b)
+    {
+        std::vector<double> out_a;
+        std::vector<double> out_b;
+        TransformKetTarget kets[2] = {
+            {&C3_a, &C4_a, &out_a},
+            {&C3_b, &C4_b, &out_b},
+        };
+        transform_eri_impl(eri, nb, C1, C2, kets, 2);
+        return {std::move(out_a), std::move(out_b)};
     }
 
     // ── transform_eri_ri ──────────────────────────────────────────────────────────

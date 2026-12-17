@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <tuple>
 
 namespace
@@ -1101,10 +1102,12 @@ namespace
     // call so a fully screened-out quartet pays nothing.
     struct HoistedQuartet
     {
-        // Norm-free views must outlive spAB/spCD (which hold references).
+        // Norm-free views and ShellPairs are built lazily in prepare() so a
+        // fully screened-out quartet pays zero heap allocations or exp/pow/sqrt.
+        const HartreeFock::ContractedView &cvA0_, &cvB0_, &cvC0_, &cvD0_;
         HartreeFock::ContractedView nfA, nfB, nfC, nfD;
-        HartreeFock::ShellPair spAB, spCD;
-        double ABx, ABy, ABz, CDx, CDy, CDz;
+        std::optional<HartreeFock::ShellPair> spAB, spCD;
+        double ABx = 0.0, ABy = 0.0, ABz = 0.0, CDx = 0.0, CDy = 0.0, CDz = 0.0;
         int maxAB, maxCD;
         bool short_range;
         bool zero;        // ShortRange with omega<=0: identically zero
@@ -1122,12 +1125,8 @@ namespace
             const HartreeFock::ContractedView &cvC0,
             const HartreeFock::ContractedView &cvD0,
             HartreeFock::ERIKernel kernel, double omega)
-            : nfA(normfree_view(cvA0)), nfB(normfree_view(cvB0)),
-              nfC(normfree_view(cvC0)), nfD(normfree_view(cvD0)),
-              spAB(nfA, nfB), spCD(nfC, nfD)
+            : cvA0_(cvA0), cvB0_(cvB0), cvC0_(cvC0), cvD0_(cvD0)
         {
-            ABx = spAB.R[0]; ABy = spAB.R[1]; ABz = spAB.R[2];
-            CDx = spCD.R[0]; CDy = spCD.R[1]; CDz = spCD.R[2];
             const int LA = static_cast<int>(cvA0._shell->_shell);
             const int LB = static_cast<int>(cvB0._shell->_shell);
             const int LC = static_cast<int>(cvC0._shell->_shell);
@@ -1145,10 +1144,18 @@ namespace
             if (prepared || zero)
                 return;
             prepared = true;
+            nfA = normfree_view(cvA0_);
+            nfB = normfree_view(cvB0_);
+            nfC = normfree_view(cvC0_);
+            nfD = normfree_view(cvD0_);
+            spAB.emplace(nfA, nfB);
+            spCD.emplace(nfC, nfD);
+            ABx = spAB->R[0]; ABy = spAB->R[1]; ABz = spAB->R[2];
+            CDx = spCD->R[0]; CDy = spCD->R[1]; CDz = spCD->R[2];
             EriScratch &shared = g_hgp_scratch;
             const HartreeFock::ERIKernel primary =
                 short_range ? HartreeFock::ERIKernel::Coulomb : kernel_;
-            hgp_contract_a0c0(spAB, spCD, shared,
+            hgp_contract_a0c0(*spAB, *spCD, shared,
                               maxAB, maxAB, maxAB, maxCD, maxCD, maxCD,
                               primary, omega_, PrimitiveWeightCenter::None);
             spatial_size = shared.spatial_size;
@@ -1156,7 +1163,7 @@ namespace
             a0c0_primary.assign(shared.a0c0_data, shared.a0c0_data + spatial_size);
             if (short_range)
             {
-                hgp_contract_a0c0(spAB, spCD, shared,
+                hgp_contract_a0c0(*spAB, *spCD, shared,
                                   maxAB, maxAB, maxAB, maxCD, maxCD, maxCD,
                                   HartreeFock::ERIKernel::LongRange, omega_,
                                   PrimitiveWeightCenter::None);
@@ -1380,6 +1387,23 @@ std::vector<double> HartreeFock::HeadGordonPople::_compute_2e(
             group_pairs.push_back({sa, sb});
 
     const std::size_t ngp = group_pairs.size();
+    std::vector<double> qmax(ngp, 0.0);
+    for (std::size_t gp = 0; gp < ngp; ++gp)
+    {
+        const HgpShellGroup &gA = groups[group_pairs[gp].a];
+        const HgpShellGroup &gB = groups[group_pairs[gp].b];
+        double m = 0.0;
+        for (std::size_t ca = 0; ca < gA.n_components; ++ca)
+        {
+            const std::size_t i = ao_views[gA.first_ao + ca]->_index;
+            for (std::size_t cb = 0; cb < gB.n_components; ++cb)
+            {
+                const std::size_t j = ao_views[gB.first_ao + cb]->_index;
+                m = std::max(m, Q[i * nb + j]);
+            }
+        }
+        qmax[gp] = m;
+    }
 
     // MPI: each rank takes every size-th bra and fills a disjoint set of
     // canonical entries (with their permutations and symmetry orbit); the
@@ -1401,6 +1425,8 @@ std::vector<double> HartreeFock::HeadGordonPople::_compute_2e(
         // ket shell pairs by their flat index.
         for (std::size_t ket = 0; ket < ngp; ++ket)
         {
+            if (qmax[bra] * qmax[ket] < tol_eri)
+                continue;
             const HgpShellGroup &gC = groups[group_pairs[ket].a];
             const HgpShellGroup &gD = groups[group_pairs[ket].b];
 

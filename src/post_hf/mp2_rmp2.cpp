@@ -2,6 +2,7 @@
 #include "mp2_internal.h"
 
 #include <Eigen/Eigenvalues>
+#include <cmath>
 #include <expected>
 #include <functional>
 #include <string>
@@ -56,26 +57,60 @@ namespace
             t2.assign(static_cast<std::size_t>(n_occ) * n_occ * n_virt * n_virt, 0.0);
 
         // Canonical RHF MP2 can be evaluated directly from the transformed ovov
-        // integrals. We keep the same-spin and opposite-spin pieces separate so
-        // the teaching output can report the familiar SCS-style decomposition.
-        for (int i = 0; i < n_occ; ++i)
-            for (int j = 0; j < n_occ; ++j)
-                for (int a = 0; a < n_virt; ++a)
-                    for (int b = 0; b < n_virt; ++b)
+        // integrals. Exploit (ia|jb) = (jb|ia) pair symmetry by iterating over
+        // the upper triangle 0 <= i <= j < n_occ, doubling off-diagonal
+        // energy contributions and mirroring T2(j, i, b, a) = T2(i, j, a, b).
+        const int n_pairs = n_occ * (n_occ + 1) / 2;
+        const double b_tri = 2.0 * static_cast<double>(n_occ) + 1.0;
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static) reduction(+ : e_ss, e_os)
+#endif
+        for (int ij = 0; ij < n_pairs; ++ij)
+        {
+            int i = static_cast<int>(std::floor(
+                0.5 * (b_tri - std::sqrt(b_tri * b_tri - 8.0 * static_cast<double>(ij)))));
+            auto row_start = [n_occ](int r) noexcept -> int
+            {
+                return r * n_occ - r * (r - 1) / 2;
+            };
+            while (row_start(i + 1) <= ij)
+                ++i;
+            while (row_start(i) > ij)
+                --i;
+            const int j = ij - row_start(i) + i;
+
+            const double sym_factor = (i == j) ? 1.0 : 2.0;
+            const double eij = eris.mo_energy(i) + eris.mo_energy(j);
+            double pair_ss = 0.0;
+            double pair_os = 0.0;
+            for (int a = 0; a < n_virt; ++a)
+            {
+                const double eija = eij - eris.mo_energy(n_occ + a);
+                const double *gijab_row = &eris.ovov[idx_ovov(i, a, j, 0, n_occ, n_virt)];
+                double *t2_ij_row = (with_t2 && !compact_t2)
+                                        ? &t2[idx_t2(i, j, a, 0, n_occ, n_virt)]
+                                        : nullptr;
+                for (int b = 0; b < n_virt; ++b)
+                {
+                    const double gijab = gijab_row[b];
+                    const double gijba = eris.ovov[idx_ovov(i, b, j, a, n_occ, n_virt)];
+                    const double denom = eija - eris.mo_energy(n_occ + b);
+                    const double t = gijab / denom;
+                    const double edi = 2.0 * t * gijab;
+                    const double exi = -t * gijba;
+                    pair_ss += 0.5 * edi + exi;
+                    pair_os += 0.5 * edi;
+                    if (t2_ij_row)
                     {
-                        const double gijab = eris.ovov[idx_ovov(i, a, j, b, n_occ, n_virt)];
-                        const double gijba = eris.ovov[idx_ovov(i, b, j, a, n_occ, n_virt)];
-                        const double denom =
-                            eris.mo_energy(i) + eris.mo_energy(j) -
-                            eris.mo_energy(n_occ + a) - eris.mo_energy(n_occ + b);
-                        const double t = gijab / denom;
-                        const double edi = 2.0 * t * gijab;
-                        const double exi = -t * gijba;
-                        e_ss += 0.5 * edi + exi;
-                        e_os += 0.5 * edi;
-                        if (with_t2 && !compact_t2)
-                            t2[idx_t2(i,j,a,b,n_occ,n_virt)] = t;
+                        t2_ij_row[b] = t;
+                        if (i != j)
+                            t2[idx_t2(j, i, b, a, n_occ, n_virt)] = t;
                     }
+                }
+            }
+            e_ss += sym_factor * pair_ss;
+            e_os += sym_factor * pair_os;
+        }
         return {};
     }
 
@@ -147,33 +182,43 @@ namespace HartreeFock::Correlation
         if (result.t2.empty())
             return std::unexpected("rmp2_gamma1_intermediates: T2 amplitudes not stored.");
 
-        Eigen::MatrixXd doo = Eigen::MatrixXd::Zero(result.n_occ, result.n_occ);
-        Eigen::MatrixXd dvv = Eigen::MatrixXd::Zero(result.n_virt, result.n_virt);
+        const int nocc = result.n_occ;
+        const int nvirt = result.n_virt;
+        const std::size_t nv2 = static_cast<std::size_t>(nvirt) * nvirt;
+        const std::size_t nocc2 = static_cast<std::size_t>(nocc) * nocc;
+        const std::size_t block_i = static_cast<std::size_t>(nocc) * nv2;
 
-        // These occupied-occupied and virtual-virtual blocks are the standard
-        // MP2 one-particle density intermediates. The relaxed occupied block is
-        // returned with a minus sign because correlation depletes the reference
-        // occupations.
-        for (int i = 0; i < result.n_occ; ++i)
-            for (int j = 0; j < result.n_occ; ++j)
-                for (int a = 0; a < result.n_virt; ++a)
-                    for (int b = 0; b < result.n_virt; ++b)
-                    {
-                        for (int c = 0; c < result.n_virt; ++c)
-                        {
-                            const double t_ijca = result.t2[idx_t2(i, j, c, a, result.n_occ, result.n_virt)];
-                            const double t_ijcb = result.t2[idx_t2(i, j, c, b, result.n_occ, result.n_virt)];
-                            const double t_ijbc = result.t2[idx_t2(i, j, b, c, result.n_occ, result.n_virt)];
-                            dvv(a, b) += 2.0 * t_ijca * t_ijcb - t_ijca * t_ijbc;
-                        }
-                        for (int k = 0; k < result.n_occ; ++k)
-                        {
-                            const double t_ijab = result.t2[idx_t2(i, j, a, b, result.n_occ, result.n_virt)];
-                            const double t_ikab = result.t2[idx_t2(i, k, a, b, result.n_occ, result.n_virt)];
-                            const double t_ikba = result.t2[idx_t2(i, k, b, a, result.n_occ, result.n_virt)];
-                            doo(j, k) += 2.0 * t_ijab * t_ikab - t_ijab * t_ikba;
-                        }
-                    }
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
+        // Build theta(i, j, c, b) = 2 * t(i, j, c, b) - t(i, j, b, c) once so both
+        // dvv and doo reduce to BLAS3 DGEMMs instead of 5-nested scalar loops.
+        std::vector<double> theta(result.t2.size());
+        for (std::size_t ij = 0; ij < nocc2; ++ij)
+        {
+            const double *t_ij = result.t2.data() + ij * nv2;
+            double *th_ij = theta.data() + ij * nv2;
+            for (int c = 0; c < nvirt; ++c)
+                for (int b = 0; b < nvirt; ++b)
+                    th_ij[static_cast<std::size_t>(c) * nvirt + b] =
+                        2.0 * t_ij[static_cast<std::size_t>(c) * nvirt + b] -
+                        t_ij[static_cast<std::size_t>(b) * nvirt + c];
+        }
+
+        const Eigen::Map<const RowMat> t_flat(
+            result.t2.data(), static_cast<Eigen::Index>(nocc2 * nvirt), nvirt);
+        const Eigen::Map<const RowMat> th_flat(
+            theta.data(), static_cast<Eigen::Index>(nocc2 * nvirt), nvirt);
+        Eigen::MatrixXd dvv = t_flat.transpose() * th_flat;
+
+        Eigen::MatrixXd doo = Eigen::MatrixXd::Zero(nocc, nocc);
+        for (int i = 0; i < nocc; ++i)
+        {
+            const Eigen::Map<const RowMat> t_i(
+                result.t2.data() + static_cast<std::size_t>(i) * block_i, nocc, static_cast<Eigen::Index>(nv2));
+            const Eigen::Map<const RowMat> th_i(
+                theta.data() + static_cast<std::size_t>(i) * block_i, nocc, static_cast<Eigen::Index>(nv2));
+            doo.noalias() += t_i * th_i.transpose();
+        }
 
         return std::make_pair(-doo, dvv);
     }
@@ -257,23 +302,55 @@ namespace HartreeFock::Correlation
         if (!ao_repr)
             return dm2;
 
-        const int nao = static_cast<int>(result.mo_coeff.rows());
-        std::vector<double> ao(static_cast<std::size_t>(nao) * nao * nao * nao, 0.0);
-        for (int mu = 0; mu < nao; ++mu)
-            for (int nu = 0; nu < nao; ++nu)
-                for (int la = 0; la < nao; ++la)
-                    for (int si = 0; si < nao; ++si)
-                    {
-                        double val = 0.0;
-                        for (int p = 0; p < nmo; ++p)
-                            for (int q = 0; q < nmo; ++q)
-                                for (int r = 0; r < nmo; ++r)
-                                    for (int s = 0; s < nmo; ++s)
-                                        val += result.mo_coeff(mu, p) * result.mo_coeff(nu, q) *
-                                               result.mo_coeff(la, r) * result.mo_coeff(si, s) *
-                                               dm2[idx2(p, q, r, s)];
-                        ao[idx2(mu, nu, la, si)] = val;
-                    }
+        const std::size_t nao = static_cast<std::size_t>(result.mo_coeff.rows());
+        const std::size_t nmo_s = static_cast<std::size_t>(nmo);
+        const std::size_t nmo2 = nmo_s * nmo_s;
+        const std::size_t nmo3 = nmo2 * nmo_s;
+        const std::size_t nao2 = nao * nao;
+        const std::size_t nao3 = nao2 * nao;
+        const Eigen::MatrixXd &C = result.mo_coeff;
+
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
+        // Quarter 1: T1[mu, q*r*s] = sum_p C(mu, p) * dm2[p, q*r*s]
+        std::vector<double> T1(nao * nmo3);
+        {
+            const Eigen::Map<const RowMat> dm2_mat(dm2.data(), nmo, static_cast<Eigen::Index>(nmo3));
+            Eigen::Map<RowMat> T1_mat(T1.data(), static_cast<Eigen::Index>(nao), static_cast<Eigen::Index>(nmo3));
+            T1_mat.noalias() = C * dm2_mat;
+        }
+
+        // Quarter 2: for each mu, T2[mu][nu, r*s] = sum_q C(nu, q) * T1[mu][q, r*s]
+        std::vector<double> T2(nao2 * nmo2);
+        for (std::size_t mu = 0; mu < nao; ++mu)
+        {
+            const Eigen::Map<const RowMat> T1_mu(
+                T1.data() + mu * nmo3, nmo, static_cast<Eigen::Index>(nmo2));
+            Eigen::Map<RowMat> T2_mu(
+                T2.data() + mu * nao * nmo2, static_cast<Eigen::Index>(nao), static_cast<Eigen::Index>(nmo2));
+            T2_mu.noalias() = C * T1_mu;
+        }
+
+        // Quarter 3: for each (mu, nu), T3[mu,nu][la, s] = sum_r C(la, r) * T2[mu,nu][r, s]
+        std::vector<double> T3(nao3 * nmo_s);
+        for (std::size_t munu = 0; munu < nao2; ++munu)
+        {
+            const Eigen::Map<const RowMat> T2_mn(
+                T2.data() + munu * nmo2, nmo, nmo);
+            Eigen::Map<RowMat> T3_mn(
+                T3.data() + munu * nao * nmo_s, static_cast<Eigen::Index>(nao), nmo);
+            T3_mn.noalias() = C * T2_mn;
+        }
+
+        // Quarter 4: ao[mu*nu*la, si] = sum_s T3[mu*nu*la, s] * C(si, s)
+        std::vector<double> ao(nao3 * nao);
+        {
+            const Eigen::Map<const RowMat> T3_mat(
+                T3.data(), static_cast<Eigen::Index>(nao3), nmo);
+            Eigen::Map<RowMat> ao_mat(
+                ao.data(), static_cast<Eigen::Index>(nao3), static_cast<Eigen::Index>(nao));
+            ao_mat.noalias() = T3_mat * C.transpose();
+        }
         return ao;
     }
 } // namespace HartreeFock::Correlation

@@ -4,6 +4,9 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
 
 #include "analytic_hessian.h"
 #include "dft_gradient.h"
@@ -85,6 +88,32 @@ namespace
         }
         shape[axis]=nao;
         return output;
+    }
+    // Sums body(p, partial) over the grid points in fixed 256-point blocks,
+    // the blocks in parallel and their partials added in block order, so the
+    // result does not depend on the thread count (per-thread partials would
+    // change the rounding with OMP_NUM_THREADS).
+    template <class Body>
+    Eigen::MatrixXd sum_points_fixed_order(Eigen::Index npts, Eigen::Index natoms, Body &&body)
+    {
+        constexpr Eigen::Index kBlock = 256;
+        const Eigen::Index nblocks = (npts + kBlock - 1) / kBlock;
+        std::vector<Eigen::MatrixXd> partial(
+            static_cast<std::size_t>(nblocks), Eigen::MatrixXd::Zero(natoms, 3));
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (Eigen::Index b = 0; b < nblocks; ++b)
+        {
+            Eigen::MatrixXd &lg = partial[static_cast<std::size_t>(b)];
+            const Eigen::Index end = std::min(npts, (b + 1) * kBlock);
+            for (Eigen::Index p = b * kBlock; p < end; ++p)
+                body(p, lg);
+        }
+        Eigen::MatrixXd total = Eigen::MatrixXd::Zero(natoms, 3);
+        for (const Eigen::MatrixXd &lg : partial)
+            total.noalias() += lg;
+        return total;
     }
 }
 
@@ -1222,38 +1251,76 @@ namespace DFT::Gradient
         DHEq33XCFixedDensityGradient out;
         out.gradient = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3);
         const bool gga = inputs.exchange_functional->is_gga_like();
-        for (Eigen::Index p = 0; p < npts; ++p)
+
+        // Precompute P_phi = ao.values * P_sym (and P_grad[0..2] for GGA) once
+        // via BLAS3 DGEMM so each grid point runs in O(natoms * nao_atom)
+        // instead of O(natoms * nao^2).
+        const Eigen::MatrixXd P_sym = 0.5 * (inputs.ground_density_ao + inputs.ground_density_ao.transpose());
+        const Eigen::MatrixXd P_phi = ao.values * P_sym;
+        Eigen::MatrixXd P_gx, P_gy, P_gz;
+        if (gga)
         {
-            const double weight = grid.points(p, 3);
-            if (weight == 0.0) continue;
-            const std::size_t pi = static_cast<std::size_t>(p);
-            const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
-            const Eigen::Vector3d grad_d{difference->total.grad_x(p), difference->total.grad_y(p), difference->total.grad_z(p)};
-            for (std::size_t atom = 0; atom < mol.natoms; ++atom)
-                for (int q = 0; q < 3; ++q)
-                {
-                    const double r = drho_channel(inputs.ground_density_ao, ao, p, static_cast<int>(atom), q, *atoms_bf);
-                    if (!gga)
-                    {
-                        out.gradient(static_cast<Eigen::Index>(atom), q) +=
-                            weight * (frr_x[pi] + frr_c[pi]) * r * difference->total.rho(p);
-                        continue;
-                    }
-                    const Eigen::Vector3d g{
-                        dg_axis_spin(inputs.ground_density_ao, ao, hess, p, 0, static_cast<int>(atom), q, *atoms_bf),
-                        dg_axis_spin(inputs.ground_density_ao, ao, hess, p, 1, static_cast<int>(atom), q, *atoms_bf),
-                        dg_axis_spin(inputs.ground_density_ao, ao, hess, p, 2, static_cast<int>(atom), q, *atoms_bf)};
-                    const double dot_pg = grad_p.dot(g);
-                    const double frr = frr_x[pi] + frr_c[pi];
-                    const double frs = frs_x[pi] + frs_c[pi];
-                    const double fss = fss_x[pi] + fss_c[pi];
-                    const double fs = fs_x[pi] + fs_c[pi];
-                    out.gradient(static_cast<Eigen::Index>(atom), q) += weight * (
-                        (frr * r + 2.0 * frs * dot_pg) * difference->total.rho(p) +
-                        2.0 * (frs * r + 2.0 * fss * dot_pg) * grad_p.dot(grad_d) +
-                        2.0 * fs * g.dot(grad_d));
-                }
+            P_gx.noalias() = ao.grad_x * P_sym;
+            P_gy.noalias() = ao.grad_y * P_sym;
+            P_gz.noalias() = ao.grad_z * P_sym;
         }
+        const Eigen::MatrixXd *ao_g[3] = {&ao.grad_x, &ao.grad_y, &ao.grad_z};
+        const Eigen::MatrixXd *P_g[3] = {&P_gx, &P_gy, &P_gz};
+        const Eigen::MatrixXd *hess_m[3][3] = {
+            {&hess.h_xx, &hess.h_xy, &hess.h_xz},
+            {&hess.h_xy, &hess.h_yy, &hess.h_yz},
+            {&hess.h_xz, &hess.h_yz, &hess.h_zz},
+        };
+
+        out.gradient = sum_points_fixed_order(
+            npts, static_cast<Eigen::Index>(mol.natoms),
+            [&](Eigen::Index p, Eigen::MatrixXd &lg)
+            {
+                const double weight = grid.points(p, 3);
+                if (weight == 0.0) return;
+                const std::size_t pi = static_cast<std::size_t>(p);
+                const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
+                const Eigen::Vector3d grad_d{difference->total.grad_x(p), difference->total.grad_y(p), difference->total.grad_z(p)};
+                const double frr = frr_x[pi] + frr_c[pi];
+                const double frs = gga ? (frs_x[pi] + frs_c[pi]) : 0.0;
+                const double fss = gga ? (fss_x[pi] + fss_c[pi]) : 0.0;
+                const double fs = gga ? (fs_x[pi] + fs_c[pi]) : 0.0;
+                const double rho_d = difference->total.rho(p);
+                const double dot_pd = gga ? grad_p.dot(grad_d) : 0.0;
+
+                for (std::size_t atom = 0; atom < mol.natoms; ++atom)
+                {
+                    const auto &bfs = (*atoms_bf)[atom];
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::MatrixXd &gq = *ao_g[q];
+                        double r = 0.0;
+                        for (int mu : bfs)
+                            r += gq(p, mu) * P_phi(p, mu);
+                        r *= -2.0;
+                        if (!gga)
+                        {
+                            lg(static_cast<Eigen::Index>(atom), q) += weight * frr * r * rho_d;
+                            continue;
+                        }
+                        Eigen::Vector3d g = Eigen::Vector3d::Zero();
+                        for (int axis_g = 0; axis_g < 3; ++axis_g)
+                        {
+                            const Eigen::MatrixXd &hqg = *hess_m[q][axis_g];
+                            const Eigen::MatrixXd &Pg = *P_g[axis_g];
+                            double sum = 0.0;
+                            for (int mu : bfs)
+                                sum += hqg(p, mu) * P_phi(p, mu) + gq(p, mu) * Pg(p, mu);
+                            g(axis_g) = -2.0 * sum;
+                        }
+                        const double dot_pg = grad_p.dot(g);
+                        lg(static_cast<Eigen::Index>(atom), q) += weight * (
+                            (frr * r + 2.0 * frs * dot_pg) * rho_d +
+                            2.0 * (frs * r + 2.0 * fss * dot_pg) * dot_pd +
+                            2.0 * fs * g.dot(grad_d));
+                    }
+                }
+            });
         return out;
     }
 
@@ -1381,16 +1448,29 @@ namespace DFT::Gradient
             std::fill(vrho_c.begin(), vrho_c.end(), 0.0);
         DHEq33XCLDADifferenceAOGradient out;
         out.gradient = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3);
-        for (Eigen::Index p = 0; p < npts; ++p)
-        {
-            const double weight = grid.points(p, 3);
-            if (weight == 0.0) continue;
-            const double vrho = vrho_x[static_cast<std::size_t>(p)] + vrho_c[static_cast<std::size_t>(p)];
-            for (std::size_t atom = 0; atom < mol.natoms; ++atom)
-                for (int q = 0; q < 3; ++q)
-                    out.gradient(static_cast<Eigen::Index>(atom), q) += weight * vrho *
-                        drho_channel(d_ao, ao, p, static_cast<int>(atom), q, *atoms_bf);
-        }
+        const Eigen::MatrixXd D_sym = 0.5 * (d_ao + d_ao.transpose());
+        const Eigen::MatrixXd D_phi = ao.values * D_sym;
+        const Eigen::MatrixXd *ao_g[3] = {&ao.grad_x, &ao.grad_y, &ao.grad_z};
+        out.gradient = sum_points_fixed_order(
+            npts, static_cast<Eigen::Index>(mol.natoms),
+            [&](Eigen::Index p, Eigen::MatrixXd &lg)
+            {
+                const double weight = grid.points(p, 3);
+                if (weight == 0.0) return;
+                const double vrho = vrho_x[static_cast<std::size_t>(p)] + vrho_c[static_cast<std::size_t>(p)];
+                for (std::size_t atom = 0; atom < mol.natoms; ++atom)
+                {
+                    const auto &bfs = (*atoms_bf)[atom];
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::MatrixXd &gq = *ao_g[q];
+                        double r = 0.0;
+                        for (int mu : bfs)
+                            r += gq(p, mu) * D_phi(p, mu);
+                        lg(static_cast<Eigen::Index>(atom), q) += weight * vrho * (-2.0 * r);
+                    }
+                }
+            });
         return out;
     }
 
@@ -1572,26 +1652,52 @@ namespace DFT::Gradient
         }
         DHEq33XCGGADifferenceAOGradient out;
         out.gradient = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3);
-        for (Eigen::Index p = 0; p < npts; ++p)
-        {
-            const double weight = grid.points(p, 3);
-            if (weight == 0.0) continue;
-            const std::size_t pi = static_cast<std::size_t>(p);
-            const double vrho = vrho_x[pi] + vrho_c[pi];
-            const double fs = fs_x[pi] + fs_c[pi];
-            const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
-            for (std::size_t atom = 0; atom < mol.natoms; ++atom)
-                for (int q = 0; q < 3; ++q)
+        const Eigen::MatrixXd D_sym = 0.5 * (d_ao + d_ao.transpose());
+        const Eigen::MatrixXd D_phi = ao.values * D_sym;
+        const Eigen::MatrixXd D_gx = ao.grad_x * D_sym;
+        const Eigen::MatrixXd D_gy = ao.grad_y * D_sym;
+        const Eigen::MatrixXd D_gz = ao.grad_z * D_sym;
+        const Eigen::MatrixXd *ao_g[3] = {&ao.grad_x, &ao.grad_y, &ao.grad_z};
+        const Eigen::MatrixXd *D_g[3] = {&D_gx, &D_gy, &D_gz};
+        const Eigen::MatrixXd *hess_m[3][3] = {
+            {&hess.h_xx, &hess.h_xy, &hess.h_xz},
+            {&hess.h_xy, &hess.h_yy, &hess.h_yz},
+            {&hess.h_xz, &hess.h_yz, &hess.h_zz},
+        };
+        out.gradient = sum_points_fixed_order(
+            npts, static_cast<Eigen::Index>(mol.natoms),
+            [&](Eigen::Index p, Eigen::MatrixXd &lg)
+            {
+                const double weight = grid.points(p, 3);
+                if (weight == 0.0) return;
+                const std::size_t pi = static_cast<std::size_t>(p);
+                const double vrho = vrho_x[pi] + vrho_c[pi];
+                const double fs = fs_x[pi] + fs_c[pi];
+                const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
+                for (std::size_t atom = 0; atom < mol.natoms; ++atom)
                 {
-                    const Eigen::Vector3d dgrad{
-                        dg_axis_spin(d_ao, ao, hess, p, 0, static_cast<int>(atom), q, *atoms_bf),
-                        dg_axis_spin(d_ao, ao, hess, p, 1, static_cast<int>(atom), q, *atoms_bf),
-                        dg_axis_spin(d_ao, ao, hess, p, 2, static_cast<int>(atom), q, *atoms_bf)};
-                    out.gradient(static_cast<Eigen::Index>(atom), q) += weight * (
-                        vrho * drho_channel(d_ao, ao, p, static_cast<int>(atom), q, *atoms_bf) +
-                        2.0 * fs * grad_p.dot(dgrad));
+                    const auto &bfs = (*atoms_bf)[atom];
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::MatrixXd &gq = *ao_g[q];
+                        double r = 0.0;
+                        for (int mu : bfs)
+                            r += gq(p, mu) * D_phi(p, mu);
+                        Eigen::Vector3d dgrad = Eigen::Vector3d::Zero();
+                        for (int axis_g = 0; axis_g < 3; ++axis_g)
+                        {
+                            const Eigen::MatrixXd &hqg = *hess_m[q][axis_g];
+                            const Eigen::MatrixXd &Dg = *D_g[axis_g];
+                            double sum = 0.0;
+                            for (int mu : bfs)
+                                sum += hqg(p, mu) * D_phi(p, mu) + gq(p, mu) * Dg(p, mu);
+                            dgrad(axis_g) = -2.0 * sum;
+                        }
+                        lg(static_cast<Eigen::Index>(atom), q) += weight * (
+                            vrho * (-2.0 * r) + 2.0 * fs * grad_p.dot(dgrad));
+                    }
                 }
-        }
+            });
         return out;
     }
 

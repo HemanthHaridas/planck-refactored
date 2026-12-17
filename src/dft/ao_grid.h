@@ -34,7 +34,7 @@ namespace DFT
 
         inline void evaluate_contracted_gaussian_on_grid(
             const HartreeFock::ContractedView &basis_function,
-            const Eigen::MatrixXd &grid_points,
+            const Eigen::Ref<const Eigen::MatrixXd> &grid_points,
             Eigen::Ref<Eigen::VectorXd> values,
             Eigen::Ref<Eigen::VectorXd> grad_x,
             Eigen::Ref<Eigen::VectorXd> grad_y,
@@ -500,22 +500,35 @@ namespace DFT
             return basis._basis_functions[static_cast<std::size_t>(mu)];
         };
 
+        struct BlockScratch
+        {
+            std::vector<double> v, gx, gy, gz;
+        };
+        std::vector<BlockScratch> blk_scratch(static_cast<std::size_t>(nblocks));
+
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel())
 #endif
         for (Eigen::Index b = 0; b < nblocks; ++b)
         {
             const Eigen::Index n = S.block_rows(b);
-            const Eigen::MatrixXd points = molecular_grid.points.middleRows(b * kAOBlock, n);
+            const auto points = molecular_grid.points.middleRows(b * kAOBlock, n);
             Eigen::VectorXd v(n), gx(n), gy(n), gz(n);
             auto &keep = S.cols[static_cast<std::size_t>(b)];
+            auto &bs = blk_scratch[static_cast<std::size_t>(b)];
             for (Eigen::Index mu = 0; mu < S.nb; ++mu)
             {
                 detail::evaluate_contracted_gaussian_on_grid(bf(mu), points, v, gx, gy, gz);
                 const double m = std::max({v.cwiseAbs().maxCoeff(), gx.cwiseAbs().maxCoeff(),
                                            gy.cwiseAbs().maxCoeff(), gz.cwiseAbs().maxCoeff()});
                 if (m > tolerance)
+                {
                     keep.push_back(static_cast<int>(mu));
+                    bs.v.insert(bs.v.end(), v.data(), v.data() + n);
+                    bs.gx.insert(bs.gx.end(), gx.data(), gx.data() + n);
+                    bs.gy.insert(bs.gy.end(), gy.data(), gy.data() + n);
+                    bs.gz.insert(bs.gz.end(), gz.data(), gz.data() + n);
+                }
             }
         }
 
@@ -533,16 +546,15 @@ namespace DFT
 #endif
         for (Eigen::Index b = 0; b < nblocks; ++b)
         {
-            const Eigen::Index n = S.block_rows(b);
-            const auto &c = S.cols[static_cast<std::size_t>(b)];
-            const Eigen::Index k = static_cast<Eigen::Index>(c.size());
-            const Eigen::MatrixXd points = molecular_grid.points.middleRows(b * kAOBlock, n);
+            const std::size_t nk = static_cast<std::size_t>(S.block_rows(b)) * S.cols[static_cast<std::size_t>(b)].size();
+            if (nk == 0)
+                continue;
+            const auto &bs = blk_scratch[static_cast<std::size_t>(b)];
             double *d = S.buffer.data() + S.offset[static_cast<std::size_t>(b)];
-            Eigen::Map<Eigen::MatrixXd> phi(d, n, k), gx(d + n * k, n, k), gy(d + 2 * n * k, n, k),
-                gz(d + 3 * n * k, n, k);
-            for (Eigen::Index j = 0; j < k; ++j)
-                detail::evaluate_contracted_gaussian_on_grid(bf(c[static_cast<std::size_t>(j)]), points,
-                                                             phi.col(j), gx.col(j), gy.col(j), gz.col(j));
+            std::copy(bs.v.begin(), bs.v.end(), d);
+            std::copy(bs.gx.begin(), bs.gx.end(), d + nk);
+            std::copy(bs.gy.begin(), bs.gy.end(), d + 2 * nk);
+            std::copy(bs.gz.begin(), bs.gz.end(), d + 3 * nk);
         }
         return S;
     }

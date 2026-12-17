@@ -146,6 +146,16 @@ namespace HartreeFock::Correlation::CI
         int dense_threshold = 500,
         int max_iter = 1000);
 
+    // Expectation value <Psi|S^2|Psi> / hbar^2 for a CI state over the active-space
+    // determinant basis, evaluated via S_z(S_z + 1)||Psi||^2 + ||S_+ |Psi>||^2.
+    // Doubly occupied inactive core orbitals are spin-singlets and contribute zero.
+    double compute_spin_squared(
+        const Eigen::VectorXd &ci_vector,
+        const std::vector<CIString> &a_strs,
+        const std::vector<CIString> &b_strs,
+        const std::vector<std::pair<int, int>> &dets,
+        int n_act);
+
 } // namespace HartreeFock::Correlation::CI
 
 // Backward-compatibility alias: see strings.h. CASSCF code references these CI

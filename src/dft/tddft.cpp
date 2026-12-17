@@ -506,37 +506,81 @@ namespace DFT::Driver
         const Eigen::Index nao = ground_alpha_density.rows();
         const Eigen::MatrixXd zero = Eigen::MatrixXd::Zero(nao, nao);
 
+        // Batch transition densities into UKSXCKernel::apply_batch (up to 64 pairs
+        // per grid pass) instead of running n_occ * n_virt separate grid passes.
+        struct TrialMeta
+        {
+            int source;
+            int source_column;
+        };
+        constexpr std::size_t kBatchSize = 64;
+        std::vector<Eigen::MatrixXd> batch_alpha, batch_beta;
+        std::vector<TrialMeta> batch_meta;
+        batch_alpha.reserve(kBatchSize);
+        batch_beta.reserve(kBatchSize);
+        batch_meta.reserve(kBatchSize);
+
+        auto flush_batch = [&]() -> std::expected<void, std::string>
+        {
+            if (batch_meta.empty())
+                return {};
+            auto responses = kernel->apply_batch(batch_alpha, batch_beta);
+            if (!responses)
+                return std::unexpected("TDDFT XC kernel: " + responses.error());
+            for (std::size_t idx = 0; idx < batch_meta.size(); ++idx)
+            {
+                const int source = batch_meta[idx].source;
+                const int source_column = batch_meta[idx].source_column;
+                const Eigen::MatrixXd &delta_v_alpha = (*responses)[idx].first;
+                const Eigen::MatrixXd &delta_v_beta = (*responses)[idx].second;
+                for (int target = 0; target < nspaces; ++target)
+                {
+                    const ResponseExcitationSpace &target_space = spaces[static_cast<std::size_t>(target)];
+                    const Eigen::MatrixXd &delta_v = (target == 0) ? delta_v_alpha : delta_v_beta;
+                    const Eigen::MatrixXd projected =
+                        target_space.C_occ.transpose() * delta_v * target_space.C_virt;
+
+                    for (int i = 0; i < target_space.n_occ; ++i)
+                        for (int a = 0; a < target_space.n_virt; ++a)
+                            blocks[static_cast<std::size_t>(target)][static_cast<std::size_t>(source)](
+                                target_space.flat_index(i, a),
+                                source_column) = projected(i, a);
+                }
+            }
+            batch_alpha.clear();
+            batch_beta.clear();
+            batch_meta.clear();
+            return {};
+        };
+
         for (int source = 0; source < nspaces; ++source)
         {
             const ResponseExcitationSpace &source_space = spaces[static_cast<std::size_t>(source)];
             for (int j = 0; j < source_space.n_occ; ++j)
                 for (int b = 0; b < source_space.n_virt; ++b)
                 {
-                    const Eigen::MatrixXd delta_density =
+                    Eigen::MatrixXd delta_density =
                         transition_density_matrix(source_space.C_occ.col(j), source_space.C_virt.col(b));
-                    auto response = (source == 0) ? kernel->apply(delta_density, zero)
-                                                  : kernel->apply(zero, delta_density);
-                    if (!response)
-                        return std::unexpected("TDDFT XC kernel: " + response.error());
-                    const Eigen::MatrixXd &delta_v_alpha = response->first;
-                    const Eigen::MatrixXd &delta_v_beta = response->second;
-
-                    const int source_column = source_space.flat_index(j, b);
-                    for (int target = 0; target < nspaces; ++target)
+                    if (source == 0)
                     {
-                        const ResponseExcitationSpace &target_space = spaces[static_cast<std::size_t>(target)];
-                        const Eigen::MatrixXd &delta_v = (target == 0) ? delta_v_alpha : delta_v_beta;
-                        const Eigen::MatrixXd projected =
-                            target_space.C_occ.transpose() * delta_v * target_space.C_virt;
-
-                        for (int i = 0; i < target_space.n_occ; ++i)
-                            for (int a = 0; a < target_space.n_virt; ++a)
-                                blocks[static_cast<std::size_t>(target)][static_cast<std::size_t>(source)](
-                                    target_space.flat_index(i, a),
-                                    source_column) = projected(i, a);
+                        batch_alpha.push_back(std::move(delta_density));
+                        batch_beta.push_back(zero);
+                    }
+                    else
+                    {
+                        batch_alpha.push_back(zero);
+                        batch_beta.push_back(std::move(delta_density));
+                    }
+                    batch_meta.push_back({source, source_space.flat_index(j, b)});
+                    if (batch_meta.size() == kBatchSize)
+                    {
+                        if (auto ok = flush_batch(); !ok)
+                            return std::unexpected(ok.error());
                     }
                 }
         }
+        if (auto ok = flush_batch(); !ok)
+            return std::unexpected(ok.error());
 
         return blocks;
     }

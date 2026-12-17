@@ -61,7 +61,17 @@ namespace HartreeFock::Correlation
         const Eigen::MatrixXd &C3,  // nb × n3
         const Eigen::MatrixXd &C4); // nb × n4
 
-    // ── RI (density-fitted) 4-index AO→MO transform ────────────────────────────
+    // Same-bra 2-ket variant: shares Quarter 1 and Quarter 2 (C1, C2) across
+    // two ket pairs (C3_a, C4_a) and (C3_b, C4_b).
+    std::pair<std::vector<double>, std::vector<double>> transform_eri_shared_bra(
+        const std::vector<double> &eri,
+        std::size_t nb,
+        const Eigen::MatrixXd &C1,
+        const Eigen::MatrixXd &C2,
+        const Eigen::MatrixXd &C3_a,
+        const Eigen::MatrixXd &C4_a,
+        const Eigen::MatrixXd &C3_b,
+        const Eigen::MatrixXd &C4_b);
     //
     // Same output contract and layout as transform_eri:
     //   out[i,a,j,b] = (i a | j b) = Σ_Q B_{(ia),Q} B_{(jb),Q}

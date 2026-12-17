@@ -1045,7 +1045,8 @@ namespace HartreeFock
                     pp.zeta = zeta;
                     pp.inv_zeta = inv_zeta;
                     pp.coeff_product = cA * cB * A._shell->_normalizations[i] * B._shell->_normalizations[j] * A._component_norm * B._component_norm;
-                    pp.prefactor = std::pow(std::numbers::pi * inv_zeta, 1.5) * std::exp(-alpha_beta_over_zeta * R2);
+                    const double pi_inv_zeta = std::numbers::pi * inv_zeta;
+                    pp.prefactor = pi_inv_zeta * std::sqrt(pi_inv_zeta) * std::exp(-alpha_beta_over_zeta * R2);
 
                     // Drop primitive pairs whose overlap prefactor has underflowed
                     // to nothing: tight primitives on distant atoms, where
@@ -1069,6 +1070,95 @@ namespace HartreeFock
 
                     primitive_pairs.emplace_back(pp);
                 }
+            }
+        }
+
+        // Build a component-norm-free shell-level prototype for (sA, sB),
+        // keeping all primitive pairs that could survive for any component pair
+        // whose product of _component_norm <= max_comp_norm_product.
+        static ShellPair build_shell_prototype(
+            const ContractedView &sA,
+            const ContractedView &sB,
+            double max_comp_norm_product)
+        {
+            ShellPair proto(sA, sB, max_comp_norm_product, /*prototype_tag=*/true);
+            return proto;
+        }
+
+        // Instantiate an AO-level ShellPair from a shell-level prototype
+        // without recomputing exp, sqrt, inv_zeta, center, pA, or pB.
+        static ShellPair from_prototype(
+            const ShellPair &proto,
+            const ContractedView &sA,
+            const ContractedView &sB,
+            bool unit_max_norm = false)
+        {
+            ShellPair sp(sA, sB, proto, unit_max_norm);
+            return sp;
+        }
+
+    private:
+        ShellPair(const ContractedView &sA, const ContractedView &sB,
+                  double max_comp_norm_product, bool)
+            : A(sA), B(sB), R(A._shell->_center - B._shell->_center),
+              R2(R.squaredNorm()), Rnorm(std::sqrt(R2)), screening(0.0)
+        {
+            const std::size_t nA = A._shell->nprimitives();
+            const std::size_t nB = B._shell->nprimitives();
+            primitive_pairs.reserve(nA * nB);
+
+            const double cutoff = (max_comp_norm_product > 1.0)
+                                      ? (1e-24 / max_comp_norm_product)
+                                      : 1e-24;
+            for (std::size_t i = 0; i < nA; ++i)
+            {
+                const double alpha = A._shell->_primitives[i];
+                const double cA_norm = A._shell->_coefficients[i] * A._shell->_normalizations[i];
+                for (std::size_t j = 0; j < nB; ++j)
+                {
+                    const double beta = B._shell->_primitives[j];
+                    const double zeta = alpha + beta;
+                    const double inv_zeta = 1.0 / zeta;
+                    const double alpha_beta_over_zeta = alpha * beta * inv_zeta;
+
+                    PrimitivePair pp;
+                    pp.alpha = alpha;
+                    pp.beta = beta;
+                    pp.zeta = zeta;
+                    pp.inv_zeta = inv_zeta;
+                    pp.coeff_product = cA_norm * B._shell->_coefficients[j] * B._shell->_normalizations[j];
+                    const double pi_inv_zeta = std::numbers::pi * inv_zeta;
+                    pp.prefactor = pi_inv_zeta * std::sqrt(pi_inv_zeta) * std::exp(-alpha_beta_over_zeta * R2);
+
+                    if (std::abs(pp.coeff_product * pp.prefactor) < cutoff)
+                        continue;
+
+                    pp.center = (alpha * A._shell->_center + beta * B._shell->_center) * inv_zeta;
+                    pp.pA = pp.center - A._shell->_center;
+                    pp.pB = pp.center - B._shell->_center;
+                    primitive_pairs.emplace_back(pp);
+                }
+            }
+        }
+
+        ShellPair(const ContractedView &sA, const ContractedView &sB,
+                  const ShellPair &proto, bool unit_max_norm)
+            : A(sA), B(sB), R(proto.R), R2(proto.R2), Rnorm(proto.Rnorm), screening(0.0)
+        {
+            const double scale = sA._component_norm * sB._component_norm;
+            if (unit_max_norm && scale == 1.0)
+            {
+                primitive_pairs = proto.primitive_pairs;
+                return;
+            }
+            constexpr double kNegligiblePrimitivePair = 1e-24;
+            primitive_pairs.reserve(proto.primitive_pairs.size());
+            for (PrimitivePair pp : proto.primitive_pairs)
+            {
+                pp.coeff_product *= scale;
+                if (std::abs(pp.coeff_product * pp.prefactor) < kNegligiblePrimitivePair)
+                    continue;
+                primitive_pairs.emplace_back(pp);
             }
         }
     };
@@ -1486,6 +1576,13 @@ namespace HartreeFock
             bool have_multipole = false;
             Eigen::Matrix3d polarizability = Eigen::Matrix3d::Zero(); // static, a.u., when requested
             bool have_polarizability = false;
+
+            // <S^2> of the converged CASSCF/RASSCF state (weighted over roots
+            // for SA) and of each root, and of each FCI root.
+            double cas_spin_s2 = 0.0;
+            bool have_cas_spin_s2 = false;
+            Eigen::VectorXd cas_root_spin_s2;
+            Eigen::VectorXd fci_root_spin_s2;
 
             // A displacement series around a reference (the semi-numerical
             // Hessian, the DFT energy-FD gradient) moves away and reruns the

@@ -658,6 +658,8 @@ namespace HartreeFock::Integrals
                         const std::size_t j = cvB._index;
                         if (j < i) // bra upper triangle
                             continue;
+                        if (Q(i, j) * qmax[ket] < tol_eri)
+                            continue;
                         const int lBx = cvB._cartesian[0], lBy = cvB._cartesian[1], lBz = cvB._cartesian[2];
 
                         // ponytail: a pair missing from a partial list is built
@@ -935,13 +937,13 @@ namespace HartreeFock::Integrals
                                 const auto coul = [&](double *O, const double *P, double w)
                                 {
                                     O[b * nb + a] += P[d * nb + c] * w;
-                                    O[d * nb + c] += P[b * nb + a] * w;
+                                    O[c * nb + d] += P[b * nb + a] * w;
                                 };
                                 const auto exch = [&](double *O, const double *P, double w)
                                 {
                                     O[c * nb + a] += P[d * nb + b] * w;
-                                    O[d * nb + b] += P[c * nb + a] * w;
-                                    O[d * nb + a] += P[c * nb + b] * w;
+                                    O[b * nb + d] += P[c * nb + a] * w;
+                                    O[a * nb + d] += P[c * nb + b] * w;
                                     O[c * nb + b] += P[d * nb + a] * w;
                                 };
                                 if constexpr (kBatch)

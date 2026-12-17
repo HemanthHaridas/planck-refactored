@@ -142,6 +142,7 @@ jobs:
 
     env:
       BUILD_DIR: ${{ github.workspace }}/build
+      OPENBLAS_NUM_THREADS: '1'
 
     steps:
     - uses: actions/checkout@v4

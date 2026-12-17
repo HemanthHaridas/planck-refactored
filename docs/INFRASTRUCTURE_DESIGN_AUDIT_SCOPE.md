@@ -6,7 +6,9 @@ buckets: **A**, unmaintainable liabilities that need replacement or containment;
 good designs to preserve. As of 2026-12-14, build ownership (A1), calculation-state
 ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
-(A3) is scoped; its first step, S0, is #228. This document lists what remains, in dependency order,
+(A3) is under way: S0–S5 are merged (#228–#234), S6 is next. A re-audit of the
+`paper` branch (2026-12-16) is in [the handoff](INFRASTRUCTURE_HANDOFF.md#re-audit-of-paper-2026-12-16-da6e3379).
+This document lists what remains, in dependency order,
 with each open finding's evidence, solution, blast radius and acceptance gates.
 
 The governing objectives are maintainability, explicit ownership, testability,
@@ -127,7 +129,8 @@ variants, numerical outputs, resource use and clean build costs.
 **State.** Scoped in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md): eight
 DFT services lowest layer first (the first breaks the `driver.cpp` ↔
 `udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
-before/after log comparison (`tests/log_gate.py`). S0 is #228; S1 (the cycle) is on `a3/s1`; S2 (the prepared system) is on `a3/s2`; S3 is next.
+before/after log comparison (`tests/log_gate.py`). S0–S5 are merged (#228–#234);
+`dft/driver.cpp` is 1,446 lines (from 6,055). S6 (capabilities) is next.
 
 **Problem.** Large drivers mix orchestration, algorithms and presentation. The
 DFT driver (6,055 lines) holds the KS SCF, Davidson and response, support

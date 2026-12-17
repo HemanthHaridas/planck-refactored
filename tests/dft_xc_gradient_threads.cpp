@@ -2,7 +2,8 @@
 // count (docs/DFT_XC_GRADIENT_PERFORMANCE.md, X3): RKS and UKS, LDA and
 // GGA, on a C1 water cation with more grid blocks than accumulation bins.
 // Also (X3b): the O(natoms^2) Becke owner-weight derivative against the
-// O(natoms^3) form it replaced, kept below as the oracle.
+// O(natoms^3) form it replaced, kept below as the oracle, at two geometries
+// in turn (its pair-geometry cache must not go stale).
 // Also (S2b, docs/DFT_DEFAULT_GRID_SCOPE.md): the KS XC matrix
 // (assemble_xc_matrix) is bitwise identical at any thread count, and equals
 // a per-point oracle (the pre-S2b algorithm, written out below).
@@ -10,7 +11,10 @@
 // gradient as dense arrays holding the same AOs, are bitwise at any thread
 // count, and the default screening tolerance moves nothing that matters
 // (separated water-cation dimer, so most blocks drop columns).
+// Also (paper R1): the double-hybrid XC-II gradient loops (fixed-density,
+// LDA and GGA difference terms) are bitwise identical at any thread count.
 #include "dft/dft_gradient.h"
+#include "dft/dh_pt2_gradient.h"
 #include "dft/ks_matrix.h"
 #include <planck/config/basis.h>
 #include "basis/basis.h"
@@ -244,20 +248,32 @@ namespace
         m.coordinates << 0.00, 0.00, 0.00, 1.41, 0.12, -0.05, -0.38, 1.02, 0.11, -0.41, -0.53, 0.88,
             -0.29, -0.47, -0.93, 1.72, -0.71, 0.33, 2.9, 1.1, 0.6;
         calc._basis._basis = HartreeFock::BasisType::Cartesian;
-        calc.prepare_coordinates();
-        m.set_standard_from_bohr(m._coordinates);
-        const auto grid = require(MakeMolecularGrid(m, GridLevel::Coarse));
-        double max_ref = 0.0, max_diff = 0.0;
-        for (Eigen::Index ip = 0; ip < grid.points.rows(); ++ip)
+        bool pass = true;
+        // Twice: the second geometry moves one atom, so the derivative's
+        // thread_local pair-geometry cache, warm from the first, must rebuild.
+        for (int geometry = 0; geometry < 2; ++geometry)
         {
-            const M ref = require(becke_oracle(grid, m, ip));
-            const M got = require(Gradient::becke_partition_owner_derivatives(grid, m, ip));
-            max_ref = std::max(max_ref, ref.cwiseAbs().maxCoeff());
-            max_diff = std::max(max_diff, (got - ref).cwiseAbs().maxCoeff());
+            if (geometry == 1)
+            {
+                m.coordinates(6, 0) += 0.37;
+                m._is_bohr = false; // prepare_coordinates converts only once
+            }
+            calc.prepare_coordinates();
+            m.set_standard_from_bohr(m._coordinates);
+            const auto grid = require(MakeMolecularGrid(m, GridLevel::Coarse));
+            double max_ref = 0.0, max_diff = 0.0;
+            for (Eigen::Index ip = 0; ip < grid.points.rows(); ++ip)
+            {
+                const M ref = require(becke_oracle(grid, m, ip));
+                const M got = require(Gradient::becke_partition_owner_derivatives(grid, m, ip));
+                max_ref = std::max(max_ref, ref.cwiseAbs().maxCoeff());
+                max_diff = std::max(max_diff, (got - ref).cwiseAbs().maxCoeff());
+            }
+            std::cout << "Becke derivative vs oracle, geometry " << geometry << ": " << grid.points.rows()
+                      << " points, max |diff| " << max_diff << ", max |ref| " << max_ref << '\n';
+            pass = pass && max_ref > 1e-3 && max_diff <= 1e-13 * max_ref;
         }
-        std::cout << "Becke derivative vs oracle: " << grid.points.rows() << " points, max |diff| " << max_diff
-                  << ", max |ref| " << max_ref << '\n';
-        return max_ref > 1e-3 && max_diff <= 1e-13 * max_ref;
+        return pass;
     }
     // A C1 doublet in 6-31G* on a `normal` grid, with core-Hamiltonian
     // densities (n_alpha = n_beta + 1 occupied orbitals).
@@ -265,7 +281,7 @@ namespace
     {
         HartreeFock::Calculator calc;
         MolecularGrid grid;
-        M pa, pb;
+        M pa, pb, c;
     };
     Fixture make_fixture(const std::vector<int> &z, const M &xyz, int charge, int n_beta)
     {
@@ -294,6 +310,7 @@ namespace
         const M orth = se.operatorInverseSqrt();
         Eigen::SelfAdjointEigenSolver<M> he(orth * (t + _compute_nuclear_attraction(pairs, n, m, engine)) * orth);
         const M c = orth * he.eigenvectors();
+        f.c = c;
         f.pa = c.leftCols(n_beta + 1) * c.leftCols(n_beta + 1).transpose();
         f.pb = c.leftCols(n_beta) * c.leftCols(n_beta).transpose();
         return f;
@@ -381,6 +398,55 @@ int main()
                           << std::max((v.alpha - v1.alpha).cwiseAbs().maxCoeff(),
                                       (v.beta - v1.beta).cwiseAbs().maxCoeff()) << '\n';
             }
+        }
+    }
+
+    // R1. The DH XC-II loops sum per-point partials; the result must not
+    // depend on the thread count. The relaxed difference density is a
+    // synthetic symmetric MO matrix: the check is on summation, not physics.
+    {
+        const auto hess = require(evaluate_ao_hessian_on_grid(calc._shells, grid));
+        const Eigen::Index nmo = fx.c.cols();
+        Gradient::DHRelaxedDifferenceDensity relaxed;
+        relaxed.symmetric_mo.resize(nmo, nmo);
+        for (Eigen::Index i = 0; i < nmo; ++i)
+            for (Eigen::Index j = 0; j < nmo; ++j)
+                relaxed.symmetric_mo(i, j) = 0.1 / (1.0 + i + j);
+        const struct { const char *x, *c, *label; bool gga; } dh_cases[] = {
+            {"lda_x", "lda_c_vwn", "LDA", false}, {"gga_x_pbe", "gga_c_pbe", "GGA", true}};
+        for (const auto &k : dh_cases)
+        {
+            const auto x = functional(k.x, XC::Spin::Unpolarized), cf = functional(k.c, XC::Spin::Unpolarized);
+            const Gradient::DHEq33XCFixedDensityInputs in{
+                &calc._molecule, &calc._shells, &grid, &ao, &hess, M(pa + pb), &x, &cf};
+            const auto terms = [&]
+            {
+                const M fixed = require(Gradient::build_dh_eq33_xc_fixed_density_gradient(relaxed, fx.c, in)).gradient;
+                const M diff = k.gga ? require(Gradient::build_dh_eq33_xc_gga_difference_ao_gradient(relaxed, fx.c, in)).gradient
+                                     : require(Gradient::build_dh_eq33_xc_lda_difference_ao_gradient(relaxed, fx.c, in)).gradient;
+                return std::pair{fixed, diff};
+            };
+            omp_set_num_threads(1);
+            const auto [f1, d1] = terms();
+            if (!f1.allFinite() || !d1.allFinite() || f1.norm() < 1e-8 || d1.norm() < 1e-8)
+            {
+                ok = false;
+                std::cerr << "FAIL DH XC-II " << k.label << ": degenerate reference\n";
+            }
+            for (int threads : {2, 3, 4, 8})
+            {
+                omp_set_num_threads(threads);
+                const auto [f, d] = terms();
+                if (f != f1 || d != d1)
+                {
+                    ok = false;
+                    std::cerr << "FAIL DH XC-II " << k.label << " at " << threads << " threads: max |diff| fixed "
+                              << (f - f1).cwiseAbs().maxCoeff() << ", difference " << (d - d1).cwiseAbs().maxCoeff()
+                              << '\n';
+                }
+            }
+            std::cout << "DH XC-II " << k.label << " thread identity checked (|fixed| " << f1.norm()
+                      << ", |difference| " << d1.norm() << ")\n";
         }
     }
 

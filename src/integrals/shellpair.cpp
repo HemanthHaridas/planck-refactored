@@ -45,34 +45,67 @@ std::vector<HartreeFock::ShellPair> expand_shell_groups_to_ao_pairs(
     std::vector<HartreeFock::ShellPair> shell_pairs;
     shell_pairs.reserve(nbasis * (nbasis + 1) / 2);
 
-    // Emit the per-AO upper triangle in the exact order the legacy
-    // build_shellpairs produced it: outer AO ia over every component, inner AO
-    // ib >= ia. Iterating the groups in order, then their components in order,
-    // reproduces the flat ia/ib sweep one-for-one because the groups partition
-    // _basis_functions contiguously and in order.
+    std::vector<double> max_norm(groups.size(), 1.0);
+    for (std::size_t g = 0; g < groups.size(); ++g)
+    {
+        double m = 0.0;
+        for (std::size_t c = 0; c < groups[g].n_components; ++c)
+            m = std::max(m, std::abs(basis._basis_functions[groups[g].first_ao + c]._component_norm));
+        max_norm[g] = m;
+    }
+
+    // Build one shell-level prototype per (ga, gb) shell pair (computing exp,
+    // sqrt, inv_zeta, center, pA, pB once) and instantiate all AO pairs in
+    // the exact legacy upper-triangle order.
+    std::vector<HartreeFock::ShellPair> diag_protos;
+    diag_protos.reserve(groups.size());
     for (std::size_t ga = 0; ga < groups.size(); ++ga)
     {
         const ShellGroup &A = groups[ga];
+        diag_protos.push_back(HartreeFock::ShellPair::build_shell_prototype(
+            basis._basis_functions[A.first_ao],
+            basis._basis_functions[A.first_ao],
+            max_norm[ga] * max_norm[ga]));
+    }
+
+    for (std::size_t ga = 0; ga < groups.size(); ++ga)
+    {
+        const ShellGroup &A = groups[ga];
+        const auto &proto_aa = diag_protos[ga];
+        const bool unit_aa = (max_norm[ga] <= 1.0);
+
+        // Precompute off-diagonal shell prototypes (ga, gb) for gb > ga.
+        std::vector<HartreeFock::ShellPair> off_protos;
+        off_protos.reserve(groups.size() - ga - 1);
+        for (std::size_t gb = ga + 1; gb < groups.size(); ++gb)
+        {
+            const ShellGroup &B = groups[gb];
+            off_protos.push_back(HartreeFock::ShellPair::build_shell_prototype(
+                basis._basis_functions[A.first_ao],
+                basis._basis_functions[B.first_ao],
+                max_norm[ga] * max_norm[gb]));
+        }
+
         for (std::size_t ca = 0; ca < A.n_components; ++ca)
         {
             const std::size_t ia = A.first_ao + ca;
 
-            // ib runs from ia within group A (upper triangle of the diagonal
-            // block), then over every later group in full.
             for (std::size_t cb = ca; cb < A.n_components; ++cb)
             {
                 const std::size_t ib = A.first_ao + cb;
-                shell_pairs.emplace_back(basis._basis_functions[ia],
-                                         basis._basis_functions[ib]);
+                shell_pairs.push_back(HartreeFock::ShellPair::from_prototype(
+                    proto_aa, basis._basis_functions[ia], basis._basis_functions[ib], unit_aa));
             }
             for (std::size_t gb = ga + 1; gb < groups.size(); ++gb)
             {
                 const ShellGroup &B = groups[gb];
+                const auto &proto_ab = off_protos[gb - ga - 1];
+                const bool unit_ab = (max_norm[ga] * max_norm[gb] <= 1.0);
                 for (std::size_t cb = 0; cb < B.n_components; ++cb)
                 {
                     const std::size_t ib = B.first_ao + cb;
-                    shell_pairs.emplace_back(basis._basis_functions[ia],
-                                             basis._basis_functions[ib]);
+                    shell_pairs.push_back(HartreeFock::ShellPair::from_prototype(
+                        proto_ab, basis._basis_functions[ia], basis._basis_functions[ib], unit_ab));
                 }
             }
         }

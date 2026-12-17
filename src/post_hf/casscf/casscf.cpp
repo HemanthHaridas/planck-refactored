@@ -638,6 +638,7 @@ namespace HartreeFock::Correlation::CASSCF
                 root.ci_energy = st.ci_energies(r);
                 root.weight = weights(r);
                 root.ci_vector = st.ci_vecs.col(r);
+                root.spin_s2 = compute_spin_squared(root.ci_vector, a_strs, b_strs, st.dets, n_act);
 
                 const Eigen::MatrixXd ci_vec = as_single_column_matrix(root.ci_vector);
                 root.gamma = compute_1rdm(
@@ -1394,6 +1395,17 @@ namespace HartreeFock::Correlation::CASSCF
         calc._cas_mo_coefficients = C;
         calc._results.total_energy = fst.E_cas;
 
+        const int nroots_done = static_cast<int>(fst.roots.size());
+        calc._results.cas_root_spin_s2.resize(nroots_done);
+        double weighted_s2 = 0.0;
+        for (int r = 0; r < nroots_done; ++r)
+        {
+            calc._results.cas_root_spin_s2(r) = fst.roots[r].spin_s2;
+            weighted_s2 += fst.roots[r].weight * fst.roots[r].spin_s2;
+        }
+        calc._results.cas_spin_s2 = weighted_s2;
+        calc._results.have_cas_spin_s2 = true;
+
         if (nroots > 1)
         {
             const Eigen::MatrixXd h_mo = C.transpose() * calc._hcore * C;
@@ -1402,6 +1414,10 @@ namespace HartreeFock::Correlation::CASSCF
             calc._cas_root_energies.resize(nroots);
             for (int r = 0; r < nroots; ++r)
                 calc._cas_root_energies(r) = shared_energy + fst.roots[r].ci_energy;
+        }
+        else
+        {
+            calc._cas_root_energies.resize(0);
         }
 
         return {};

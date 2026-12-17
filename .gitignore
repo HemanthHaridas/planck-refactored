@@ -1,6 +1,7 @@
 .vscode
 .matplotlib*
 build
+paper
 arXiv
 src/external
 src/base/basis.h

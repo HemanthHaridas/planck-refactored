@@ -2,6 +2,7 @@
 #include "mp2_internal.h"
 #include "scf/semicanonical.h"
 
+#include <cmath>
 #include <expected>
 #include <string>
 
@@ -13,6 +14,63 @@ namespace
     using HartreeFock::Correlation::detail::idx_ovov;
     using HartreeFock::Correlation::detail::idx_t2;
     using HartreeFock::Correlation::detail::idx_t2_ab;
+
+    double ump2_same_spin_channel(
+        const std::vector<double> &ovov,
+        const Eigen::VectorXd &eps,
+        int nocc,
+        int nvir,
+        bool with_t2,
+        std::vector<double> &t2)
+    {
+        double e_ss = 0.0;
+        const int n_pairs = nocc * (nocc + 1) / 2;
+        const double b_tri = 2.0 * static_cast<double>(nocc) + 1.0;
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static) reduction(+ : e_ss)
+#endif
+        for (int ij = 0; ij < n_pairs; ++ij)
+        {
+            int i = static_cast<int>(std::floor(
+                0.5 * (b_tri - std::sqrt(b_tri * b_tri - 8.0 * static_cast<double>(ij)))));
+            auto row_start = [nocc](int r) noexcept -> int
+            {
+                return r * nocc - r * (r - 1) / 2;
+            };
+            while (row_start(i + 1) <= ij)
+                ++i;
+            while (row_start(i) > ij)
+                --i;
+            const int j = ij - row_start(i) + i;
+
+            const double sym_factor = (i == j) ? 1.0 : 2.0;
+            const double eij = eps(i) + eps(j);
+            double pair_ss = 0.0;
+            for (int a = 0; a < nvir; ++a)
+            {
+                const double eija = eij - eps(nocc + a);
+                const double *gab_row = &ovov[idx_ovov(i, a, j, 0, nocc, nvir)];
+                double *t2_row = with_t2 ? &t2[idx_t2(i, j, a, 0, nocc, nvir)] : nullptr;
+                for (int b = 0; b < nvir; ++b)
+                {
+                    const double gab = gab_row[b];
+                    const double gba = ovov[idx_ovov(i, b, j, a, nocc, nvir)];
+                    const double denom = eija - eps(nocc + b);
+                    const double t = gab / denom;
+                    pair_ss += 0.5 * t * (gab - gba);
+                    if (t2_row)
+                    {
+                        const double t_anti = (gab - gba) / denom;
+                        t2_row[b] = t_anti;
+                        if (i != j)
+                            t2[idx_t2(j, i, b, a, nocc, nvir)] = t_anti;
+                    }
+                }
+            }
+            e_ss += sym_factor * pair_ss;
+        }
+        return e_ss;
+    }
 
     void canonical_kernel(
         const UChemistsERIs &eris,
@@ -36,54 +94,33 @@ namespace
 
         const Eigen::VectorXd &epsa = eris.mo_energy_a;
         const Eigen::VectorXd &epsb = eris.mo_energy_b;
-        e_ss = 0.0;
+        e_ss = ump2_same_spin_channel(eris.ovov, epsa, nocca, nvira, with_t2, t2aa) +
+               ump2_same_spin_channel(eris.OVOV, epsb, noccb, nvirb, with_t2, t2bb);
+
         e_os = 0.0;
-
-        // UMP2 splits naturally into aa, ab, and bb channels. The mixed-spin
-        // block has no exchange partner, so it contributes only to the
-        // opposite-spin correlation energy.
-        for (int i = 0; i < nocca; ++i)
-            for (int j = 0; j < nocca; ++j)
-                for (int a = 0; a < nvira; ++a)
-                    for (int b = 0; b < nvira; ++b)
-                    {
-                        const double gab = eris.ovov[idx_ovov(i, a, j, b, nocca, nvira)];
-                        const double gba = eris.ovov[idx_ovov(i, b, j, a, nocca, nvira)];
-                        const double denom = epsa(i) + epsa(j) - epsa(nocca + a) - epsa(nocca + b);
-                        const double t = gab / denom;
-                        e_ss += 0.5 * t * gab;
-                        e_ss -= 0.5 * t * gba;
-                        if (with_t2)
-                            t2aa[idx_t2(i, j, a, b, nocca, nvira)] = (gab - gba) / denom;
-                    }
-
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(2) schedule(static) reduction(+ : e_os)
+#endif
         for (int i = 0; i < nocca; ++i)
             for (int j = 0; j < noccb; ++j)
+            {
+                const double eij = epsa(i) + epsb(j);
                 for (int a = 0; a < nvira; ++a)
+                {
+                    const double eija = eij - epsa(nocca + a);
+                    const double *g_row = &eris.ovOV[idx_ovOV(i, a, j, 0, nocca, noccb, nvira, nvirb)];
+                    double *t2_row = with_t2 ? &t2ab[idx_t2_ab(i, j, a, 0, nocca, noccb, nvira, nvirb)] : nullptr;
                     for (int b = 0; b < nvirb; ++b)
                     {
-                        const double g = eris.ovOV[idx_ovOV(i, a, j, b, nocca, noccb, nvira, nvirb)];
-                        const double denom = epsa(i) + epsb(j) - epsa(nocca + a) - epsb(noccb + b);
+                        const double g = g_row[b];
+                        const double denom = eija - epsb(noccb + b);
                         const double t = g / denom;
                         e_os += t * g;
-                        if (with_t2)
-                            t2ab[idx_t2_ab(i, j, a, b, nocca, noccb, nvira, nvirb)] = t;
+                        if (t2_row)
+                            t2_row[b] = t;
                     }
-
-        for (int i = 0; i < noccb; ++i)
-            for (int j = 0; j < noccb; ++j)
-                for (int a = 0; a < nvirb; ++a)
-                    for (int b = 0; b < nvirb; ++b)
-                    {
-                        const double gab = eris.OVOV[idx_ovov(i, a, j, b, noccb, nvirb)];
-                        const double gba = eris.OVOV[idx_ovov(i, b, j, a, noccb, nvirb)];
-                        const double denom = epsb(i) + epsb(j) - epsb(noccb + a) - epsb(noccb + b);
-                        const double t = gab / denom;
-                        e_ss += 0.5 * t * gab;
-                        e_ss -= 0.5 * t * gba;
-                        if (with_t2)
-                            t2bb[idx_t2(i, j, a, b, noccb, nvirb)] = (gab - gba) / denom;
-                    }
+                }
+            }
     }
 }
 

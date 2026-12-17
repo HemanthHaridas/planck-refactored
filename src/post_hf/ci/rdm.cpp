@@ -349,4 +349,19 @@ namespace HartreeFock::Correlation::CI
         return compute_2rdm_impl(bra_vecs, ket_vecs, weights, a_strs, b_strs, dets, n_act, true);
     }
 
+    double compute_spin_squared_from_2rdm(
+        const std::vector<double> &gamma2,
+        int n_act,
+        int n_act_elec)
+    {
+        if (n_act <= 0 || gamma2.size() < static_cast<std::size_t>(n_act) * n_act * n_act * n_act)
+            return 0.0;
+        double trace_pqqp = 0.0;
+        for (int p = 0; p < n_act; ++p)
+            for (int q = 0; q < n_act; ++q)
+                trace_pqqp += gamma2[idx4(p, q, q, p, n_act)];
+        const double n = static_cast<double>(n_act_elec);
+        return 0.25 * n * (4.0 - n) - 0.5 * trace_pqqp;
+    }
+
 } // namespace HartreeFock::Correlation::CI

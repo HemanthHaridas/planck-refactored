@@ -282,8 +282,8 @@ namespace
         const DeterminantSpace &space,
         int max_rank)
     {
-        if (max_rank < 1 || max_rank > 3)
-            return std::unexpected("build_excitation_list: determinant-space prototype supports only ranks 1-3.");
+        if (max_rank < 1 || max_rank > 4)
+            return std::unexpected("build_excitation_list: determinant-space prototype supports only ranks 1-4.");
 
         std::vector<Excitation> excitations;
 
@@ -360,6 +360,24 @@ namespace
                                     if (!res)
                                         return std::unexpected(res.error());
                                 }
+        }
+
+        if (max_rank >= 4)
+        {
+            // Quadruples: ijkl -> abcd in lexicographic order.
+            for (int i = 0; i < system.n_occ; ++i)
+                for (int j = i + 1; j < system.n_occ; ++j)
+                    for (int k = j + 1; k < system.n_occ; ++k)
+                        for (int l = k + 1; l < system.n_occ; ++l)
+                            for (int a = system.n_occ; a < system.n_spin_orb; ++a)
+                                for (int b = a + 1; b < system.n_spin_orb; ++b)
+                                    for (int c = b + 1; c < system.n_spin_orb; ++c)
+                                        for (int d = c + 1; d < system.n_spin_orb; ++d)
+                                        {
+                                            auto res = append_excitation(4, {i, j, k, l}, {a, b, c, d});
+                                            if (!res)
+                                                return std::unexpected(res.error());
+                                        }
         }
 
         return excitations;
@@ -717,6 +735,8 @@ namespace HartreeFock::Correlation::CC
         const std::string &log_tag,
         const DeterminantCCSpinOrbitalSeed *seed)
     {
+        if (max_rank < 1 || max_rank > 3)
+            return std::unexpected("solve_determinant_cc: prototype solver supports only ranks 1-3.");
         auto det_space_res = build_determinant_space(system);
         if (!det_space_res)
             return std::unexpected(det_space_res.error());
@@ -838,5 +858,280 @@ namespace HartreeFock::Correlation::CC
 
         return std::unexpected(
             std::format("solve_determinant_cc: failed to converge in {} iterations.", max_iter));
+    }
+
+    std::expected<DeterminantCCResidualEvaluation, std::string>
+    evaluate_determinant_rcc_residuals(
+        const SpinOrbitalSystem &system,
+        const ArbitraryOrderRCCAmplitudes &amplitudes,
+        int max_rank)
+    {
+        if (max_rank < 1 || max_rank > 4)
+            return std::unexpected("evaluate_determinant_rcc_residuals: max_rank must be in 1..4.");
+        if (system.n_occ % 2 != 0 || system.n_virt % 2 != 0)
+            return std::unexpected("evaluate_determinant_rcc_residuals: expected even spin-orbital counts.");
+
+        const int n_occ = system.n_occ / 2;
+        const int n_virt = system.n_virt / 2;
+        for (int r = 1; r <= max_rank; ++r)
+        {
+            auto t_res = amplitudes.tensor(r);
+            if (!t_res)
+                return std::unexpected("evaluate_determinant_rcc_residuals: " + t_res.error());
+        }
+
+        auto det_space_res = build_determinant_space(system);
+        if (!det_space_res)
+            return std::unexpected(det_space_res.error());
+        DeterminantSpace det_space = std::move(*det_space_res);
+        det_space.hamiltonian = build_hamiltonian_matrix(system, det_space);
+
+        auto excitation_res = build_excitation_list(system, det_space, max_rank);
+        if (!excitation_res)
+            return std::unexpected(excitation_res.error());
+        const std::vector<Excitation> excitations = std::move(*excitation_res);
+
+        // Map spin-orbital excitations <-> determinant-space excitation index.
+        auto make_so_key = [](const std::vector<int> &occ_so, const std::vector<int> &virt_so) -> std::string
+        {
+            std::string key;
+            key.reserve((occ_so.size() + virt_so.size()) * 3);
+            for (int v : occ_so)
+            {
+                key += std::to_string(v);
+                key.push_back(',');
+            }
+            key.push_back('|');
+            for (int v : virt_so)
+            {
+                key += std::to_string(v);
+                key.push_back(',');
+            }
+            return key;
+        };
+
+        std::unordered_map<std::string, std::size_t> exc_lookup;
+        exc_lookup.reserve(excitations.size());
+        for (std::size_t idx = 0; idx < excitations.size(); ++idx)
+            exc_lookup[make_so_key(excitations[idx].occupied, excitations[idx].virtuals)] = idx;
+
+        auto sort_with_parity = [](std::vector<int> &vals) -> double
+        {
+            double sgn = 1.0;
+            for (std::size_t i = 0; i < vals.size(); ++i)
+                for (std::size_t j = i + 1; j < vals.size(); ++j)
+                    if (vals[i] > vals[j])
+                    {
+                        std::swap(vals[i], vals[j]);
+                        sgn = -sgn;
+                    }
+            return sgn;
+        };
+
+        auto lookup_spatial_tensor = [&](int rank, const std::string &tag) -> std::expected<ConstDenseTensorView, std::string>
+        {
+            if (tag.empty())
+                return amplitudes.tensor(rank);
+            return amplitudes.sector_tensor(rank, tag);
+        };
+
+        auto eval_tensor_elem = [](const ConstDenseTensorView &view, const std::vector<int> &idx) -> double
+        {
+            std::size_t linear = 0;
+            for (std::size_t k = 0; k < idx.size(); ++k)
+                linear = linear * static_cast<std::size_t>(view.dims[k]) + static_cast<std::size_t>(idx[k]);
+            return view.data[linear];
+        };
+
+        auto split_alpha_beta_with_sign = [](const std::vector<int> &so_list,
+                                             int so_offset,
+                                             bool flip_spins,
+                                             std::vector<int> &spatial_out,
+                                             int &n_alpha_out) -> double
+        {
+            const int r = static_cast<int>(so_list.size());
+            std::vector<int> spins(static_cast<std::size_t>(r));
+            std::vector<int> alphas;
+            std::vector<int> betas;
+            for (int k = 0; k < r; ++k)
+            {
+                const int so = so_list[static_cast<std::size_t>(k)];
+                int s = spin_index(so);
+                if (flip_spins)
+                    s ^= 1;
+                spins[static_cast<std::size_t>(k)] = s;
+                const int sp = spatial_index(so - so_offset);
+                if (s == 0)
+                    alphas.push_back(sp);
+                else
+                    betas.push_back(sp);
+            }
+            // Number of inversions required to move all alpha slots before beta slots.
+            int inv = 0;
+            for (int u = 0; u < r; ++u)
+                for (int v = u + 1; v < r; ++v)
+                    if (spins[static_cast<std::size_t>(u)] == 1 &&
+                        spins[static_cast<std::size_t>(v)] == 0)
+                        ++inv;
+            n_alpha_out = static_cast<int>(alphas.size());
+            spatial_out.clear();
+            spatial_out.insert(spatial_out.end(), alphas.begin(), alphas.end());
+            spatial_out.insert(spatial_out.end(), betas.begin(), betas.end());
+            return (inv % 2 == 0) ? 1.0 : -1.0;
+        };
+
+        // Populate spin-orbital excitation amplitudes from spin-adapted spatial blocks.
+        Eigen::VectorXd amp_vec = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(excitations.size()));
+        for (std::size_t idx = 0; idx < excitations.size(); ++idx)
+        {
+            const Excitation &exc = excitations[idx];
+            const int r = exc.rank;
+            int n_a_occ = 0;
+            int n_a_virt = 0;
+            for (int p : exc.occupied)
+                if (spin_index(p) == 0)
+                    ++n_a_occ;
+            for (int q : exc.virtuals)
+                if (spin_index(q) == 0)
+                    ++n_a_virt;
+            if (n_a_occ != n_a_virt)
+                continue;
+
+            const bool flip = (n_a_occ < r - n_a_occ);
+            std::vector<int> occ_sp;
+            std::vector<int> virt_sp;
+            int n_a = 0;
+            int n_a_v = 0;
+            const double sgn_occ = split_alpha_beta_with_sign(exc.occupied, 0, flip, occ_sp, n_a);
+            const double sgn_virt = split_alpha_beta_with_sign(exc.virtuals, system.n_occ, flip, virt_sp, n_a_v);
+            const int n_b = r - n_a;
+            const double sgn = sgn_occ * sgn_virt;
+
+            double val = 0.0;
+            if (r == 1)
+            {
+                auto v = lookup_spatial_tensor(1, "");
+                if (!v)
+                    return std::unexpected(v.error());
+                val = eval_tensor_elem(*v, {occ_sp[0], virt_sp[0]});
+            }
+            else if (n_b == 0)
+            {
+                // All-alpha block reconstructed by bra-only antisymmetrization from
+                // the (r-1 alpha, 1 beta) block (spin.py::_split_same_spin_amplitude).
+                const std::string mixed_tag = (r == 4) ? "aaabaaab" : "";
+                auto v = lookup_spatial_tensor(r, mixed_tag);
+                if (v)
+                {
+                    std::vector<int> idx_buf = occ_sp;
+                    idx_buf.resize(static_cast<std::size_t>(2 * r));
+                    for (int q = r - 1; q >= 0; --q)
+                    {
+                        int pos = 0;
+                        for (int x = 0; x < r; ++x)
+                            if (x != q)
+                                idx_buf[static_cast<std::size_t>(r + pos++)] = virt_sp[static_cast<std::size_t>(x)];
+                        idx_buf[static_cast<std::size_t>(2 * r - 1)] = virt_sp[static_cast<std::size_t>(q)];
+                        const double p_sgn = (((r - 1 - q) % 2) == 0) ? 1.0 : -1.0;
+                        val += p_sgn * eval_tensor_elem(*v, idx_buf);
+                    }
+                }
+            }
+            else
+            {
+                std::string tag;
+                if (r == 4 && n_a == 3)
+                    tag = "aaabaaab";
+                auto v = lookup_spatial_tensor(r, tag);
+                if (v)
+                {
+                    std::vector<int> idx_buf = occ_sp;
+                    idx_buf.insert(idx_buf.end(), virt_sp.begin(), virt_sp.end());
+                    val = eval_tensor_elem(*v, idx_buf);
+                }
+            }
+
+            amp_vec(static_cast<Eigen::Index>(idx)) = sgn * val;
+        }
+
+        // Exact determinant-space similarity transformation: e^{-T} H e^{T} |Phi_0>.
+        const Eigen::VectorXd reference_vector = Eigen::VectorXd::Unit(
+            static_cast<Eigen::Index>(det_space.determinants.size()),
+            det_space.reference_index);
+        const Eigen::MatrixXd cluster = build_cluster_matrix(det_space, excitations, amp_vec);
+        const Eigen::VectorXd psi = apply_exponential(cluster, reference_vector, +1.0, system.n_electrons);
+        const Eigen::VectorXd sigma = det_space.hamiltonian * psi;
+        const Eigen::VectorXd bar_h_ref = apply_exponential(cluster, sigma, -1.0, system.n_electrons);
+        const Eigen::VectorXd res_vec = build_projected_residuals(bar_h_ref, excitations);
+
+        DeterminantCCResidualEvaluation out;
+        out.electronic_energy = bar_h_ref(det_space.reference_index);
+
+        auto project_block = [&](int rank, const std::string &spin_half) -> TensorND
+        {
+            std::vector<int> dims(static_cast<std::size_t>(2 * rank));
+            for (int k = 0; k < rank; ++k)
+                dims[static_cast<std::size_t>(k)] = n_occ;
+            for (int k = 0; k < rank; ++k)
+                dims[static_cast<std::size_t>(rank + k)] = n_virt;
+
+            TensorND tensor(dims, 0.0);
+            const std::size_t total = tensor.size();
+            std::vector<int> coords(static_cast<std::size_t>(2 * rank), 0);
+
+            for (std::size_t lin = 0; lin < total; ++lin)
+            {
+                std::size_t tmp = lin;
+                for (int k = 2 * rank - 1; k >= 0; --k)
+                {
+                    coords[static_cast<std::size_t>(k)] = static_cast<int>(tmp % static_cast<std::size_t>(dims[static_cast<std::size_t>(k)]));
+                    tmp /= static_cast<std::size_t>(dims[static_cast<std::size_t>(k)]);
+                }
+
+                std::vector<int> occ_so(static_cast<std::size_t>(rank));
+                std::vector<int> virt_so(static_cast<std::size_t>(rank));
+                for (int k = 0; k < rank; ++k)
+                {
+                    const int s = (spin_half[static_cast<std::size_t>(k)] == 'a') ? 0 : 1;
+                    occ_so[static_cast<std::size_t>(k)] = 2 * coords[static_cast<std::size_t>(k)] + s;
+                    virt_so[static_cast<std::size_t>(k)] =
+                        system.n_occ + 2 * coords[static_cast<std::size_t>(rank + k)] + s;
+                }
+
+                bool pauli_zero = false;
+                for (int u = 0; u < rank && !pauli_zero; ++u)
+                    for (int v = u + 1; v < rank; ++v)
+                        if (occ_so[static_cast<std::size_t>(u)] == occ_so[static_cast<std::size_t>(v)] ||
+                            virt_so[static_cast<std::size_t>(u)] == virt_so[static_cast<std::size_t>(v)])
+                        {
+                            pauli_zero = true;
+                            break;
+                        }
+                if (pauli_zero)
+                    continue;
+
+                const double sgn_o = sort_with_parity(occ_so);
+                const double sgn_v = sort_with_parity(virt_so);
+                auto it = exc_lookup.find(make_so_key(occ_so, virt_so));
+                if (it != exc_lookup.end())
+                    tensor.data[lin] = sgn_o * sgn_v * res_vec(static_cast<Eigen::Index>(it->second));
+            }
+            return tensor;
+        };
+
+        static const char *kRefSpinHalves[] = {"a", "ab", "aab", "aabb"};
+        for (int rank = 1; rank <= max_rank; ++rank)
+            out.residuals_by_rank.push_back(project_block(rank, kRefSpinHalves[rank - 1]));
+
+        for (const auto &[sec_key, sec_tensor] : amplitudes.sectors)
+        {
+            (void)sec_tensor;
+            const int r = sec_key.first;
+            const std::string &tag = sec_key.second;
+            if (r >= 1 && r <= max_rank && tag.size() == static_cast<std::size_t>(2 * r))
+                out.sector_residuals.push_back({sec_key, project_block(r, tag.substr(0, static_cast<std::size_t>(r)))});
+        }
+
+        return out;
     }
 } // namespace HartreeFock::Correlation::CC

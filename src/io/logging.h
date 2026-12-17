@@ -490,7 +490,9 @@ namespace HartreeFock
                                    const Eigen::VectorXd &nat_occ,
                                    int nroots, int nactorb,
                                    const Eigen::VectorXd &root_energies = {},
-                                   const std::vector<double> &weights = {})
+                                   const std::vector<double> &weights = {},
+                                   double spin_s2 = 0.0,
+                                   const Eigen::VectorXd &root_spin_s2 = {})
         {
             if (is_silenced())
                 return;
@@ -522,6 +524,12 @@ namespace HartreeFock
                       << "\n"
                       << std::string(LW + VW * 3, '-') << "\n";
 
+            if (root_spin_s2.size() == 1)
+            {
+                std::cout << std::format("  {:<30}  {:.6f}\n", "CASSCF <S^2>", spin_s2)
+                          << std::string(LW + VW * 3, '-') << "\n";
+            }
+
             if (root_energies.size() > 1)
             {
                 std::cout << "  State-averaged over " << nroots << " roots :\n";
@@ -530,8 +538,16 @@ namespace HartreeFock
                     const double w = (r < static_cast<int>(weights.size()))
                                          ? weights[r]
                                          : 1.0 / nroots;
-                    std::cout << std::format("    Root {:3d}   {:>20.10f} Eh   (weight {:.3f})\n",
-                                             r, root_energies(r), w);
+                    if (r < static_cast<int>(root_spin_s2.size()))
+                    {
+                        std::cout << std::format("    Root {:3d}   {:>20.10f} Eh   (weight {:.3f})   <S^2> = {:.6f}\n",
+                                                 r, root_energies(r), w, root_spin_s2(r));
+                    }
+                    else
+                    {
+                        std::cout << std::format("    Root {:3d}   {:>20.10f} Eh   (weight {:.3f})\n",
+                                                 r, root_energies(r), w);
+                    }
                 }
                 std::cout << std::string(LW + VW * 3, '-') << "\n";
             }

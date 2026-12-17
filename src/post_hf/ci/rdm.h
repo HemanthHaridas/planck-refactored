@@ -68,6 +68,13 @@ namespace HartreeFock::Correlation::CI
         const std::vector<std::pair<int, int>> &dets,
         int n_act);
 
+    // Spin-free 2-RDM identity for total spin expectation:
+    //   <S^2> = N_act (4 - N_act) / 4 - 0.5 * sum_{p,q} Gamma(p, q, q, p).
+    double compute_spin_squared_from_2rdm(
+        const std::vector<double> &gamma2,
+        int n_act,
+        int n_act_elec);
+
 } // namespace HartreeFock::Correlation::CI
 
 // Backward-compatibility alias: see strings.h. CASSCF code references these CI

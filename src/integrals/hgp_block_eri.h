@@ -276,27 +276,31 @@ namespace HartreeFock::Integrals
                 }
             }
 
-            // Ket HRR per final (a, b), then the component readout.
-            grow_to(K, static_cast<std::size_t>(Nf) * Nd);
+            // Ket HRR per final (a, b) with c contiguous (unit-stride inner loop):
+            // K[d * nfk + (c - f0)] for |c| in [LC, LCD - |d|], |d| <= LD.
+            grow_to(K, static_cast<std::size_t>(Nd) * nfk);
             std::size_t o = 0;
             for (std::size_t ca = 0; ca < n[0]; ++ca)
                 for (std::size_t cb = 0; cb < n[1]; ++cb)
                 {
                     const double *g = h(idx[0][ca], idx[1][cb]);
-                    for (int c = f0; c < Nf; ++c)
-                        K[static_cast<std::size_t>(c) * Nd] = g[c - f0];
+                    std::memcpy(K.data(), g, static_cast<std::size_t>(nfk) * sizeof(double));
                     for (int d = 1; d < Nd; ++d)
                     {
                         const int j = T[d].axis, dm = T[d].down[j];
                         const double cd_j = Rcd[j];
-                        for (int c = f0; c < n_upto(LCD - T[d].L); ++c)
-                            K[static_cast<std::size_t>(c) * Nd + d] =
-                                K[static_cast<std::size_t>(T[c].up[j]) * Nd + dm] +
-                                cd_j * K[static_cast<std::size_t>(c) * Nd + dm];
+                        double *dst = &K[static_cast<std::size_t>(d) * nfk];
+                        const double *src = &K[static_cast<std::size_t>(dm) * nfk];
+                        const int c_end = n_upto(LCD - T[d].L);
+                        for (int c = f0; c < c_end; ++c)
+                            dst[c - f0] = src[T[c].up[j] - f0] + cd_j * src[c - f0];
                     }
                     for (std::size_t cc = 0; cc < n[2]; ++cc)
+                    {
+                        const int c_off = idx[2][cc] - f0;
                         for (std::size_t cdc = 0; cdc < n[3]; ++cdc)
-                            out[o++] = K[static_cast<std::size_t>(idx[2][cc]) * Nd + idx[3][cdc]];
+                            out[o++] = K[static_cast<std::size_t>(idx[3][cdc]) * nfk + c_off];
+                    }
                 }
         }
     }
