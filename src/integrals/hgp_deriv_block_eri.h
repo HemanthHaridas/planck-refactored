@@ -29,11 +29,15 @@ namespace HartreeFock::Integrals
 {
     struct HgpDerivBlockKernel
     {
-        bool allow_attenuated = false; // erf/erfc kernels (the RI builds)
+        bool allow_attenuated = false; // erf/erfc kernels
+
+        explicit HgpDerivBlockKernel(bool attenuated = false) noexcept
+            : allow_attenuated(attenuated) {}
 
         bool covers(int total_l, HartreeFock::ERIKernel k) const noexcept
         {
-            return k == HartreeFock::ERIKernel::Coulomb && total_l + 2 <= 4 * MAX_L;
+            return (k == HartreeFock::ERIKernel::Coulomb || allow_attenuated) &&
+                   total_l + 2 <= 4 * MAX_L;
         }
 
         bool prepare(const BlockEriRequest &r)

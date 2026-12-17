@@ -18,6 +18,7 @@ namespace HartreeFock::Integrals
 
     inline AutoDerivKernel auto_deriv_kernel()
     {
-        return AutoDerivKernel{RysDerivBlockKernel{/*crossover=*/true}, HgpDerivBlockKernel{}};
+        return AutoDerivKernel{RysDerivBlockKernel{/*crossover=*/true},
+                               HgpDerivBlockKernel{/*attenuated=*/true}};
     }
 }

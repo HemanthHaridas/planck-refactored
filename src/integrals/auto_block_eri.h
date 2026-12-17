@@ -24,6 +24,7 @@ namespace HartreeFock::Integrals
     inline AutoBlockKernel auto_block_kernel()
     {
         return AutoBlockKernel{ClosedFormBlockKernel{3},
-                               {RysBlockKernel{4, 12, /*crossover=*/true}, HgpBlockKernel{4, 12}}};
+                               {RysBlockKernel{4, 12, /*crossover=*/true},
+                                HgpBlockKernel{0, 12, /*attenuated=*/true}}};
     }
 }
