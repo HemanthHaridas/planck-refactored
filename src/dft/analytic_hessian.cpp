@@ -64,13 +64,20 @@ namespace DFT::Driver
         std::vector<double> rho(static_cast<std::size_t>(n)),sigma;
         for (Eigen::Index p=0;p<n;++p) rho[p]=data->ground.rho(p);
         std::vector<double> rr_c,rs_c,ss_c,vs_c;
+        const bool combined=x.is_combined_exchange_correlation();
         if (!data->gga)
         {
             auto a=x.evaluate_lda_fxc(rho,static_cast<int>(n),data->rr);
             if (!a) return std::unexpected(a.error());
-            auto b=c.evaluate_lda_fxc(rho,static_cast<int>(n),rr_c);
-            if (!b) return std::unexpected(b.error());
-            drop_correlation_if_combined(x,rr_c);
+            if (!combined)
+            {
+                auto b=c.evaluate_lda_fxc(rho,static_cast<int>(n),rr_c);
+                if (!b) return std::unexpected(b.error());
+            }
+            else
+            {
+                rr_c.assign(static_cast<std::size_t>(n),0.0);
+            }
         }
         else
         {
@@ -80,13 +87,23 @@ namespace DFT::Driver
             std::vector<double> exc,vrho;
             auto a=x.evaluate_gga_exc_vxc(rho,sigma,static_cast<int>(n),exc,vrho,data->vs);
             if (!a) return std::unexpected(a.error());
-            auto b=c.evaluate_gga_exc_vxc(rho,sigma,static_cast<int>(n),exc,vrho,vs_c);
-            if (!b) return std::unexpected(b.error());
             auto f=x.evaluate_gga_fxc(rho,sigma,static_cast<int>(n),data->rr,data->rs,data->ss);
             if (!f) return std::unexpected(f.error());
-            auto g=c.evaluate_gga_fxc(rho,sigma,static_cast<int>(n),rr_c,rs_c,ss_c);
-            if (!g) return std::unexpected(g.error());
-            drop_correlation_if_combined(x,rr_c,rs_c,ss_c,vs_c);
+            if (!combined)
+            {
+                auto b=c.evaluate_gga_exc_vxc(rho,sigma,static_cast<int>(n),exc,vrho,vs_c);
+                if (!b) return std::unexpected(b.error());
+                auto g=c.evaluate_gga_fxc(rho,sigma,static_cast<int>(n),rr_c,rs_c,ss_c);
+                if (!g) return std::unexpected(g.error());
+            }
+            else
+            {
+                const auto ns=static_cast<std::size_t>(n);
+                rr_c.assign(ns,0.0);
+                rs_c.assign(ns,0.0);
+                ss_c.assign(ns,0.0);
+                vs_c.assign(ns,0.0);
+            }
         }
         const auto combine=[n](std::vector<double> &a,const std::vector<double> &b)
         {
@@ -120,58 +137,81 @@ namespace DFT::Driver
             return std::unexpected("RKS XC cache: invalid trial density.");
         auto trial=evaluate_density_on_grid(ao,density);
         if (!trial) return std::unexpected(trial.error());
-        // The XC kernel action is called repeatedly by the DH Z-vector solve.
-        // Keep its temporary storage O(B*N_AO), rather than materializing a
-        // grid-sized weighted AO panel, and reduce point blocks in increasing
-        // grid order.  This is algebraically the scalar rank-one projection
-        // below, but lets Eigen execute each panel contraction as GEMM.
+        // The XC kernel action is called repeatedly by RKS SOSCF and the DH
+        // Z-vector solve. Partition 128-point blocks into fixed deterministic
+        // bins (thread-count invariant, matching UKSXCKernel::apply_batch),
+        // hoist per-bin scratch, and fold GGA into one GEMM per block followed
+        // by Z + Z^T after reduction.
         constexpr Eigen::Index kPointBlock = 128;
         const Eigen::Index npoints=ao.npoints();
         const Eigen::Index nbasis=ao.nbasis();
-        Eigen::MatrixXd out=Eigen::MatrixXd::Zero(nbasis,nbasis);
-        for (Eigen::Index first=0;first<npoints;first+=kPointBlock)
+        const Eigen::Index nblocks=(npoints+kPointBlock-1)/kPointBlock;
+        const std::size_t per_bin=sizeof(double)*static_cast<std::size_t>(nbasis*nbasis);
+        const std::size_t n_bins=std::clamp<std::size_t>(
+            (std::size_t{256}<<20)/std::max<std::size_t>(per_bin,1),8,64);
+        std::vector<Eigen::MatrixXd> partial(n_bins,Eigen::MatrixXd::Zero(nbasis,nbasis));
+
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel())
+#endif
+        for (std::size_t bin=0;bin<n_bins;++bin)
         {
-            const Eigen::Index count=std::min(kPointBlock,npoints-first);
-            const auto phi=ao.values.middleRows(first,count);
-            Eigen::VectorXd coefficient=Eigen::VectorXd::Zero(count);
-            if (!d.gga)
+            Eigen::MatrixXd rhs;
+            Eigen::VectorXd coefficient;
+            Eigen::VectorXd term_x,term_y,term_z;
+            for (Eigen::Index blk=static_cast<Eigen::Index>(bin);blk<nblocks;
+                 blk+=static_cast<Eigen::Index>(n_bins))
             {
+                const Eigen::Index first=blk*kPointBlock;
+                const Eigen::Index count=std::min(kPointBlock,npoints-first);
+                const auto phi=ao.values.middleRows(first,count);
+                rhs.resize(count,nbasis);
+                coefficient.resize(count);
+                if (!d.gga)
+                {
+                    for (Eigen::Index local=0;local<count;++local)
+                    {
+                        const Eigen::Index p=first+local;
+                        coefficient(local)=d.weights(p)*d.rr[static_cast<std::size_t>(p)]*
+                            trial->total.rho(p);
+                    }
+                    rhs.array()=phi.array().colwise()*coefficient.array();
+                    partial[bin].noalias()+=phi.transpose()*rhs;
+                    continue;
+                }
+                term_x.resize(count);
+                term_y.resize(count);
+                term_z.resize(count);
                 for (Eigen::Index local=0;local<count;++local)
                 {
                     const Eigen::Index p=first+local;
-                    coefficient(local)=d.weights(p)*d.rr[static_cast<std::size_t>(p)]*
-                        trial->total.rho(p);
+                    const std::size_t index=static_cast<std::size_t>(p);
+                    const double drho=trial->total.rho(p);
+                    const double dot=d.ground.grad_x(p)*trial->total.grad_x(p)+
+                        d.ground.grad_y(p)*trial->total.grad_y(p)+d.ground.grad_z(p)*trial->total.grad_z(p);
+                    const double delta_vrho=d.rr[index]*drho+2.0*d.rs[index]*dot;
+                    const double delta_vsigma=d.rs[index]*drho+2.0*d.ss[index]*dot;
+                    coefficient(local)=0.5*d.weights(p)*delta_vrho;
+                    term_x(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_x(p)+
+                        2.0*d.vs[index]*trial->total.grad_x(p));
+                    term_y(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_y(p)+
+                        2.0*d.vs[index]*trial->total.grad_y(p));
+                    term_z(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_z(p)+
+                        2.0*d.vs[index]*trial->total.grad_z(p));
                 }
-                const Eigen::MatrixXd weighted_phi=phi.array().colwise()*coefficient.array();
-                out.noalias()+=phi.transpose()*weighted_phi;
-                continue;
+                rhs.array()=phi.array().colwise()*coefficient.array()+
+                    ao.grad_x.middleRows(first,count).array().colwise()*term_x.array()+
+                    ao.grad_y.middleRows(first,count).array().colwise()*term_y.array()+
+                    ao.grad_z.middleRows(first,count).array().colwise()*term_z.array();
+                partial[bin].noalias()+=phi.transpose()*rhs;
             }
-            Eigen::VectorXd term_x(count),term_y(count),term_z(count);
-            for (Eigen::Index local=0;local<count;++local)
-            {
-                const Eigen::Index p=first+local;
-                const std::size_t index=static_cast<std::size_t>(p);
-                const double drho=trial->total.rho(p);
-                const double dot=d.ground.grad_x(p)*trial->total.grad_x(p)+
-                    d.ground.grad_y(p)*trial->total.grad_y(p)+d.ground.grad_z(p)*trial->total.grad_z(p);
-                const double delta_vrho=d.rr[index]*drho+2.0*d.rs[index]*dot;
-                const double delta_vsigma=d.rs[index]*drho+2.0*d.ss[index]*dot;
-                coefficient(local)=d.weights(p)*delta_vrho;
-                term_x(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_x(p)+
-                    2.0*d.vs[index]*trial->total.grad_x(p));
-                term_y(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_y(p)+
-                    2.0*d.vs[index]*trial->total.grad_y(p));
-                term_z(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_z(p)+
-                    2.0*d.vs[index]*trial->total.grad_z(p));
-            }
-            const Eigen::MatrixXd weighted_phi=phi.array().colwise()*coefficient.array();
-            out.noalias()+=phi.transpose()*weighted_phi;
-            const Eigen::MatrixXd projected=
-                ao.grad_x.middleRows(first,count).array().colwise()*term_x.array()+
-                ao.grad_y.middleRows(first,count).array().colwise()*term_y.array()+
-                ao.grad_z.middleRows(first,count).array().colwise()*term_z.array();
-            out.noalias()+=phi.transpose()*projected+projected.transpose()*phi;
         }
+
+        Eigen::MatrixXd out=Eigen::MatrixXd::Zero(nbasis,nbasis);
+        for (std::size_t bin=0;bin<n_bins;++bin)
+            out.noalias()+=partial[bin];
+        if (d.gga)
+            out=(out+out.transpose()).eval();
         if (!out.allFinite()) return std::unexpected("RKS XC cache: nonfinite action.");
         return out;
     }
