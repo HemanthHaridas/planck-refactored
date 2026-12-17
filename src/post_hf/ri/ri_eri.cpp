@@ -3116,24 +3116,34 @@ namespace HartreeFock::Correlation::RI
             if (B[Q].size())
                 mine.push_back(Q);
         const bool low_rank = rank < nb;
+        const bool psd_low_rank = low_rank && s.minCoeff() > 0.0;
         const Eigen::Index width = low_rank ? rank : nb;
-        const Eigen::MatrixXd Xs = low_rank ? Eigen::MatrixXd(X * s.asDiagonal()) : Eigen::MatrixXd();
+        const Eigen::MatrixXd X_eval = psd_low_rank
+                                           ? Eigen::MatrixXd(X * s.cwiseSqrt().asDiagonal())
+                                           : X;
         const auto per_q = static_cast<std::size_t>(nb * width);
-        const std::size_t chunk = std::max<std::size_t>(1, (std::size_t{8} << 20) / std::max<std::size_t>(1, 2 * per_q));
+        const std::size_t chunk = std::max<std::size_t>(
+            1, (std::size_t{8} << 20) / std::max<std::size_t>(1, (psd_low_rank ? 1 : 2) * per_q));
         Eigen::MatrixXd left, right;
         for (std::size_t q0 = 0; q0 < mine.size(); q0 += chunk)
         {
             const auto nq = static_cast<Eigen::Index>(std::min(chunk, mine.size() - q0));
-            left.resize(nb, nq * width);
             right.resize(nb, nq * width);
+            if (!psd_low_rank)
+                left.resize(nb, nq * width);
 #pragma omp parallel for schedule(static)
             for (Eigen::Index i = 0; i < nq; ++i)
             {
                 const Eigen::MatrixXd &BQ = B[mine[q0 + static_cast<std::size_t>(i)]];
-                if (low_rank)
+                if (psd_low_rank)
                 {
-                    right.middleCols(i * width, width).noalias() = BQ * X;
-                    left.middleCols(i * width, width).noalias() = BQ * Xs;
+                    right.middleCols(i * width, width).noalias() = BQ * X_eval;
+                }
+                else if (low_rank)
+                {
+                    auto R = right.middleCols(i * width, width);
+                    R.noalias() = BQ * X;
+                    left.middleCols(i * width, width).noalias() = R * s.asDiagonal();
                 }
                 else
                 {
@@ -3141,12 +3151,13 @@ namespace HartreeFock::Correlation::RI
                     left.middleCols(i * width, width).noalias() = BQ * D;
                 }
             }
+            const Eigen::MatrixXd &L_mat = psd_low_rank ? right : left;
             constexpr Eigen::Index kSlab = 32;
 #pragma omp parallel for schedule(static)
             for (Eigen::Index r0 = 0; r0 < nb; r0 += kSlab)
             {
                 const Eigen::Index len = std::min(kSlab, nb - r0);
-                K.middleRows(r0, len).noalias() += left.middleRows(r0, len) * right.transpose();
+                K.middleRows(r0, len).noalias() += L_mat.middleRows(r0, len) * right.transpose();
             }
         }
         sum_over_ranks(K);
