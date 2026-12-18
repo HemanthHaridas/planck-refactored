@@ -6,9 +6,8 @@ answer. Status lives in `vault/Status/Open Work.md` (priority 6).
 
 ## The state
 
-`src/hf_driver.cpp` rejects every ROHF post-HF method except MP2 (ROMP2,
-step 2), FCI, CASSCF and RASSCF ("ROHF post-HF references are not
-implemented"). UHF-based MP2 and CC exist. ROHF-based correlation is what most codes default to for open-shell
+The method table in `src/scf/capabilities.cpp` rejects every ROHF post-HF method except MP2 (ROMP2,
+step 2), FCI, FCIQMC, CASSCF and RASSCF, before the SCF. UHF-based MP2 and CC exist. ROHF-based correlation is what most codes default to for open-shell
 CCSD(T), because it has far less spin contamination.
 
 ## The one constraint that shapes everything

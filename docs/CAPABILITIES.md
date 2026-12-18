@@ -1,6 +1,6 @@
 # What does each binary accept, and where is that decided?
 
-B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18.
+B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, described here, is on `b2/capabilities` and not merged.
 
 ## Short answer
 
@@ -19,7 +19,7 @@ Both binaries were run on 1,359 inputs (LiH, or LiH⁺ for open shells, STO-3G):
 | ROHF silently ignored SOSCF and `stability_check` | 14 | still ignored, with a warning |
 | `planck-dft` silently ignored a post-HF method in `%begin_scf` (PBE with `correlation ccsd` gave PBE) | 4 | refused |
 
-The last two rows before this line and the MCSCF row leave out the `tddft` runs, which the second row counts.
+The MCSCF and ROHF rows leave out `tddft` runs, which the second row counts.
 
 ## The table
 

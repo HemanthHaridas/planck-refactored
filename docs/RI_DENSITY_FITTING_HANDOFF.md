@@ -33,7 +33,7 @@ with system size.
 - `src/post_hf/ri/ri_eri.{h,cpp}` — every RI builder
 - `src/post_hf/mp2_gradient.cpp` — RMP2/UMP2 gradient, RI branches
 - `src/post_hf/{rhf,uhf}_response.cpp` — RI-consistent CPHF
-- `src/hf_driver.cpp` — the workflow gate (`ri_workflow_ok`)
+- `src/scf/capabilities.cpp` — the workflow gate (`validate_ri_mp2_support`)
 - `src/opt/geomopt.cpp` — `Opt::run_scf_gradient`, the per-geometry SCF → MP2 → gradient step geometry optimization and the semi-numerical Hessian share
 - `tests/rmp2_gradient_fd.py` — the FD self-consistency harness
 

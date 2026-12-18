@@ -3,11 +3,12 @@
 A static audit of `a37ad27a` (2026-12-05) sorted Planck's structure into three
 buckets: **A**, unmaintainable liabilities that need replacement or containment;
 **B**, working designs that multiply the cost of adding capabilities; and **C**,
-good designs to preserve. As of 2026-12-14, build ownership (A1), calculation-state
+good designs to preserve. As of 2026-12-18, build ownership (A1), calculation-state
 ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
-(A3) is under way: S0–S5 are merged (#228–#234), S6 is next. A re-audit of the
-`paper` branch (2026-12-16) is in [the handoff](INFRASTRUCTURE_HANDOFF.md#re-audit-of-paper-2026-12-16-da6e3379).
+(A3) is merged apart from its last step, the namespace cleanup R (#228–#248).
+The first slices of B1 and B2 are on local branches. The audits of the `paper`
+branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found).
 This document lists what remains, in dependency order,
 with each open finding's evidence, solution, blast radius and acceptance gates.
 
@@ -26,9 +27,9 @@ delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A3** driver services, one per change ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) | A1, A2, B3 (all done) | HF/DFT workflows and module consumers |
-| 2 | **B1** tensor layout and spin types | the A3 step that touches them | CC and response interfaces |
-| 3 | **B2** capability representation | A3's capability steps (S6, H2) | Input acceptance and method dispatch |
+| 1 | **A3** step R, the namespaces ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) | B1 and B2 merged: it touches the same files | HF/DFT workflows and module consumers |
+| 2 | **B1** tensor layout and spin types: the CC references (slice 1, orbital rotations, is on `b1/rotation-layout`) | — | CC and response interfaces |
+| 3 | **B2** capability representation: the functional-dependent and parser rules (slice 1, methods, is on `b2/capabilities`) | — | Input acceptance and method dispatch |
 | — | **B7** runtime provisioning | independent | Startup, caches, offline and MPI use |
 | — | **B8** structured results | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
 | — | **A4** remaining caller obligations | independent | Tensor writers and view consumers |
@@ -60,8 +61,11 @@ hosted Ubuntu. The state column says whether it is merged into `devel`.
 | Hosted qualification of A1/A2 | #222 | merged 2026-12-14 | The RI cache test compared a freed pointer, which glibc reuses; with it fixed, `devel` run [49206403235](https://github.com/HemanthHaridas/planck-refactored/actions/runs/49206403235) passed every job | — |
 | A2 peak memory | #226 | merged 2026-12-14 | Unchanged against the pre-transition binaries: conventional 489.0 → 487.7 MB, RI 101.30 → 101.29 MB, identical energies | [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#peak-memory-2026-12-14) |
 | B5 required checks and MPI in CI | #223 | merged 2026-12-14; `devel` protected | A "Licensed validation" job that fails a skipped licensed matrix (a fork PR); the rank-3 job builds `planck-mpi` against OpenMPI and runs five MPI smoke cases; `devel` protection to apply on merge | [CI.md](CI.md#required-checks-and-fork-pull-requests) |
-| B3 workflow routing (slice 1) | #225 | done; hosted run in progress | Controlled-runner seam tests for `compute_hessian` and the IC fallback, `max_cycles` across moves, an RKS DH optimization-plus-frequency case and three refusals; seven mutations caught | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#workflow-routing-by-behaviour-b3-slice-1-2026-12-14) |
-| B3 DH and UDH source policies (slice 2) | #227 | done; locally qualified, stacked | 16 of 19 source-reading modules removed, formulas proven by the C++ oracles under 12 mutations; absence properties kept as named policies (`test_dh_static_policies.py`, 6 mutations); two UKS DH refusals; the UKS DH gradient case in `core` | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#dh-and-udh-source-policies-b3-slice-2-2026-12-14) |
+| B3 workflow routing (slice 1) | #225 | merged 2026-12-14 | Controlled-runner seam tests for `compute_hessian` and the IC fallback, `max_cycles` across moves, an RKS DH optimization-plus-frequency case and three refusals; seven mutations caught | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#workflow-routing-by-behaviour-b3-slice-1-2026-12-14) |
+| B3 DH and UDH source policies (slice 2) | #227 | merged 2026-12-14 | 16 of 19 source-reading modules removed, formulas proven by the C++ oracles under 12 mutations; absence properties kept as named policies (`test_dh_static_policies.py`, 6 mutations); two UKS DH refusals; the UKS DH gradient case in `core` | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#dh-and-udh-source-policies-b3-slice-2-2026-12-14) |
+| A3 DFT driver services (S0–S8) | #228–#231, #233, #234, #236, #238 | merged 2026-12-18 | KS potential, prepared system, KS SCF, evaluator, response, capabilities and reporting out of `dft/driver.cpp` | [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
+| A3 HF driver services (H1–H4) | #247, #248 | merged 2026-12-18 | Phase functions, `scf/capabilities`, `post_hf/dispatch` and `hf_report`; `HF=1 tests/log_gate.py` covers every HF case; a symmetry-label bug fixed | same |
+| R11 CASSCF thread identity | #243 | merged 2026-12-18 | Large BLAS products called from serial code no longer depend on the thread count in CASSCF | [handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found) |
 
 ## Closed findings
 
@@ -129,8 +133,9 @@ variants, numerical outputs, resource use and clean build costs.
 **State.** Scoped in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md): eight
 DFT services lowest layer first (the first breaks the `driver.cpp` ↔
 `udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
-before/after log comparison (`tests/log_gate.py`). S0–S5 are merged (#228–#234);
-`dft/driver.cpp` is 1,446 lines (from 6,055). S6 (capabilities) is next.
+before/after log comparison (`tests/log_gate.py`). All twelve are merged
+(#228–#248): `dft/driver.cpp` is 413 lines (from 6,055) and `hf_driver.cpp`
+1,209 (from 1,983). R, the namespaces, is left.
 
 **Problem.** Large drivers mix orchestration, algorithms and presentation. The
 DFT driver (6,055 lines) holds the KS SCF, Davidson and response, support
@@ -186,7 +191,7 @@ frames belong to A2's geometry contract.
 generated tensor adapters, restart projection. The main risk is a valid shape with
 wrong semantics, which square fixtures hide. Serialized layouts need not change.
 
-**Delivered (slice 1, orbital rotations).** `HartreeFock::RotationBlock`
+**Slice 1 (orbital rotations; on `b1/rotation-layout`, not merged).** `HartreeFock::RotationBlock`
 ([rotation_block.h](../src/base/rotation_block.h)) is the one packing of an
 orbital rotation: virtual-major, beta after alpha. It replaces hand-written index
 loops in CPHF, SOSCF (HF and KS), the KS orbital Hessian, polarizability and both
@@ -230,6 +235,12 @@ working calculation.
 (the `*_rejected` regression cases are the start); table-driven positive and
 negative tests including cross-axis interactions; numerical confirmation of each
 advertised capability, without running the whole Cartesian product in CI.
+
+**Slice 1 (methods; on `b2/capabilities`, not merged).** The inventory ran 1,359
+inputs and found CASSCF and RASSCF derivatives that were silently Hartree-Fock
+ones. `hartree-fock` now decides workflow, reference and method from one table,
+before the SCF. [CAPABILITIES.md](CAPABILITIES.md) has the findings and what is
+left.
 
 ### B7 Provisioning and numerical startup are intertwined
 

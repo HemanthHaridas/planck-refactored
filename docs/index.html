@@ -5110,7 +5110,7 @@ S_A = \sum_{\mu \in A} \sum_\nu \Delta P_{\mu\nu} S_{\mu\nu}
 Eigen::VectorXd gross = (density.array() * overlap.array()).rowwise().sum();
 </code></pre>
 <p>The function then iterates over <code>basis._basis_functions</code>, accumulates <code>gross[μ]</code> into the correct atom bucket via <code>cv._shell-&gt;_atom_index</code>, and fills an <code>AtomicPopulation</code> struct.  When a <code>spin_density_ptr</code> is provided the same loop runs a second time over <span class="math-inline">\(\Delta P\)</span>.</p>
-<p>Population analysis is triggered when <code>_output._print_populations</code> is set or <code>verbosity</code> is <code>verbose</code> / <code>debug</code> (see <code>log_population_report</code> in <code>src/hf_driver.cpp:89</code>).</p>
+<p>Population analysis is triggered when <code>_output._print_populations</code> is set or <code>verbosity</code> is <code>verbose</code> / <code>debug</code> (see <code>log_population_report</code> in <code>src/hf_report.cpp</code>).</p>
 <h3 id="l-wdin-population-analysis">Löwdin Population Analysis</h3>
 <p><strong>Theory</strong></p>
 <p>Mulliken populations depend directly on the AO overlap partitioning.  Löwdin analysis instead first orthogonalizes the AO basis with the symmetric overlap square root:</p>
@@ -5167,7 +5167,7 @@ B_{AB}^{\mathrm{Mayer}} =
 <p>The diagonal <span class="math-inline">\(B_{AA}\)</span> is left at zero in the printed matrix, and the off-diagonal matrix is symmetrized.</p>
 <p><strong>Code path</strong></p>
 <p><code>src/populations/bond-order.cpp</code> — <code>mayer_bond_order_analysis()</code></p>
-<p>The routine first validates the density dimensions and builds the AO lists for each atom.  It then forms either <span class="math-inline">\(\mathbf P\mathbf S\)</span> or the spin-resolved <span class="math-inline">\(\mathbf P^\alpha\mathbf S\)</span> / <span class="math-inline">\(\mathbf P^\beta\mathbf S\)</span> products and loops over atom pairs <span class="math-inline">\(A &lt; B\)</span>.  For each AO pair <span class="math-inline">\(\mu \in A\)</span>, <span class="math-inline">\(\nu \in B\)</span> it accumulates the appropriate product into a dense <code>natoms × natoms</code> bond-order matrix.  <code>src/hf_driver.cpp</code> prints the final matrix below the Mulliken and Löwdin tables whenever population reporting is enabled.</p>
+<p>The routine first validates the density dimensions and builds the AO lists for each atom.  It then forms either <span class="math-inline">\(\mathbf P\mathbf S\)</span> or the spin-resolved <span class="math-inline">\(\mathbf P^\alpha\mathbf S\)</span> / <span class="math-inline">\(\mathbf P^\beta\mathbf S\)</span> products and loops over atom pairs <span class="math-inline">\(A &lt; B\)</span>.  For each AO pair <span class="math-inline">\(\mu \in A\)</span>, <span class="math-inline">\(\nu \in B\)</span> it accumulates the appropriate product into a dense <code>natoms × natoms</code> bond-order matrix.  <code>src/hf_report.cpp</code> prints the final matrix below the Mulliken and Löwdin tables whenever population reporting is enabled.</p>
 <h3 id="esp-derived-charges-chelpg-and-resp">ESP-Derived Charges (CHELPG and RESP)</h3>
 <p><strong>Theory</strong></p>
 <p>Mulliken and Löwdin charges partition the density by <em>which basis function owns it</em>, which is a bookkeeping choice rather than an observable — a Löwdin charge can move by tenths of an electron between STO-3G and cc-pVTZ on the same geometry. ESP-derived charges instead ask a physical question: what set of point charges on the nuclei best reproduces the potential the molecule actually presents to its surroundings?</p>
@@ -5201,7 +5201,7 @@ q_a = q_{\text{tot}}\)</span>.</p>
 <li><code>chelpg_grid()</code> / <code>connolly_grid()</code> — the two samplings, both returning points in the <code>molecule._standard</code> Bohr frame.</li>
 <li><code>fit_esp_charges()</code> / <code>fit_resp_charges()</code> — the constrained solve, with and without the restraint. Equivalence groups are additional hard rows in the same Lagrange block.</li>
 </ul>
-<p><code>log_esp_report</code> in <code>src/hf_driver.cpp</code> runs whichever grid was requested, calls the potential once, and dispatches between the two fits. Both yield the same fit object, so the printed report is shared.</p>
+<p><code>log_esp_report</code> in <code>src/populations/esp.cpp</code> runs whichever grid was requested, calls the potential once, and dispatches between the two fits. Both yield the same fit object, so the printed report is shared.</p>
 <p>Triggered by a <code>%begin_esp</code> section; there is no verbosity-based fallback, because generating a grid and fitting charges is real work rather than a diagnostic print.</p>
 <h3 id="electric-dipole-moment">Electric Dipole Moment</h3>
 <p><strong>Theory</strong></p>
@@ -5243,7 +5243,7 @@ Q_xx = 0.5 * (3 * raw_xx - trace);
 Q_xy = 1.5 * raw_xy;          // off-diagonal scaled by 3/2
 // ... (analogously for all components)
 </code></pre>
-<p>Both the dipole and quadrupole moments use the nuclear frame origin <span class="math-inline">\(\mathbf{o} = \mathbf{0}\)</span> (atomic units) as passed by <code>log_multipole_report</code> in <code>src/hf_driver.cpp:63</code>.</p>
+<p>Both the dipole and quadrupole moments use the nuclear frame origin <span class="math-inline">\(\mathbf{o} = \mathbf{0}\)</span> (atomic units) as passed by <code>log_multipole_report</code> in <code>src/hf_report.cpp</code>.</p>
 <h3 id="a-uniform-electric-field">A Uniform Electric Field</h3>
 <p><strong>Theory</strong></p>
 <p>A uniform field <span class="math-inline">\(\mathbf F\)</span> couples to every charge as <span class="math-inline">\(-q\,\mathbf F\cdot\mathbf r\)</span>. Electrons carry <span class="math-inline">\(q = -1\)</span> and nuclei <span class="math-inline">\(q = Z_A\)</span>, so the Hamiltonian gains</p>

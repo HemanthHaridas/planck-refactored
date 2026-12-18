@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-12-12
+Last updated: 2026-12-18
 
 What Planck can do today and how each piece is validated. What remains is in
 `vault/Status/Open Work.md`. How each piece landed (the dated log, with its
@@ -27,7 +27,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
 | MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical; ROMP2 energies; no frozen-core gradients |
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
-| Multireference | FCI, CASSCF, SA-CASSCF, RASSCF from RHF or ROHF; FCIQMC (validated through N2/STO-3G) |
+| Multireference | FCI, CASSCF, SA-CASSCF, RASSCF energies from RHF or ROHF (no nuclear gradients); FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
 | DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3 and D4; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
@@ -44,7 +44,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 254 cases, plus `smoke` and `extended`. The four
+  `core` 309 cases on `devel`, plus `smoke` and `extended`. The four
   `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
@@ -76,7 +76,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RKS (RKS→RKS, RKS→UKS) and UKS, Cartesian and spherical. Eigenvalues match
   PySCF; follows reach PySCF's broken-symmetry or ground-state solutions.
 - **Symmetry:** point-group detection, MO irrep labels, SAO-blocked
-  diagonalization.
+  diagonalization. Labels of linear molecules in a spherical basis were
+  unreliable before 2026-12-18 (an out-of-bounds read, fixed in #247); energies
+  were not affected.
 - **Properties:** Mulliken, Löwdin, Mayer bond orders (open shell with the
   correct factor of 2), dipole, quadrupole, ESP and fitted charges
   (Cartesian and spherical).
@@ -204,7 +206,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   matrix-free, trust region, shared-κ state-averaged solve. Open-shell
   references need all unpaired electrons in the active space. Faster than
   PySCF on water CAS(4,4) up to cc-pVTZ C1, 1.3× behind at cc-pVTZ C2v. Gate
-  table below.
+  table below. **Energies only.** `devel` does not refuse CASSCF or RASSCF
+  gradients, optimizations and frequencies: it returns Hartree-Fock
+  derivatives. The refusal is on `b2/capabilities` (Open Work §3).
 - **FCIQMC** (`correlation fciqmc`, `docs/FCIQMC_*.md`): initiator FCIQMC
   with shift and projected estimators, blocked error bars, reference
   re-anchoring and sign-instability warnings. Validated on H2 and N2/STO-3G
@@ -422,13 +426,21 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     the pre-transition baseline, identical apart from the expected symmetry log
     lines and four imaginary-mode-following JSON files; 102 CTests and 297 core
     cases at one and four threads; MPI smoke.
+- **Driver services** (A3, [scope](../../docs/DRIVER_SERVICES_SCOPE.md)): merged
+  2026-12-14 to 2026-12-18 (#228–#231, #233, #234, #236, #238, #247, #248), all but
+  the namespace step R. `dft/driver.cpp` went from 6,055 to 413 lines and
+  `hf_driver.cpp` from 1,983 to 1,209: the KS potential, prepared system, KS SCF,
+  evaluator, response, capabilities and reporting, and on the HF side the
+  capabilities, post-HF dispatch and reporting, are separate files.
+  - Gate for every step: identical logs and results JSON before and after
+    (`tests/log_gate.py`; `HF=1` for every HF case), core at one and four
+    threads, CTests, strict Python and MPI.
 - **Evaluated build contracts** (B3, #198,
   [answer](../../docs/BUILD_CONTRACTS.md)): CMake's File API graph and CTest
   inventory replace text assertions on `CMakeLists.txt`: eleven oracles stay
   registered and detached from the DFT driver, every owned source has one owner
-  per policy, and targets reach only the external builds they may. 68 of the 246
-  strict Python tests are contract fixtures. Driver/workflow source-policy tests
-  remain open under B3.
+  per policy, and targets reach only the external builds they may. The workflow
+  routing (#225) and double-hybrid source policies (#227) are behavioural tests.
 - **Supported generator configurations** (B6, #197,
   [answer](../../docs/CC_GENERATOR_MODES.md)): spatial RCC is mandatory; dressing
   and unadapted RCC are rejected before generation; old caches migrate; historical
