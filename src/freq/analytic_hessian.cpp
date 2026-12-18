@@ -93,12 +93,21 @@ namespace HartreeFock::Freq
         }
     } // namespace
 
+    std::optional<std::string> analytic_hessian_input_refusal(const HartreeFock::Calculator &calc)
+    {
+        if (calc._correlation != HartreeFock::PostHF::None)
+            return "it is SCF only (MP2 and CC frequencies are semi-numerical)";
+        if (calc._scf._scf != HartreeFock::SCFType::RHF)
+            return "it is RHF only (UHF and ROHF are not implemented)";
+        return std::nullopt;
+    }
+
     std::optional<std::string> analytic_hessian_refusal(const HartreeFock::Calculator &calc)
     {
         const auto &mol = calc._molecule;
-        if (calc._correlation != HartreeFock::PostHF::None)
-            return "it is SCF only (MP2 and CC frequencies are semi-numerical)";
-        if (calc._scf._scf != HartreeFock::SCFType::RHF || calc._info._scf.is_uhf)
+        if (auto why = analytic_hessian_input_refusal(calc))
+            return why;
+        if (calc._info._scf.is_uhf)
             return "it is RHF only (UHF and ROHF are not implemented)";
         if ((mol.total_nuclear_charge() - mol.charge) % 2 != 0)
             return "it needs a closed-shell reference";

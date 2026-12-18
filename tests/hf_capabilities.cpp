@@ -1,0 +1,110 @@
+// What hartree-fock accepts, from the input alone: every workflow x reference
+// x method, against expectations written out here rather than read from the
+// table in src/scf/capabilities.cpp. The accepted set was confirmed by running
+// each combination on LiH / LiH+ (B2).
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "scf/capabilities.h"
+
+using HartreeFock::CalculationType;
+using HartreeFock::PostHF;
+using HartreeFock::SCFType;
+
+namespace
+{
+    int failures = 0, checked = 0, accepted = 0;
+
+    // References with which a method's energy runs: R, U, O = rhf, uhf, rohf.
+    std::string energy_references(PostHF method)
+    {
+        switch (method)
+        {
+        case PostHF::None:
+            return "RUO";
+        case PostHF::RMP2:
+        case PostHF::CASSCF:
+        case PostHF::RASSCF:
+        case PostHF::FCI:
+        case PostHF::FCIQMC:
+            return "RO";
+        case PostHF::UMP2:
+            return "UO";
+        case PostHF::RCCSD:
+        case PostHF::RCCSDT:
+        case PostHF::RCCGEN:
+            return "R";
+        case PostHF::UCCSD:
+        case PostHF::UCCSDT:
+        case PostHF::UCCGEN:
+            return "U";
+        }
+        return "";
+    }
+
+    void check(CalculationType calculation, SCFType reference, PostHF method, bool follow, bool expected)
+    {
+        HartreeFock::Calculator calculator;
+        calculator._calculation = calculation;
+        calculator._scf._scf = reference;
+        calculator._scf._stability_follow = follow;
+        calculator._correlation = method;
+        const auto result = HartreeFock::SCF::validate_method_support(calculator);
+        ++checked;
+        accepted += result.has_value();
+        if (result.has_value() == expected && (result || !result.error().empty()))
+            return;
+        ++failures;
+        std::fprintf(stderr, "FAIL: workflow %d, reference %d, method %d, follow %d: %s\n",
+                     static_cast<int>(calculation), static_cast<int>(reference), static_cast<int>(method), follow,
+                     result ? "accepted" : result.error().c_str());
+    }
+} // namespace
+
+int main()
+{
+    const std::pair<SCFType, char> references[] = {{SCFType::RHF, 'R'}, {SCFType::UHF, 'U'}, {SCFType::ROHF, 'O'}};
+    for (int c = 0; c <= static_cast<int>(CalculationType::LinearResponse); ++c)
+        for (const auto &[reference, letter] : references)
+            for (int m = 0; m <= static_cast<int>(PostHF::FCIQMC); ++m)
+                for (const bool follow : {false, true})
+                {
+                    const auto calculation = static_cast<CalculationType>(c);
+                    const auto method = static_cast<PostHF>(m);
+                    const std::string runs_with = energy_references(method);
+                    // An unstable RHF may be followed to UHF before the method runs.
+                    const bool reference_ok = runs_with.contains(letter) ||
+                                              (follow && letter == 'R' && runs_with.contains('U'));
+                    const bool gradient = method == PostHF::None || method == PostHF::RMP2 || method == PostHF::UMP2;
+                    const bool workflow_ok = calculation == CalculationType::SinglePoint ||
+                                             (calculation != CalculationType::LinearResponse && gradient);
+                    check(calculation, reference, method, follow, reference_ok && workflow_ok);
+                }
+
+    // The refusal names the method and what to use instead.
+    HartreeFock::Calculator calculator;
+    calculator._calculation = CalculationType::Gradient;
+    calculator._correlation = PostHF::CASSCF;
+    const auto casscf = HartreeFock::SCF::validate_method_support(calculator);
+    if (casscf || !casscf.error().contains("CASSCF runs single points only"))
+        ++failures, std::fprintf(stderr, "FAIL: CASSCF gradient message\n");
+
+    // Frozen-core MP2 has energies but no gradient; `mp2_frozen 0` freezes nothing.
+    calculator._correlation = PostHF::RMP2;
+    for (const auto &[frozen, gradient_ok] : {std::pair{std::vector<int>{}, true}, {std::vector<int>{0}, true},
+                                              {std::vector<int>{1}, false}, {std::vector<int>{0, 1}, false}})
+    {
+        calculator._mp2.frozen = frozen;
+        calculator._calculation = CalculationType::Gradient;
+        const bool gradient = HartreeFock::SCF::validate_method_support(calculator).has_value();
+        calculator._calculation = CalculationType::SinglePoint;
+        const bool energy = HartreeFock::SCF::validate_method_support(calculator).has_value();
+        if (gradient != gradient_ok || !energy)
+            ++failures, std::fprintf(stderr, "FAIL: frozen core with %zu entries\n", frozen.size());
+    }
+
+    std::printf("hf capabilities: %d combinations, %d accepted, %d failures\n", checked, accepted, failures);
+    return failures == 0 ? 0 : 1;
+}

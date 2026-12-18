@@ -1528,6 +1528,13 @@ if(BUILD_TESTING)
     planck_consumer(planck-population-analysis serial populations)
     target_link_libraries(planck-population-analysis planck_eigen)
 
+    # Every workflow x reference x method hartree-fock accepts or refuses (B2).
+    add_executable(planck-hf-capabilities
+        ${CMAKE_SOURCE_DIR}/tests/hf_capabilities.cpp
+    )
+    planck_consumer(planck-hf-capabilities serial scf)
+    target_link_libraries(planck-hf-capabilities planck_eigen)
+
     add_executable(planck-symmetry-units
         ${CMAKE_SOURCE_DIR}/tests/symmetry_units.cpp
     )
@@ -2062,6 +2069,11 @@ if(BUILD_TESTING)
         CXX_EXTENSIONS OFF
     )
 
+    set_target_properties(planck-hf-capabilities PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
     set_target_properties(planck-symmetry-units PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
@@ -2405,6 +2417,10 @@ if(BUILD_TESTING)
         COMMAND planck-semicanonical-rohf
     )
 
+    add_test(
+        NAME planck-hf-capabilities
+        COMMAND planck-hf-capabilities
+    )
     add_test(
         NAME planck-symmetry-units
         COMMAND planck-symmetry-units

@@ -220,6 +220,10 @@ namespace DFT::Driver
     {
         if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
             return std::unexpected("ROKS/ROHF DFT references are not implemented; use UKS for open-shell DFT");
+        // It would be ignored: the result would be the plain KS energy.
+        if (calculator._correlation != HartreeFock::PostHF::None)
+            return std::unexpected("planck-dft runs no post-HF method: remove correlation from %begin_scf "
+                                   "(a double-hybrid functional brings its own PT2), or run hartree-fock without %begin_dft.");
 
         auto functionals = initialize_functionals(calculator);
         if (!functionals)

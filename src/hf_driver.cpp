@@ -257,8 +257,32 @@ static PhaseStatus check_capabilities(
     };
     if (refused("Spherical Basis :", HartreeFock::SCF::validate_spherical_support(calculator)) ||
         refused("RI-MP2 :", HartreeFock::SCF::validate_ri_mp2_support(calculator)) ||
-        refused("RI-JK :", HartreeFock::SCF::validate_ri_jk_support(calculator)))
+        refused("RI-JK :", HartreeFock::SCF::validate_ri_jk_support(calculator)) ||
+        refused("Method :", HartreeFock::SCF::validate_method_support(calculator)))
         return EXIT_FAILURE;
+
+    const bool hessian_workflow = calculator._calculation == HartreeFock::CalculationType::Frequency ||
+                                  calculator._calculation == HartreeFock::CalculationType::GeomOptFrequency ||
+                                  calculator._calculation == HartreeFock::CalculationType::ImaginaryFollow;
+    if (hessian_workflow && calculator._geometry._hessian == HartreeFock::OptionsGeometry::HessianMethod::Analytic)
+        if (auto why = HartreeFock::Freq::analytic_hessian_input_refusal(calculator))
+        {
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Frequency :",
+                                         "hessian analytic: " + *why + "; use hessian numerical.");
+            return EXIT_FAILURE;
+        }
+
+    // ROHF has no orbital Hessian: say that these requests do nothing.
+    if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
+    {
+        const auto &scf = calculator._scf;
+        if (scf._stability_check || scf._stability_follow)
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "Stability :",
+                                         "Skipped: not implemented for ROHF references");
+        if (scf._scf_soscf_diis_tol > 0.0 || scf._scf_soscf_start > 0 || scf._scf_soscf_auto_stall > 0)
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "SOSCF :",
+                                         "Not implemented for ROHF references; running DIIS");
+    }
     return EXIT_SUCCESS;
 }
 

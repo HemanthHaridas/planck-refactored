@@ -276,6 +276,10 @@ Why this order:
   - K0, an algebraic oracle for `OrbitalHessian`, stands alone.
   - K3 onward waits for the analytic RHF Hessian's kernels, and pays off
     only once orbital-relaxed MP2/CC gradients consume it.
+- **CASSCF gradients** (`docs/CASSCF_GRADIENTS_SCOPE.md`). None exist; CASSCF
+  and RASSCF derivatives are refused. State-specific gradients are small;
+  optimization and frequencies also need each geometry to stay on the same
+  CASSCF solution.
 - **Frozen-core MP2 gradients** are refused by name: the builders lack the
   frozen–active relaxation blocks (PySCF `grad/mp2.py` L124–132). Item 8's
   frozen-core PT2 waits on this.

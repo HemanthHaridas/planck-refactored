@@ -1,0 +1,29 @@
+# CASSCF has no nuclear gradient; this input used to print the Hartree-Fock one (0.01726 Ha/Bohr, against 0.0081 from the CASSCF energies).
+%begin_control
+    basis       sto-3g
+    calculation gradient
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type        rhf
+    correlation     casscf
+    nactele         2
+    nactorb         2
+    nroots          1
+    guess           hcore
+    save_checkpoint .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+2
+0 1
+Li 0.000000 0.000000 0.000000
+H  0.000000 0.000000 1.600000
+%end_coords

@@ -1,5 +1,7 @@
 #include "scf/capabilities.h"
 
+#include <utility>
+
 #include "io/logging.h"
 
 // The spherical path covers single-point RHF/UHF/ROHF energies (Conventional and
@@ -180,5 +182,83 @@ std::expected<void, std::string> HartreeFock::SCF::validate_ri_jk_support(
         return std::unexpected(
             "RI-JK SCF (scf_ri_jk) needs an auxiliary basis: set mp2_ri_basis "
             "(the same fitting basis RI-MP2 uses).");
+    return {};
+}
+
+namespace
+{
+    using HartreeFock::PostHF;
+
+    // B2 (docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): what each method runs
+    // with. A new method needs a row; one without is refused.
+    struct MethodSupport
+    {
+        PostHF method;
+        const char *name;
+        bool rhf, uhf, rohf; // references
+        bool derivatives;    // gradient, and the workflows built on it
+    };
+
+    constexpr MethodSupport METHOD_SUPPORT[] = {
+        // method         name                                  rhf    uhf    rohf   derivatives
+        {PostHF::None, "Hartree-Fock", true, true, true, true},
+        {PostHF::RMP2, "RMP2", true, false, true, true},
+        {PostHF::UMP2, "UMP2", false, true, true, true},
+        {PostHF::RCCSD, "RCCSD", true, false, false, false},
+        {PostHF::UCCSD, "UCCSD", false, true, false, false},
+        {PostHF::RCCSDT, "RCCSDT", true, false, false, false},
+        {PostHF::UCCSDT, "UCCSDT", false, true, false, false},
+        {PostHF::RCCGEN, "Generated restricted coupled cluster", true, false, false, false},
+        {PostHF::UCCGEN, "Generated unrestricted coupled cluster", false, true, false, false},
+        {PostHF::CASSCF, "CASSCF", true, false, true, false},
+        {PostHF::RASSCF, "RASSCF", true, false, true, false},
+        {PostHF::FCI, "FCI", true, false, true, false},
+        {PostHF::FCIQMC, "FCIQMC", true, false, true, false},
+    };
+} // namespace
+
+std::expected<void, std::string> HartreeFock::SCF::validate_method_support(
+    const HartreeFock::Calculator &calculator)
+{
+    const MethodSupport *row = nullptr;
+    for (const MethodSupport &candidate : METHOD_SUPPORT)
+        if (candidate.method == calculator._correlation)
+            row = &candidate;
+    if (row == nullptr)
+        return std::unexpected("The requested post-HF method has no entry in the support table.");
+
+    if (calculator._calculation == HartreeFock::CalculationType::LinearResponse)
+        return std::unexpected(
+            "Linear response (TDDFT) needs a density functional: add a %begin_dft section and run planck-dft.");
+
+    const auto reference = calculator._scf._scf;
+    // stability_follow can promote an unstable RHF reference to UHF before the
+    // method runs, so an unrestricted method may still get its reference; the
+    // method checks again when it starts.
+    const bool may_become_uhf = reference == HartreeFock::SCFType::RHF && calculator._scf._stability_follow;
+    const bool supported = reference == HartreeFock::SCFType::RHF    ? row->rhf || (row->uhf && may_become_uhf)
+                           : reference == HartreeFock::SCFType::UHF  ? row->uhf
+                           : reference == HartreeFock::SCFType::ROHF ? row->rohf
+                                                                     : false;
+    if (!supported)
+    {
+        std::string references;
+        for (const auto &[ok, name] : {std::pair{row->rhf, "rhf"}, std::pair{row->uhf, "uhf"}, std::pair{row->rohf, "rohf"}})
+            if (ok)
+                references += (references.empty() ? "" : " or ") + std::string(name);
+        return std::unexpected(std::string(row->name) + " needs scf_type " + references + ", not " +
+                               map_enum(reference) + ".");
+    }
+
+    if (calculator._calculation != HartreeFock::CalculationType::SinglePoint && !row->derivatives)
+        return std::unexpected(std::string(row->name) + " runs single points only: it has no nuclear gradient, so " +
+                               map_enum(calculator._calculation) + " is not available.");
+
+    // One entry is a count, so `mp2_frozen 0` freezes nothing (resolve_*_dims).
+    const auto &frozen = calculator._mp2.frozen;
+    const bool freezes_orbitals = frozen.size() > 1 || (frozen.size() == 1 && frozen[0] != 0);
+    if (calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
+        calculator._correlation != PostHF::None && freezes_orbitals)
+        return std::unexpected("mp2_frozen: frozen-orbital gradients are not implemented.");
     return {};
 }
