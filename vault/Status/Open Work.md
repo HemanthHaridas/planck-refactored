@@ -307,7 +307,8 @@ Why this order:
     S6 (capabilities, `dft/capabilities.{h,cpp}`, #236), S7
     (reporting, `dft/report.{h,cpp}`) and S8 (`driver.cpp` left with the
     sequencing, 413 lines) are done (#238); H1 and H2
-    (the HF driver's phases and capability checks) are on `a3/h1`, H3 is next. The second re-audit fixed R10 (MP2
+    (the HF driver's phases and capability checks) are #247, H3 (the post-HF
+    dispatch) is on `a3/h3` and H4 (the HF reports) on `a3/h4`; R is next. The second re-audit fixed R10 (MP2
     thread-order reductions) and R12 (duplicated shell-pair loop); R11 (a
     Linux thread-count difference in CASSCF from serial-context OpenBLAS
     GEMMs in `transform_eri` and the CASSCF Krylov response) is fixed, its

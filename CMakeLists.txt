@@ -537,6 +537,7 @@ set(POSTHF_SRC
     ${SRC_DIR}/post_hf/casscf/casscf.cpp
     ${SRC_DIR}/post_hf/casscf/casscf_driver_internal.cpp
     ${SRC_DIR}/post_hf/ci/fciqmc.cpp
+    ${SRC_DIR}/post_hf/dispatch.cpp
     ${SRC_DIR}/post_hf/fci.cpp
     ${SRC_DIR}/post_hf/fciqmc_driver.cpp
     ${SRC_DIR}/post_hf/cc/ccsd.cpp
@@ -553,6 +554,7 @@ set(POSTHF_SRC
 # each front end supplies its own thin main().
 set(HF_DRIVER_SRC
     ${SRC_DIR}/hf_driver.cpp
+    ${SRC_DIR}/hf_report.cpp
 )
 set(HF_MAIN_SRC
     ${SRC_DIR}/driver.cpp

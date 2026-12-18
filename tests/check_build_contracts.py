@@ -36,20 +36,20 @@ ORACLES = (
 # directly by hartree-fock and planck-mpi, so the rule is stated on sources.
 DFT_TARGETS = ("planck-dft", "planck-udh-validation", "planck-ri-cphf-matrix")
 CORRELATED_SOURCES = ("src/post_hf/casscf", "src/post_hf/ci", "src/post_hf/cc",
-                      "src/post_hf/fci.cpp", "src/post_hf/fciqmc_driver.cpp")
+                      "src/post_hf/dispatch.cpp", "src/post_hf/fci.cpp", "src/post_hf/fciqmc_driver.cpp")
 CORRELATED_TARGETS = ("planck_cc_generated",)
 
 # The only src/ sources an executable may compile itself; every other one is
 # owned by a library (docs/BUILD_SHARED_OBJECTS.md, "What stays with the
 # executables"). A new source outside this list needs an owner.
 EXECUTABLE_SOURCES = tuple("src/" + p + ".cpp" for p in (
-    "driver", "hf_driver", "dft/main", "mpi/main",
+    "driver", "hf_driver", "hf_report", "dft/main", "mpi/main",
     "post_hf/cc/ccsd", "post_hf/cc/ccsd_t", "post_hf/cc/ccsdt", "post_hf/cc/determinant_space",
     "post_hf/cc/generated_kernel_registry", "post_hf/cc/rccgen", "post_hf/cc/tensor_backend",
     "post_hf/cc/uccgen",
     "post_hf/casscf/aug-hessian-orbital", "post_hf/casscf/casscf", "post_hf/casscf/casscf_driver_internal",
     "post_hf/casscf/orbital", "post_hf/casscf/response", "post_hf/ci/ci", "post_hf/ci/fciqmc",
-    "post_hf/ci/rdm", "post_hf/ci/strings", "post_hf/fci", "post_hf/fciqmc_driver"))
+    "post_hf/ci/rdm", "post_hf/ci/strings", "post_hf/dispatch", "post_hf/fci", "post_hf/fciqmc_driver"))
 
 ISOLATED_TARGETS = (
     "planck_elements", "planck_boys_loader", "planck-resource-paths",
