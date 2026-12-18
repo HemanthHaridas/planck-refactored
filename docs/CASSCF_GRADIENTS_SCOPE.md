@@ -1,6 +1,6 @@
 # What would CASSCF nuclear gradients take?
 
-Scope, 2026-12-18. Step 1 is implemented (#250). Step 2 is done on the branch `casscf/follow-solution`, stacked on #250, and passes its full gate. Steps 3 to 5 are open. It expires when the work lands: rewrite it then as the answer. `hartree-fock` refuses every CASSCF and RASSCF derivative that is not implemented ([CAPABILITIES.md](CAPABILITIES.md)); before that refusal they silently used the Hartree-Fock gradient.
+Scope, 2026-12-18. Step 1 is implemented (#250). Step 2 is done (#251) and passes its full gate. Steps 3 to 5 are open. It expires when the work lands: rewrite it then as the answer. `hartree-fock` refuses every CASSCF and RASSCF derivative that is not implemented ([CAPABILITIES.md](CAPABILITIES.md)); before that refusal they silently used the Hartree-Fock gradient.
 
 ## Short answer
 
