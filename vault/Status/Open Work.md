@@ -304,12 +304,13 @@ Why this order:
     with the gradient and displacement runner factories; #233, 2026-12-16).
     S5 (response: `dft/ks_response` and `dft/tddft` in `planck_dft_scf_*`;
     #234, 2026-12-16) is merged; `paper` merged (#235, 2026-12-17), and
-    S6 (capabilities, `dft/capabilities.{h,cpp}`) is done on `a3/s6`;
-    S7, reporting, is next. The second re-audit fixed R10 (MP2
+    S6 (capabilities, `dft/capabilities.{h,cpp}`, #236), S7
+    (reporting, `dft/report.{h,cpp}`) and S8 (`driver.cpp` left with the
+    sequencing, 413 lines) are done (#238); H1 is next. The second re-audit fixed R10 (MP2
     thread-order reductions) and R12 (duplicated shell-pair loop); R11 (a
     Linux thread-count difference in CASSCF from serial-context OpenBLAS
     GEMMs in `transform_eri` and the CASSCF Krylov response) is fixed, its
-    gate back at `atol 0`. Then B1 tensor/spin types,
+    gate back at `atol 0` (#243). Then B1 tensor/spin types,
     B2 capability representation. Merge order and branch state:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any

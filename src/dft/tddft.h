@@ -72,10 +72,27 @@ namespace DFT::Driver
             std::vector<LinearResponseContribution> dominant_contributions;
         };
 
+    // What a linear-response solve hands to the report (A3 S7): every solved
+    // root (the UV-Vis spectrum uses all of them), the roots to tabulate (one
+    // when `root` selects it), and the labels and exact-exchange kernel
+    // coefficients the table header prints.
+    struct LinearResponseResult
+    {
+        std::vector<LinearResponseRoot> roots;
+        std::vector<LinearResponseRoot> reported_roots;
+        std::string method_label;
+        std::string spin_label;
+        double full_range_exchange_coefficient = 0.0;
+        double short_range_exchange_coefficient = 0.0;
+    };
+
+    // Photon wavelength in nm for an energy in eV (0 for a non-positive energy).
+    double energy_ev_to_wavelength_nm(double energy_ev);
+
     // TDDFT / linear response (Casida or TDA) on a converged KS reference:
-    // builds A and B, solves for the lowest roots and prints the root table
-    // and UV-Vis spectrum (the printing moves to the report layer in A3 S7).
-    std::expected<std::vector<LinearResponseRoot>, std::string> run_linear_response(
+    // builds A and B and solves for the lowest roots. It prints nothing of the
+    // result; print_linear_response_report (report.h) does.
+    std::expected<LinearResponseResult, std::string> run_linear_response(
         HartreeFock::Calculator &calculator,
         const Options &options,
         const DFT::XC::Functional &exchange_functional,

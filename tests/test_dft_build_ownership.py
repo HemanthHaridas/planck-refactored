@@ -101,7 +101,10 @@ CALLS = {
     "src/dft/ks_evaluator.cpp": ("ks_scf", "ks_response", "ks_potential", "dh_integrals", "dh_pt2_gradient",
                                  "udh_driver", "dft_gradient", "dispersion", "mp2", "gradient", "pcm"),
     "src/dft/capabilities.cpp": ("prepared_system",),
-    "src/dft/driver.cpp": ("capabilities", "ks_evaluator", "ks_response", "tddft", "prepared_system", "ks_scf", "dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
+    # The CLI run in report.cpp calls back into DFT::Driver::run; the stubs
+    # model calls by recursion, so that edge (inside one library) is left out.
+    "src/dft/report.cpp": ("counterpoise", "esp", "pcm"),
+    "src/dft/driver.cpp": ("capabilities", "report", "ks_evaluator", "ks_response", "tddft", "prepared_system", "ks_scf", "dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
                            "ks_potential", "dh_integrals",
                            "udh_driver", "dispersion", "scf", "mp2", "mp2_gradient", "counterpoise",
                            "esp", "polarizability", "gradient", "checkpoint", "symmetry", "os_symm",
