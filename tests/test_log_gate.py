@@ -3,8 +3,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
-from log_gate import SELECT, compare_json, compare_logs
+from log_gate import SELECT, compare_json, compare_logs, selected_cases
 
 
 class LogGateTests(unittest.TestCase):
@@ -25,6 +26,15 @@ class LogGateTests(unittest.TestCase):
         n, timing, bad = compare_logs(a, b)
         self.assertEqual((n, timing, bad), (1, 1, []))
 
+    def test_profile_timings_and_memory_are_not_differences(self):
+        line = "FCIQMC_PROFILE: phase=x id={} nuclear_e=0.5 build_s={} setup_peak_rss_bytes={}\n"
+        a, b = self.dirs({"x.omp1.log": line.format("a1", "0.000187", 171)},
+                         {"x.omp1.log": line.format("a1", "0.000196", 172)})
+        self.assertEqual(compare_logs(a, b), (1, 1, []))
+        a, b = self.dirs({"x.omp1.log": line.format("a1", "0.000187", 171)},
+                         {"x.omp1.log": line.format("a2", "0.000196", 172)})
+        self.assertEqual(len(compare_logs(a, b)[2]), 1)
+
     def test_a_changed_number_or_line_is_a_difference(self):
         for new in ("Iter 3   0.123s  E -1.1\n", "Iter 3   0.123s  E -1.0\nextra\n"):
             a, b = self.dirs({"x.omp1.log": "Iter 3   0.123s  E -1.0\n"}, {"x.omp1.log": new})
@@ -44,6 +54,15 @@ class LogGateTests(unittest.TestCase):
             self.assertTrue(SELECT.search(text), text)
         for text in ("    calculation energy\n", "    exchange pbe\n", "    stability_check .false.\n"):
             self.assertFalse(SELECT.search(text), text)
+
+    def test_hf_selects_every_hartree_fock_case(self):
+        manifest = {"cases": [{"id": "single_point", "input": "none"},
+                              {"id": "named", "input": "none", "executable": "hartree-fock"},
+                              {"id": "dft", "input": "none", "executable": "planck-dft"},
+                              {"id": "driver", "input": "none", "executable": "tests/x.py"}]}
+        for env, expected in (({"HF": "1"}, ["single_point", "named"]), ({}, [])):
+            with mock.patch.dict("os.environ", env, clear=True):
+                self.assertEqual([c["id"] for c in selected_cases(manifest)], expected)
 
 
 if __name__ == "__main__":
