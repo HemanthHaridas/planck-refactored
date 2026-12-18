@@ -1,6 +1,6 @@
 # What does each binary accept, and where is that decided?
 
-B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, described here, is on `b2/capabilities` and not merged.
+B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, described here, is merged (#249); the CASSCF gradient in the table below is #250.
 
 ## Short answer
 

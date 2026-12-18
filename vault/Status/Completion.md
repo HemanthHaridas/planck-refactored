@@ -27,8 +27,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
 | MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical; ROMP2 energies; no frozen-core gradients |
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
-| Multireference | FCI, CASSCF, SA-CASSCF, RASSCF energies from RHF or ROHF (no nuclear gradients); FCIQMC (validated through N2/STO-3G) |
-| Gradients | analytic for HF, MP2, RI-MP2, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
+| Multireference | FCI, CASSCF, SA-CASSCF, RASSCF energies from RHF or ROHF; gradients for single-state CASSCF only; FCIQMC (validated through N2/STO-3G) |
+| Gradients | analytic for HF, MP2, RI-MP2, single-state CASSCF, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
 | DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3 and D4; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
 | BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
@@ -44,7 +44,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 309 cases on `devel`, plus `smoke` and `extended`. The four
+  `core` 325 cases, plus `smoke` and `extended`. The four
   `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
@@ -206,9 +206,14 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   matrix-free, trust region, shared-κ state-averaged solve. Open-shell
   references need all unpaired electrons in the active space. Faster than
   PySCF on water CAS(4,4) up to cc-pVTZ C1, 1.3× behind at cc-pVTZ C2v. Gate
-  table below. **Energies only.** `devel` does not refuse CASSCF or RASSCF
-  gradients, optimizations and frequencies: it returns Hartree-Fock
-  derivatives. The refusal is on `b2/capabilities` (Open Work §3).
+  table below. **Gradients**
+  (`docs/CASSCF_GRADIENTS_SCOPE.md`, #250): `calculation gradient` for one state
+  with exact integrals, Cartesian or spherical, with ECPs; equal to PySCF to
+  2.4e-9 Ha/Bohr on every component of six cases. State-averaged, RASSCF and
+  RI-CASSCF gradients, optimizations and frequencies are refused.
+  **Before #249 every CASSCF and RASSCF derivative was silently the
+  Hartree-Fock one**, so geometries and frequencies from earlier versions are
+  wrong.
 - **FCIQMC** (`correlation fciqmc`, `docs/FCIQMC_*.md`): initiator FCIQMC
   with shift and projected estimators, blocked error bars, reference
   re-anchoring and sign-instability warnings. Validated on H2 and N2/STO-3G
@@ -217,7 +222,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 ## Gradients, geometry optimization and frequencies
 
 - **Analytic gradients:** RHF, UHF, ROHF (with W = Pa·Fa·Pa + Pb·Fb·Pb),
-  RMP2, UMP2, RI-MP2, RKS, UKS, PCM, ECP terms, D3, D4, global double hybrids
+  RMP2, UMP2, RI-MP2, state-specific CASSCF (exact integrals, input geometry
+  only), RKS, UKS, PCM, ECP terms, D3, D4, global double hybrids
   (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical except double hybrids.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
@@ -435,6 +441,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   - Gate for every step: identical logs and results JSON before and after
     (`tests/log_gate.py`; `HF=1` for every HF case), core at one and four
     threads, CTests, strict Python and MPI.
+- **Method support** (B2 slice 1, #249, [answer](../../docs/CAPABILITIES.md)):
+  `hartree-fock` decides workflow, reference and method from one table before
+  the SCF. Of 1,359 probed inputs, none fails after the SCF any more (173 did).
+- **Rotation layout** (B1 slice 1, #249): `RotationBlock` is the one packing of
+  an orbital rotation; a wrong shape gives NaN in a Release build.
 - **Evaluated build contracts** (B3, #198,
   [answer](../../docs/BUILD_CONTRACTS.md)): CMake's File API graph and CTest
   inventory replace text assertions on `CMakeLists.txt`: eleven oracles stay

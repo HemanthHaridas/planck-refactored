@@ -277,9 +277,10 @@ Why this order:
   - K3 onward waits for the analytic RHF Hessian's kernels, and pays off
     only once orbital-relaxed MP2/CC gradients consume it.
 - **CASSCF gradients** (`docs/CASSCF_GRADIENTS_SCOPE.md`). Step 1, the
-  state-specific gradient, is on `casscf/gradient-1` (local). Step 2 is next. State-specific gradients are small;
-  optimization and frequencies also need each geometry to stay on the same
-  CASSCF solution.
+  state-specific gradient, is #250. Next is step 2: optimization and frequencies
+  need each geometry to stay on the same CASSCF solution, and C1 H2O2 CAS(4,4)
+  changes solution at a displacement of 0.01 Bohr. State-averaged, RASSCF and
+  RI-CASSCF gradients follow.
 - **Frozen-core MP2 gradients** are refused by name: the builders lack the
   frozen–active relaxation blocks (PySCF `grad/mp2.py` L124–132). Item 8's
   frozen-core PT2 waits on this.
@@ -296,16 +297,12 @@ Why this order:
   - A1 (build ownership) and A2 (state ownership) are complete on `devel`
     (#224, #226 merged 2026-12-14); A2's `WorkingState` grouping and density
     frame can follow A3 now. B5's required checks are on: `devel` is protected.
-  - **B2 slice 1** (`b2/capabilities`, local, on top of B1): one table decides
-    workflow, reference and method before the SCF, and refuses CASSCF and RASSCF
-    derivatives, which `devel` still answers with Hartree-Fock ones
-    ([findings](../../docs/CAPABILITIES.md)). Fully checked. Left after it: the functional-dependent and parser
-    rules.
-  - **B1 slice 1** (`b1/rotation-layout`, local, fully checked): one packing for
-    orbital rotations. Left after it: separate restricted and unrestricted CC
-    references.
-  - **A3 step R**, the namespaces, after B1 and B2 merge
-    ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)). The rest of A3 is merged.
+  - **A3 step R**, the namespaces ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)).
+    The rest of A3 is merged, and nothing blocks it.
+  - **B1**: separate restricted and unrestricted CC references. Slice 1, orbital
+    rotations, is merged (#249).
+  - **B2**: the functional-dependent and parser rules
+    ([findings](../../docs/CAPABILITIES.md)). Slice 1, methods, is merged (#249).
   - Branch state and how to run the gates:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
