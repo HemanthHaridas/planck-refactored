@@ -16,8 +16,30 @@
 #include <cstdlib>
 #include <format>
 
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
+
 namespace
 {
+    // Runs the enclosed BLAS calls serially. Called from serial code, the
+    // OpenMP OpenBLAS threads a large product by omp_get_max_threads() (it
+    // ignores OPENBLAS_NUM_THREADS), and its threaded and serial drivers round
+    // differently on some x86 CPUs: the Krylov Gram matrix below crossed the
+    // threading threshold, so CASSCF differed between 1 and 4 threads (R11).
+    // Never wrap Planck's own parallel work (the Hessian action) in it.
+    struct SerialBlasScope
+    {
+#ifdef USE_OPENMP
+        int saved = omp_get_max_threads();
+        SerialBlasScope() { omp_set_num_threads(1); }
+        ~SerialBlasScope() { omp_set_num_threads(saved); }
+#else
+        SerialBlasScope() = default;
+#endif
+        SerialBlasScope(const SerialBlasScope &) = delete;
+        SerialBlasScope &operator=(const SerialBlasScope &) = delete;
+    };
 
     using HartreeFock::Correlation::CASSCF::as_single_column_matrix;
     using HartreeFock::Correlation::CASSCF::build_ci_orbital_gradient_correction;
@@ -487,8 +509,11 @@ namespace
             int k = 0;
             for (; k < kmax; ++k)
             {
-                for (int pass = 0; pass < 2; ++pass)
-                    next -= V.leftCols(k) * (V.leftCols(k).transpose() * next);
+                {
+                    const SerialBlasScope serial_blas;
+                    for (int pass = 0; pass < 2; ++pass)
+                        next -= V.leftCols(k) * (V.leftCols(k).transpose() * next);
+                }
                 const double nn = next.norm();
                 if (!(nn > 1e-12 * gnorm))
                     break;
@@ -497,20 +522,24 @@ namespace
                     V.col(k), op, orbital_hessian_ctx, F_I_mo, F_A_mo,
                     n_core, n_act, n_virt, level_shift, mo_irreps, use_sym);
 
-                Eigen::MatrixXd T = V.leftCols(k + 1).transpose() * HV.leftCols(k + 1);
-                T = 0.5 * (T + T.transpose());
-                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> teig(T);
-                const Eigen::VectorXd tev = teig.eigenvalues().cwiseMax(1e-4);
-                const Eigen::VectorXd y =
-                    -teig.eigenvectors() * tev.cwiseInverse().asDiagonal() *
-                    (teig.eigenvectors().transpose() * (V.leftCols(k + 1).transpose() * g));
-                x = V.leftCols(k + 1) * y;
-                // Davidson residual: only the part of H x + g outside the
-                // subspace. Inside it the residual is (T - T_floor) y, the
-                // deliberate floor modification, which never vanishes when a
-                // mode is clamped.
-                Eigen::VectorXd r = HV.leftCols(k + 1) * y + g;
-                r -= V.leftCols(k + 1) * (V.leftCols(k + 1).transpose() * r);
+                Eigen::VectorXd r;
+                {
+                    const SerialBlasScope serial_blas;
+                    Eigen::MatrixXd T = V.leftCols(k + 1).transpose() * HV.leftCols(k + 1);
+                    T = 0.5 * (T + T.transpose());
+                    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> teig(T);
+                    const Eigen::VectorXd tev = teig.eigenvalues().cwiseMax(1e-4);
+                    const Eigen::VectorXd y =
+                        -teig.eigenvectors() * tev.cwiseInverse().asDiagonal() *
+                        (teig.eigenvectors().transpose() * (V.leftCols(k + 1).transpose() * g));
+                    x = V.leftCols(k + 1) * y;
+                    // Davidson residual: only the part of H x + g outside the
+                    // subspace. Inside it the residual is (T - T_floor) y, the
+                    // deliberate floor modification, which never vanishes when a
+                    // mode is clamped.
+                    r = HV.leftCols(k + 1) * y + g;
+                    r -= V.leftCols(k + 1) * (V.leftCols(k + 1).transpose() * r);
+                }
                 if (k > 0 && r.norm() <= forcing * gnorm)
                 {
                     ++k;
