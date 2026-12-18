@@ -1,0 +1,184 @@
+#include "scf/capabilities.h"
+
+#include "io/logging.h"
+
+// The spherical path covers single-point RHF/UHF/ROHF energies (Conventional and
+// Direct) plus the MP2/CASSCF/RASSCF/FCI post-HF energy methods, all of which
+// consume only the SCF's self-consistent spherical ERI + MO coefficients.
+// The remaining unsupported workflows still consume Cartesian-only quantities
+// somewhere downstream (today: non-single-point calculations, DFT grid paths,
+// PCM, and related consumers), so we hard
+// error here — naming the specific unsupported feature — rather than risk a
+// silent wrong answer. Features graduate out of this gate one by one as their
+// downstream consumers become spherical-aware. The whole block is inert in
+// Cartesian mode.
+std::expected<void, std::string> HartreeFock::SCF::validate_spherical_support(
+    const HartreeFock::Calculator &calculator)
+{
+    if (!calculator._shells._spherical)
+        return {};
+
+    const auto reject = [](const std::string &what) -> std::expected<void, std::string> {
+        return std::unexpected(
+            what + " is not yet supported with a spherical basis "
+                   "(basis_type spherical); currently single-point RHF/UHF/ROHF "
+                   "energies (Conventional or Direct), with MP2, CASSCF/RASSCF, "
+                   "FCI, or coupled cluster (hand-written and generated), "
+                   "RHF/UHF/ROHF and dense RMP2/UMP2 analytic gradients, geometry optimization, "
+                   "frequencies, geomopt+freq, and imaginary-mode following, "
+                   "and point-group symmetry / SAO blocking are available. Use "
+                   "basis_type cartesian for this calculation.");
+    };
+
+    // Spherical Phase 3: SinglePoint, analytic Gradient, and the
+    // gradient-consuming workflows (GeomOpt / Frequency / GeomOptFrequency /
+    // ImaginaryFollow) for RHF/UHF. The geomopt and freq inner loops now
+    // call SCF::rebuild_basis_dependent_state per step, so the spherical
+    // _cart_to_sph normalization and the C·(T+V)·Cᵀ working-basis lift
+    // re-run at every displaced geometry (src/scf/working_state.{h,cpp}).
+    if (calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
+        calculator._calculation != HartreeFock::CalculationType::Gradient &&
+        calculator._calculation != HartreeFock::CalculationType::GeomOpt &&
+        calculator._calculation != HartreeFock::CalculationType::Frequency &&
+        calculator._calculation != HartreeFock::CalculationType::GeomOptFrequency &&
+        calculator._calculation != HartreeFock::CalculationType::ImaginaryFollow)
+        return reject("Calculation type " + map_enum(calculator._calculation));
+    if (calculator._scf._scf != HartreeFock::SCFType::RHF &&
+        calculator._scf._scf != HartreeFock::SCFType::UHF &&
+        calculator._scf._scf != HartreeFock::SCFType::ROHF)
+        return reject("SCF type " + map_enum(calculator._scf._scf));
+    // ROHF, dense and RI RMP2/UMP2 gradients all run in the spherical basis:
+    // the MP2 Lagrangian stays in the working basis and the derivative-kernel
+    // inputs are lifted once (docs/SPHERICAL_MP2_GRADIENT_SCOPE.md,
+    // docs/RI_JK_ROUTINE.md step 16).
+    // Post-HF energy paths consume only the SCF's spherical AO ERI and spherical
+    // MO coefficients: the AO→MO transform is self-consistent in the spherical
+    // basis (no C needed), and every AO/MO dimension keys off working_nbasis().
+    // Coupled cluster routes through build_{rhf,uhf}_reference (which now size n_ao
+    // off working_nbasis()) and ensure_eri (which returns the cached spherical
+    // tensor), so all five CC methods are supported in the spherical basis.
+    switch (calculator._correlation)
+    {
+    case HartreeFock::PostHF::None:
+    case HartreeFock::PostHF::RMP2:
+    case HartreeFock::PostHF::UMP2:
+    case HartreeFock::PostHF::CASSCF:
+    case HartreeFock::PostHF::RASSCF:
+    case HartreeFock::PostHF::FCI:
+    case HartreeFock::PostHF::RCCSD:
+    case HartreeFock::PostHF::UCCSD:
+    case HartreeFock::PostHF::RCCSDT:
+    case HartreeFock::PostHF::UCCSDT:
+    case HartreeFock::PostHF::RCCGEN:
+    case HartreeFock::PostHF::UCCGEN:
+        break;
+    }
+    // Symmetry / SAO blocking is supported in the spherical basis: build_sao_basis
+    // now uses the same metric-correct spherical AO representation as the
+    // full-symmetry direct-SCF path and returns a working_nbasis()-sized
+    // transform; assign_mo_symmetry consumes the already-spherical MO
+    // coefficients directly. Linear groups (C∞v/D∞h) and C1 still short-circuit
+    // inside those functions, so no guard is needed here.
+    // Checkpoint restart for spherical is supported both for the same-basis
+    // case and, when the checkpoint carries spherical basis_type metadata,
+    // for cross-basis density projection in the spherical working basis.
+    return {};
+}
+
+// The RI front-end caches the auxiliary basis, the 2-center Coulomb metric,
+// and the packed 3-center tensor on the Calculator (_ri_aux_basis / _ri_j2c /
+// _ri_j3c). The caches self-invalidate when the geometry, orbital basis,
+// auxiliary basis or ri_lindep changes (Calculator::_ri_cache_key +
+// ri_invalidate_if_key_changed in ri_eri.cpp); the geomopt inner loop moves
+// _molecule._standard at every step. So RI energies and gradients are correct
+// at every displaced geometry.
+//
+// Admitted, for both RHF and UHF:
+//   * Gradient — single-shot analytic derivatives at the input geometry. The
+//     RI gradient is RI-consistent end-to-end (2e-term + RI CPHF/Z-vector +
+//     RI Lagrangian + RI veff): RHF via RG2/RG3, UHF via RG4. Each is FD-gated
+//     against a finite difference of the RI-MP2 energy itself
+//     (water_ri_rmp2_gradient_fd, water_radical_cation_ri_ump2_gradient_fd).
+//   * GeomOpt  — geomopt.cpp calls compute_{r,u}mp2_gradient directly at each
+//     step; nothing RI-specific is needed there, G1 handles the caches. Gated
+//     by water_ri_rmp2_geomopt_sto3g and
+//     water_radical_cation_ri_ump2_geomopt_sto3g, each with a stationary-point
+//     FD check against its own RI surface.
+//
+//   * Frequency / GeomOptFreq / ImaginaryFollow — the semi-numerical Hessian
+//     differences the same per-geometry SCF + MP2 + gradient step
+//     (Opt::run_scf_gradient), G1 again handling the caches. Gated against a
+//     PySCF Hessian from second differences of the RI-MP2 energy
+//     (water_ri_rmp2_freq_sto3g, water_radical_cation_ri_ump2_freq_sto3g).
+//
+// ROHF is excluded: there is no ROHF-MP2 gradient at all, dense or RI.
+// Basis-agnostic.
+std::expected<void, std::string> HartreeFock::SCF::validate_ri_mp2_support(
+    const HartreeFock::Calculator &calculator)
+{
+    const bool ri_workflow_ok =
+        (calculator._scf._scf == HartreeFock::SCFType::RHF ||
+         calculator._scf._scf == HartreeFock::SCFType::UHF) &&
+        (calculator._calculation == HartreeFock::CalculationType::Gradient ||
+         calculator._calculation == HartreeFock::CalculationType::GeomOpt ||
+         calculator._calculation == HartreeFock::CalculationType::Frequency ||
+         calculator._calculation == HartreeFock::CalculationType::GeomOptFrequency ||
+         calculator._calculation == HartreeFock::CalculationType::ImaginaryFollow);
+    if (calculator._mp2.use_ri &&
+        calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
+        !ri_workflow_ok)
+    {
+        return std::unexpected(
+            "RI-MP2 (mp2_use_ri) supports single-point energies plus RHF/UHF "
+            "gradients, geometry optimization and frequencies. Use an RHF or UHF "
+            "reference, or disable RI (mp2_use_ri false) "
+            "for " + map_enum(calculator._calculation) + ".");
+    }
+    return {};
+}
+
+// The RI J/K builders take and return working-basis matrices (the fitted
+// 3-center tensor is already in the working basis, spherical included).
+// RHF, UHF and ROHF (whose Roothaan Fock is assembled from the same
+// (Ga, Gb)) are wired. They have no symmetry-orbit folding.
+// Derivative workflows: the RI-JK gradient (build_ri_scf_two_electron_
+// gradient) is gated for RHF, UHF and ROHF, Cartesian and spherical
+// (docs/RI_JK_ROUTINE.md steps 9-10, 16). Everything else stays
+// refused, because the exact-integral gradient at RI orbitals is
+// inconsistent with the RI energy (water/def2-universal-JKFIT: 9.9e-6
+// Ha/Bohr off its FD, inside the geomopt threshold): a correlated gradient
+// (its reference terms assume exact integrals), and PCM (not gated).
+// Reject rather than silently returning a wrong answer; each names its reason.
+std::expected<void, std::string> HartreeFock::SCF::validate_ri_jk_support(
+    const HartreeFock::Calculator &calculator)
+{
+    if (!calculator._scf._ri_jk)
+        return {};
+
+    const auto calc = calculator._calculation;
+    const bool derivative_workflow =
+        calc == HartreeFock::CalculationType::Gradient ||
+        calc == HartreeFock::CalculationType::GeomOpt ||
+        calc == HartreeFock::CalculationType::Frequency ||
+        calc == HartreeFock::CalculationType::GeomOptFrequency ||
+        calc == HartreeFock::CalculationType::ImaginaryFollow;
+    const char *derivative_gap =
+        calculator._correlation != HartreeFock::PostHF::None
+            ? "correlated gradient"
+        : calculator._solvation._model != HartreeFock::SolvationModel::None
+            ? "PCM"
+            : nullptr;
+    std::string reason;
+    if (derivative_workflow && derivative_gap != nullptr)
+        reason = std::string("gradients, geometry optimization or frequencies with a ") +
+                 derivative_gap + " (the RI-JK gradient covers HF references without correlation or PCM)";
+    if (!reason.empty())
+        return std::unexpected(
+            std::string("RI-JK SCF (scf_ri_jk) does not support ") + reason +
+                ". Use a supported combination, or disable RI-JK (scf_ri_jk false).");
+    if (calculator._mp2.ri_basis_name.empty())
+        return std::unexpected(
+            "RI-JK SCF (scf_ri_jk) needs an auxiliary basis: set mp2_ri_basis "
+            "(the same fitting basis RI-MP2 uses).");
+    return {};
+}

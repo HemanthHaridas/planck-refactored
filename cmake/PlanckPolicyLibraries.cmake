@@ -331,6 +331,7 @@ function(_planck_scf_library out policy)
     _planck_io_library()
     _planck_policy_library(planck_scf_${policy} ${policy}
         SOURCES
+            ${SRC_DIR}/scf/capabilities.cpp
             ${SRC_DIR}/scf/checkpoint_projection.cpp
             ${SRC_DIR}/scf/sad.cpp
             ${SRC_DIR}/scf/scf.cpp

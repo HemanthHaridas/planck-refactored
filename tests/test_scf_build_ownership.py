@@ -104,6 +104,7 @@ CALLS = {
                         "fock_symmetrization", "ri_eri", "sad"),
     "src/scf/sad.cpp": ("os", "ecp", "element"),
     "src/scf/stability.cpp": ("integrals", "scf"),
+    "src/scf/capabilities.cpp": (),
     "src/scf/checkpoint_projection.cpp": ("checkpoint", "gbs_parser", "os"),
 }
 
