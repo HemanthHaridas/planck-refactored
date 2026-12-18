@@ -13,7 +13,7 @@ B1 and B2 have started. Neither is merged, and neither has a PR:
 | Branch | Holds | Checked |
 | --- | --- | --- |
 | `b1/rotation-layout` | B1 slice 1: `RotationBlock`, one packing for orbital rotations | everything below; results unchanged |
-| `b2/capabilities`, on top of it | B2 slice 1: the method support table, which refuses CASSCF derivatives; [CAPABILITIES.md](CAPABILITIES.md); the [CASSCF gradients scope](CASSCF_GRADIENTS_SCOPE.md) | builds; unit test, strict Python 251/251, `core` 317/317 at one and four threads |
+| `b2/capabilities`, on top of it | B2 slice 1: the method support table, which refuses CASSCF derivatives; [CAPABILITIES.md](CAPABILITIES.md); the [CASSCF gradients scope](CASSCF_GRADIENTS_SCOPE.md) | everything below; the input probe refuses only what it should |
 
 **Until B2 merges, `devel` still answers a CASSCF or RASSCF gradient, optimization or frequency request with Hartree-Fock derivatives, without a warning.**
 
@@ -33,7 +33,7 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
 
 ## What comes next
 
-**1. Finish B2 slice 1.** Still to run on it: the log gates against B1, the 1,359-input probe, the CTests and the MPI cases. Then open the PRs, B1 first.
+**1. Open the PRs for B1 and B2 slice 1**, B1 first. Both are fully checked.
 
 **2. CASSCF gradients, steps 1 and 2** ([scope](CASSCF_GRADIENTS_SCOPE.md)): the state-specific gradient, then staying on one CASSCF solution so that optimizations and frequencies can be allowed.
 

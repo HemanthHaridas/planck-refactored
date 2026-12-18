@@ -21,6 +21,8 @@ Both binaries were run on 1,359 inputs (LiH, or LiH⁺ for open shells, STO-3G):
 
 The MCSCF and ROHF rows leave out `tddft` runs, which the second row counts.
 
+**After slice 1**, the same 1,359 inputs: 496 run, and the 55 newly refused are the 20, 31 and 4 above, each with a message. Nothing else changed sides, and no request fails after the SCF any more.
+
 ## The table
 
 One row per method: the references it runs with, and whether it has a nuclear gradient. A method without a row is refused, so a new one cannot fall through to the Hartree-Fock gradient, which is how CASSCF did.

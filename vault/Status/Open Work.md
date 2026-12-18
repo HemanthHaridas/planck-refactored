@@ -299,8 +299,7 @@ Why this order:
   - **B2 slice 1** (`b2/capabilities`, local, on top of B1): one table decides
     workflow, reference and method before the SCF, and refuses CASSCF and RASSCF
     derivatives, which `devel` still answers with Hartree-Fock ones
-    ([findings](../../docs/CAPABILITIES.md)). Strict Python and core pass.
-    To run: log gates, the input probe, CTests, MPI. Left after it: the functional-dependent and parser
+    ([findings](../../docs/CAPABILITIES.md)). Fully checked. Left after it: the functional-dependent and parser
     rules.
   - **B1 slice 1** (`b1/rotation-layout`, local, fully checked): one packing for
     orbital rotations. Left after it: separate restricted and unrestricted CC
