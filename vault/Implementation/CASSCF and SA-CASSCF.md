@@ -28,12 +28,18 @@ tags: [casscf, sa-casscf, rasscf, mcscf, ci, active-space]
 
 `casscf.cpp` was split from 1581 → 1134 lines by extracting the root-tracking and state-averaging helper layer into the new private `casscf_driver_internal.{h,cpp}` pair. `run_mcscf_loop()` remains in `casscf.cpp` as the top-level macroiteration driver so the remaining file reads around control flow rather than the support machinery.
 
-## No nuclear gradient
+## Nuclear gradient
 
-There is no CASSCF or RASSCF nuclear gradient. The drivers' gradient branches end
-in the Hartree-Fock one, so a method without its own branch silently gets HF
-derivatives. `METHOD_SUPPORT` (`src/scf/capabilities.cpp`) refuses that; a new
-method needs a row there. Scope: `docs/CASSCF_GRADIENTS_SCOPE.md`.
+State-specific CASSCF has one at the input geometry: `compute_casscf_gradient`
+(`src/post_hf/casscf/gradient.cpp`), from the densities `run_mcscf_loop` publishes
+in `Results::mcscf`. No response solve: the energy is stationary. The active
+2-RDM enters as at most n(n+1)/2 separable terms, never as an nb^4 array.
+Derivative runs tighten `tol_mcscf_grad` to 1e-6.
+
+Not implemented, and refused by `METHOD_SUPPORT` (`src/scf/capabilities.cpp`):
+state-averaged, RASSCF and RI-CASSCF gradients, and any workflow that moves the
+atoms, because a displaced geometry can converge to another CASSCF solution. A
+new method needs a row in that table. Scope: `docs/CASSCF_GRADIENTS_SCOPE.md`.
 
 ## Convergence Gating
 

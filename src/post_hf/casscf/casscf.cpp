@@ -301,7 +301,12 @@ namespace HartreeFock::Correlation::CASSCF
             calc._scf._scf != HartreeFock::SCFType::ROHF)
             return std::unexpected(tag + ": only RHF or ROHF references supported.");
 
-        const auto &as = calc._active_space;
+        // The nuclear gradient's error is first order in the orbital gradient left
+        // over: up to 2.6e-6 Ha/Bohr at the default 1e-5, below 1e-7 at 1e-6
+        // (docs/CASSCF_GRADIENTS_SCOPE.md step 1).
+        auto as = calc._active_space;
+        if (calc._calculation != HartreeFock::CalculationType::SinglePoint)
+            as.tol_mcscf_grad = std::min(as.tol_mcscf_grad, 1e-6);
         if (as.nactele <= 0)
             return std::unexpected(tag + ": nactele must be > 0.");
         if (as.nactorb <= 0)
@@ -1396,6 +1401,16 @@ namespace HartreeFock::Correlation::CASSCF
         calc._results.total_energy = fst.E_cas;
 
         const int nroots_done = static_cast<int>(fst.roots.size());
+        Eigen::MatrixXd Q_average = Eigen::MatrixXd::Zero(nbasis, n_act);
+        for (const auto &root : fst.roots)
+            Q_average += root.weight * root.Q;
+        calc._results.mcscf = {
+            .n_core = n_core,
+            .n_act = n_act,
+            .n_roots = nroots_done,
+            .gamma = fst.gamma,
+            .Gamma = fst.Gamma_vec,
+            .generalized_fock = CASSCF::build_generalized_fock(fst.F_I_mo, fst.F_A_mo, Q_average, fst.gamma, n_core, n_act)};
         calc._results.cas_root_spin_s2.resize(nroots_done);
         double weighted_s2 = 0.0;
         for (int r = 0; r < nroots_done; ++r)

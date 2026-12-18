@@ -77,19 +77,34 @@ int main()
                     // An unstable RHF may be followed to UHF before the method runs.
                     const bool reference_ok = runs_with.contains(letter) ||
                                               (follow && letter == 'R' && runs_with.contains('U'));
-                    const bool gradient = method == PostHF::None || method == PostHF::RMP2 || method == PostHF::UMP2;
+                    const bool every_workflow = method == PostHF::None || method == PostHF::RMP2 || method == PostHF::UMP2;
                     const bool workflow_ok = calculation == CalculationType::SinglePoint ||
-                                             (calculation != CalculationType::LinearResponse && gradient);
+                                             (calculation != CalculationType::LinearResponse && every_workflow) ||
+                                             (calculation == CalculationType::Gradient && method == PostHF::CASSCF);
                     check(calculation, reference, method, follow, reference_ok && workflow_ok);
                 }
 
-    // The refusal names the method and what to use instead.
+    // The CASSCF gradient is state-specific with exact integrals; the refusal
+    // names what is missing.
     HartreeFock::Calculator calculator;
     calculator._calculation = CalculationType::Gradient;
     calculator._correlation = PostHF::CASSCF;
-    const auto casscf = HartreeFock::SCF::validate_method_support(calculator);
-    if (casscf || !casscf.error().contains("CASSCF runs single points only"))
-        ++failures, std::fprintf(stderr, "FAIL: CASSCF gradient message\n");
+    const auto refuses = [&](const char *message)
+    {
+        const auto result = HartreeFock::SCF::validate_method_support(calculator);
+        if (result || !result.error().contains(message))
+            ++failures, std::fprintf(stderr, "FAIL: expected \"%s\"\n", message);
+    };
+    calculator._active_space.nroots = 2;
+    refuses("State-averaged CASSCF");
+    calculator._active_space.nroots = 1;
+    calculator._mp2.use_ri = true;
+    refuses("RI-CASSCF");
+    calculator._mp2.use_ri = false;
+    calculator._calculation = CalculationType::GeomOpt;
+    refuses("input geometry only");
+    calculator._correlation = PostHF::RASSCF;
+    refuses("RASSCF runs single points only");
 
     // Frozen-core MP2 has energies but no gradient; `mp2_frozen 0` freezes nothing.
     calculator._correlation = PostHF::RMP2;

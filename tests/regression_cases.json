@@ -12295,18 +12295,33 @@
       ]
     },
     {
-      "id": "lih_casscf_gradient_rejected",
-      "input": "tests/inputs/regression/capabilities/lih_casscf_gradient_rejected.hfinp",
+      "id": "lih_sa_casscf_gradient_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_sa_casscf_gradient_rejected.hfinp",
       "executable": "hartree-fock",
       "tags": [
         "core",
         "smoke"
       ],
-      "_note": "Boundary marker: CASSCF has no nuclear gradient; this input used to print the Hartree-Fock one (0.01726 Ha/Bohr, against 0.0081 from the CASSCF energies).",
+      "_note": "Boundary marker: Only one root of a state average is not stationary: its gradient needs a response solve.",
       "expected_exit_code": 1,
       "contains": [
         "Method :",
-        "CASSCF runs single points only"
+        "State-averaged CASSCF has no nuclear gradient"
+      ]
+    },
+    {
+      "id": "lih_ri_casscf_gradient_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_ri_casscf_gradient_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: An exact-integral gradient is inconsistent with the fitted RI-CASSCF energy.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Method :",
+        "RI-CASSCF has no nuclear gradient"
       ]
     },
     {
@@ -12392,11 +12407,11 @@
         "core",
         "smoke"
       ],
-      "_note": "Boundary marker: CASSCF frequencies would difference the Hartree-Fock gradient.",
+      "_note": "Boundary marker: CASSCF frequencies need each displaced geometry to stay on the same solution.",
       "expected_exit_code": 1,
       "contains": [
         "Method :",
-        "CASSCF runs single points only"
+        "CASSCF has a nuclear gradient at the input geometry only"
       ]
     },
     {
@@ -12412,6 +12427,300 @@
       "contains": [
         "Method :",
         "RASSCF runs single points only"
+      ]
+    },
+    {
+      "id": "h2o2_casscf44_gradient_631gd_sph",
+      "input": "tests/inputs/regression/casscf_gradient/h2o2_casscf44_gradient_631gd_sph.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "casscf"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 CASSCF nuclear gradient, tests/pyscf/casscf_gradient_references.py, at the solution with energy -150.8286779284. Planck agrees to 8.6e-10 Ha/Bohr on every component.",
+      "expected_exit_code": 0,
+      "contains": [
+        "Using analytic state-specific CASSCF gradient"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "casscf_total_energy",
+          "expected": -150.8286779284,
+          "atol": 1e-08
+        },
+        {
+          "type": "gradient_close",
+          "expected": [
+            [
+              0.0256378778,
+              -0.0131446434,
+              0.0009391278
+            ],
+            [
+              -0.0175441878,
+              0.0238218222,
+              0.0065666016
+            ],
+            [
+              -0.0088192591,
+              0.0113138241,
+              -0.0060417036
+            ],
+            [
+              0.000725569,
+              -0.021991003,
+              -0.0014640258
+            ]
+          ],
+          "atol": 2e-08
+        }
+      ]
+    },
+    {
+      "id": "hi_casscf22_gradient_def2svp_ecp",
+      "input": "tests/inputs/regression/casscf_gradient/hi_casscf22_gradient_def2svp_ecp.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "casscf",
+        "def2",
+        "ecp"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 CASSCF nuclear gradient, tests/pyscf/casscf_gradient_references.py, at the solution with energy -297.2376744586. Planck agrees to 2.4e-09 Ha/Bohr on every component.",
+      "expected_exit_code": 0,
+      "contains": [
+        "Using analytic state-specific CASSCF gradient"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "casscf_total_energy",
+          "expected": -297.2376744586,
+          "atol": 1e-08
+        },
+        {
+          "type": "gradient_close",
+          "expected": [
+            [
+              -0.0,
+              -0.0,
+              -0.003489358
+            ],
+            [
+              0.0,
+              0.0,
+              0.003489358
+            ]
+          ],
+          "atol": 2e-08
+        }
+      ]
+    },
+    {
+      "id": "lih_casscf22_gradient_sto3g",
+      "input": "tests/inputs/regression/casscf_gradient/lih_casscf22_gradient_sto3g.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "casscf"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 CASSCF nuclear gradient, tests/pyscf/casscf_gradient_references.py, at the solution with energy -7.8810452657. Planck agrees to 4.3e-10 Ha/Bohr on every component.",
+      "expected_exit_code": 0,
+      "contains": [
+        "Using analytic state-specific CASSCF gradient"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "casscf_total_energy",
+          "expected": -7.8810452657,
+          "atol": 1e-08
+        },
+        {
+          "type": "gradient_close",
+          "expected": [
+            [
+              0.0,
+              0.0,
+              -0.0081261458
+            ],
+            [
+              -0.0,
+              -0.0,
+              0.0081261458
+            ]
+          ],
+          "atol": 2e-08
+        }
+      ]
+    },
+    {
+      "id": "o2_casscf86_rohf_gradient_sto3g",
+      "input": "tests/inputs/regression/casscf_gradient/o2_casscf86_rohf_gradient_sto3g.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "casscf"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 CASSCF nuclear gradient, tests/pyscf/casscf_gradient_references.py, at the solution with energy -147.7376186685. Planck agrees to 7.5e-10 Ha/Bohr on every component.",
+      "expected_exit_code": 0,
+      "contains": [
+        "Using analytic state-specific CASSCF gradient"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "casscf_total_energy",
+          "expected": -147.7376186685,
+          "atol": 1e-08
+        },
+        {
+          "type": "gradient_close",
+          "expected": [
+            [
+              -0.0,
+              0.0,
+              0.1612271773
+            ],
+            [
+              0.0,
+              -0.0,
+              -0.1612271773
+            ]
+          ],
+          "atol": 2e-08
+        }
+      ]
+    },
+    {
+      "id": "oh_casscf54_rohf_gradient_sto3g",
+      "input": "tests/inputs/regression/casscf_gradient/oh_casscf54_rohf_gradient_sto3g.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "casscf"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 CASSCF nuclear gradient, tests/pyscf/casscf_gradient_references.py, at the solution with energy -74.3867176506. Planck agrees to 5.8e-10 Ha/Bohr on every component.",
+      "expected_exit_code": 0,
+      "contains": [
+        "Using analytic state-specific CASSCF gradient"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "casscf_total_energy",
+          "expected": -74.3867176506,
+          "atol": 1e-08
+        },
+        {
+          "type": "gradient_close",
+          "expected": [
+            [
+              0.0,
+              0.0,
+              0.0892264582
+            ],
+            [
+              -0.0,
+              -0.0,
+              -0.0892264582
+            ]
+          ],
+          "atol": 2e-08
+        }
+      ]
+    },
+    {
+      "id": "water_casscf44_gradient_sto3g",
+      "input": "tests/inputs/regression/casscf_gradient/water_casscf44_gradient_sto3g.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "casscf"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 CASSCF nuclear gradient, tests/pyscf/casscf_gradient_references.py, at the solution with energy -74.9848068843. Planck agrees to 1.1e-09 Ha/Bohr on every component.",
+      "expected_exit_code": 0,
+      "contains": [
+        "Using analytic state-specific CASSCF gradient"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "casscf_total_energy",
+          "expected": -74.9848068843,
+          "atol": 1e-08
+        },
+        {
+          "type": "gradient_close",
+          "expected": [
+            [
+              0.0,
+              5e-10,
+              0.2003533067
+            ],
+            [
+              -0.0940168596,
+              -3e-10,
+              -0.1001766533
+            ],
+            [
+              0.0940168596,
+              -2e-10,
+              -0.1001766534
+            ]
+          ],
+          "atol": 2e-08
+        }
+      ]
+    },
+    {
+      "id": "water_casscf44_gradient_sto3g_fd",
+      "input": "tests/inputs/regression/casscf_gradient/water_casscf44_gradient_sto3g.hfinp",
+      "executable": "tests/hf_gradient_fd.py",
+      "args": [
+        "--points",
+        "5",
+        "--delta",
+        "0.01",
+        "--atol",
+        "1e-7"
+      ],
+      "tags": [
+        "core",
+        "casscf"
+      ],
+      "_note": "The CASSCF gradient against five-point differences of its own energies: water. Independent of PySCF.",
+      "expected_exit_code": 0,
+      "contains": [
+        "Analytic gradient (Ha/Bohr):",
+        "Finite-difference gradient (Ha/Bohr):",
+        "PASS"
+      ]
+    },
+    {
+      "id": "h2o2_casscf22_gradient_fd_631gd_sph",
+      "input": "tests/inputs/regression/casscf_gradient/h2o2_casscf22_gradient_fd_631gd_sph.hfinp",
+      "executable": "tests/hf_gradient_fd.py",
+      "args": [
+        "--points",
+        "5",
+        "--delta",
+        "0.01",
+        "--atol",
+        "1e-7"
+      ],
+      "tags": [
+        "extended",
+        "casscf",
+        "spherical"
+      ],
+      "_note": "The CASSCF gradient against five-point differences of its own energies: all 12 components of C1 H2O2. Independent of PySCF.",
+      "expected_exit_code": 0,
+      "contains": [
+        "Analytic gradient (Ha/Bohr):",
+        "Finite-difference gradient (Ha/Bohr):",
+        "PASS"
       ]
     }
  ]

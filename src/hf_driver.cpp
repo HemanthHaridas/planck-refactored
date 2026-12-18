@@ -28,6 +28,7 @@
 #include "opt/geomopt.h"
 #include "populations/esp.h"
 #include "populations/polarizability.h"
+#include "post_hf/casscf/gradient.h"
 #include "post_hf/dispatch.h"
 #include "post_hf/integrals.h"
 #include "scf/capabilities.h"
@@ -719,15 +720,23 @@ static PhaseStatus run_gradient(
         }
         grad = std::move(*grad_res);
     }
-    else if (calculator._correlation == HartreeFock::PostHF::RCCSD ||
-             calculator._correlation == HartreeFock::PostHF::UCCSD ||
-             calculator._correlation == HartreeFock::PostHF::RCCSDT ||
-             calculator._correlation == HartreeFock::PostHF::UCCSDT ||
-             calculator._correlation == HartreeFock::PostHF::RCCGEN ||
-             calculator._correlation == HartreeFock::PostHF::UCCGEN)
+    else if (calculator._correlation == HartreeFock::PostHF::CASSCF)
     {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Gradient :",
+                                     "Using analytic state-specific CASSCF gradient");
+        auto grad_res = HartreeFock::Gradient::compute_casscf_gradient(calculator, shellpairs);
+        if (!grad_res)
+        {
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Gradient :", grad_res.error());
+            return EXIT_FAILURE;
+        }
+        grad = std::move(*grad_res);
+    }
+    else if (calculator._correlation != HartreeFock::PostHF::None)
+    {
+        // Never fall through to the SCF gradient below.
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Gradient :",
-                                     "Coupled-cluster gradients are not implemented");
+                                     "This post-HF method has no nuclear gradient");
         return EXIT_FAILURE;
     }
     else if (calculator._scf._scf == HartreeFock::SCFType::ROHF)

@@ -276,8 +276,8 @@ Why this order:
   - K0, an algebraic oracle for `OrbitalHessian`, stands alone.
   - K3 onward waits for the analytic RHF Hessian's kernels, and pays off
     only once orbital-relaxed MP2/CC gradients consume it.
-- **CASSCF gradients** (`docs/CASSCF_GRADIENTS_SCOPE.md`). None exist. Steps 1
-  and 2 follow B1 and B2. State-specific gradients are small;
+- **CASSCF gradients** (`docs/CASSCF_GRADIENTS_SCOPE.md`). Step 1, the
+  state-specific gradient, is on `casscf/gradient-1` (local). Step 2 is next. State-specific gradients are small;
   optimization and frequencies also need each geometry to stay on the same
   CASSCF solution.
 - **Frozen-core MP2 gradients** are refused by name: the builders lack the

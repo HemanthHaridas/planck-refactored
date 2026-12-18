@@ -536,6 +536,7 @@ set(POSTHF_SRC
     ${SRC_DIR}/post_hf/casscf/aug-hessian-orbital.cpp
     ${SRC_DIR}/post_hf/casscf/casscf.cpp
     ${SRC_DIR}/post_hf/casscf/casscf_driver_internal.cpp
+    ${SRC_DIR}/post_hf/casscf/gradient.cpp
     ${SRC_DIR}/post_hf/ci/fciqmc.cpp
     ${SRC_DIR}/post_hf/dispatch.cpp
     ${SRC_DIR}/post_hf/fci.cpp

@@ -129,18 +129,15 @@ namespace HartreeFock::Correlation::CASSCF
         return e;
     }
 
-    Eigen::MatrixXd compute_orbital_gradient(
+    Eigen::MatrixXd build_generalized_fock(
         const Eigen::MatrixXd &F_I_mo,
         const Eigen::MatrixXd &F_A_mo,
         const Eigen::MatrixXd &Q,
         const Eigen::MatrixXd &gamma,
         int n_core,
-        int n_act,
-        int n_virt,
-        const std::vector<int> &mo_irreps,
-        bool use_sym)
+        int n_act)
     {
-        const int nb = n_core + n_act + n_virt;
+        const int nb = static_cast<int>(F_I_mo.rows());
         const Eigen::MatrixXd F_sum = F_I_mo + F_A_mo;
         Eigen::MatrixXd F_gen = Eigen::MatrixXd::Zero(nb, nb);
 
@@ -163,6 +160,22 @@ namespace HartreeFock::Correlation::CASSCF
                 F_gen(p, n_core + t) = value;
             }
         }
+        return F_gen;
+    }
+
+    Eigen::MatrixXd compute_orbital_gradient(
+        const Eigen::MatrixXd &F_I_mo,
+        const Eigen::MatrixXd &F_A_mo,
+        const Eigen::MatrixXd &Q,
+        const Eigen::MatrixXd &gamma,
+        int n_core,
+        int n_act,
+        int n_virt,
+        const std::vector<int> &mo_irreps,
+        bool use_sym)
+    {
+        const int nb = n_core + n_act + n_virt;
+        const Eigen::MatrixXd F_gen = build_generalized_fock(F_I_mo, F_A_mo, Q, gamma, n_core, n_act);
 
         Eigen::MatrixXd g = 2.0 * (F_gen - F_gen.transpose());
         g.topLeftCorner(n_core, n_core).setZero();

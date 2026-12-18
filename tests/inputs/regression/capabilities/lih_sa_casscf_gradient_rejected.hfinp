@@ -1,4 +1,4 @@
-# CASSCF has no nuclear gradient; this input used to print the Hartree-Fock one (0.01726 Ha/Bohr, against 0.0081 from the CASSCF energies).
+# Only one root of a state average is not stationary: its gradient needs a response solve.
 %begin_control
     basis       sto-3g
     calculation gradient
@@ -10,7 +10,7 @@
     correlation     casscf
     nactele         2
     nactorb         2
-    nroots          1
+    nroots          2
     guess           hcore
     save_checkpoint .false.
 %end_scf
