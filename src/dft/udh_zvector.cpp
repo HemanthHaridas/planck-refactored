@@ -1,4 +1,6 @@
 #include "udh_zvector.h"
+
+#include "base/rotation_block.h"
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <cmath>
@@ -12,7 +14,12 @@ namespace DFT::Gradient
         using V=Eigen::VectorXd;
         using Orb=UDHOrbitalMatrices;
         double maxabs(const M &m) { return m.size()?m.cwiseAbs().maxCoeff():0; }
-        struct Layout { Eigen::Index oa,ob,va,vb,na,nb,n; };
+        struct Layout
+        {
+            Eigen::Index oa,ob,va,vb,na,nb,n;
+            HartreeFock::RotationBlock alpha() const { return {oa,va}; }
+            HartreeFock::RotationBlock beta() const { return {ob,vb,na}; }
+        };
         std::expected<Layout,std::string> layout(const UDHZVectorInputs &in)
         {
             const auto nao=in.overlap_ao.rows();
@@ -48,16 +55,12 @@ namespace DFT::Gradient
         V pack(const Orb &x,const Layout &l)
         {
             V v(l.n);
-            for (Eigen::Index a=0;a<l.va;++a) for(Eigen::Index i=0;i<l.oa;++i) v(a*l.oa+i)=x.alpha(a,i);
-            for (Eigen::Index a=0;a<l.vb;++a) for(Eigen::Index i=0;i<l.ob;++i) v(l.na+a*l.ob+i)=x.beta(a,i);
+            v<<l.alpha().pack(x.alpha),l.beta().pack(x.beta);
             return v;
         }
         Orb unpack(const V &v,const Layout &l)
         {
-            Orb x{M(l.va,l.oa),M(l.vb,l.ob)};
-            for (Eigen::Index a=0;a<l.va;++a) for(Eigen::Index i=0;i<l.oa;++i) x.alpha(a,i)=v(a*l.oa+i);
-            for (Eigen::Index a=0;a<l.vb;++a) for(Eigen::Index i=0;i<l.ob;++i) x.beta(a,i)=v(l.na+a*l.ob+i);
-            return x;
+            return {l.alpha().unpack(v),l.beta().unpack(v)};
         }
         std::expected<UDHEq27Action,std::string> action(
             const UDHZVectorInputs &in,const Orb &x,const Layout &l)
@@ -109,10 +112,7 @@ namespace DFT::Gradient
             return pack(value->total,l);
         };
         V diagonal(l.n);
-        for (Eigen::Index a=0;a<l.va;++a) for(Eigen::Index i=0;i<l.oa;++i)
-            diagonal(a*l.oa+i)=in.fock_mo.alpha(l.oa+a,l.oa+a)-in.fock_mo.alpha(i,i);
-        for (Eigen::Index a=0;a<l.vb;++a) for(Eigen::Index i=0;i<l.ob;++i)
-            diagonal(l.na+a*l.ob+i)=in.fock_mo.beta(l.ob+a,l.ob+a)-in.fock_mo.beta(i,i);
+        diagonal<<l.alpha().gaps(in.fock_mo.alpha.diagonal()),l.beta().gaps(in.fock_mo.beta.diagonal());
         auto z=solve_packed_zvector(apply,-pack(rhs,l),diagonal,options,out,"UDH U4 Z-vector");
         if (!z) return std::unexpected(z.error());
         out.z_ai=unpack(*z,l);

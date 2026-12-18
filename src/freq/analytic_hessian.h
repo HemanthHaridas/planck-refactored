@@ -33,6 +33,9 @@ namespace HartreeFock::Freq
     // can: the one list of refusals behind `hessian analytic` (which reports
     // it) and `hessian auto` (which falls back to finite differences).
     std::optional<std::string> analytic_hessian_refusal(const HartreeFock::Calculator &calculator);
+    // Its first rules, which the input alone decides: the driver asks them
+    // before the SCF.
+    std::optional<std::string> analytic_hessian_input_refusal(const HartreeFock::Calculator &calculator);
 
     // The 3N coupled-perturbed HF equations on the SCF's own orbital Hessian,
     // all right-hand sides in one block solve (one integral pass per

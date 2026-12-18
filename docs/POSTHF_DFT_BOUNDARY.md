@@ -93,7 +93,7 @@ their consumers. In the table, the row is the figure's, counted from the bottom.
 | 5 | (compiled by consumers) | CC drivers: `ccsd`, `ccsd_t`, `ccsdt`, `determinant_space`, the generated-kernel registry, `rccgen`, `uccgen`, `tensor_backend` | CASSCF/CI (`ci/strings`), CC blocks, transforms, `planck_cc_generated` |
 | 6 | `planck_opt_freq_*` | `opt/`, `freq/` | gradient, MP2, scf, polarizability |
 | 7 | `planck_dft_workflow_*` | `dft/driver`, `udh_driver`, `dispersion` | DFT core, SCF, MP2, bsse, ESP, opt/freq, D3/D4 |
-| 7 | (compiled by consumers) | HF workflow: `hf_driver.cpp` | SCF, MP2, CC drivers, CASSCF/CI, opt/freq, properties |
+| 7 | (compiled by consumers) | HF workflow: `hf_driver.cpp`, `hf_report.cpp`, `post_hf/dispatch.cpp` | SCF, MP2, CC drivers, CASSCF/CI, opt/freq, properties |
 | 8 | front ends | `driver.cpp`, `dft/main.cpp`, `mpi/main.cpp` | the workflows |
 
 Measured, not assumed: populations was expected to sit above SCF, but only

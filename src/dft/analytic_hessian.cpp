@@ -1,4 +1,5 @@
 #include "analytic_hessian.h"
+#include "base/rotation_block.h"
 
 #include <algorithm>
 #include <array>
@@ -342,13 +343,7 @@ namespace DFT::Driver
         const Eigen::Ref<const Eigen::VectorXd> &eps,
         int n_occ)
     {
-        const int nbasis = static_cast<int>(eps.size());
-        const int n_virt = nbasis - n_occ;
-        Eigen::VectorXd diag(n_virt * n_occ);
-        for (int a = 0; a < n_virt; ++a)
-            for (int i = 0; i < n_occ; ++i)
-                diag(a * n_occ + i) = eps(n_occ + a) - eps(i);
-        return diag;
+        return HartreeFock::RotationBlock{n_occ, eps.size() - n_occ}.gaps(eps);
     }
 
     struct UKSXCKernelData

@@ -9,7 +9,7 @@ tags: [status, open-work, canonical, roadmap]
 
 # Open Work
 
-Last rewritten: 2026-12-04, when meta-GGA (item 3) closed and its
+Infrastructure (§3) updated 2026-12-18. Last rewritten: 2026-12-04, when meta-GGA (item 3) closed and its
 τ-aware pruning rule became item 13. This is the canonical list of what remains. What
 is done lives in `vault/Status/Completion.md`. Each item names its scope or
 answer doc, which holds the measurements and the ruled-out routes. Superseded
@@ -276,6 +276,10 @@ Why this order:
   - K0, an algebraic oracle for `OrbitalHessian`, stands alone.
   - K3 onward waits for the analytic RHF Hessian's kernels, and pays off
     only once orbital-relaxed MP2/CC gradients consume it.
+- **CASSCF gradients** (`docs/CASSCF_GRADIENTS_SCOPE.md`). None exist. Steps 1
+  and 2 follow B1 and B2. State-specific gradients are small;
+  optimization and frequencies also need each geometry to stay on the same
+  CASSCF solution.
 - **Frozen-core MP2 gradients** are refused by name: the builders lack the
   frozen–active relaxation blocks (PySCF `grad/mp2.py` L124–132). Item 8's
   frozen-core PT2 waits on this.
@@ -291,29 +295,18 @@ Why this order:
   order:
   - A1 (build ownership) and A2 (state ownership) are complete on `devel`
     (#224, #226 merged 2026-12-14); A2's `WorkingState` grouping and density
-    frame wait for A3. B5's required checks are on: `devel` is protected.
-  - B3: the workflow routing (#225) and the DH/UDH source policies (#227) are
-    behavioural and merged (2026-12-14)
-    ([answer](../../docs/BUILD_CONTRACTS.md)).
-  - A3 driver services ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)): S0
-    (#228), S1 (the KS potential and DH integrals out of `dft/driver.cpp`, which
-    breaks the `udh_driver` cycle; #229) and S2 (the prepared system, in a new
-    `planck_dft_scf_*` layer above core; #230) and S3 (the KS SCF into
-    `planck_dft_scf_*`, dispersion and PT2 stationarity as inputs; #231) are
-    merged (2026-12-15), and S4 (the KS evaluator, `dft/ks_evaluator.{h,cpp}`,
-    with the gradient and displacement runner factories; #233, 2026-12-16).
-    S5 (response: `dft/ks_response` and `dft/tddft` in `planck_dft_scf_*`;
-    #234, 2026-12-16) is merged; `paper` merged (#235, 2026-12-17), and
-    S6 (capabilities, `dft/capabilities.{h,cpp}`, #236), S7
-    (reporting, `dft/report.{h,cpp}`) and S8 (`driver.cpp` left with the
-    sequencing, 413 lines) are done (#238); H1 and H2
-    (the HF driver's phases and capability checks) are #247, H3 (the post-HF
-    dispatch) is on `a3/h3` and H4 (the HF reports) on `a3/h4`; R is next. The second re-audit fixed R10 (MP2
-    thread-order reductions) and R12 (duplicated shell-pair loop); R11 (a
-    Linux thread-count difference in CASSCF from serial-context OpenBLAS
-    GEMMs in `transform_eri` and the CASSCF Krylov response) is fixed, its
-    gate back at `atol 0` (#243). Then B1 tensor/spin types,
-    B2 capability representation. Merge order and branch state:
+    frame can follow A3 now. B5's required checks are on: `devel` is protected.
+  - **B2 slice 1** (`b2/capabilities`, local, on top of B1): one table decides
+    workflow, reference and method before the SCF, and refuses CASSCF and RASSCF
+    derivatives, which `devel` still answers with Hartree-Fock ones
+    ([findings](../../docs/CAPABILITIES.md)). Fully checked. Left after it: the functional-dependent and parser
+    rules.
+  - **B1 slice 1** (`b1/rotation-layout`, local, fully checked): one packing for
+    orbital rotations. Left after it: separate restricted and unrestricted CC
+    references.
+  - **A3 step R**, the namespaces, after B1 and B2 merge
+    ([scope](../../docs/DRIVER_SERVICES_SCOPE.md)). The rest of A3 is merged.
+  - Branch state and how to run the gates:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
     macOS or alternate-compiler runs; B7 provisioning; B8 structured results.

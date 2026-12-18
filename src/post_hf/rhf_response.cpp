@@ -1,4 +1,5 @@
 #include "rhf_response.h"
+#include "base/rotation_block.h"
 
 #include <cstdlib>
 #include <format>
@@ -67,10 +68,8 @@ namespace HartreeFock::Correlation
         // MP2 gradients use the conventional A z = -rhs form; reshaping back to
         // a virtual-by-occupied matrix keeps the result aligned with the rest of
         // the relaxed-density code.
-        Eigen::VectorXd rhs_vec(n_virt * n_occ);
-        for (int a = 0; a < n_virt; ++a)
-            for (int i = 0; i < n_occ; ++i)
-                rhs_vec(a * n_occ + i) = -rhs(a, i);
+        const RotationBlock block{n_occ, n_virt};
+        const Eigen::VectorXd rhs_vec = -block.pack(rhs);
         maybe_print_rhf_response_matrix("rhs", rhs);
         maybe_print_rhf_response_matrix("rhs_vec", Eigen::Map<const Eigen::MatrixXd>(rhs_vec.data(), rhs_vec.size(), 1));
 
@@ -86,10 +85,7 @@ namespace HartreeFock::Correlation
                 "solve_rhf_cphf: GMRES did not converge (iterations={}, actions={}, residual={:.3e}).",
                 solve->iterations, solve->action_count, solve->true_residuals.back()));
 
-        Eigen::MatrixXd z = Eigen::MatrixXd::Zero(n_virt, n_occ);
-        for (int a = 0; a < n_virt; ++a)
-            for (int i = 0; i < n_occ; ++i)
-                z(a, i) = solve->x(a * n_occ + i);
+        const Eigen::MatrixXd z = block.unpack(solve->x);
         maybe_print_rhf_response_matrix("z", z);
         return z;
     }

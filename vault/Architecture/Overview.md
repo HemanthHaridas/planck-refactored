@@ -13,7 +13,7 @@ tags: [architecture, modules, namespace]
 
 | Binary | Entry | Purpose |
 |--------|-------|---------|
-| `hartree-fock` | `src/driver.cpp` | RHF/UHF/ROHF SCF, PCM (energies, gradients, geomopt, frequencies), MP2, CC, CASSCF/RASSCF/FCI, analytic gradients, geomopt, frequencies |
+| `hartree-fock` | `src/driver.cpp` → `src/hf_driver.cpp` (reports in `hf_report.cpp`) | RHF/UHF/ROHF SCF, PCM (energies, gradients, geomopt, frequencies), MP2, CC, CASSCF/RASSCF/FCI energies, analytic gradients, geomopt, frequencies |
 | `planck-dft` | `src/dft/main.cpp` | Kohn-Sham DFT (RKS/UKS), TDDFT, PCM (energies, gradients, geomopt, frequencies), gradient, geomopt, frequencies |
 | `chkdump` | `tools/` | Checkpoint file inspector (BUILD_TOOLS=ON) |
 
@@ -38,9 +38,12 @@ src/
   integrals/   — shellpair.cpp, os.cpp (Obara-Saika ERI), rys.cpp (Rys quadrature),
                  ecp.cpp (ECP integrals via libecpint)
   symmetry/    — symmetry.cpp (libmsym wrapper), wrapper.h
-  scf/         — scf.cpp (RHF/UHF/ROHF loop), diis.cpp, stability.cpp, sad.cpp
+  hf_driver.cpp — the HF workflow; hf_report.cpp — its output
+  scf/         — scf.cpp (RHF/UHF/ROHF loop), diis.cpp, stability.cpp, sad.cpp,
+                 capabilities.cpp (what hartree-fock accepts)
   solvation/   — pcm.cpp (shared C-PCM implementation)
   post_hf/
+    dispatch.cpp           — runs the requested post-HF method
     mp2.cpp                — RMP2/UMP2 energies
     mp2_gradient.cpp/.h    — UMP2 gradient intermediates
     rhf_response.cpp/.h    — RHF Z-vector / CPHF machinery (shared with gradients)

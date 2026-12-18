@@ -1195,6 +1195,14 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dft_gga_polarized_hessian_selfcheck.cpp
     )
 
+    # The packed orbital-rotation layout shared by CPHF, SOSCF and the Z-vectors.
+    add_executable(planck-rotation-block
+        ${CMAKE_SOURCE_DIR}/tests/rotation_block.cpp
+    )
+    planck_consumer(planck-rotation-block serial)
+    target_include_directories(planck-rotation-block PRIVATE ${SRC_DIR})
+    target_link_libraries(planck-rotation-block planck_eigen)
+
     # F3.5 (docs/SOSCF_DFT_ANALYTIC_FXC_SCOPE.md): MO projection and (a,i)
     # packing -- verifies pack_hessian_vector_product_cphf_order against an
     # independent hand-computed reference. Needs only response_packing.cpp
@@ -1519,6 +1527,13 @@ if(BUILD_TESTING)
     )
     planck_consumer(planck-population-analysis serial populations)
     target_link_libraries(planck-population-analysis planck_eigen)
+
+    # Every workflow x reference x method hartree-fock accepts or refuses (B2).
+    add_executable(planck-hf-capabilities
+        ${CMAKE_SOURCE_DIR}/tests/hf_capabilities.cpp
+    )
+    planck_consumer(planck-hf-capabilities serial scf)
+    target_link_libraries(planck-hf-capabilities planck_eigen)
 
     add_executable(planck-symmetry-units
         ${CMAKE_SOURCE_DIR}/tests/symmetry_units.cpp
@@ -1918,6 +1933,11 @@ if(BUILD_TESTING)
         CXX_EXTENSIONS OFF
     )
 
+    set_target_properties(planck-rotation-block PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
     set_target_properties(planck-dft-hessian-vector-packing PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
@@ -2049,6 +2069,11 @@ if(BUILD_TESTING)
         CXX_EXTENSIONS OFF
     )
 
+    set_target_properties(planck-hf-capabilities PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
     set_target_properties(planck-symmetry-units PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
@@ -2219,6 +2244,10 @@ if(BUILD_TESTING)
     )
 
     add_test(
+        NAME planck-rotation-block
+        COMMAND planck-rotation-block
+    )
+    add_test(
         NAME planck-dft-hessian-vector-packing
         COMMAND planck-dft-hessian-vector-packing
     )
@@ -2388,6 +2417,10 @@ if(BUILD_TESTING)
         COMMAND planck-semicanonical-rohf
     )
 
+    add_test(
+        NAME planck-hf-capabilities
+        COMMAND planck-hf-capabilities
+    )
     add_test(
         NAME planck-symmetry-units
         COMMAND planck-symmetry-units

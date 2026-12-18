@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dh_pt2_gradient.h"
+#include "base/rotation_block.h"
 #include "base/response_gmres.h"
 #include <chrono>
 #include <sstream>
@@ -98,34 +99,20 @@ namespace DFT::Gradient
             response.exact_exchange<0 || (response.exact_exchange!=0 && !response.exchange) ||
             !std::isfinite(options.tolerance) || options.tolerance<=0 || options.restart<=0 || options.max_iterations<=0)
             return std::unexpected("DH Z-vector: invalid dimensions, finite values, callbacks or solver settings.");
-        const Eigen::Index n=no*nv;
-        const auto pack=[no,nv](const Eigen::MatrixXd &m)
-        {
-            Eigen::VectorXd v(no*nv);
-            for (Eigen::Index a=0;a<nv;++a) for (Eigen::Index i=0;i<no;++i) v(a*no+i)=m(a,i);
-            return v;
-        };
-        const auto unpack=[no,nv](const Eigen::VectorXd &v)
-        {
-            Eigen::MatrixXd m(nv,no);
-            for (Eigen::Index a=0;a<nv;++a) for (Eigen::Index i=0;i<no;++i) m(a,i)=v(a*no+i);
-            return m;
-        };
+        const HartreeFock::RotationBlock block{no,nv};
         const DFT::Response::Action action=[&](const Eigen::VectorXd &x)->std::expected<Eigen::VectorXd,std::string>
         {
-            auto value=apply_dh_eq27_hessian(unpack(x),c_occ,c_virt,eps,response);
+            auto value=apply_dh_eq27_hessian(block.unpack(x),c_occ,c_virt,eps,response);
             if (!value) return std::unexpected(value.error());
             if (value->total_ai.rows()!=nv || value->total_ai.cols()!=no)
                 return std::unexpected("DH Z-vector: invalid Eq.27 action result.");
-            return pack(value->total_ai);
+            return block.pack(value->total_ai);
         };
-        Eigen::VectorXd diagonal(n);
-        for (Eigen::Index a=0;a<nv;++a) for (Eigen::Index i=0;i<no;++i)
-            diagonal(a*no+i)=eps(no+a)-eps(i);
+        const Eigen::VectorXd diagonal=block.gaps(eps);
         DHZVectorResult out;
-        auto z=solve_packed_zvector(action,-pack(rhs_ai),diagonal,options,out,"DH Z-vector");
+        auto z=solve_packed_zvector(action,-block.pack(rhs_ai),diagonal,options,out,"DH Z-vector");
         if (!z) return std::unexpected(z.error());
-        out.z_ai=unpack(*z);
+        out.z_ai=block.unpack(*z);
         return out;
     }
 }

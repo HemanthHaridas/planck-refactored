@@ -28,6 +28,13 @@ tags: [casscf, sa-casscf, rasscf, mcscf, ci, active-space]
 
 `casscf.cpp` was split from 1581 → 1134 lines by extracting the root-tracking and state-averaging helper layer into the new private `casscf_driver_internal.{h,cpp}` pair. `run_mcscf_loop()` remains in `casscf.cpp` as the top-level macroiteration driver so the remaining file reads around control flow rather than the support machinery.
 
+## No nuclear gradient
+
+There is no CASSCF or RASSCF nuclear gradient. The drivers' gradient branches end
+in the Hartree-Fock one, so a method without its own branch silently gets HF
+derivatives. `METHOD_SUPPORT` (`src/scf/capabilities.cpp`) refuses that; a new
+method needs a row there. Scope: `docs/CASSCF_GRADIENTS_SCOPE.md`.
+
 ## Convergence Gating
 
 Convergence gated on `‖g_SA‖∞ < tol` where `g_SA = Σ_I w_I g_I` (weighted sum of per-root orbital gradients). Not per-root. Function: `build_weighted_root_orbital_gradient`.

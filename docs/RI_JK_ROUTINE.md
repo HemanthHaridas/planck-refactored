@@ -67,11 +67,11 @@ itself when the geometry moves. The RI builders take and return
 working-basis matrices: `compute_3c_eri` already transforms the orbital
 indices to the spherical working basis.
 
-The boundaries: the RI-JK gate in `src/hf_driver.cpp` (derivative workflows
+The boundaries: the RI-JK gate in `src/scf/capabilities.cpp` (derivative workflows
 with correlation or PCM; the full point-group operations are not built under
 RI-JK, `enable_symmetry_blocking`), and `validate_ri_jk_support`
-in `src/dft/driver.cpp` (range separation, double hybrids, TDDFT, PCM;
-counterpoise at the top of `DFT::Driver::run`). Every SCF and KS gradient
+in `src/dft/capabilities.cpp` (double hybrids, TDDFT, PCM;
+counterpoise in `src/dft/report.cpp`). Every SCF and KS gradient
 takes its 2e term from `build_ri_scf_two_electron_gradient` under RI, and
 `build_ri_two_electron_gradient` lifts the working-basis three-index density
 to the Cartesian derivative loops, which are streamed and threaded over aux

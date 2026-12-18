@@ -1,4 +1,5 @@
 #include "populations/polarizability.h"
+#include "base/rotation_block.h"
 
 #include <algorithm>
 #include <array>
@@ -80,37 +81,37 @@ double HartreeFock::Properties::laser_frequency(const HartreeFock::Calculator &c
 
 namespace
 {
-    // Packed a-major: element (a, i) at a*n_occ + i, the column-major storage
-    // of the n_occ × n_virt transpose; spins stacked [α | β], β absent when
-    // restricted. Column l holds −(D_l)_vo.
+    // Spins stacked [α | β]; β is empty when restricted.
+    std::pair<HartreeFock::RotationBlock, HartreeFock::RotationBlock> rotation_blocks(
+        const HartreeFock::Properties::ResponsePair &pair)
+    {
+        const HartreeFock::RotationBlock alpha{pair.n_occ_a, pair.n_virt_a};
+        return {alpha, {pair.restricted ? 0 : pair.n_occ_b, pair.restricted ? 0 : pair.n_virt_b, alpha.size()}};
+    }
+
+    // Column l holds −(D_l)_vo.
     Eigen::MatrixXd pack_rhs(const HartreeFock::Properties::ResponsePair &pair,
                              const std::vector<Eigen::MatrixXd> &Da, const std::vector<Eigen::MatrixXd> &Db)
     {
-        const Eigen::Index nova = static_cast<Eigen::Index>(pair.n_virt_a) * pair.n_occ_a;
-        const Eigen::Index novb = pair.restricted ? 0 : static_cast<Eigen::Index>(pair.n_virt_b) * pair.n_occ_b;
-        Eigen::MatrixXd B(nova + novb, static_cast<Eigen::Index>(Da.size()));
+        const auto [alpha, beta] = rotation_blocks(pair);
+        Eigen::MatrixXd B(beta.end(), static_cast<Eigen::Index>(Da.size()));
         for (std::size_t l = 0; l < Da.size(); ++l)
         {
-            const Eigen::MatrixXd Dat = Da[l].transpose();
-            B.col(static_cast<Eigen::Index>(l)).head(nova) = -Eigen::Map<const Eigen::VectorXd>(Dat.data(), nova);
-            if (novb)
-            {
-                const Eigen::MatrixXd Dbt = Db[l].transpose();
-                B.col(static_cast<Eigen::Index>(l)).tail(novb) = -Eigen::Map<const Eigen::VectorXd>(Dbt.data(), novb);
-            }
+            B.col(static_cast<Eigen::Index>(l)).head(alpha.size()) = -alpha.pack(Da[l]);
+            if (beta.size())
+                B.col(static_cast<Eigen::Index>(l)).tail(beta.size()) = -beta.pack(Db[l]);
         }
         return B;
     }
 
     std::pair<Eigen::MatrixXd, Eigen::MatrixXd> unpack_rotation(const HartreeFock::Properties::ResponsePair &pair,
-                                                                const double *x)
+                                                                const Eigen::Ref<const Eigen::VectorXd> &x)
     {
-        Eigen::MatrixXd Ua = Eigen::Map<const Eigen::MatrixXd>(x, pair.n_occ_a, pair.n_virt_a).transpose();
+        const auto [alpha, beta] = rotation_blocks(pair);
+        Eigen::MatrixXd Ua = alpha.unpack(x);
         if (pair.restricted)
             return {Ua, Ua};
-        const Eigen::Index nova = static_cast<Eigen::Index>(pair.n_virt_a) * pair.n_occ_a;
-        Eigen::MatrixXd Ub = Eigen::Map<const Eigen::MatrixXd>(x + nova, pair.n_occ_b, pair.n_virt_b).transpose();
-        return {std::move(Ua), std::move(Ub)};
+        return {std::move(Ua), beta.unpack(x)};
     }
 } // namespace
 
@@ -132,7 +133,7 @@ HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::static_resp
                 *std::max_element(solve->residuals.begin(), solve->residuals.end())));
         std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>> U;
         for (Eigen::Index l = 0; l < B.cols(); ++l)
-            U.push_back(unpack_rotation(pair, solve->x.col(l).data()));
+            U.push_back(unpack_rotation(pair, solve->x.col(l)));
         return U;
     };
 }
@@ -183,7 +184,7 @@ HartreeFock::Properties::SpinResponseSolver HartreeFock::Properties::frequency_r
             return std::unexpected(x.error());
         std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>> U;
         for (Eigen::Index l = 0; l < x->cols(); ++l)
-            U.push_back(unpack_rotation(pair, x->col(l).data()));
+            U.push_back(unpack_rotation(pair, x->col(l)));
         return U;
     };
 }

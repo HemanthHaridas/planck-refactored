@@ -1,4 +1,5 @@
 #include "ks_scf.h"
+#include "base/rotation_block.h"
 
 #include "ks_orbital_hessian.h"
 #include "ks_potential.h"
@@ -381,10 +382,8 @@ namespace DFT::Driver
                     const Eigen::MatrixXd C_virt_prev = C_soscf_prev.rightCols(n_virt_i);
 
                     const Eigen::MatrixXd F_mo = C_soscf_prev.transpose() * fock * C_soscf_prev;
-                    Eigen::VectorXd g(n_virt_i * n_occ_i);
-                    for (int a = 0; a < n_virt_i; ++a)
-                        for (int i = 0; i < n_occ_i; ++i)
-                            g(a * n_occ_i + i) = F_mo(n_occ_i + a, i);
+                    const HartreeFock::RotationBlock rotation{n_occ_i, n_virt_i};
+                    const Eigen::VectorXd g = rotation.pack(F_mo.bottomLeftCorner(n_virt_i, n_occ_i));
 
                     // The KS orbital Hessian h_op is lifted into its own TU
                     // (src/dft/ks_orbital_hessian.{h,cpp}) so the analytic
@@ -458,7 +457,7 @@ namespace DFT::Driver
                     constexpr double kSoscfMaxRot = 0.20;
                     Eigen::MatrixXd kappa = Eigen::MatrixXd::Zero(nbasis, nbasis);
                     bool cap_fired = false;
-                    if (ah.x.size() == n_virt_i * n_occ_i && ah.x.allFinite())
+                    if (ah.x.size() == rotation.size() && ah.x.allFinite())
                     {
                         Eigen::VectorXd step = ah.x;
                         const double max_elem = step.cwiseAbs().maxCoeff();
@@ -467,13 +466,7 @@ namespace DFT::Driver
                             step *= kSoscfMaxRot / max_elem;
                             cap_fired = true;
                         }
-                        for (int a = 0; a < n_virt_i; ++a)
-                            for (int i = 0; i < n_occ_i; ++i)
-                            {
-                                const double v = step(a * n_occ_i + i);
-                                kappa(n_occ_i + a, i) = v;
-                                kappa(i, n_occ_i + a) = -v;
-                            }
+                        kappa = rotation.generator(step);
                     }
                     C_new = HartreeFock::SCF::apply_orbital_rotation(
                         C_soscf_prev, kappa, calculator._overlap);
@@ -690,7 +683,7 @@ namespace DFT::Driver
         // reference orbitals persisted every iteration; the (a,i)
         // gradient/Hessian are evaluated in the PREVIOUS iteration's MO
         // basis against THIS iteration's Fock. Packing convention:
-        // OrbitalHessian's UHF [0,nova) alpha + [nova,nova+novb)
+        // OrbitalHessian's UHF RotationBlocks, alpha then
         // beta, virtual-major (a*n_occ + i) within each block -- NOT a
         // third convention.
         Eigen::MatrixXd Ca_soscf_prev, Cb_soscf_prev;
@@ -926,8 +919,8 @@ namespace DFT::Driver
                 const int n_beta_i = static_cast<int>(n_beta);
                 const int n_virt_a_i = static_cast<int>(nbasis) - n_alpha_i;
                 const int n_virt_b_i = static_cast<int>(nbasis) - n_beta_i;
-                const int nova = n_virt_a_i * n_alpha_i;
-                const int novb = n_virt_b_i * n_beta_i;
+                const HartreeFock::RotationBlock rot_a{n_alpha_i, n_virt_a_i};
+                const HartreeFock::RotationBlock rot_b{n_beta_i, n_virt_b_i, rot_a.size()};
 
                 const Eigen::MatrixXd Ca_occ = Ca_soscf_prev.leftCols(n_alpha_i);
                 const Eigen::MatrixXd Ca_virt = Ca_soscf_prev.rightCols(n_virt_a_i);
@@ -938,13 +931,9 @@ namespace DFT::Driver
                     Ca_soscf_prev.transpose() * fock_alpha * Ca_soscf_prev;
                 const Eigen::MatrixXd Fb_mo =
                     Cb_soscf_prev.transpose() * fock_beta * Cb_soscf_prev;
-                Eigen::VectorXd g(nova + novb);
-                for (int a = 0; a < n_virt_a_i; ++a)
-                    for (int i = 0; i < n_alpha_i; ++i)
-                        g(a * n_alpha_i + i) = Fa_mo(n_alpha_i + a, i);
-                for (int a = 0; a < n_virt_b_i; ++a)
-                    for (int i = 0; i < n_beta_i; ++i)
-                        g(nova + a * n_beta_i + i) = Fb_mo(n_beta_i + a, i);
+                Eigen::VectorXd g(rot_b.end());
+                g << rot_a.pack(Fa_mo.bottomLeftCorner(n_virt_a_i, n_alpha_i)),
+                    rot_b.pack(Fb_mo.bottomLeftCorner(n_virt_b_i, n_beta_i));
 
                 DFT::Driver::UksOrbitalHessianInputs h_in;
                 h_in.basis = &calculator._shells;
@@ -989,7 +978,7 @@ namespace DFT::Driver
                 Eigen::MatrixXd kappa_a = Eigen::MatrixXd::Zero(nbasis, nbasis);
                 Eigen::MatrixXd kappa_b = Eigen::MatrixXd::Zero(nbasis, nbasis);
                 bool cap_fired = false;
-                if (ah.x.size() == nova + novb && ah.x.allFinite())
+                if (ah.x.size() == rot_b.end() && ah.x.allFinite())
                 {
                     Eigen::VectorXd step = ah.x;
                     const double max_elem = step.cwiseAbs().maxCoeff();
@@ -998,20 +987,8 @@ namespace DFT::Driver
                         step *= kSoscfMaxRot / max_elem;
                         cap_fired = true;
                     }
-                    for (int a = 0; a < n_virt_a_i; ++a)
-                        for (int i = 0; i < n_alpha_i; ++i)
-                        {
-                            const double v = step(a * n_alpha_i + i);
-                            kappa_a(n_alpha_i + a, i) = v;
-                            kappa_a(i, n_alpha_i + a) = -v;
-                        }
-                    for (int a = 0; a < n_virt_b_i; ++a)
-                        for (int i = 0; i < n_beta_i; ++i)
-                        {
-                            const double v = step(nova + a * n_beta_i + i);
-                            kappa_b(n_beta_i + a, i) = v;
-                            kappa_b(i, n_beta_i + a) = -v;
-                        }
+                    kappa_a = rot_a.generator(step);
+                    kappa_b = rot_b.generator(step);
                 }
                 Ca_new = HartreeFock::SCF::apply_orbital_rotation(
                     Ca_soscf_prev, kappa_a, calculator._overlap);

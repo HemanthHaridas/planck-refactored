@@ -10770,7 +10770,7 @@ Eigen::VectorXd gross = (density.array() * overlap.array()).rowwise().sum();
 
 The function then iterates over `basis._basis_functions`, accumulates `gross[μ]` into the correct atom bucket via `cv._shell->_atom_index`, and fills an `AtomicPopulation` struct.  When a `spin_density_ptr` is provided the same loop runs a second time over \(\Delta P\).
 
-Population analysis is triggered when `_output._print_populations` is set or `verbosity` is `verbose` / `debug` (see `log_population_report` in `src/hf_driver.cpp:89`).
+Population analysis is triggered when `_output._print_populations` is set or `verbosity` is `verbose` / `debug` (see `log_population_report` in `src/hf_report.cpp`).
 
 ### Löwdin Population Analysis
 
@@ -10882,7 +10882,7 @@ each atom.  It then forms either \(\mathbf P\mathbf S\) or the spin-resolved
 \(\mathbf P^\alpha\mathbf S\) / \(\mathbf P^\beta\mathbf S\) products and loops
 over atom pairs \(A < B\).  For each AO pair \(\mu \in A\), \(\nu \in B\) it
 accumulates the appropriate product into a dense `natoms × natoms` bond-order
-matrix.  `src/hf_driver.cpp` prints the final matrix below the Mulliken and
+matrix.  `src/hf_report.cpp` prints the final matrix below the Mulliken and
 Löwdin tables whenever population reporting is enabled.
 
 ### ESP-Derived Charges (CHELPG and RESP)
@@ -10965,7 +10965,7 @@ construction — measured drift 6.9e-15.
   without the restraint. Equivalence groups are additional hard rows in the same
   Lagrange block.
 
-`log_esp_report` in `src/hf_driver.cpp` runs whichever grid was requested, calls
+`log_esp_report` in `src/populations/esp.cpp` runs whichever grid was requested, calls
 the potential once, and dispatches between the two fits. Both yield the same fit
 object, so the printed report is shared.
 
@@ -11036,7 +11036,7 @@ Q_xy = 1.5 * raw_xy;          // off-diagonal scaled by 3/2
 // ... (analogously for all components)
 ```
 
-Both the dipole and quadrupole moments use the nuclear frame origin \(\mathbf{o} = \mathbf{0}\) (atomic units) as passed by `log_multipole_report` in `src/hf_driver.cpp:63`.
+Both the dipole and quadrupole moments use the nuclear frame origin \(\mathbf{o} = \mathbf{0}\) (atomic units) as passed by `log_multipole_report` in `src/hf_report.cpp`.
 
 ### A Uniform Electric Field
 

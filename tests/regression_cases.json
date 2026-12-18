@@ -12293,6 +12293,126 @@
         "Spherical Basis :",
         "is not yet supported with a spherical basis"
       ]
+    },
+    {
+      "id": "lih_casscf_gradient_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_casscf_gradient_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: CASSCF has no nuclear gradient; this input used to print the Hartree-Fock one (0.01726 Ha/Bohr, against 0.0081 from the CASSCF energies).",
+      "expected_exit_code": 1,
+      "contains": [
+        "Method :",
+        "CASSCF runs single points only"
+      ]
+    },
+    {
+      "id": "lih_cation_uhf_rmp2_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_cation_uhf_rmp2_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: RMP2 on a UHF reference is refused before the SCF, not after it.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Method :",
+        "RMP2 needs scf_type rhf or rohf, not"
+      ]
+    },
+    {
+      "id": "lih_rccsd_gradient_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_rccsd_gradient_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: Coupled cluster has no nuclear gradient; refused before the SCF.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Method :",
+        "RCCSD runs single points only"
+      ]
+    },
+    {
+      "id": "lih_tddft_without_functional_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_tddft_without_functional_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: hartree-fock has no linear response; this input used to stop after the SCF and report success.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Method :",
+        "Linear response (TDDFT) needs a density functional"
+      ]
+    },
+    {
+      "id": "lih_pbe_with_ccsd_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_pbe_with_ccsd_rejected.hfinp",
+      "executable": "planck-dft",
+      "tags": [
+        "core",
+        "dft"
+      ],
+      "_note": "Boundary marker: planck-dft used to ignore a post-HF method and report the plain KS energy.",
+      "expected_exit_code": 1,
+      "contains": [
+        "planck-dft runs no post-HF method"
+      ]
+    },
+    {
+      "id": "lih_cation_rohf_ignored_options",
+      "input": "tests/inputs/regression/capabilities/lih_cation_rohf_ignored_options.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "open_shell"
+      ],
+      "_note": "ROHF has no orbital Hessian: stability and SOSCF requests are reported as ignored.",
+      "expected_exit_code": 0,
+      "contains": [
+        "ROHF Converged",
+        "Skipped: not implemented for ROHF references",
+        "Not implemented for ROHF references; running DIIS"
+      ]
+    },
+    {
+      "id": "lih_casscf_frequency_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_casscf_frequency_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: CASSCF frequencies would difference the Hartree-Fock gradient.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Method :",
+        "CASSCF runs single points only"
+      ]
+    },
+    {
+      "id": "lih_rasscf_geomopt_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_rasscf_geomopt_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: A RASSCF optimization would follow the Hartree-Fock surface.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Method :",
+        "RASSCF runs single points only"
+      ]
     }
  ]
 }

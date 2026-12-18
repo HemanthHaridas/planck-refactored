@@ -1,4 +1,5 @@
 #include "ks_orbital_hessian.h"
+#include "base/rotation_block.h"
 #include <limits>
 #include <memory>
 #include <vector>
@@ -136,10 +137,7 @@ namespace DFT::Driver
             [in = std::move(in), nocc, nvirt, nb, diag, Co_w, Cv_w, ri,
              rks_kernel = std::move(rks_kernel), uks_kernel = std::move(uks_kernel)](const Eigen::VectorXd &x) -> Eigen::VectorXd
         {
-            Eigen::MatrixXd xm(nvirt, nocc);
-            for (int a = 0; a < nvirt; ++a)
-                for (int i = 0; i < nocc; ++i)
-                    xm(a, i) = x(a * nocc + i);
+            const Eigen::MatrixXd xm = HartreeFock::RotationBlock{nocc, nvirt}.unpack(x);
             const Eigen::MatrixXd d1 = in.C_virt * xm * in.C_occ.transpose();
             const Eigen::MatrixXd dp = d1 + d1.transpose();
             std::expected<Eigen::MatrixXd, std::string> dvxc;
@@ -245,11 +243,7 @@ namespace DFT::Driver
             };
             const auto unpack = [](const Eigen::MatrixXd &X, Eigen::Index c, int offset, int nocc, int nvirt)
             {
-                Eigen::MatrixXd xm(nvirt, nocc);
-                for (int a = 0; a < nvirt; ++a)
-                    for (int i = 0; i < nocc; ++i)
-                        xm(a, i) = X(offset + a * nocc + i, c);
-                return xm;
+                return HartreeFock::RotationBlock{nocc, nvirt, offset}.unpack(X.col(c));
             };
             // sign +1: the symmetric density of (A + B); −1: the
             // antisymmetric one of (A − B).

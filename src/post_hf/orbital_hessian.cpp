@@ -2,6 +2,7 @@
 
 #include <limits>
 
+#include "base/rotation_block.h"
 #include "scf/fock_build.h"
 
 namespace HartreeFock::Correlation
@@ -9,16 +10,6 @@ namespace HartreeFock::Correlation
     namespace
     {
         using RowMajor = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
-
-        // (e_a - e_i), packed a-major: one spin block.
-        Eigen::VectorXd gap_diagonal(const Eigen::VectorXd &eps, int n_occ, int n_virt)
-        {
-            Eigen::VectorXd d(n_virt * n_occ);
-            for (int a = 0; a < n_virt; ++a)
-                for (int i = 0; i < n_occ; ++i)
-                    d(a * n_occ + i) = eps(n_occ + a) - eps(i);
-            return d;
-        }
 
         // C_vᵀ G C_o, packed a-major.
         Eigen::VectorXd pack(const Eigen::MatrixXd &G, const Eigen::MatrixXd &C_occ,
@@ -38,7 +29,7 @@ namespace HartreeFock::Correlation
         h.restricted_ = true;
         h.Ca_occ_ = C.leftCols(n_occ);
         h.Ca_virt_ = C.middleCols(n_occ, n_virt);
-        h.diagonal_ = gap_diagonal(eps, n_occ, n_virt);
+        h.diagonal_ = RotationBlock{n_occ, n_virt}.gaps(eps);
         return h;
     }
 
@@ -56,8 +47,8 @@ namespace HartreeFock::Correlation
         h.Ca_virt_ = Ca.middleCols(n_occ_a, nva);
         h.Cb_occ_ = Cb.leftCols(n_occ_b);
         h.Cb_virt_ = Cb.middleCols(n_occ_b, nvb);
-        const Eigen::VectorXd da = gap_diagonal(eps_a, n_occ_a, nva);
-        const Eigen::VectorXd db = gap_diagonal(eps_b, n_occ_b, nvb);
+        const Eigen::VectorXd da = RotationBlock{n_occ_a, nva}.gaps(eps_a);
+        const Eigen::VectorXd db = RotationBlock{n_occ_b, nvb}.gaps(eps_b);
         h.diagonal_.resize(da.size() + db.size());
         h.diagonal_ << da, db;
         return h;
