@@ -215,7 +215,7 @@ POLICY_MODULES = {
                           libraries={"planck_scf_operators_" + p: p for p in (*THREADING, "mpi")},
                           mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     # The SCF loops read USE_MPI (base/mpi_env.h) and call MPI-distinct engines.
-    "SCF": dict(directory="src/scf", sources=("checkpoint_projection", "sad", "scf", "stability"),
+    "SCF": dict(directory="src/scf", sources=("capabilities", "checkpoint_projection", "sad", "scf", "stability"),
                 libraries={"planck_scf_" + p: p for p in (*THREADING, "mpi")},
                 mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     # Population analyses call nothing else in the project: one copy.

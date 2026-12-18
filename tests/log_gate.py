@@ -11,7 +11,8 @@ record runs every non-MPI case whose input is a gradient, optimization or
 frequency workflow, TDDFT, a stability or polarizability request, or a double
 hybrid, at one and four threads (or the case's pinned OMP_NUM_THREADS), and
 writes each log, without timing lines, and its results JSON. ONLY=<regex>
-restricts it to inputs matching the regex. compare exits 1 on any difference
+restricts it to inputs matching the regex. HF=1 selects every hartree-fock case
+instead, single points and refusals included. compare exits 1 on any difference
 that is not a timing.
 
 From A2's validation tooling (CALCULATION_STATE_OWNERSHIP.md), which ran the
@@ -36,15 +37,20 @@ SELECT = re.compile(
 # Lines dropped at record time: wall-clock and dates.
 TIMING_LINE = re.compile(r"(\d+\.\d+\s*(s|sec|seconds|ms)\b|elapsed|wall|cpu time|started|date|time:)", re.I)
 # Tokens two logs may differ in at compare time.
-TIMING_TOKEN = re.compile(r"^(\d+\.\d{3}s?|seconds=\d+\.\d+)$")
+# (FCIQMC_PROFILE lines carry <phase>_s= timings and the peak memory.)
+TIMING_TOKEN = re.compile(r"^(\d+\.\d{3}s?|seconds=\d+\.\d+|\w+_s=\d+\.\d+|\w*peak_rss_bytes=\d+)$")
 
 
 def selected_cases(manifest):
     only = os.environ.get("ONLY")
+    hf = os.environ.get("HF") == "1"
     for case in manifest["cases"]:
         path = REPO / case["input"]
         text = path.read_text(errors="ignore") if path.exists() else ""
-        if "mpi" in case["id"] or not SELECT.search(text):
+        if hf:
+            if case.get("executable", "hartree-fock") != "hartree-fock":
+                continue
+        elif "mpi" in case["id"] or not SELECT.search(text):
             continue
         if only and not re.search(only, text):
             continue

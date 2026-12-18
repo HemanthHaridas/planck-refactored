@@ -1,0 +1,28 @@
+# RI-MP2 workflows need an RHF or UHF reference (validate_ri_mp2_support).
+%begin_control
+    basis       sto-3g
+    calculation gradient
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type          rohf
+    mp2_use_ri        .true.
+    mp2_ri_basis      cc-pVDZ-RIFIT
+    guess             hcore
+    save_checkpoint   .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+3
+1 2
+O 0.000000 0.000000 0.000000
+H 0.758602 0.000000 0.504284
+H -0.758602 0.000000 0.504284
+%end_coords
