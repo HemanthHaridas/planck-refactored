@@ -186,6 +186,19 @@ frames belong to A2's geometry contract.
 generated tensor adapters, restart projection. The main risk is a valid shape with
 wrong semantics, which square fixtures hide. Serialized layouts need not change.
 
+**Delivered (slice 1, orbital rotations).** `HartreeFock::RotationBlock`
+([rotation_block.h](../src/base/rotation_block.h)) is the one packing of an
+orbital rotation: virtual-major, beta after alpha. It replaces hand-written index
+loops in CPHF, SOSCF (HF and KS), the KS orbital Hessian, polarizability and both
+double-hybrid Z-vectors. A wrong shape gives NaN, because Release builds drop
+Eigen's size asserts. TDDFT keeps its occupied-major
+`ResponseExcitationSpace::flat_index`. Places that map a matrix product straight
+into row-major storage, and the per-element helper in `stability.cpp`, are
+unchanged.
+
+**Left.** Separate restricted and unrestricted CC references: the generator emits
+the name `CanonicalRHFCCReference`, so its emitters and tests move with it.
+
 **Acceptance gates.** Unequal occupied/virtual dimensions and alpha/beta
 populations; round-trip conversions and operators checked against independent
 layouts; incompatible views rejected before contraction; generated-kernel storage

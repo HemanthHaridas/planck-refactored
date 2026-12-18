@@ -10,6 +10,7 @@
 #include <tuple>
 
 #include "base/mpi_env.h"
+#include "base/rotation_block.h"
 #include "basis/spherical.h"
 #include "integrals/base.h"
 #include "io/logging.h"
@@ -966,10 +967,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
             // matching PySCF's g alone, without also matching PySCF's H
             // scaling, does not preserve the ratio that actually matters.
             const Eigen::MatrixXd F_mo = C_soscf_prev.transpose() * F * C_soscf_prev;
-            Eigen::VectorXd g(n_virt_i * n_occ_i);
-            for (int a = 0; a < n_virt_i; ++a)
-                for (int i = 0; i < n_occ_i; ++i)
-                    g(a * n_occ_i + i) = F_mo(n_occ_i + a, i);
+            const HartreeFock::RotationBlock rotation{n_occ_i, n_virt_i};
+            const Eigen::VectorXd g = rotation.pack(F_mo.bottomLeftCorner(n_virt_i, n_occ_i));
 
             const auto h_op = [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd
             { return Amat(x); };
@@ -1017,7 +1016,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
             Eigen::MatrixXd kappa = Eigen::MatrixXd::Zero(nbasis, nbasis);
             bool cap_fired = false;
             double raw_max_elem = 0.0;
-            if (ah.x.size() == n_virt_i * n_occ_i && ah.x.allFinite())
+            if (ah.x.size() == rotation.size() && ah.x.allFinite())
             {
                 Eigen::VectorXd step = ah.x;
                 const double max_elem = step.cwiseAbs().maxCoeff();
@@ -1027,13 +1026,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
                     step *= kSoscfMaxRot / max_elem;
                     cap_fired = true;
                 }
-                for (int a = 0; a < n_virt_i; ++a)
-                    for (int i = 0; i < n_occ_i; ++i)
-                    {
-                        const double v = step(a * n_occ_i + i);
-                        kappa(n_occ_i + a, i) = v;
-                        kappa(i, n_occ_i + a) = -v;
-                    }
+                kappa = rotation.generator(step);
             }
             C = HartreeFock::SCF::apply_orbital_rotation(
                 C_soscf_prev, kappa, S);
@@ -1688,18 +1681,14 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
             // Operator, as in run_rhf's SOSCF ("Amat" below is this A).
             const auto Amat = HartreeFock::Correlation::OrbitalHessian::uhf(
                 calculator, shell_pairs, Ca_prev, Cb_prev, epsa_prev, epsb_prev, n_alpha, n_beta);
-            const int nova = n_virt_a_i * n_alpha;
-            const int novb = n_virt_b_i * n_beta;
+            const HartreeFock::RotationBlock rot_a{n_alpha, n_virt_a_i};
+            const HartreeFock::RotationBlock rot_b{n_beta, n_virt_b_i, rot_a.size()};
 
             const Eigen::MatrixXd Fa_mo = Ca_prev.transpose() * Fa * Ca_prev;
             const Eigen::MatrixXd Fb_mo = Cb_prev.transpose() * Fb * Cb_prev;
-            Eigen::VectorXd g(nova + novb);
-            for (int a = 0; a < n_virt_a_i; ++a)
-                for (int i = 0; i < n_alpha; ++i)
-                    g(a * n_alpha + i) = Fa_mo(n_alpha + a, i);
-            for (int a = 0; a < n_virt_b_i; ++a)
-                for (int i = 0; i < n_beta; ++i)
-                    g(nova + a * n_beta + i) = Fb_mo(n_beta + a, i);
+            Eigen::VectorXd g(rot_b.end());
+            g << rot_a.pack(Fa_mo.bottomLeftCorner(n_virt_a_i, n_alpha)),
+                rot_b.pack(Fb_mo.bottomLeftCorner(n_virt_b_i, n_beta));
 
             const auto h_op = [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd
             { return Amat(x); };
@@ -1727,7 +1716,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
             Eigen::MatrixXd kappa_b = Eigen::MatrixXd::Zero(nbasis, nbasis);
             bool cap_fired = false;
             double raw_max_elem = 0.0;
-            if (ah.x.size() == nova + novb && ah.x.allFinite())
+            if (ah.x.size() == rot_b.end() && ah.x.allFinite())
             {
                 Eigen::VectorXd step = ah.x;
                 const double max_elem = step.cwiseAbs().maxCoeff();
@@ -1737,20 +1726,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
                     step *= kSoscfMaxRot / max_elem;
                     cap_fired = true;
                 }
-                for (int a = 0; a < n_virt_a_i; ++a)
-                    for (int i = 0; i < n_alpha; ++i)
-                    {
-                        const double v = step(a * n_alpha + i);
-                        kappa_a(n_alpha + a, i) = v;
-                        kappa_a(i, n_alpha + a) = -v;
-                    }
-                for (int a = 0; a < n_virt_b_i; ++a)
-                    for (int i = 0; i < n_beta; ++i)
-                    {
-                        const double v = step(nova + a * n_beta + i);
-                        kappa_b(n_beta + a, i) = v;
-                        kappa_b(i, n_beta + a) = -v;
-                    }
+                kappa_a = rot_a.generator(step);
+                kappa_b = rot_b.generator(step);
             }
             Ca = HartreeFock::SCF::apply_orbital_rotation(Ca_prev, kappa_a, S);
             Cb = HartreeFock::SCF::apply_orbital_rotation(Cb_prev, kappa_b, S);

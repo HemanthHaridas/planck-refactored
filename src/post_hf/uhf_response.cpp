@@ -1,4 +1,5 @@
 #include "uhf_response.h"
+#include "base/rotation_block.h"
 
 #include <format>
 #include <limits>
@@ -27,16 +28,11 @@ namespace HartreeFock::Correlation
         const int nvb = static_cast<int>(coeff_beta.cols()) - nocc_beta;
         if (nocc_alpha <= 0 || nocc_beta < 0 || nva <= 0 || nvb <= 0)
             return std::unexpected("solve_uhf_cphf: invalid occupied/virtual dimensions.");
-        const int nova = nva * nocc_alpha;
-        const int novb = nvb * nocc_beta;
+        const RotationBlock alpha{nocc_alpha, nva};
+        const RotationBlock beta{nocc_beta, nvb, alpha.size()};
 
-        Eigen::VectorXd rhs(nova + novb);
-        for (int a = 0; a < nva; ++a)
-            for (int i = 0; i < nocc_alpha; ++i)
-                rhs(a * nocc_alpha + i) = -rhs_alpha(a, i);
-        for (int a = 0; a < nvb; ++a)
-            for (int i = 0; i < nocc_beta; ++i)
-                rhs(nova + a * nocc_beta + i) = -rhs_beta(a, i);
+        Eigen::VectorXd rhs(beta.end());
+        rhs << -alpha.pack(rhs_alpha), -beta.pack(rhs_beta);
 
         // Matrix-free: GMRES with the orbital-gap diagonal as preconditioner,
         // one Fock build per action instead of one per Hessian column.
@@ -59,14 +55,8 @@ namespace HartreeFock::Correlation
                 solve->iterations, solve->action_count, solve->true_residuals.back()));
         const Eigen::VectorXd &sol = solve->x;
         UHFCphfSolution out;
-        out.alpha = Eigen::MatrixXd::Zero(nva, nocc_alpha);
-        out.beta = Eigen::MatrixXd::Zero(nvb, nocc_beta);
-        for (int a = 0; a < nva; ++a)
-            for (int i = 0; i < nocc_alpha; ++i)
-                out.alpha(a, i) = sol(a * nocc_alpha + i);
-        for (int a = 0; a < nvb; ++a)
-            for (int i = 0; i < nocc_beta; ++i)
-                out.beta(a, i) = sol(nova + a * nocc_beta + i);
+        out.alpha = alpha.unpack(sol);
+        out.beta = beta.unpack(sol);
         return out;
     }
 } // namespace HartreeFock::Correlation

@@ -1195,6 +1195,14 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dft_gga_polarized_hessian_selfcheck.cpp
     )
 
+    # The packed orbital-rotation layout shared by CPHF, SOSCF and the Z-vectors.
+    add_executable(planck-rotation-block
+        ${CMAKE_SOURCE_DIR}/tests/rotation_block.cpp
+    )
+    planck_consumer(planck-rotation-block serial)
+    target_include_directories(planck-rotation-block PRIVATE ${SRC_DIR})
+    target_link_libraries(planck-rotation-block planck_eigen)
+
     # F3.5 (docs/SOSCF_DFT_ANALYTIC_FXC_SCOPE.md): MO projection and (a,i)
     # packing -- verifies pack_hessian_vector_product_cphf_order against an
     # independent hand-computed reference. Needs only response_packing.cpp
@@ -1918,6 +1926,11 @@ if(BUILD_TESTING)
         CXX_EXTENSIONS OFF
     )
 
+    set_target_properties(planck-rotation-block PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
     set_target_properties(planck-dft-hessian-vector-packing PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
@@ -2218,6 +2231,10 @@ if(BUILD_TESTING)
         COMMAND planck-dft-gga-polarized-hessian-selfcheck
     )
 
+    add_test(
+        NAME planck-rotation-block
+        COMMAND planck-rotation-block
+    )
     add_test(
         NAME planck-dft-hessian-vector-packing
         COMMAND planck-dft-hessian-vector-packing
