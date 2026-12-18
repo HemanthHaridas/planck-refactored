@@ -554,6 +554,7 @@ set(POSTHF_SRC
 # each front end supplies its own thin main().
 set(HF_DRIVER_SRC
     ${SRC_DIR}/hf_driver.cpp
+    ${SRC_DIR}/hf_report.cpp
 )
 set(HF_MAIN_SRC
     ${SRC_DIR}/driver.cpp

@@ -43,7 +43,7 @@ CORRELATED_TARGETS = ("planck_cc_generated",)
 # owned by a library (docs/BUILD_SHARED_OBJECTS.md, "What stays with the
 # executables"). A new source outside this list needs an owner.
 EXECUTABLE_SOURCES = tuple("src/" + p + ".cpp" for p in (
-    "driver", "hf_driver", "dft/main", "mpi/main",
+    "driver", "hf_driver", "hf_report", "dft/main", "mpi/main",
     "post_hf/cc/ccsd", "post_hf/cc/ccsd_t", "post_hf/cc/ccsdt", "post_hf/cc/determinant_space",
     "post_hf/cc/generated_kernel_registry", "post_hf/cc/rccgen", "post_hf/cc/tensor_backend",
     "post_hf/cc/uccgen",
