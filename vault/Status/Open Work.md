@@ -306,10 +306,11 @@ Why this order:
     #234, 2026-12-16) is merged; `paper` merged (#235, 2026-12-17), and
     S6 (capabilities, `dft/capabilities.{h,cpp}`, #236), S7
     (reporting, `dft/report.{h,cpp}`) and S8 (`driver.cpp` left with the
-    sequencing, 413 lines) are done on `a3/s7`; H1 is next. The second re-audit fixed R10 (MP2
-    thread-order reductions) and R12 (duplicated shell-pair loop) and left
-    R11 open: an intermittent Linux thread-count difference in CASSCF, its
-    gate relaxed to 5e-10 (see the handoff). Then B1 tensor/spin types,
+    sequencing, 413 lines) are done (#238); H1 is next. The second re-audit fixed R10 (MP2
+    thread-order reductions) and R12 (duplicated shell-pair loop); R11 (a
+    Linux thread-count difference in CASSCF from serial-context OpenBLAS
+    GEMMs in `transform_eri` and the CASSCF Krylov response) is fixed, its
+    gate back at `atol 0` (#243). Then B1 tensor/spin types,
     B2 capability representation. Merge order and branch state:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any
@@ -350,6 +351,12 @@ Why this order:
     `--suite all --case <id>`.
 
   It must also keep the plateau exit (`sa_g ≤ max(1e-6, tol_mcscf_grad)`).
+- **Thread-count identity on Linux at nb ≥ 65.** Every nb³ product
+  (Cᵀ M C) called from serial code is threaded by the OpenMP OpenBLAS at
+  `OMP_NUM_THREADS` (it ignores `OPENBLAS_NUM_THREADS`), whose threaded and
+  serial drivers can round differently on x86 (R11). No gate covers a system
+  that large. Decide between serial BLAS outside Planck's loops (cost:
+  threaded BLAS for large products) and a gate that accepts it.
 - **Records to reconcile, not redo blindly:** the Auto-table refit
   (`45ef3cef`) and the Boys v1.2.1 re-pin checklist.
 

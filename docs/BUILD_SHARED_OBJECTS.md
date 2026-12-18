@@ -277,9 +277,13 @@ OpenMP+MPI build and the `USE_OPENMP=OFF` build. Compile lines are identical
 except that four targets (`planck-dft`, `planck-mpi`, `planck-ri-cphf-matrix`,
 `planck-udh-validation`; three without MPI) list the libxc and libmsym include
 directories in swapped order; their headers share no names. Link lines lose
-only duplicate libraries; the build's remaining "ignoring duplicate" warnings
-name libxc and libmsym, which targets still link by hand, and `planck_basis`,
-which libraries reach both privately and publicly. Gates: the full build, 303
+only duplicate libraries. The "ignoring duplicate" warnings left after it went
+on 2026-12-17: libxc and libmsym were linked by hand to consumers that
+already reach them through `planck_dft_xc_*` and `planck_symmetry` (six libxc
+oracles that link no such library keep the hand link), and 30 test consumers
+named `basis` or `ecp` beside a module that brings it. Every executable keeps
+the same archive set and identical compile flags, and `check_link_archives`
+now fails any executable whose link line names an archive twice. Gates: the full build, 303
 strict Python tests, 101 CTests and the core suite. A hosted Linux run before
 merge settles link order under GNU ld.
 

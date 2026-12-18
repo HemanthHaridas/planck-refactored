@@ -449,6 +449,22 @@ def check_executable_sources(build_dir: Path, config="", expected_source: Path =
                 raise ValueError(f"{target['name']}: unowned implementation source {path}")
 
 
+def check_link_archives(build_dir: Path, config="", expected_source: Path = ROOT) -> None:
+    """No executable names the same static archive twice on its link line. A
+    consumer that links a library another of its libraries already brings (a
+    hand link of libmsym or libxc, or `basis` beside `integrals`) puts the
+    archive there twice, and the linker warns and ignores the second."""
+    _, targets = read_configured_targets(build_dir.resolve(), config, expected_source)
+    for target in targets.values():
+        if target["type"] != "EXECUTABLE":
+            continue
+        archives = [f["fragment"] for f in target.get("link", {}).get("commandFragments", [])
+                    if f.get("role") == "libraries" and f["fragment"].endswith(".a")]
+        repeated = sorted({a for a in archives if archives.count(a) > 1})
+        if repeated:
+            raise ValueError(f"{target['name']}: archives linked twice: {', '.join(repeated)}")
+
+
 def check_dft_boundary(build_dir: Path, config="", expected_source: Path = ROOT, dft_targets=DFT_TARGETS,
                        sources=CORRELATED_SOURCES, forbidden_targets=CORRELATED_TARGETS) -> None:
     """The DFT targets reach no correlated-method source or target. planck-dft is
@@ -523,12 +539,13 @@ def main() -> int:
         check_dependency_isolation(args.build_dir, config=args.config)
         check_executable_sources(args.build_dir, config=args.config)
         check_dft_boundary(args.build_dir, config=args.config)
+        check_link_archives(args.build_dir, config=args.config)
         check_contracts(args.build_dir, config=args.config, configured_only=args.configured_only)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"Build contract failed: {exc}", file=sys.stderr)
         return 1
     mode = "configured graph/registration" if args.configured_only else "built target/test binding"
-    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2/opt-freq/DFT/CC ownership, external dependency isolation, the DFT/post-HF boundary, and {len(ORACLES)} oracle boundaries ({mode})")
+    print(f"Validated lookup/basis/integral/symmetry/RI ERI/transforms/solvation/gradient/io/SCF/population/bsse/MP2/opt-freq/DFT/CC ownership, external dependency isolation, the DFT/post-HF boundary, single archives on every link line, and {len(ORACLES)} oracle boundaries ({mode})")
     return 0
 
 
