@@ -1,6 +1,6 @@
 # What would CASSCF nuclear gradients take?
 
-Scope, 2026-12-18. Step 1 is implemented (#250). Step 2 is written on the local branch `casscf/follow-solution`, checked against PySCF, but its cases are not pinned and its full gate has not run. Steps 3 to 5 are open. It expires when the work lands: rewrite it then as the answer. `hartree-fock` refuses every CASSCF and RASSCF derivative that is not implemented ([CAPABILITIES.md](CAPABILITIES.md)); before that refusal they silently used the Hartree-Fock gradient.
+Scope, 2026-12-18. Step 1 is implemented (#250). Step 2 is done on the branch `casscf/follow-solution`, stacked on #250, and passes its full gate. Steps 3 to 5 are open. It expires when the work lands: rewrite it then as the answer. `hartree-fock` refuses every CASSCF and RASSCF derivative that is not implemented ([CAPABILITIES.md](CAPABILITIES.md)); before that refusal they silently used the Hartree-Fock gradient.
 
 ## Short answer
 
@@ -13,7 +13,7 @@ State-averaged gradients need a response solve. RASSCF needs one too, or an opti
 | Step | Delivers | Depends on |
 | --- | --- | --- |
 | 1 (done) | State-specific CASSCF `calculation gradient` | the refusal (B2) |
-| 2 (written, not gated) | Following one solution; then optimization, frequencies, imaginary-mode following | 1 |
+| 2 (done) | Following one solution; then optimization, frequencies, imaginary-mode following | 1 |
 | 3 | State-averaged CASSCF, gradient of a chosen root | 1 (2 for its workflows) |
 | 4 | RASSCF | 1 |
 | 5 | RI-CASSCF | 1 |
@@ -85,7 +85,7 @@ Measured, Ha/Bohr:
 
 **A displaced geometry did change solution.** Finite differences of C1 H2O2 CAS(4,4) failed by 0.058 Ha/Bohr on one component: at one displacement of 0.01 Bohr the energy lies about 1e-3 Eh above the smooth curve of its neighbours. The analytic gradient matches the slope wherever the curve is smooth. Step 2 starts from this case.
 
-### 2. Following one solution
+### 2. Following one solution: done
 
 Evidence that this matters: from the same start, PySCF converges water CAS(4,4)/STO-3G to three different solutions depending only on the tolerance, and reports each as converged:
 
@@ -129,17 +129,22 @@ Following keeps the solution it starts from, not the lowest one. In the same sca
 | HI CAS(2,2)/def2-SVP optimization, then frequencies | -297.2377015523 | 1.3e-12 | within 6.6e-7 of 0.23 |
 | Water optimization, 5 steps | -75.0191031677 | 3e-14 | gradient 3.2e-7; the same in internal coordinates and with symmetry requested |
 | C1 H2O2 optimization, 16 steps | -150.8346075576 | 1e-12 | gradient 8.2e-6 |
+| Planar NH3 CAS(6,6)/STO-3G to its pyramidal minimum | -55.5231480043 | 3e-13 | gradient 1.3e-5 |
+| Planar NH3 CAS(8,7)/STO-3G to its pyramidal minimum | -55.5281166945 | 1e-14 | gradient 2.6e-6 |
 
-Imaginary-mode following takes planar NH3/STO-3G to its pyramidal minimum with CAS(6,6) (-55.5231480 Eh) and CAS(8,7) (-55.5281167 Eh). With CAS(2,2) the step along the mode changes solution (overlap 0.08) and the run stops.
+The NH3 rows follow the imaginary umbrella mode. With CAS(2,2) the step along it changes solution (overlap 0.08) and the run stops. All of these are regression cases; the NH3 minima and the MPI case are in `extended`, the rest in `core`.
 
-**Left before this step is done:**
+**Deliberate errors**, each against the seven cases that run in seconds:
 
-1. Pin the cases above, with NH3 CAS(2,2) as the one that must stop. The five optimization and frequency inputs are in `tests/inputs/regression/casscf_gradient/`; the NH3 ones are not written yet.
-2. An MPI case: the Hessian splits its displacements over ranks.
-3. Mutations: start from HF orbitals, skip the orthonormalization, accept a switched solution, let the final symmetry SCF run, leave symmetry on.
-4. The full gate. Only `hartree-fock` has been rebuilt; the updated `planck-hf-capabilities` test and the refusal cases have not been run.
+| Error | Caught by |
+| --- | --- |
+| Start each geometry from Hartree-Fock orbitals | both H2O2 cases and HI, which stop |
+| Skip the orthonormalization | all seven: CASSCF stalls at the moved geometry until its 200 iterations or the 120 s limit run out |
+| Accept a switched solution | NH3 CAS(2,2), which then runs to the end |
+| Let the final symmetry SCF run | both optimizations: water would report -74.9626 Eh, the Hartree-Fock energy |
+| Leave symmetry on | the water optimization that requests symmetry, the only input that does |
 
-Not planned as a gate any more: a stretched bond where the HF orbital order changes. NH3 CAS(2,2) covers the stop, and the overlap test does not depend on the HF order.
+**Gate,** 2026-12-18: 104 CTests, strict Python 251/251, `core` 333/333 at one and at four threads, and all 24 MPI smoke cases. The CASSCF frequencies equal serial to every printed digit at 2 and 3 ranks.
 
 ### 3. State-averaged CASSCF
 

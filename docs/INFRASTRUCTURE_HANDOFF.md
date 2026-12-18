@@ -28,7 +28,7 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
 
 ## What comes next
 
-**1. Finish CASSCF gradients, step 2** ([scope](CASSCF_GRADIENTS_SCOPE.md)): a calculation stays on one CASSCF solution as the atoms move, or stops, so optimizations, frequencies and imaginary-mode following can be allowed. The code is on the local branch `casscf/follow-solution`, uncommitted, and agrees with PySCF. Its cases are not pinned and its gate has not run; the scope lists what is left.
+**1. Finish CASSCF gradients, step 2** ([scope](CASSCF_GRADIENTS_SCOPE.md)): a calculation stays on one CASSCF solution as the atoms move, or stops, so optimizations, frequencies and imaginary-mode following can be allowed. It is on the local branch `casscf/follow-solution`, stacked on #250, with its cases pinned against PySCF; the scope has the gate results. Left: review and merge, after #250.
 
 **2. R**, the last A3 step: the lower DFT layers leave the `DFT::Driver` namespace. It is build-only, and nothing blocks it now.
 

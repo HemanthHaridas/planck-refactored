@@ -278,9 +278,9 @@ Why this order:
     only once orbital-relaxed MP2/CC gradients consume it.
 - **CASSCF gradients** (`docs/CASSCF_GRADIENTS_SCOPE.md`). Step 1, the
   state-specific gradient, is #250. Step 2, optimizations and frequencies that
-  stay on one CASSCF solution or stop, is written on `casscf/follow-solution`
-  (local) and agrees with PySCF; left are pinning its cases, the mutations and
-  the full gate. State-averaged, RASSCF and RI-CASSCF gradients follow.
+  stay on one CASSCF solution or stop, is on `casscf/follow-solution`
+  (local, stacked on #250), pinned against PySCF; left are review and merge.
+  State-averaged, RASSCF and RI-CASSCF gradients follow.
 - **Frozen-core MP2 gradients** are refused by name: the builders lack the
   frozen–active relaxation blocks (PySCF `grad/mp2.py` L124–132). Item 8's
   frozen-core PT2 waits on this.
