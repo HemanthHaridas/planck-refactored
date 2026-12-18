@@ -26,8 +26,8 @@
 // The one per-geometry SCF (+ MP2) + gradient step, shared by geometry
 // optimization and the semi-numerical Hessian (src/freq/hessian.cpp).
 
-std::expected<Eigen::MatrixXd, std::string>
-HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_start)
+std::expected<HartreeFock::Opt::ScfAtGeometry, std::string>
+HartreeFock::Opt::run_scf_at_geometry(HartreeFock::Calculator &calc, bool warm_start)
 {
     auto move = HartreeFock::SCF::move_to_geometry(
         calc, warm_start ? HartreeFock::SCF::DensityReuse::IfCompatible
@@ -62,6 +62,16 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
 
     if (!scf_res)
         return std::unexpected("Gradient step: SCF failed: " + scf_res.error());
+    return ScfAtGeometry{std::move(shell_pairs), std::move(*pcm)};
+}
+
+std::expected<Eigen::MatrixXd, std::string>
+HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_start)
+{
+    auto scf = run_scf_at_geometry(calc, warm_start);
+    if (!scf)
+        return std::unexpected(scf.error());
+    const auto &[shell_pairs, pcm] = *scf;
 
     // Post-HF correction / gradient
     Eigen::MatrixXd grad_mat;
@@ -95,7 +105,8 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
     }
     else if (calc._correlation != HartreeFock::PostHF::None)
     {
-        // Never fall through to the SCF gradient below.
+        // Never fall through to the SCF gradient below. CASSCF brings its own
+        // runner (post_hf/casscf/follow.h).
         return std::unexpected("Gradient step: this post-HF method cannot be followed across geometries");
     }
     else if (calc._scf._scf == HartreeFock::SCFType::ROHF)
@@ -120,7 +131,7 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
         grad_mat = std::move(*grad_res);
     }
 
-    auto pcm_grad = HartreeFock::Gradient::pcm_gradient(calc, shell_pairs, &*pcm);
+    auto pcm_grad = HartreeFock::Gradient::pcm_gradient(calc, shell_pairs, &pcm);
     if (!pcm_grad)
         return std::unexpected("Gradient step: PCM gradient failed: " + pcm_grad.error());
     grad_mat += *pcm_grad;

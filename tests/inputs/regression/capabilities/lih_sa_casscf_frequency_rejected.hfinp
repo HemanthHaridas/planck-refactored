@@ -1,4 +1,4 @@
-# CASSCF frequencies need each displaced geometry to stay on the same solution.
+# A state average has no gradient to difference, so no frequencies.
 %begin_control
     basis       sto-3g
     calculation frequency
@@ -10,7 +10,7 @@
     correlation     casscf
     nactele         2
     nactorb         2
-    nroots          1
+    nroots          2
     guess           hcore
     save_checkpoint .false.
 %end_scf

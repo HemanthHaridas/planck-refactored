@@ -1,6 +1,7 @@
 #include "hessian.h"
 
 #include <cmath>
+#include <numeric>
 #include <numbers>
 #include <expected>
 #include <format>
@@ -457,7 +458,8 @@ HartreeFock::Freq::compute_hessian(HartreeFock::Calculator &calc)
 std::expected<HartreeFock::Freq::HessianResult, std::string>
 HartreeFock::Freq::compute_hessian(
     HartreeFock::Calculator &calc,
-    const DisplacementRunner &runner)
+    const DisplacementRunner &runner,
+    DisplacedAtoms atoms)
 {
     const std::size_t N = calc._molecule.natoms;
     const int n3 = static_cast<int>(3 * N);
@@ -469,7 +471,16 @@ HartreeFock::Freq::compute_hessian(
     // Displace one atom per symmetry orbit; the images' columns are filled
     // after the loop. Built on the reference geometry (the runner moves the
     // frames).
-    const SymmetryOrbits orbits = symmetry_orbits(calc);
+    SymmetryOrbits orbits;
+    if (atoms == DisplacedAtoms::SymmetryUnique)
+        orbits = symmetry_orbits(calc);
+    else
+    {
+        orbits.unique_atoms.resize(N);
+        std::iota(orbits.unique_atoms.begin(), orbits.unique_atoms.end(), std::size_t{0});
+        orbits.source_atom.assign(N, -1);
+        orbits.source_op.assign(N, -1);
+    }
     const auto &unique_atoms = orbits.unique_atoms;
 
     const int n_disp = static_cast<int>(3 * unique_atoms.size());

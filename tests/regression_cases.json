@@ -12400,18 +12400,18 @@
       ]
     },
     {
-      "id": "lih_casscf_frequency_rejected",
-      "input": "tests/inputs/regression/capabilities/lih_casscf_frequency_rejected.hfinp",
+      "id": "lih_sa_casscf_frequency_rejected",
+      "input": "tests/inputs/regression/capabilities/lih_sa_casscf_frequency_rejected.hfinp",
       "executable": "hartree-fock",
       "tags": [
         "core",
         "smoke"
       ],
-      "_note": "Boundary marker: CASSCF frequencies need each displaced geometry to stay on the same solution.",
+      "_note": "Boundary marker: A state average has no gradient to difference, so no frequencies.",
       "expected_exit_code": 1,
       "contains": [
         "Method :",
-        "CASSCF has a nuclear gradient at the input geometry only"
+        "State-averaged CASSCF has no nuclear gradient"
       ]
     },
     {
@@ -12721,6 +12721,21 @@
         "Analytic gradient (Ha/Bohr):",
         "Finite-difference gradient (Ha/Bohr):",
         "PASS"
+      ]
+    },
+    {
+      "id": "water_casscf_b1_frequency_rejected",
+      "input": "tests/inputs/regression/capabilities/water_casscf_b1_frequency_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: The B1 state is the lowest root only while symmetry is on; a displaced geometry has none.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Method :",
+        "target_irrep and the irrep counts cannot be used with"
       ]
     }
  ]

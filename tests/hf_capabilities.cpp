@@ -77,10 +77,10 @@ int main()
                     // An unstable RHF may be followed to UHF before the method runs.
                     const bool reference_ok = runs_with.contains(letter) ||
                                               (follow && letter == 'R' && runs_with.contains('U'));
-                    const bool every_workflow = method == PostHF::None || method == PostHF::RMP2 || method == PostHF::UMP2;
+                    const bool every_workflow = method == PostHF::None || method == PostHF::RMP2 ||
+                                                method == PostHF::UMP2 || method == PostHF::CASSCF;
                     const bool workflow_ok = calculation == CalculationType::SinglePoint ||
-                                             (calculation != CalculationType::LinearResponse && every_workflow) ||
-                                             (calculation == CalculationType::Gradient && method == PostHF::CASSCF);
+                                             (calculation != CalculationType::LinearResponse && every_workflow);
                     check(calculation, reference, method, follow, reference_ok && workflow_ok);
                 }
 
@@ -102,7 +102,16 @@ int main()
     refuses("RI-CASSCF");
     calculator._mp2.use_ri = false;
     calculator._calculation = CalculationType::GeomOpt;
-    refuses("input geometry only");
+    calculator._active_space.nroots = 2;
+    refuses("State-averaged CASSCF");
+    calculator._active_space.nroots = 1;
+    calculator._active_space.target_irrep = "B1";
+    refuses("followed across geometries without symmetry");
+    calculator._calculation = CalculationType::Gradient; // one geometry keeps its symmetry
+    if (!HartreeFock::SCF::validate_method_support(calculator))
+        ++failures, std::fprintf(stderr, "FAIL: a CASSCF gradient with target_irrep is refused\n");
+    calculator._calculation = CalculationType::GeomOpt;
+    calculator._active_space.target_irrep.clear();
     calculator._correlation = PostHF::RASSCF;
     refuses("RASSCF runs single points only");
 
