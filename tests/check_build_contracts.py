@@ -36,7 +36,7 @@ ORACLES = (
 # directly by hartree-fock and planck-mpi, so the rule is stated on sources.
 DFT_TARGETS = ("planck-dft", "planck-udh-validation", "planck-ri-cphf-matrix")
 CORRELATED_SOURCES = ("src/post_hf/casscf", "src/post_hf/ci", "src/post_hf/cc",
-                      "src/post_hf/fci.cpp", "src/post_hf/fciqmc_driver.cpp")
+                      "src/post_hf/dispatch.cpp", "src/post_hf/fci.cpp", "src/post_hf/fciqmc_driver.cpp")
 CORRELATED_TARGETS = ("planck_cc_generated",)
 
 # The only src/ sources an executable may compile itself; every other one is
@@ -49,7 +49,7 @@ EXECUTABLE_SOURCES = tuple("src/" + p + ".cpp" for p in (
     "post_hf/cc/uccgen",
     "post_hf/casscf/aug-hessian-orbital", "post_hf/casscf/casscf", "post_hf/casscf/casscf_driver_internal",
     "post_hf/casscf/orbital", "post_hf/casscf/response", "post_hf/ci/ci", "post_hf/ci/fciqmc",
-    "post_hf/ci/rdm", "post_hf/ci/strings", "post_hf/fci", "post_hf/fciqmc_driver"))
+    "post_hf/ci/rdm", "post_hf/ci/strings", "post_hf/dispatch", "post_hf/fci", "post_hf/fciqmc_driver"))
 
 ISOLATED_TARGETS = (
     "planck_elements", "planck_boys_loader", "planck-resource-paths",
