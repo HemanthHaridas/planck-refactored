@@ -359,12 +359,22 @@ namespace
         // σv through xz-plane leaves each atom fixed,
         // inversion maps (0,0,z_a) → (0,0,−z_a) (finds the paired image atom).
 
+        // build_ao_transform returns the Cartesian D. The MO coefficients of a
+        // spherical basis need S_sph·D_sph = C·S_cart·D_cart·Cᵀ (the metric-correct
+        // D_sph of build_sao_basis below, whose S_sph⁻¹ cancels here).
+        Eigen::MatrixXd CS_cart; // spherical-only
+        if (bs._spherical)
+            CS_cart = bs._cart_to_sph *
+                      HartreeFock::ObaraSaika::_compute_1e(build_shellpairs(bs), bs.nbasis()).first;
+
         auto build_SD = [&](const Eigen::Matrix3d &M) -> std::expected<Eigen::MatrixXd, std::string>
         {
             auto perm = build_permutation(M, mol);
             if (!perm)
                 return std::unexpected(perm.error());
             const Eigen::MatrixXd D = build_ao_transform(M, *perm, bs);
+            if (bs._spherical)
+                return CS_cart * D * bs._cart_to_sph.transpose();
             return S * D;
         };
 

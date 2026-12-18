@@ -9983,7 +9983,10 @@
    ],
    "expected_exit_code": 0,
    "contains": [
-    "SCF Converged"
+    "SCF Converged",
+    "     4          PI                -5.593095",
+    "     9         DEL                -2.283503",
+    "    30         PHI                 1.125084"
    ],
    "checks": [
     {
