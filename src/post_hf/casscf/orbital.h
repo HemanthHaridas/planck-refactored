@@ -181,6 +181,17 @@ namespace HartreeFock::Correlation::CASSCF
         const Eigen::MatrixXd &F_I_mo,
         int n_core);
 
+    // The generalized Fock matrix F(p, q) over all MOs p: 2 (F_I + F_A) for core
+    // q, sum_u gamma(t, u) F_I(p, u) + Q(p, t) for active q = t, zero for virtual
+    // q. At a stationary point F is symmetric.
+    Eigen::MatrixXd build_generalized_fock(
+        const Eigen::MatrixXd &F_I_mo,
+        const Eigen::MatrixXd &F_A_mo,
+        const Eigen::MatrixXd &Q,
+        const Eigen::MatrixXd &gamma,
+        int n_core,
+        int n_act);
+
     // Assemble the generalized orbital gradient for non-redundant rotations.
     // `use_sym` lets the caller zero forbidden blocks after the raw gradient is
     // formed.

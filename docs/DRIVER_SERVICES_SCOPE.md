@@ -11,8 +11,8 @@ its own question, keeping the measurements and the ruled-out routes.
 ## Status, 2026-12-18
 
 Every step is merged except R, the namespaces. `dft/driver.cpp` went from 6,055
-lines to 413 and `hf_driver.cpp` from 1,983 to 1,209. R waits for B1 and B2,
-which touch the same files. The sections below describe the drivers as they were
+lines to 413 and `hf_driver.cpp` from 1,983 to 1,209. R waited for the first slices of
+B1 and B2, now merged (#249), and can start. The sections below describe the drivers as they were
 before the work.
 
 ## Short answer

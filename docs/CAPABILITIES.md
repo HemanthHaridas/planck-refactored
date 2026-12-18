@@ -1,6 +1,6 @@
 # What does each binary accept, and where is that decided?
 
-B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, described here, is on `b2/capabilities` and not merged.
+B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, described here, is merged (#249); the CASSCF gradient in the table below is #250.
 
 ## Short answer
 
@@ -25,11 +25,11 @@ The MCSCF and ROHF rows leave out `tddft` runs, which the second row counts.
 
 ## The table
 
-One row per method: the references it runs with, and whether it has a nuclear gradient. A method without a row is refused, so a new one cannot fall through to the Hartree-Fock gradient, which is how CASSCF did.
+One row per method: the references it runs with, and whether it has no nuclear gradient, one at the input geometry only (CASSCF, one root, exact integrals), or one that optimizations and frequencies can use. A method without a row is refused, so a new one cannot fall through to the Hartree-Fock gradient, which is how CASSCF did.
 
 One case cannot be decided from the input. `stability_follow` may promote an unstable RHF reference to UHF before the method runs, so an unrestricted method on RHF is accepted when it is set. The methods therefore keep their own reference checks.
 
-`planck-hf-capabilities` checks all 546 combinations against expectations written out in the test, not read from the table. Eight cases in `tests/inputs/regression/capabilities/` run the findings end to end.
+`planck-hf-capabilities` checks all 546 combinations against expectations written out in the test, not read from the table. Nine cases in `tests/inputs/regression/capabilities/` run the findings end to end.
 
 ## Next
 

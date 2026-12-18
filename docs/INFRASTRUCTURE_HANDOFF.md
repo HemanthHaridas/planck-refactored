@@ -8,14 +8,9 @@ The build and state work is finished. A1 gave every source one owning library pe
 
 A3 took services out of the two drivers in the order set by [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md), and all of it is merged except the last step, R. S0–S8 (#228–#231, #233, #234, #236, #238) took `dft/driver.cpp` from 6,055 to 413 lines; H1–H4 (#247, #248) took `hf_driver.cpp` from 1,983 to 1,209.
 
-B1 and B2 have started. Neither is merged, and neither has a PR:
+The first slices of B1 and B2 are merged (#249). B1 gives orbital rotations one packed layout, `RotationBlock`. B2 decides workflow, reference and method from one table before the SCF ([CAPABILITIES.md](CAPABILITIES.md)). Its inventory found that CASSCF and RASSCF gradients, optimizations and frequencies had silently used the Hartree-Fock gradient; they are refused now. **CASSCF and RASSCF geometries and frequencies from versions before #249 are Hartree-Fock ones.**
 
-| Branch | Holds | Checked |
-| --- | --- | --- |
-| `b1/rotation-layout` | B1 slice 1: `RotationBlock`, one packing for orbital rotations | everything below; results unchanged |
-| `b2/capabilities`, on top of it | B2 slice 1: the method support table, which refuses CASSCF derivatives; [CAPABILITIES.md](CAPABILITIES.md); the [CASSCF gradients scope](CASSCF_GRADIENTS_SCOPE.md) | everything below; the input probe refuses only what it should |
-
-**Until B2 merges, `devel` still answers a CASSCF or RASSCF gradient, optimization or frequency request with Hartree-Fock derivatives, without a warning.**
+The state-specific CASSCF gradient that replaces part of that refusal is #250 ([scope](CASSCF_GRADIENTS_SCOPE.md), step 1).
 
 Between S5 and S6 the `paper` branch landed (#235, merged 2026-12-17 as `832bf3c3`): 27 commits of performance work across SCF, integrals, DFT, MP2, CC and CI (`docs/OPTIMIZATION_INVESTIGATIONS.md`), `<S^2>` for CASSCF and FCI roots, and four C++ and two PySCF validation targets. It was audited twice, once before qualification and once after the merge, because nine commits landed after the first qualification. The next section is what those audits found.
 
@@ -33,13 +28,11 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
 
 ## What comes next
 
-**1. Open the PRs for B1 and B2 slice 1**, B1 first. Both are fully checked.
+**1. CASSCF gradients, step 2** ([scope](CASSCF_GRADIENTS_SCOPE.md)): keep a calculation on one CASSCF solution as the atoms move, or stop, so that optimizations and frequencies can be allowed. C1 H2O2 CAS(4,4), where one atom moved by 0.01 Bohr lands on another solution, is the first test.
 
-**2. CASSCF gradients, steps 1 and 2** ([scope](CASSCF_GRADIENTS_SCOPE.md)): the state-specific gradient, then staying on one CASSCF solution so that optimizations and frequencies can be allowed.
+**2. R**, the last A3 step: the lower DFT layers leave the `DFT::Driver` namespace. It is build-only, and nothing blocks it now.
 
-**3. R**, the last A3 step: the lower DFT layers leave the `DFT::Driver` namespace. It is build-only and goes after B1 and B2, which touch the same files.
-
-**4. The rest of B1 and B2.** B1: separate restricted and unrestricted CC references; the generator emits the type's name, so its emitters and tests move too. B2: the functional-dependent DFT rules and the parser's rules.
+**3. The rest of B1 and B2.** B1: separate restricted and unrestricted CC references; the generator emits the type's name, so its emitters and tests move too. B2: the functional-dependent DFT rules and the parser's rules.
 
 Two things A3 left in the reports: `log_esp_report_dft` and both `log_multipole_report`s still compute what they print, though a report should compute nothing. And the log gate does not compare the `.uvvis.dat` files, only the peak table built from the same spectrum.
 

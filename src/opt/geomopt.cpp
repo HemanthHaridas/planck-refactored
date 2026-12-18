@@ -93,12 +93,10 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
             return std::unexpected("Gradient step: UMP2 gradient failed: " + grad_res.error());
         grad_mat = std::move(*grad_res);
     }
-    else if (calc._correlation == HartreeFock::PostHF::RCCSD ||
-             calc._correlation == HartreeFock::PostHF::UCCSD ||
-             calc._correlation == HartreeFock::PostHF::RCCSDT ||
-             calc._correlation == HartreeFock::PostHF::UCCSDT)
+    else if (calc._correlation != HartreeFock::PostHF::None)
     {
-        return std::unexpected("Gradient step: coupled-cluster gradients are not implemented");
+        // Never fall through to the SCF gradient below.
+        return std::unexpected("Gradient step: this post-HF method cannot be followed across geometries");
     }
     else if (calc._scf._scf == HartreeFock::SCFType::ROHF)
     {

@@ -1542,6 +1542,18 @@ namespace HartreeFock
             Eigen::VectorXd cas_root_spin_s2;
             Eigen::VectorXd fci_root_spin_s2;
 
+            // The converged CASSCF/RASSCF densities, for its nuclear gradient:
+            // the active 1- and 2-RDM (Gamma(t,u,v,w) pairs with (tu|vw), packed
+            // tuvw) and the generalized Fock matrix F(p, q) over the MOs of
+            // _cas_mo_coefficients, zero for virtual q. n_act = 0 when absent.
+            struct Mcscf
+            {
+                int n_core = 0, n_act = 0, n_roots = 0;
+                Eigen::MatrixXd gamma;
+                std::vector<double> Gamma;
+                Eigen::MatrixXd generalized_fock;
+            } mcscf;
+
             // A displacement series around a reference (the semi-numerical
             // Hessian, the DFT energy-FD gradient) moves away and reruns the
             // reference, which republishes its energies and gradient. The

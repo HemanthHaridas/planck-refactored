@@ -1,6 +1,6 @@
 # What would CASSCF nuclear gradients take?
 
-Scope, 2026-12-18. Nothing is implemented. It expires when the work lands: rewrite it then as the answer. Until then `hartree-fock` refuses CASSCF and RASSCF derivatives ([CAPABILITIES.md](CAPABILITIES.md)); before that refusal they silently used the Hartree-Fock gradient.
+Scope, 2026-12-18. Step 1 is implemented (#250); steps 2 to 5 are open. It expires when the work lands: rewrite it then as the answer. `hartree-fock` refuses every CASSCF and RASSCF derivative that is not implemented ([CAPABILITIES.md](CAPABILITIES.md)); before that refusal they silently used the Hartree-Fock gradient.
 
 ## Short answer
 
@@ -12,7 +12,7 @@ State-averaged gradients need a response solve. RASSCF needs one too, or an opti
 
 | Step | Delivers | Depends on |
 | --- | --- | --- |
-| 1 | State-specific CASSCF `calculation gradient` | the refusal (B2) |
+| 1 (done) | State-specific CASSCF `calculation gradient` | the refusal (B2) |
 | 2 | Following one solution; then optimization, frequencies, imaginary-mode following | 1 |
 | 3 | State-averaged CASSCF, gradient of a chosen root | 1 (2 for its workflows) |
 | 4 | RASSCF | 1 |
@@ -46,9 +46,9 @@ Carrying `Γ` to the AO basis directly would cost an nb⁴ array. It is avoidabl
 
 The last column is the size of the error in what Planck used to print. The tightest H2O2 run (orbital gradient 1e-7) was not flagged as converged by PySCF; the energy difference confirms its gradient.
 
-The gradient error is first order in the remaining orbital gradient. At `conv_tol_grad` 1e-5 it was at most 1.9e-7, and at 1e-6 at most 2.8e-8. Planck's default `tol_mcscf_grad` is 1e-5, and its norm is not defined the same way, so step 1 measures this again.
+The gradient error is first order in the remaining orbital gradient. At `conv_tol_grad` 1e-5 it was at most 1.9e-7, and at 1e-6 at most 2.8e-8. Planck is looser at the same number; step 1 has its figures.
 
-### What exists and what is missing
+### What existed and what was missing
 
 | Piece | State |
 | --- | --- |
@@ -57,19 +57,33 @@ The gradient error is first order in the remaining orbital gradient. At `conv_to
 | `D dh`, `W dS`, ECP | `Gradient::one_electron_gradient` |
 | Two-electron contraction | `Gradient::two_electron_gradient`, which takes any `Γ(p,q,r,s)` |
 | Spherical basis | lift `D`, `W` and each `P^k` once, as the MP2 gradient does |
-| Published densities | **missing**: only orbitals, occupations and energies leave the loop |
-| The assembly | **missing** |
+| Published densities | were missing; step 1 added `Results::mcscf` |
+| The assembly | was missing; step 1 added `compute_casscf_gradient` |
 
 ## Steps
 
-### 1. State-specific gradient
+### 1. State-specific gradient: done
 
-- Publish `C`, `n_core`, `γ`, `Γ` and the generalized Fock in `Calculator::Results`, which every geometry move clears.
-- Add `post_hf/casscf/gradient.{h,cpp}`: `compute_casscf_gradient`. It belongs with the CASSCF sources the executables compile.
-- Call it from `run_gradient`, and allow the workflow in the support table for one root, conventional integrals and no PCM.
-- Refuse a run whose generalized Fock is not symmetric to a stated tolerance: that is the stationarity the formula assumes. This also catches a plateau exit that is not stationary.
+`run_mcscf_loop` publishes the active densities and the generalized Fock matrix in `Calculator::Results`, which every geometry move clears. `compute_casscf_gradient` ([gradient.cpp](../src/post_hf/casscf/gradient.cpp)) assembles the formula above. The support table admits `calculation gradient` for one root with exact integrals. A wavefunction whose generalized Fock is not symmetric to 1e-4 is refused, since the formula assumes it is.
 
-**Gates:** PySCF on water, C1 H2O2 (12 independent components), ROHF O2 and OH, spherical 6-31G\*, and HI with its ECP, to 1e-7; energy differences on C1 H2O2; with no correlation in the active space (every active orbital doubly occupied), the RHF gradient; identical results at one and four threads. Mutations: drop the active term, double it, and use `F` instead of its symmetric part.
+Both gradient branches (`run_gradient`, `Opt::run_scf_gradient`) now refuse a post-HF method they have no gradient for. They used to end in the Hartree-Fock gradient, which is how the original bug arose.
+
+Measured, Ha/Bohr:
+
+| Check | Result |
+| --- | --- |
+| PySCF, every component, six cases: LiH, water, C1 H2O2 (spherical d), O2 and OH from ROHF, HI with its ECP | at most 2.4e-9 |
+| Differences of Planck's own energies, five-point | water 4e-9; HI with its ECP 2e-9; all 12 components of C1 H2O2 CAS(2,2) 3e-9; water with symmetry on 1e-8 (one component) |
+| Six deliberate errors in the two-particle and energy-weighted densities | each fails all six PySCF cases |
+| RHF, when every active orbital is doubly occupied | 1.8e-13 water, 5e-12 H2O2, 1.5e-14 HI |
+| One against four threads | identical |
+| Engines (OS, HGP, Rys) against Auto, water | 3.4e-9 for Rys, 2e-15 for the others |
+
+**Tolerance.** At the default `tol_mcscf_grad` 1e-5 the gradient is off by up to 2.6e-6, at 1e-6 by at most 6.5e-8, and 1e-7 gains little. Derivative runs therefore use 1e-6 unless the input asks for less.
+
+**The PySCF reference needs an exact CI solve.** PySCF's iterative CI solver stops on the energy and leaves a residual near 5e-7 in the CI vector, and the nuclear gradient is first order in it: water then disagreed by 2.3e-7. `tests/pyscf/casscf_gradient_references.py` diagonalizes the active space instead and picks the state of the requested spin. Without a spin constraint PySCF returned a triplet for water.
+
+**A displaced geometry did change solution.** Finite differences of C1 H2O2 CAS(4,4) failed by 0.058 Ha/Bohr on one component: at one displacement of 0.01 Bohr the energy lies about 1e-3 Eh above the smooth curve of its neighbours. The analytic gradient matches the slope wherever the curve is smooth. Step 2 starts from this case.
 
 ### 2. Following one solution
 

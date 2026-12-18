@@ -1,4 +1,4 @@
-# CASSCF frequencies would difference the Hartree-Fock gradient.
+# CASSCF frequencies need each displaced geometry to stay on the same solution.
 %begin_control
     basis       sto-3g
     calculation frequency

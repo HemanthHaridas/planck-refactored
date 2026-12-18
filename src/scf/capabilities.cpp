@@ -189,6 +189,13 @@ namespace
 {
     using HartreeFock::PostHF;
 
+    enum class Derivatives
+    {
+        None,
+        Gradient, // the input geometry only
+        All,      // and the workflows built on it: optimization, frequencies
+    };
+
     // B2 (docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): what each method runs
     // with. A new method needs a row; one without is refused.
     struct MethodSupport
@@ -196,24 +203,24 @@ namespace
         PostHF method;
         const char *name;
         bool rhf, uhf, rohf; // references
-        bool derivatives;    // gradient, and the workflows built on it
+        Derivatives derivatives;
     };
 
     constexpr MethodSupport METHOD_SUPPORT[] = {
         // method         name                                  rhf    uhf    rohf   derivatives
-        {PostHF::None, "Hartree-Fock", true, true, true, true},
-        {PostHF::RMP2, "RMP2", true, false, true, true},
-        {PostHF::UMP2, "UMP2", false, true, true, true},
-        {PostHF::RCCSD, "RCCSD", true, false, false, false},
-        {PostHF::UCCSD, "UCCSD", false, true, false, false},
-        {PostHF::RCCSDT, "RCCSDT", true, false, false, false},
-        {PostHF::UCCSDT, "UCCSDT", false, true, false, false},
-        {PostHF::RCCGEN, "Generated restricted coupled cluster", true, false, false, false},
-        {PostHF::UCCGEN, "Generated unrestricted coupled cluster", false, true, false, false},
-        {PostHF::CASSCF, "CASSCF", true, false, true, false},
-        {PostHF::RASSCF, "RASSCF", true, false, true, false},
-        {PostHF::FCI, "FCI", true, false, true, false},
-        {PostHF::FCIQMC, "FCIQMC", true, false, true, false},
+        {PostHF::None, "Hartree-Fock", true, true, true, Derivatives::All},
+        {PostHF::RMP2, "RMP2", true, false, true, Derivatives::All},
+        {PostHF::UMP2, "UMP2", false, true, true, Derivatives::All},
+        {PostHF::RCCSD, "RCCSD", true, false, false, Derivatives::None},
+        {PostHF::UCCSD, "UCCSD", false, true, false, Derivatives::None},
+        {PostHF::RCCSDT, "RCCSDT", true, false, false, Derivatives::None},
+        {PostHF::UCCSDT, "UCCSDT", false, true, false, Derivatives::None},
+        {PostHF::RCCGEN, "Generated restricted coupled cluster", true, false, false, Derivatives::None},
+        {PostHF::UCCGEN, "Generated unrestricted coupled cluster", false, true, false, Derivatives::None},
+        {PostHF::CASSCF, "CASSCF", true, false, true, Derivatives::Gradient},
+        {PostHF::RASSCF, "RASSCF", true, false, true, Derivatives::None},
+        {PostHF::FCI, "FCI", true, false, true, Derivatives::None},
+        {PostHF::FCIQMC, "FCIQMC", true, false, true, Derivatives::None},
     };
 } // namespace
 
@@ -250,9 +257,20 @@ std::expected<void, std::string> HartreeFock::SCF::validate_method_support(
                                map_enum(reference) + ".");
     }
 
-    if (calculator._calculation != HartreeFock::CalculationType::SinglePoint && !row->derivatives)
+    const bool derivative = calculator._calculation != HartreeFock::CalculationType::SinglePoint;
+    if (derivative && row->derivatives == Derivatives::None)
         return std::unexpected(std::string(row->name) + " runs single points only: it has no nuclear gradient, so " +
                                map_enum(calculator._calculation) + " is not available.");
+    if (derivative && row->derivatives == Derivatives::Gradient &&
+        calculator._calculation != HartreeFock::CalculationType::Gradient)
+        return std::unexpected(std::string(row->name) + " has a nuclear gradient at the input geometry only: " +
+                               map_enum(calculator._calculation) +
+                               " needs the wavefunction followed across geometries, which is not implemented.");
+    // docs/CASSCF_GRADIENTS_SCOPE.md steps 3 and 5.
+    if (derivative && calculator._correlation == PostHF::CASSCF && calculator._active_space.nroots != 1)
+        return std::unexpected("State-averaged CASSCF has no nuclear gradient: use nroots 1.");
+    if (derivative && calculator._correlation == PostHF::CASSCF && calculator._mp2.use_ri)
+        return std::unexpected("RI-CASSCF has no nuclear gradient: use mp2_use_ri false.");
 
     // One entry is a count, so `mp2_frozen 0` freezes nothing (resolve_*_dims).
     const auto &frozen = calculator._mp2.frozen;

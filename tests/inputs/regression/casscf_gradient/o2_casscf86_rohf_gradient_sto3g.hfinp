@@ -1,0 +1,36 @@
+# State-specific CASSCF nuclear gradient (docs/CASSCF_GRADIENTS_SCOPE.md step 1).
+# CAS(8,6) from a triplet ROHF reference.
+# Reference: tests/pyscf/casscf_gradient_references.py.
+%begin_control
+    basis       sto-3g
+    calculation gradient
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type         rohf
+    correlation      casscf
+    guess            hcore
+    tol_energy       1.0e-11
+    tol_density      1.0e-10
+    nactele          8
+    nactorb          6
+    nroots           1
+    mcscf_max_iter   200
+    tol_mcscf_energy 1.0e-10
+    tol_mcscf_grad   1.0e-8
+    save_checkpoint  .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+2
+0 3
+O 0.000000 0.000000 -0.604000
+O 0.000000 0.000000  0.604000
+%end_coords

@@ -24,7 +24,7 @@ ATOM_LINE_RE = re.compile(
     r"Atom\s+(\d+)\s*:\s*([-+0-9Ee\.]+)\s+([-+0-9Ee\.]+)\s+([-+0-9Ee\.]+)"
 )
 HF_ENERGY_RE = re.compile(
-    r"^\s*Total Energy\s+([-+0-9Ee\.]+)",
+    r"^\s*(?:CASSCF )?Total Energy\s+([-+0-9Ee\.]+)",  # the last match: CASSCF prints both
     re.MULTILINE,
 )
 
