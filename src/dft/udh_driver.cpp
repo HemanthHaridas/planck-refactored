@@ -8,7 +8,7 @@
 #include <cmath>
 #include <format>
 
-namespace DFT::Driver
+namespace DFT
 {
     std::expected<UDHGradientResult,std::string> build_udh_gradient_correction(
         HartreeFock::Calculator &calc,PreparedSystem &prepared,

@@ -367,7 +367,8 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 
 | Area | Files |
 |---|---|
-| Driver | `driver.{h,cpp}` (`DFT::Driver::prepare` / `run`): KS-SCF, hybrids, PCM, TDDFT, SOSCF, double hybrids, gradient and workflow dispatch; `main.cpp` |
+| Workflows (`DFT::Driver`) | `driver.{h,cpp}` (`DFT::Driver::run`), `ks_evaluator` (one geometry: SCF, corrections, gradient), `capabilities`, `report`; `main.cpp` |
+| Services (`DFT`) | `prepared_system` (`DFT::prepare`), `ks_potential`, `ks_scf` (`DFT::run_ks_scf`), `ks_response` and `tddft`, `ks_orbital_hessian`, `dh_integrals`, `udh_driver`; see [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
 | Grid | `base/grid.h`, `radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `src/base/angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
 | libxc | `base/wrapper.h`: functional metadata (hybrid, range-separated, double hybrid, coefficients) |
 | AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |

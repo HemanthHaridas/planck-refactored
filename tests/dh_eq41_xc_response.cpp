@@ -67,7 +67,7 @@ namespace
                 auto x=functional(name);
                 auto c=functional(std::string(name)=="lda_x"?"lda_c_vwn":"gga_c_pbe");
                 if (!x || !c) return false;
-                auto kernel=DFT::Driver::prepare_rks_xc_kernel(grid,ao,ground,*x,*c);
+                auto kernel=DFT::prepare_rks_xc_kernel(grid,ao,ground,*x,*c);
                 if (!kernel) { std::fprintf(stderr,"O2 cache: %s\n",kernel.error().c_str()); return false; }
                 double max_error=0,fd_error=0;
                 for (const auto &base_trial:symmetric_trials)
@@ -75,7 +75,7 @@ namespace
                 {
                     Eigen::MatrixXd q=scale*base_trial;
                     auto cached=kernel->apply(q);
-                    auto reference=DFT::Driver::compute_analytic_xc_hessian_vector_product(grid,ao,ground,q,*x,*c);
+                    auto reference=DFT::compute_analytic_xc_hessian_vector_product(grid,ao,ground,q,*x,*c);
                     if (!cached || !reference) return false;
                     max_error=std::max(max_error,(*cached-*reference).norm());
                     ok &= near(*cached,*reference,1e-12);
@@ -103,10 +103,10 @@ namespace
                 // cache must instead reflect the changed geometry/density.
                 auto changed_grid=grid; changed_grid.points.col(3)*=1.4;
                 auto changed_ao=ao; changed_ao.values*=.93;
-                auto changed=DFT::Driver::prepare_rks_xc_kernel(changed_grid,changed_ao,1.1*ground,*x,*c);
+                auto changed=DFT::prepare_rks_xc_kernel(changed_grid,changed_ao,1.1*ground,*x,*c);
                 if (!expected || !changed) return false;
                 auto changed_action=changed->apply(trial);
-                auto changed_reference=DFT::Driver::compute_analytic_xc_hessian_vector_product(
+                auto changed_reference=DFT::compute_analytic_xc_hessian_vector_product(
                     changed_grid,changed_ao,1.1*ground,trial,*x,*c);
                 if (!changed_action || !changed_reference) return false;
                 ok &= near(*changed_action,*changed_reference,1e-12) && !near(*changed_action,*expected,1e-8);

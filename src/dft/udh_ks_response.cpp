@@ -152,7 +152,7 @@ namespace DFT::Gradient
         // Precompute the UKS XC second-derivative kernel once instead of
         // re-evaluating the ground-state densities and LibXC f_xc on every
         // iterative solver call.
-        auto kernel = Driver::prepare_uks_xc_kernel(
+        auto kernel = prepare_uks_xc_kernel(
             *inputs.molecular_grid, *inputs.ao_grid,
             inputs.ground_density.alpha, inputs.ground_density.beta, x, c);
         if (!kernel)

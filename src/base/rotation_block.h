@@ -13,7 +13,7 @@ namespace HartreeFock
     // vector stacks [alpha | beta], beta.offset = alpha.size(). CPHF, SOSCF,
     // stability, polarizability and the Z-vectors all use this order.
     //
-    // TDDFT does not: DFT::Driver::ResponseExcitationSpace::flat_index is
+    // TDDFT does not: DFT::ResponseExcitationSpace::flat_index is
     // occupied-major, i*n_virt + a. The two have the same length, so a mix-up
     // is silent; convert through a virtual-by-occupied matrix.
     //

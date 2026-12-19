@@ -14,7 +14,7 @@
 #include "base/types.h"
 #include "dh_pt2_gradient.h"
 
-namespace DFT::Driver
+namespace DFT
 {
 
     // Correction-only Eq. (33) derivative producer. The normal production
@@ -35,6 +35,6 @@ namespace DFT::Driver
         const Eigen::Ref<const Eigen::MatrixXd> &c_virt,
         const Eigen::Ref<const Eigen::MatrixXd> &c_occ_2,
         const Eigen::Ref<const Eigen::MatrixXd> &c_virt_2);
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_DH_INTEGRALS_H

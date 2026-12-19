@@ -6,7 +6,7 @@
 #include "integrals/os.h"
 #include "post_hf/integrals.h"
 
-namespace DFT::Driver
+namespace DFT
 {
     namespace
     {
@@ -185,4 +185,4 @@ namespace DFT::Driver
         out.ovoo=sector(o1,v1,o2,o2);
         return out;
     }
-} // namespace DFT::Driver
+} // namespace DFT

@@ -16,7 +16,7 @@ namespace
 
 int main()
 {
-    using namespace DFT::Driver;
+    using namespace DFT;
     constexpr int n=4;
     constexpr double lambda=0.3;
     Eigen::Matrix4d a;

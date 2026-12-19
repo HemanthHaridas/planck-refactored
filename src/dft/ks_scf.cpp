@@ -19,7 +19,7 @@
 #include <limits>
 #include <numeric>
 
-namespace DFT::Driver
+namespace DFT
 {
 
     namespace
@@ -391,7 +391,7 @@ namespace DFT::Driver
                     // same operator. This branch is a pure caller: same
                     // diag + s*(J + xc + K) with s = 2 for RKS
                     // (docs/SOSCF_DFT.md invariant 2/3).
-                    DFT::Driver::KsOrbitalHessianInputs h_in;
+                    KsOrbitalHessianInputs h_in;
                     h_in.basis = &calculator._shells;
                     h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
                     h_in.shell_pairs = &prepared.shell_pairs;
@@ -414,7 +414,7 @@ namespace DFT::Driver
                         xc_grid->short_range_exchange_coefficient;
                     h_in.range_separation_omega = xc_grid->range_separation_omega;
                     h_in.kernel_scale = 2.0; // RKS
-                    auto h_op_res = DFT::Driver::build_ks_orbital_hessian_op(h_in);
+                    auto h_op_res = build_ks_orbital_hessian_op(h_in);
                     if (!h_op_res)
                         return std::unexpected("DFT RKS SOSCF: " + h_op_res.error());
                     const auto &h_op = *h_op_res;
@@ -935,7 +935,7 @@ namespace DFT::Driver
                 g << rot_a.pack(Fa_mo.bottomLeftCorner(n_virt_a_i, n_alpha_i)),
                     rot_b.pack(Fb_mo.bottomLeftCorner(n_virt_b_i, n_beta_i));
 
-                DFT::Driver::UksOrbitalHessianInputs h_in;
+                UksOrbitalHessianInputs h_in;
                 h_in.basis = &calculator._shells;
                 h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
                 h_in.shell_pairs = &prepared.shell_pairs;
@@ -957,7 +957,7 @@ namespace DFT::Driver
                 h_in.full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient;
                 h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
                 h_in.range_separation_omega = xc_grid->range_separation_omega;
-                auto h_op_res = DFT::Driver::build_uks_orbital_hessian_op(h_in);
+                auto h_op_res = build_uks_orbital_hessian_op(h_in);
                 if (!h_op_res)
                     return std::unexpected("DFT UKS SOSCF: " + h_op_res.error());
                 const auto &h_op = *h_op_res;
@@ -1256,4 +1256,4 @@ namespace DFT::Driver
             unshifted_polish ? " (unshifted level-shift handoff incomplete)" : ""));
     }
 
-} // namespace DFT::Driver
+} // namespace DFT

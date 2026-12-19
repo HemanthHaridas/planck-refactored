@@ -5229,7 +5229,7 @@ Planck’s implementation follows the decomposition above:
 - `compute_rks_gradient(...)` / `compute_uks_gradient(...)` in
   `src/gradient/gradient.cpp` provide the HF-like skeleton with Coulomb and
   exact-exchange scaling
-- `DFT::Driver::compute_analytic_ks_gradient(...)` in `src/dft/driver.cpp`
+- `DFT::Driver::compute_analytic_ks_gradient(...)` in `src/dft/ks_evaluator.cpp`
   sums the two pieces into the final \(N_{atoms} \times 3\) gradient, plus the
   geometry-only D3 dispersion gradient when `dispersion` is set (§22,
   "Dispersion Correction (D3)")
@@ -9425,7 +9425,7 @@ Matrix".
 | XC energy and potential on grid | `src/dft/xc_grid.cpp` | `evaluate_xc_on_grid` |
 | XC matrix \(V^{xc}_{\mu\nu}\) | `src/dft/ks_matrix.cpp` | `assemble_xc_matrix` |
 | Full KS potential | `src/dft/ks_matrix.cpp` | `combine_ks_potential` |
-| KS-DFT main loop | `src/dft/driver.cpp` | `DFT::Driver::run`, `run_ks_scf_scaffold` |
+| KS-DFT main loop | `src/dft/ks_scf.cpp` | `DFT::run_ks_scf` |
 | Analytic XC Hessian-vector product (`fxc`, for SOSCF) | `src/dft/analytic_hessian.cpp`, `src/dft/ks_orbital_hessian.cpp` | `prepare_{rks,uks}_xc_kernel`, `RKSXCKernel::apply`, `UKSXCKernel::apply`, `orbital_energy_difference_diagonal` |
 | libxc `fxc` wrapper | `src/dft/base/wrapper.h` | `evaluate_{lda,gga}_fxc` |
 | D3 and D4 dispersion energy and gradient | `src/dft/dispersion.cpp` | `DFT::Dispersion::compute` (the `d4` branch calls dftd4), `parameter_set_name` |

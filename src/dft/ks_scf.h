@@ -8,7 +8,7 @@
 #include "base/wrapper.h"
 #include "prepared_system.h"
 
-namespace DFT::Driver
+namespace DFT
 {
 
     struct Result
@@ -41,6 +41,6 @@ namespace DFT::Driver
         const DFT::XC::Functional &c_functional,
         const KsScfInputs &inputs);
 
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_KS_SCF_H

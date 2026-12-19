@@ -403,8 +403,8 @@ int main(int argc,const char **argv)
             throw std::runtime_error("Boys loader initialization failed: "+initialized.error());
 
         std::string input,json,reference,fixed_xc_ledger_path,fixed_xc_reference_ladder_path,fixed_xc_shell_atlas_path,fixed_xc_shell_residuals_path,fixed_xc_g43_direct_rescore_path,fixed_xc_g43_revised_direct_rescore_path,fixed_xc_g43_dual_floor_direct_rescore_path,fixed_xc_g43_v3_direct_rescore_path,fixed_xc_g43_v4_direct_rescore_path;
-        DFT::Driver::Options options;
-        DFT::Driver::UDHGradientResult ledger;
+        DFT::Options options;
+        DFT::UDHGradientResult ledger;
         options.udh_gradient_validation=&ledger;
         for(int k=1;k<argc;++k)
         {
@@ -480,7 +480,7 @@ int main(int argc,const char **argv)
         if(!reference.empty())
         {
             HartreeFock::Calculator ref{}; parse(reference,ref);
-            auto prepared=DFT::Driver::prepare(ref);
+            auto prepared=DFT::prepare(ref);
             if(!prepared) throw std::runtime_error(prepared.error());
             out<<",\"cross_overlap_reference_current\":";
             matrix(out,HartreeFock::ObaraSaika::_compute_cross_overlap(ref._shells,c._shells));

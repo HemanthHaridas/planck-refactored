@@ -4,7 +4,7 @@
 #include "udh_xc_ii.h"
 #include "udh_zvector.h"
 
-namespace DFT::Driver
+namespace DFT
 {
     struct PreparedSystem;
     // Owned U10 ledger, in the prepared AO/standard molecular frame. No

@@ -3,7 +3,7 @@
 
 #include "base/wrapper.h"
 
-namespace DFT::Driver
+namespace DFT
 {
 
     // The resolved exchange and correlation functionals and what each workflow
@@ -21,6 +21,6 @@ namespace DFT::Driver
         bool has_vv10 = false;
     };
 
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_FUNCTIONALS_H

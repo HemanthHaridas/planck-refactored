@@ -23,7 +23,7 @@ h_op(x) = diag_term ⊙ x  +  s · (J_packed + xc_packed + K_packed)
 ```
 
 - `diag_term` — the orbital-energy-difference diagonal `ε(n_occ+a) - ε(i)`,
-  virtual-major (`a·n_occ + i`). `DFT::Driver::orbital_energy_difference_diagonal`.
+  virtual-major (`a·n_occ + i`). `DFT::orbital_energy_difference_diagonal`.
 - `J_packed` — the Coulomb response. `J` is linear in the density, so
   `δJ(δP) = _compute_2e_j_direct(shell_pairs, δP, …)` — the same
   memory-direct builder the KS loop uses every iteration, on the trial

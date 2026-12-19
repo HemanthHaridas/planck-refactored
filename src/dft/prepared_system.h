@@ -13,7 +13,7 @@
 #include "integrals/shellpair.h"
 #include "solvation/pcm.h"
 
-namespace DFT::Driver
+namespace DFT
 {
     struct UDHGradientResult;
 
@@ -96,6 +96,6 @@ namespace DFT::Driver
     std::expected<PreparedSystem, std::string>
     prepare(HartreeFock::Calculator &calculator, const Options &options = {});
 
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_PREPARED_SYSTEM_H

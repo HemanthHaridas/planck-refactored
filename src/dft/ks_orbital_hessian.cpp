@@ -9,7 +9,7 @@
 #include "basis/spherical.h"
 #include "post_hf/ri/ri_eri.h"
 
-namespace DFT::Driver
+namespace DFT
 {
     namespace
     {

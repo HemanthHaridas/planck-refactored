@@ -6,7 +6,7 @@ buckets: **A**, unmaintainable liabilities that need replacement or containment;
 good designs to preserve. As of 2026-12-18, build ownership (A1), calculation-state
 ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
-(A3) is merged apart from its last step, the namespace cleanup R (#228–#248).
+(A3) is merged (#228–#248) and its last step, the namespace cleanup R, is implemented on `a3/r`.
 The first slices of B1 and B2 are merged (#249). The audits of the `paper`
 branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found).
 This document lists what remains, in dependency order,
@@ -27,9 +27,8 @@ delivered milestone's design and evidence live in its own document.
 
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
-| 1 | **A3** step R, the namespaces ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)) | — | HF/DFT workflows and module consumers |
-| 2 | **B1** tensor layout and spin types: the CC references (slice 1, orbital rotations, is merged) | — | CC and response interfaces |
-| 3 | **B2** capability representation: the functional-dependent and parser rules (slice 1, methods, is merged) | — | Input acceptance and method dispatch |
+| 1 | **B1** tensor layout and spin types: the CC references (slice 1, orbital rotations, is merged) | — | CC and response interfaces |
+| 2 | **B2** capability representation: the functional-dependent and parser rules (slice 1, methods, is merged) | — | Input acceptance and method dispatch |
 | — | **B7** runtime provisioning | independent | Startup, caches, offline and MPI use |
 | — | **B8** structured results | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
 | — | **A4** remaining caller obligations | independent | Tensor writers and view consumers |
@@ -137,7 +136,8 @@ DFT services lowest layer first (the first breaks the `driver.cpp` ↔
 `udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
 before/after log comparison (`tests/log_gate.py`). All twelve are merged
 (#228–#248): `dft/driver.cpp` is 413 lines (from 6,055) and `hf_driver.cpp`
-1,209 (from 1,983). R, the namespaces, is left.
+1,209 (from 1,983). R, on `a3/r`, leaves `DFT::Driver` to the workflow library
+and puts the layers below it in `DFT`.
 
 **Problem.** Large drivers mix orchestration, algorithms and presentation. The
 DFT driver (6,055 lines) holds the KS SCF, Davidson and response, support
@@ -396,8 +396,6 @@ structured output may gain additive metadata.
 
 - Which compiler/platform and MPI configurations run continuously versus
   periodically, and which slow suites justify their CI cost (B5).
-- Whether A3's KS SCF needs its own `planck_dft_scf_*` layer or fits in
-  `planck_dft_core_*` ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md)).
 - Merging the RKS and UKS SCF loops, and sharing convergence logic with the HF SCF,
   after A3: an algorithm change with its own scope.
 - Offline Boys cache-age handling within the authorization constraints (B7).

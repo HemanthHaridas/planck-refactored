@@ -16,7 +16,7 @@
 #include "symmetry/mo_symmetry.h"
 #include "symmetry/symmetry.h"
 
-namespace DFT::Driver
+namespace DFT
 {
     namespace
     {
@@ -622,4 +622,4 @@ namespace DFT::Driver
         return prepared;
     }
 
-} // namespace DFT::Driver
+} // namespace DFT

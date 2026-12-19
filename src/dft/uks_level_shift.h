@@ -5,7 +5,7 @@
 #include <expected>
 #include <string>
 
-namespace DFT::Driver
+namespace DFT
 {
     // Occupancy-one spin density. This raises only the virtual subspace
     // of an idempotent P: C^T shift C = lambda * diag(0_occ, 1_virt).

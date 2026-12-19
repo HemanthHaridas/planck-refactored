@@ -166,7 +166,7 @@ namespace
         const DFT::MolecularGrid grid = make_grid(sp);
         const DFT::AOGridEvaluation ao = make_ao_grid(sp);
 
-        auto delta_v_xc = DFT::Driver::compute_analytic_xc_hessian_vector_product(grid, ao, P, dP, f, f);
+        auto delta_v_xc = DFT::compute_analytic_xc_hessian_vector_product(grid, ao, P, dP, f, f);
         if (!delta_v_xc)
         {
             std::cerr << name << ": compute_analytic_xc_hessian_vector_product failed: " << delta_v_xc.error()
@@ -208,7 +208,7 @@ namespace
         const DFT::MolecularGrid grid = make_grid(sp);
         const DFT::AOGridEvaluation ao = make_ao_grid(sp);
 
-        auto delta_v_xc = DFT::Driver::compute_analytic_xc_hessian_vector_product(grid, ao, P, dP, f, f);
+        auto delta_v_xc = DFT::compute_analytic_xc_hessian_vector_product(grid, ao, P, dP, f, f);
         if (!delta_v_xc)
         {
             std::cerr << name << ": compute_analytic_xc_hessian_vector_product failed: " << delta_v_xc.error()
@@ -246,7 +246,7 @@ namespace
         for (int p = 0; p < nbasis; ++p)
             eps(p) = -5.0 + 0.37 * p; // arbitrary, strictly increasing, no accidental degeneracies
 
-        const Eigen::VectorXd diag = DFT::Driver::orbital_energy_difference_diagonal(eps, n_occ);
+        const Eigen::VectorXd diag = DFT::orbital_energy_difference_diagonal(eps, n_occ);
 
         const int n_virt = nbasis - n_occ;
         require_near(static_cast<double>(diag.size()), static_cast<double>(n_virt * n_occ), 0.0,

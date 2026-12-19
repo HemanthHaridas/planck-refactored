@@ -7,7 +7,7 @@
 //   - HartreeFock::Correlation::OrbitalHessian (RHF and UHF)
 //     (the orbital-Hessian linear part solve_augmented_hessian's h_op must
 //     eventually match): idx(a,i) = a*n_occ + i -- VIRTUAL-major.
-//   - DFT::Driver::ResponseExcitationSpace::flat_index(i,a) = i*n_virt + a
+//   - DFT::ResponseExcitationSpace::flat_index(i,a) = i*n_virt + a
 //     -- OCCUPIED-major (the FD-kernel oracle's own packing, used by TDDFT
 //     and by every F3.1-4 whole-molecule probe that has since been removed
 //     from production).
@@ -97,7 +97,7 @@ namespace
                 c_virt(mu, a) = dist(rng);
         }
 
-        const Eigen::VectorXd packed = DFT::Driver::pack_hessian_vector_product_cphf_order(
+        const Eigen::VectorXd packed = DFT::pack_hessian_vector_product_cphf_order(
             delta_v_xc_ao, c_occ, c_virt);
         const Eigen::VectorXd reference = reference_pack_cphf_order(delta_v_xc_ao, c_occ, c_virt);
 
