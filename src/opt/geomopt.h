@@ -2,6 +2,7 @@
 #define HF_GEOMOPT_H
 
 #include "base/types.h"
+#include "solvation/pcm.h"
 #include <Eigen/Core>
 #include <expected>
 #include <functional>
@@ -13,6 +14,18 @@ namespace HartreeFock
     namespace Opt
     {
         using GradientRunner = std::function<std::expected<Eigen::VectorXd, std::string>(HartreeFock::Calculator &)>;
+
+        struct ScfAtGeometry
+        {
+            std::vector<HartreeFock::ShellPair> shell_pairs;
+            HartreeFock::Solvation::PCMState pcm; // disabled without solvation
+        };
+
+        // Moves calc to the geometry in calc._molecule._standard, rebuilding
+        // basis, working state and PCM cavity, and converges the SCF there.
+        // warm_start seeds it with the previous converged density.
+        std::expected<ScfAtGeometry, std::string> run_scf_at_geometry(HartreeFock::Calculator &calc,
+                                                                      bool warm_start);
 
         // SCF (+ MP2 when requested) and analytic gradient at the geometry in
         // calc._molecule._standard: rebuilds basis, working state and PCM cavity.
