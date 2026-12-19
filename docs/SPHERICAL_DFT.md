@@ -30,7 +30,7 @@ checkpoint restart (same basis and cross-basis projection).
 **Refused by name:** PCM (HF refuses spherical PCM too), double-hybrid
 gradient workflows (the DH gradient code is Cartesian-only), and
 ImaginaryFollow (not implemented in `planck-dft` in any basis).
-`validate_spherical_support` in `src/dft/capabilities.cpp` is the single gate.
+`validate_functional_support` in `src/dft/capabilities.cpp` is the single gate.
 
 **Audit rule.** A site that sizes a grid or integral object stays Cartesian
 (`_shells.nbasis()`); a site that sizes an SCF object uses `working_nbasis()`,

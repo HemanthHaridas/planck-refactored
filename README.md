@@ -915,7 +915,8 @@ Requests a Boys-Bernardi counterpoise / BSSE correction. When present, the drive
 runs five SCF calculations — the dimer, each isolated monomer, and each monomer in
 the full dimer basis (the partner kept as ghost atoms) — and reports the BSSE
 together with the raw and counterpoise-corrected interaction energies. SCF-level
-only (RHF/UHF/ROHF energies), two fragments, frozen at the input geometry.
+only (RHF/UHF/ROHF energies), two fragments, frozen at the input geometry; a
+post-HF method or any calculation other than `energy` is refused.
 </p>
 
 ```

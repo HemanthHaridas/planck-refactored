@@ -4,6 +4,99 @@
 
 #include "io/logging.h"
 
+std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
+    const HartreeFock::Calculator &calculator)
+{
+    const auto calc = calculator._calculation;
+    const bool single_point = calc == HartreeFock::CalculationType::SinglePoint;
+    const bool rohf = calculator._scf._scf == HartreeFock::SCFType::ROHF;
+    const bool pcm = calculator._solvation._model != HartreeFock::SolvationModel::None;
+    const bool correlated = calculator._correlation != HartreeFock::PostHF::None;
+
+    if (calculator._molecule.has_electric_field())
+    {
+        // The field term has no nuclear gradient yet (it needs dipole
+        // derivative integrals), and a full restart reuses the checkpoint's
+        // H_core, which carries whatever field it was written with.
+        if (!single_point)
+            return std::unexpected(
+                "electric_field is currently available only for single-point energies; "
+                "gradients, geometry optimization and frequencies in a field are not implemented.");
+        if (calculator._scf._guess == HartreeFock::SCFGuess::ReadFull)
+            return std::unexpected(
+                "electric_field cannot be combined with guess full (the checkpoint's core "
+                "Hamiltonian would be reused); use guess density.");
+        if (calculator._bsse._enabled)
+            return std::unexpected("electric_field is not supported with counterpoise (bsse).");
+    }
+
+    if (calculator._output._polarizability)
+    {
+        // docs/IR_RAMAN_SPECTRA.md: SCF (CPHF, step 2) and KS (CPKS, step 3)
+        // single points.
+        if (!single_point)
+            return std::unexpected("polarizability is currently available only for single-point calculations.");
+        if (rohf)
+            return std::unexpected("polarizability is not supported for ROHF (no ROHF orbital Hessian).");
+        if (pcm)
+            return std::unexpected("polarizability is not supported with PCM (the CPHF operator has no PCM response).");
+    }
+
+    if (calculator._output._laser_wavelength_nm > 0.0 && !calculator._output._polarizability &&
+        !calculator._output._raman)
+        return std::unexpected("laser_wavelength applies to polarizability or raman; set one of them.");
+
+    if (calculator._output._raman)
+    {
+        // docs/IR_RAMAN_SPECTRA.md step 5: the static α (CPHF/CPKS) at every
+        // displaced geometry of a frequency run, so its refusals apply.
+        if (calc != HartreeFock::CalculationType::Frequency &&
+            calc != HartreeFock::CalculationType::GeomOptFrequency)
+            return std::unexpected("raman needs calculation frequency (or geomoptfreq).");
+        if (rohf)
+            return std::unexpected("raman is not supported for ROHF (no ROHF orbital Hessian for the polarizability).");
+        if (pcm)
+            return std::unexpected("raman is not supported with PCM (the CPHF operator has no PCM response).");
+        if (correlated)
+            return std::unexpected("raman is available for HF and KS references only (a correlated "
+                                   "polarizability is not implemented).");
+    }
+
+    // The five sub-calculations are plain SCF energies (BSSE::run_counterpoise):
+    // anything else was ignored, and the SCF interaction energy printed.
+    if (calculator._bsse._enabled)
+    {
+        const char *ignored = correlated                          ? "a post-HF method"
+                              : !single_point                     ? "a calculation other than energy"
+                              : calculator._output._polarizability ? "polarizability"
+                              : calculator._scf._stability_check || calculator._scf._stability_follow
+                                  ? "stability analysis"
+                                  : nullptr;
+        if (ignored != nullptr)
+            return std::unexpected(std::string("counterpoise (%begin_bsse) computes SCF interaction energies only, not ") +
+                                   ignored + ".");
+    }
+
+    if (pcm)
+    {
+        // Analytic PCM gradients (docs/PCM_GEOMETRY.md step 4) drive geometry
+        // optimization and frequencies; every inner loop rebuilds the cavity
+        // at its geometry (step 5). Imaginary-mode following is not gated yet.
+        if (calc == HartreeFock::CalculationType::ImaginaryFollow)
+            return std::unexpected("PCM is not yet supported with imaginary-mode following.");
+        if (calc == HartreeFock::CalculationType::LinearResponse)
+            return std::unexpected("PCM is not supported with TDDFT (the response kernel has no solvent term).");
+        if (calculator._scf._stability_check || calculator._scf._stability_follow)
+            return std::unexpected("PCM is not supported with stability analysis (the orbital Hessian has no solvent term).");
+        if (correlated)
+            return std::unexpected(
+                "PCM is currently available only for SCF/DFT references without post-HF correlation.");
+        if (rohf)
+            return std::unexpected("PCM is not implemented for ROHF references");
+    }
+    return {};
+}
+
 // The spherical path covers single-point RHF/UHF/ROHF energies (Conventional and
 // Direct) plus the MP2/CASSCF/RASSCF/FCI post-HF energy methods, all of which
 // consume only the SCF's self-consistent spherical ERI + MO coefficients.
@@ -251,6 +344,12 @@ std::expected<void, std::string> HartreeFock::SCF::validate_method_support(
     }
 
     const bool derivative = calculator._calculation != HartreeFock::CalculationType::SinglePoint;
+    // ROMP2 gradients need a three-block ROHF CPHF solver
+    // (docs/ROHF_CORRELATION_SCOPE.md step 2b).
+    if (derivative && reference == HartreeFock::SCFType::ROHF &&
+        (calculator._correlation == PostHF::RMP2 || calculator._correlation == PostHF::UMP2))
+        return std::unexpected("ROHF-MP2 is currently available only for single-point energies; "
+                               "ROHF-MP2 gradients are not implemented.");
     if (derivative && !row->derivatives)
         return std::unexpected(std::string(row->name) + " runs single points only: it has no nuclear gradient, so " +
                                map_enum(calculator._calculation) + " is not available.");

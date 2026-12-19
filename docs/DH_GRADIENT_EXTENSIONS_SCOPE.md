@@ -15,8 +15,8 @@ STO-3G/6-31G fixtures. Three gaps, in order.
 
 ## 1. Spherical basis (first)
 
-`validate_spherical_support` (`src/dft/capabilities.cpp`) refuses any DH workflow
-but SinglePoint (`water_rks_b2plyp_gradient_spherical_rejected`). DH single
+The `spherical_gradient` column of `FUNCTIONAL_SUPPORT`
+(`src/dft/capabilities.cpp`) refuses any DH workflow but SinglePoint (`water_rks_b2plyp_gradient_spherical_rejected`). DH single
 points already run spherical (PT2 on the spherical ERI tensor), and the KS
 gradient lifts its densities with `to_cartesian`. The PT2 half needs the
 same audit as `docs/SPHERICAL_MP2_GRADIENTS.md`: which objects are in

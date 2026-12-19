@@ -103,7 +103,7 @@ CALLS = {
     "src/dft/capabilities.cpp": ("prepared_system",),
     # The CLI run in report.cpp calls back into DFT::Driver::run; the stubs
     # model calls by recursion, so that edge (inside one library) is left out.
-    "src/dft/report.cpp": ("counterpoise", "esp", "pcm"),
+    "src/dft/report.cpp": ("counterpoise", "esp", "pcm", "scf"),
     "src/dft/driver.cpp": ("capabilities", "report", "ks_evaluator", "ks_response", "tddft", "prepared_system", "ks_scf", "dh_pt2_gradient", "ks_orbital_hessian", "ks_matrix", "uks_level_shift",
                            "ks_potential", "dh_integrals",
                            "udh_driver", "dispersion", "scf", "mp2", "mp2_gradient", "counterpoise",

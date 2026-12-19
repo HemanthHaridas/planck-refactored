@@ -11,6 +11,9 @@
 // message; none computes anything. The KS twin is dft/capabilities.h.
 namespace HartreeFock::SCF
 {
+    // Requests that exclude each other whatever the method or functional. Both
+    // binaries call it first, before counterpoise splits the molecule.
+    std::expected<void, std::string> validate_request_support(const HartreeFock::Calculator &calculator);
     std::expected<void, std::string> validate_spherical_support(const HartreeFock::Calculator &calculator);
     std::expected<void, std::string> validate_ri_mp2_support(const HartreeFock::Calculator &calculator);
     std::expected<void, std::string> validate_ri_jk_support(const HartreeFock::Calculator &calculator);
