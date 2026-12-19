@@ -19,7 +19,7 @@
 #include "prepared_system.h"
 #include "xc_grid.h"
 
-namespace DFT::Driver
+namespace DFT
 {
 
     // MPI grid partition: this rank's contiguous slice [begin, end) of the
@@ -87,6 +87,6 @@ namespace DFT::Driver
         Eigen::Index xc_point_begin = 0,
         Eigen::Index xc_point_end = -1);
 
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_KS_POTENTIAL_H

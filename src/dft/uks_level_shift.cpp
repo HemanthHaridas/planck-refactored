@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace DFT::Driver
+namespace DFT
 {
     std::expected<Eigen::MatrixXd, std::string> build_uks_level_shift_matrix(
         const Eigen::Ref<const Eigen::MatrixXd> &s,

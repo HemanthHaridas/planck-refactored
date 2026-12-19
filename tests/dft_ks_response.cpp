@@ -83,7 +83,7 @@ int main()
         return 1;
     }
 
-    auto prepared = DFT::Driver::prepare(calculator);
+    auto prepared = DFT::prepare(calculator);
     if (!prepared)
     {
         std::cerr << "FAIL: prepare: " << prepared.error() << '\n';
@@ -102,10 +102,10 @@ int main()
         std::cerr << "FAIL: functionals\n";
         return 1;
     }
-    DFT::Driver::InitializedFunctionals functionals{.exchange = std::move(*x), .correlation = std::move(*c)};
+    DFT::InitializedFunctionals functionals{.exchange = std::move(*x), .correlation = std::move(*c)};
 
-    auto scf = DFT::Driver::run_ks_scf(calculator, *prepared, functionals.exchange, functionals.correlation,
-                                       DFT::Driver::KsScfInputs{});
+    auto scf = DFT::run_ks_scf(calculator, *prepared, functionals.exchange, functionals.correlation,
+                               DFT::KsScfInputs{});
     if (!scf || !scf->converged)
     {
         std::cerr << "FAIL: SCF " << (scf ? "did not converge" : scf.error()) << '\n';
@@ -115,7 +115,7 @@ int main()
     // planck-dft on the same input (stability_check / polarizability added), 2026-12-16.
     bool ok = check("E", scf->total_energy, -75.3123498173, 1e-9);
 
-    auto stability = DFT::Driver::analyze_rks_stability(calculator, *prepared, functionals);
+    auto stability = DFT::analyze_rks_stability(calculator, *prepared, functionals);
     if (!stability || stability->channels.size() != 2)
     {
         std::cerr << "FAIL: stability " << (stability ? "channels" : stability.error()) << '\n';
@@ -125,7 +125,7 @@ int main()
     ok = check("lambda RKS -> UKS", stability->channels[1].lowest_eigenvalue, 3.291172e-01, 1e-6) && ok;
     ok = !stability->any_unstable && ok;
 
-    auto alpha = DFT::Driver::compute_ks_polarizability(calculator, *prepared, functionals);
+    auto alpha = DFT::compute_ks_polarizability(calculator, *prepared, functionals);
     if (!alpha)
     {
         std::cerr << "FAIL: polarizability: " << alpha.error() << '\n';
@@ -135,7 +135,7 @@ int main()
     ok = check("alpha_yy", (*alpha)(1, 1), 5.02728972, 1e-7) && ok;
     ok = check("alpha_zz", (*alpha)(2, 2), 2.20457399, 1e-7) && ok;
 
-    auto response = DFT::Driver::run_linear_response(calculator, {}, functionals.exchange, functionals.correlation);
+    auto response = DFT::run_linear_response(calculator, {}, functionals.exchange, functionals.correlation);
     if (!response || response->reported_roots.size() != 4)
     {
         std::cerr << "FAIL: TDDFT " << (response ? "root count" : response.error()) << '\n';

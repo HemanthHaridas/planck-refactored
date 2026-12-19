@@ -20,7 +20,7 @@
 #include "post_hf/integrals.h"
 #include "basis/spherical.h"
 
-namespace DFT::Driver
+namespace DFT
 {
 
     namespace
@@ -835,4 +835,4 @@ namespace DFT::Driver
                 .short_range_exchange_coefficient = short_range_exchange_coefficient};
         }
 
-} // namespace DFT::Driver
+} // namespace DFT

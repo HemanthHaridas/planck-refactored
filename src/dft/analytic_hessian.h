@@ -13,7 +13,7 @@
 #include "base/wrapper.h"
 #include "xc_grid.h"
 
-namespace DFT::Driver
+namespace DFT
 {
     struct RKSXCKernelData;
     class RKSXCKernel
@@ -159,6 +159,6 @@ namespace DFT::Driver
         const XC::Functional &exchange_functional,
         const XC::Functional &correlation_functional);
 
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_ANALYTIC_HESSIAN_H

@@ -3,7 +3,7 @@
 
 #include <Eigen/Dense>
 
-namespace DFT::Driver
+namespace DFT
 {
     // F3.5 (docs/DFT_ANALYTIC_FXC_HESSIAN.md): pure plumbing -- project
     // an AO-basis induced XC potential into the (a,i) MO block and pack it
@@ -29,6 +29,6 @@ namespace DFT::Driver
         const Eigen::Ref<const Eigen::MatrixXd> &c_occ,
         const Eigen::Ref<const Eigen::MatrixXd> &c_virt);
 
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_RESPONSE_PACKING_H

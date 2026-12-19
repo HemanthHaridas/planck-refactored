@@ -228,7 +228,7 @@ namespace
         const DFT::MolecularGrid grid = make_grid(sp);
         const DFT::AOGridEvaluation ao = make_ao_grid(sp);
 
-        auto result = DFT::Driver::compute_analytic_xc_hessian_vector_product_polarized(
+        auto result = DFT::compute_analytic_xc_hessian_vector_product_polarized(
             grid, ao, Pa, Pb, dPa, dPb, f, f);
         if (!result)
         {
@@ -279,7 +279,7 @@ namespace
         const DFT::MolecularGrid grid = make_grid(sp);
         const DFT::AOGridEvaluation ao = make_ao_grid(sp);
 
-        auto result = DFT::Driver::compute_analytic_xc_hessian_vector_product_polarized(
+        auto result = DFT::compute_analytic_xc_hessian_vector_product_polarized(
             grid, ao, Pa, Pb, dPa, dPb, f, f);
         if (!result)
         {
@@ -352,9 +352,9 @@ namespace
         dP << 0.02, 0.01, -0.015, 0.01, -0.03, 0.005, -0.015, 0.005, 0.02;
 
         // RKS entry.
-        auto r_unrelated = DFT::Driver::compute_analytic_xc_hessian_vector_product(
+        auto r_unrelated = DFT::compute_analytic_xc_hessian_vector_product(
             grid, ao, P, dP, combined, unrelated_c);
-        auto r_self = DFT::Driver::compute_analytic_xc_hessian_vector_product(
+        auto r_self = DFT::compute_analytic_xc_hessian_vector_product(
             grid, ao, P, dP, combined, combined);
         if (!r_unrelated || !r_self)
         {
@@ -374,9 +374,9 @@ namespace
         dPb << -0.01, 0.02, 0.005, 0.02, 0.015, -0.01, 0.005, -0.01, -0.02;
         auto combined_pol = require_functional(combined_name);
         auto unrelated_c_pol = require_functional("gga_c_pbe");
-        auto p_unrelated = DFT::Driver::compute_analytic_xc_hessian_vector_product_polarized(
+        auto p_unrelated = DFT::compute_analytic_xc_hessian_vector_product_polarized(
             grid, ao, Pa, Pb, dPa, dPb, combined_pol, unrelated_c_pol);
-        auto p_self = DFT::Driver::compute_analytic_xc_hessian_vector_product_polarized(
+        auto p_self = DFT::compute_analytic_xc_hessian_vector_product_polarized(
             grid, ao, Pa, Pb, dPa, dPb, combined_pol, combined_pol);
         if (!p_unrelated || !p_self)
         {

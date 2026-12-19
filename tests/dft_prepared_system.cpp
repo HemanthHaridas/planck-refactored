@@ -76,7 +76,7 @@ int main()
     }
     std::filesystem::remove(path);
 
-    auto prepared = DFT::Driver::prepare(calculator);
+    auto prepared = DFT::prepare(calculator);
     if (!prepared)
     {
         std::cerr << "FAIL: prepare: " << prepared.error() << '\n';

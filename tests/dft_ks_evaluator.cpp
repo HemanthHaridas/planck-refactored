@@ -78,10 +78,10 @@ int main()
         std::cerr << "FAIL: functionals\n";
         return 1;
     }
-    const DFT::Driver::InitializedFunctionals functionals{.exchange = std::move(*x), .correlation = std::move(*c)};
+    const DFT::InitializedFunctionals functionals{.exchange = std::move(*x), .correlation = std::move(*c)};
 
     // The reference SCF, as run_initial_single_point does before frequencies.
-    auto prepared = DFT::Driver::prepare(calculator);
+    auto prepared = DFT::prepare(calculator);
     if (!prepared)
     {
         std::cerr << "FAIL: prepare: " << prepared.error() << '\n';

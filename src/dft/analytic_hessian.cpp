@@ -11,7 +11,7 @@
 #include <omp.h>
 #endif
 
-namespace DFT::Driver
+namespace DFT
 {
     namespace
     {
@@ -671,4 +671,4 @@ namespace DFT::Driver
             return std::unexpected("compute_analytic_xc_hessian_vector_product_polarized: " + kernel.error());
         return kernel->apply(trial_alpha_density, trial_beta_density);
     }
-} // namespace DFT::Driver
+} // namespace DFT

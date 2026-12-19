@@ -105,7 +105,7 @@ H     0.000000   -0.756950    -0.468703
             return false;
         }
 
-        auto prepared = DFT::Driver::prepare(calculator);
+        auto prepared = DFT::prepare(calculator);
         if (!prepared)
         {
             std::cerr << "FAIL: " << label << " prepare: " << prepared.error() << '\n';
@@ -124,7 +124,7 @@ H     0.000000   -0.756950    -0.468703
             return false;
         }
 
-        auto result = DFT::Driver::run_ks_scf(calculator, *prepared, *x, *c, DFT::Driver::KsScfInputs{});
+        auto result = DFT::run_ks_scf(calculator, *prepared, *x, *c, DFT::KsScfInputs{});
         if (!result)
         {
             std::cerr << "FAIL: " << label << " SCF: " << result.error() << '\n';

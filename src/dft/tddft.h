@@ -11,7 +11,7 @@
 #include "base/wrapper.h"
 #include "prepared_system.h"
 
-namespace DFT::Driver
+namespace DFT
 {
 
     // The excitation space and eigenpair of the TDDFT and SOSCF response
@@ -98,6 +98,6 @@ namespace DFT::Driver
         const DFT::XC::Functional &exchange_functional,
         const DFT::XC::Functional &correlation_functional);
 
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_TDDFT_H

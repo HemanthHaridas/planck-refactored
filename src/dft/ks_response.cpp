@@ -19,7 +19,7 @@
 #include "io/logging.h"
 #include "populations/polarizability.h"
 
-namespace DFT::Driver
+namespace DFT
 {
 
     namespace
@@ -239,8 +239,8 @@ namespace DFT::Driver
         {
             std::unique_ptr<DFT::XC::Functional> x_pol, c_pol; // RKS only
             std::function<Eigen::VectorXd(const Eigen::VectorXd &)> op;
-            DFT::Driver::UksBatchOp op_batch;    // the same (A + B) on every column at once
-            DFT::Driver::UksPairOp pair;         // ((A + B) X, (A − B) Y) in one pass, dynamic α
+            UksBatchOp op_batch;    // the same (A + B) on every column at once
+            UksPairOp pair;         // ((A + B) X, (A − B) Y) in one pass, dynamic α
             int n_alpha = 0, n_beta = 0, nva = 0, nvb = 0;
             Eigen::VectorXd diagonal; // orbital-energy differences, the preconditioner
         };
@@ -275,7 +275,7 @@ namespace DFT::Driver
             if (!xc_grid)
                 return std::unexpected("XC evaluation failed: " + xc_grid.error());
 
-            DFT::Driver::UksOrbitalHessianInputs h_in;
+            UksOrbitalHessianInputs h_in;
             if (restricted)
             {
                 // The polarized kernel needs polarized libxc handles (as RKS TDDFT).
@@ -316,7 +316,7 @@ namespace DFT::Driver
             h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
             h_in.range_separation_omega = xc_grid->range_separation_omega;
             // One prepared kernel behind every form.
-            auto pair = DFT::Driver::build_uks_orbital_hessian_pair_op(h_in);
+            auto pair = build_uks_orbital_hessian_pair_op(h_in);
             if (!pair)
                 return std::unexpected(pair.error());
             h.pair = std::move(*pair);
@@ -324,8 +324,8 @@ namespace DFT::Driver
             h.op = [batch = h.op_batch](const Eigen::VectorXd &x) -> Eigen::VectorXd
             { return batch(Eigen::MatrixXd(x)).col(0); };
             h.diagonal.resize(h.nva * h.n_alpha + h.nvb * h.n_beta);
-            h.diagonal << DFT::Driver::orbital_energy_difference_diagonal(ea, h.n_alpha),
-                DFT::Driver::orbital_energy_difference_diagonal(eb, h.n_beta);
+            h.diagonal << orbital_energy_difference_diagonal(ea, h.n_alpha),
+                orbital_energy_difference_diagonal(eb, h.n_beta);
             return h;
         }
 
@@ -450,7 +450,7 @@ namespace DFT::Driver
             if (!uks_op)
                 return std::unexpected("RKS stability: " + uks_op.error());
             const int nov = nocc * nvirt;
-            const Eigen::VectorXd diagonal = DFT::Driver::orbital_energy_difference_diagonal(scf.alpha.mo_energies, nocc);
+            const Eigen::VectorXd diagonal = orbital_energy_difference_diagonal(scf.alpha.mo_energies, nocc);
             HartreeFock::SCF::StabilityReport report;
             for (const double beta_sign : {1.0, -1.0})
             {
@@ -476,4 +476,4 @@ namespace DFT::Driver
             return report;
         }
 
-} // namespace DFT::Driver
+} // namespace DFT

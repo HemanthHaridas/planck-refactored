@@ -277,7 +277,7 @@ namespace DFT::Gradient
             inputs.ground_density.rows() != inputs.ground_density.cols() ||
             inputs.ground_density.rows() != inputs.ao_grid->nbasis())
             return std::unexpected("DH Eq. 41 XC response: invalid fixed-geometry inputs.");
-        auto kernel = DFT::Driver::prepare_rks_xc_kernel(
+        auto kernel = DFT::prepare_rks_xc_kernel(
             *inputs.molecular_grid, *inputs.ao_grid, inputs.ground_density,
             *inputs.exchange_functional, *inputs.correlation_functional);
         if (!kernel) return std::unexpected(kernel.error());

@@ -12,7 +12,7 @@
 #include "base/grid.h"
 #include "ao_grid.h"
 
-namespace DFT::Driver
+namespace DFT
 {
     // Both builders take the density and MO coefficients in the SCF's working
     // basis. When `basis` is spherical they lift them to Cartesian once (density

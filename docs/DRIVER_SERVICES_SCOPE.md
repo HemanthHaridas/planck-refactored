@@ -1,42 +1,40 @@
-# Which services come out of the HF and DFT drivers, in what order, and how is each move proven?
+# Which services make up the HF and DFT drivers, and how was each move proven?
 
-Scope for A3 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#a3-workflow-drivers-own-numerical-services),
-2026-12-14. It rests on A1 (one library per module and policy,
+The answer to A3 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#a3-workflow-drivers-own-numerical-services).
+It rests on A1 (one library per module and policy,
 [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)), A2 (one geometry transition and
 published results, [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md))
 and B3 (behavioural workflow tests, [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md)).
-This document expires when the steps below land: rewrite it then as the answer to
-its own question, keeping the measurements and the ruled-out routes.
-
-## Status, 2026-12-18
-
-Every step is merged except R, the namespaces. `dft/driver.cpp` went from 6,055
-lines to 413 and `hf_driver.cpp` from 1,983 to 1,209. R waited for the first slices of
-B1 and B2, now merged (#249), and can start. The sections below describe the drivers as they were
-before the work.
 
 ## Short answer
 
-The DFT driver is one 6,055-line translation unit holding nine responsibilities;
-the HF driver is one 1,660-line function. Extract eight DFT services, lowest layer
-first, each in its own change that **moves code without changing it**:
+Each driver is now a sequence of calls to services. `dft/driver.cpp` went from
+6,055 lines to 413 and `hf_driver.cpp` from 1,983 to 1,209, in twelve steps that
+**moved code without changing it** (#228–#248) and a last one, R, that renamed
+the namespaces.
 
-1. the KS potential and the DH derivative integrals, which breaks the
-   `driver.cpp` ↔ `udh_driver.cpp` cycle;
-2. the prepared system, with the initial guess and checkpoint restart;
-3. the KS SCF;
-4. a per-geometry **KS evaluator**, the DFT twin of `Opt::run_scf_gradient`,
-   which owns the post-SCF corrections and supplies the C4 runners;
-5. response (Davidson, TDDFT, stability, polarizability);
-6. capability validation;
-7. reporting;
-8. what remains is the workflow: a sequence of calls.
+The DFT services, lowest layer first:
 
-Then the HF driver gets the same shape. Every move is proven the same way:
-identical output on the before/after log gate, the B3 behavioural tests, and a
-unit test that links the new service without the workflow library.
+| Service | File in `src/dft/` | Library | Namespace |
+| --- | --- | --- | --- |
+| Packed-response helpers, level shift | `response_packing`, `uks_level_shift` | `planck_dft_support` | `DFT` |
+| XC kernel | `analytic_hessian` | `planck_dft_xc_*` | `DFT` |
+| KS potential, orbital Hessian, DH integrals, UKS DH correction | `ks_potential`, `ks_orbital_hessian`, `dh_integrals`, `udh_driver` | `planck_dft_core_*` | `DFT` |
+| Prepared system, KS SCF, response, TDDFT | `prepared_system`, `ks_scf`, `ks_response`, `tddft` | `planck_dft_scf_*` | `DFT` |
+| KS evaluator, capabilities, reporting, workflows | `ks_evaluator`, `capabilities`, `report`, `driver` | `planck_dft_workflow_*` | `DFT::Driver` |
 
-## Where things stand
+So `DFT::Driver` names exactly what the workflow library holds (dispersion has its
+own `DFT::Dispersion`), and a file below it that names `DFT::Driver` is reaching up.
+`InitializedFunctionals` (`functionals.h`) is in `DFT`, because the response layer
+reads it.
+
+Every move was proven the same way: identical output on the before/after log gate,
+the B3 behavioural tests, and a unit test that links the new service without the
+workflow library.
+
+## What the drivers were
+
+Measured before the work, at 2026-12-14.
 
 ### The DFT driver ([driver.cpp](../src/dft/driver.cpp), 6,055 lines)
 
@@ -55,7 +53,7 @@ includes and namespace scaffolding):
 | Prepared system | 410 | grids, `setup_symmetry`, SAO basis, `prepare`, `prepare_current_geometry` |
 | Gradients | 333 | `compute_analytic_ks_gradient` (143), `compute_numeric_gradient`, `run_analytic_gradient_current_geometry` |
 
-What this costs today:
+What this cost:
 
 - **A dependency cycle.** `driver.cpp` calls `build_udh_gradient_correction` in
   [udh_driver.cpp](../src/dft/udh_driver.cpp), which calls four functions defined in
@@ -143,9 +141,11 @@ prints a result it did not compute.
    fixtures. The evaluator and workflows stay in `planck_dft_workflow_*`.
 5. **No execution framework.** No step introduces a generic pipeline, registry or
    task graph; workflows remain plain functions that call services in order.
-6. **The namespace waits.** Moved code keeps `DFT::Driver` so each move changes
-   no call site. One final rename step gives the lower layers their own
-   namespaces once nothing else is moving.
+6. **The namespace waited for the moves, and is one namespace.** Moved code kept
+   `DFT::Driver` so each move changed no call site. Step R then put the lower
+   layers in plain `DFT`, beside the grid, `xc_grid` and `ks_matrix` they build on.
+   One namespace per layer was rejected: the library contracts already enforce the
+   layers, and no names collide.
 7. **The HF driver follows the DFT pattern, not the reverse.** The DFT side has the
    cycle, the over-linking and five times the code; the HF driver already has its
    evaluator. HF steps reuse what the DFT steps establish.
@@ -180,7 +180,7 @@ Each step is one PR. Common gate for every step (G):
 | **H2** (merged, #247) | The HF capability gates to `scf/capabilities.{h,cpp}`: `validate_spherical_support`, `validate_ri_mp2_support` and `validate_ri_jk_support` each return the refusal message, and the driver logs it under its tag | `planck_scf_*` | the HF log gate, and four new `*_rejected` cases: no case reached any of the three checks, so the existing refusals would have passed with one broken. The four were run on the pre-H1 binary first, and their messages are identical. The log gate against H1 differs only in `dihydrogen_rmp2_ccpvdz` (as above) and in the labels of the two HI cases the label fix corrects |
 | **H3** (merged, #248) | The post-HF dispatch, its energy report and the checkpoint update, verbatim, to `post_hf/dispatch.{h,cpp}`. `hf_driver.cpp` 1,924 → 1,670 lines | the executables, not `planck_mp2_*`: it calls the CC, CASSCF and CI drivers, which only they compile; `check_dft_boundary` forbids it to the DFT targets | the HF log gate against H2 (MP2, CC, CASSCF, FCI and FCIQMC cases included): only `dihydrogen_rmp2_ccpvdz` differs, as in H1 |
 | **H4** (merged, #248) | The HF reports (input options, coordinates, stability channels, MO table, populations, multipoles, gradient, optimization, frequencies) to `hf_report.{h,cpp}`. The irrep labelling the MO table did stays in the driver. `log_multipole_report` moved as it is and still computes the moments, as its KS twin does | the front ends, beside `hf_driver.cpp`: one consumer, so no library and no `report/` directory | the HF log gate against H3: only `dihydrogen_rmp2_ccpvdz` differs, as in H1 |
-| **R** | Namespaces: the lower layers leave `DFT::Driver` (decision 6) | — | build only; no symbol changes behaviour |
+| **R** | The eleven modules below the workflow library, and `InitializedFunctionals`, leave `DFT::Driver` for `DFT` (decision 6). Names only | — | `hartree-fock` is byte-identical; the DFT log gate (238 logs, 196 results JSON files) differs only in timings; build, strict Python, all 104 CTests, 325 core cases at one and four threads and 25 MPI smoke cases pass |
 
 After S8 and H4 the two drivers' geometry workflows (optimization, frequencies,
 imaginary-mode following) differ only in the evaluator they pass, and merging

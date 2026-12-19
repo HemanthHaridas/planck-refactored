@@ -11,7 +11,7 @@
 #include "prepared_system.h"
 #include "scf/stability.h"
 
-namespace DFT::Driver
+namespace DFT
 {
 
     // Static or dynamic KS polarizability by CPKS.
@@ -34,6 +34,6 @@ namespace DFT::Driver
         const InitializedFunctionals &functionals,
         double tol = 1e-5);
 
-} // namespace DFT::Driver
+} // namespace DFT
 
 #endif // DFT_KS_RESPONSE_H

@@ -2630,7 +2630,7 @@ b_{q,\mu} = u_0 \, \partial_q \phi_\mu
 <li><code>becke_partition_owner_derivatives(...)</code> in <code>src/dft/dft_gradient.cpp</code> differentiates the Treutler-adjusted Becke partition</li>
 <li><code>compute_xc_nuclear_gradient_rks(...)</code> and <code>compute_xc_nuclear_gradient_uks(...)</code> in <code>src/dft/dft_gradient.cpp</code> build the XC derivative matrices and add the moving-grid response</li>
 <li><code>compute_rks_gradient(...)</code> / <code>compute_uks_gradient(...)</code> in <code>src/gradient/gradient.cpp</code> provide the HF-like skeleton with Coulomb and exact-exchange scaling</li>
-<li><code>DFT::Driver::compute_analytic_ks_gradient(...)</code> in <code>src/dft/driver.cpp</code> sums the two pieces into the final <span class="math-inline">\(N_{atoms} \times 3\)</span> gradient, plus the geometry-only D3 dispersion gradient when <code>dispersion</code> is set (§22, &quot;Dispersion Correction (D3)&quot;)</li>
+<li><code>DFT::Driver::compute_analytic_ks_gradient(...)</code> in <code>src/dft/ks_evaluator.cpp</code> sums the two pieces into the final <span class="math-inline">\(N_{atoms} \times 3\)</span> gradient, plus the geometry-only D3 dispersion gradient when <code>dispersion</code> is set (§22, &quot;Dispersion Correction (D3)&quot;)</li>
 </ul>
 <hr>
 <h2 id="15-coupled-perturbed-hf-and-the-mp2-gradient">15. Coupled-Perturbed HF and the MP2 Gradient</h2>
@@ -4508,7 +4508,7 @@ V^{xc}_{\mu\nu} = \sum_g w_g\, v_{\rho,g}\, \phi_\mu(\mathbf r_g)\, \phi_\nu(\ma
 <tr><td>XC energy and potential on grid</td><td><code>src/dft/xc_grid.cpp</code></td><td><code>evaluate_xc_on_grid</code></td></tr>
 <tr><td>XC matrix <span class="math-inline">\(V^{xc}_{\mu\nu}\)</span></td><td><code>src/dft/ks_matrix.cpp</code></td><td><code>assemble_xc_matrix</code></td></tr>
 <tr><td>Full KS potential</td><td><code>src/dft/ks_matrix.cpp</code></td><td><code>combine_ks_potential</code></td></tr>
-<tr><td>KS-DFT main loop</td><td><code>src/dft/driver.cpp</code></td><td><code>DFT::Driver::run</code>, <code>run_ks_scf_scaffold</code></td></tr>
+<tr><td>KS-DFT main loop</td><td><code>src/dft/ks_scf.cpp</code></td><td><code>DFT::run_ks_scf</code></td></tr>
 <tr><td>Analytic XC Hessian-vector product (<code>fxc</code>, for SOSCF)</td><td><code>src/dft/analytic_hessian.cpp</code>, <code>src/dft/ks_orbital_hessian.cpp</code></td><td><code>prepare_{rks,uks}_xc_kernel</code>, <code>RKSXCKernel::apply</code>, <code>UKSXCKernel::apply</code>, <code>orbital_energy_difference_diagonal</code></td></tr>
 <tr><td>libxc <code>fxc</code> wrapper</td><td><code>src/dft/base/wrapper.h</code></td><td><code>evaluate_{lda,gga}_fxc</code></td></tr>
 <tr><td>D3 and D4 dispersion energy and gradient</td><td><code>src/dft/dispersion.cpp</code></td><td><code>DFT::Dispersion::compute</code> (the <code>d4</code> branch calls dftd4), <code>parameter_set_name</code></td></tr>

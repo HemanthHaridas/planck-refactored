@@ -260,7 +260,7 @@ namespace
             auto cop=make_udh_direct_ks_response_operator(closed);
             if (!cop) throw std::runtime_error(cop.error());
             auto cr=cop->apply({.5*qt,.5*qt});
-            auto xc_rks=DFT::Driver::compute_analytic_xc_hessian_vector_product(*grid,*ao,pt,qt,ux,uc);
+            auto xc_rks=DFT::compute_analytic_xc_hessian_vector_product(*grid,*ao,pt,qt,ux,uc);
             if (!cr || !xc_rks) throw std::runtime_error("closed-shell response");
             const Mat reference=jk(qt,false)-.5*item.ax*jk(qt,true)+*xc_rks;
             check(error(*cr,Pair{reference,reference})<1e-10,"physical RKS limit");
