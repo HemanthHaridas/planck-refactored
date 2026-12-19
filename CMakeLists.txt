@@ -1384,6 +1384,16 @@ if(BUILD_TESTING)
     target_link_libraries(planck-dft-ks-evaluator planck_eigen planck_lookup)
     add_test(NAME planck-dft-ks-evaluator COMMAND planck-dft-ks-evaluator)
 
+    # Every workflow x reference x functional class x option planck-dft accepts
+    # or refuses (B2).
+    add_executable(planck-dft-capabilities
+        ${CMAKE_SOURCE_DIR}/tests/dft_capabilities.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-dft-capabilities openmp dft_workflow)
+    target_link_libraries(planck-dft-capabilities planck_eigen planck_lookup)
+    add_test(NAME planck-dft-capabilities COMMAND planck-dft-capabilities)
+
     # U3 detached literal orbital RHS; uses U1 and U2, no UKS driver routing.
     add_executable(planck-udh-pt2-orbital
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_orbital.cpp

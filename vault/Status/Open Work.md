@@ -285,8 +285,9 @@ Why this order:
   frozen–active relaxation blocks (PySCF `grad/mp2.py` L124–132). Item 8's
   frozen-core PT2 waits on this.
 - **BSSE:** N-body counterpoise, counterpoise gradients and geomopt,
-  counterpoise under PCM (refused today), and post-HF ghost-reference
-  checks.
+  counterpoise under PCM (refused today).
+  - Post-HF and spherical counterpoise in `hartree-fock`, both refused today
+    ([scope](../../docs/HF_COUNTERPOISE_SCOPE.md)).
 
 ## 3. Build and test
 
@@ -301,8 +302,10 @@ Why this order:
     implemented on `a3/r`, every local gate passed (2026-12-19); left are review and merge. The rest of A3 is merged.
   - **B1**: separate restricted and unrestricted CC references. Slice 1, orbital
     rotations, is merged (#249).
-  - **B2**: the functional-dependent and parser rules
-    ([findings](../../docs/CAPABILITIES.md)). Slice 1, methods, is merged (#249).
+  - **B2** ([findings](../../docs/CAPABILITIES.md)): slice 1, methods, is merged
+    (#249). Slice 2, the functionals and the parser's rules, is implemented on
+    `b2/functional-support`. It refuses stability analysis and TDDFT with PCM
+    until the orbital Hessian has a solvent term.
   - Branch state and how to run the gates:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
   - B5 left: exercise a real fork PR (needs a second GitHub account) and any

@@ -81,7 +81,7 @@ namespace DFT::Driver
                         if (!polarized)
                             return std::unexpected("KS stability follow: " + polarized.error());
                         functionals = std::move(*polarized);
-                        if (auto ok = validate_workflow_support(calculator, functionals, options); !ok)
+                        if (auto ok = validate_functional_support(calculator, functionals, options); !ok)
                             return std::unexpected("after the RKS -> UKS stability follow: " + ok.error());
                     }
                     result = run_ks_scf_scaffold(calculator, *prepared, functionals.exchange,
@@ -228,12 +228,6 @@ namespace DFT::Driver
         auto functionals = initialize_functionals(calculator);
         if (!functionals)
             return std::unexpected(functionals.error());
-        if (auto spherical = validate_spherical_support(calculator, *functionals); !spherical)
-            return std::unexpected(spherical.error());
-        if (auto meta = validate_meta_gga_support(calculator, *functionals); !meta)
-            return std::unexpected(meta.error());
-        if (auto vv10 = validate_vv10_support(calculator, *functionals); !vv10)
-            return std::unexpected(vv10.error());
 
         if(options.udh_gradient_validation && options.udh_pt2_scale_validation)
         {
@@ -242,10 +236,8 @@ namespace DFT::Driver
             functionals->perturbative_correlation_coefficient=*options.udh_pt2_scale_validation;
         }
 
-        if (auto workflow_support = validate_workflow_support(calculator, *functionals,options); !workflow_support)
-            return std::unexpected(workflow_support.error());
-        if (auto ri = validate_ri_jk_support(calculator, *functionals); !ri)
-            return std::unexpected(ri.error());
+        if (auto support = validate_functional_support(calculator, *functionals, options); !support)
+            return std::unexpected(support.error());
 
         HartreeFock::Logger::logging(
             HartreeFock::LogLevel::Info,
@@ -295,8 +287,6 @@ namespace DFT::Driver
                 calculator._molecule._coordinates;
             if (functionals->has_double_hybrid_pt2)
             {
-                if (calculator._solvation._model != HartreeFock::SolvationModel::None)
-                    return std::unexpected("DFT double-hybrid analytic gradients do not implement solvent response.");
                 auto prepared = prepare(calculator, options);
                 if (!prepared)
                     return std::unexpected(prepared.error());

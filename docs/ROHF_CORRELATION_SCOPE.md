@@ -108,7 +108,7 @@ Gates:
   exists, as for UMP2.
 - Geometry optimization and frequencies then follow through
   `Opt::run_scf_gradient`, gated as the ROHF SCF ones were. That lifts the
-  single-point-only refusal in `validate_requested_methods`.
+  ROHF-MP2 refusal in `validate_method_support` (`src/scf/capabilities.cpp`).
 
 ### 3. ROHF-CCSD
 

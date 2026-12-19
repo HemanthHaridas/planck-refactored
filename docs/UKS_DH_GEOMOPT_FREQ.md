@@ -10,7 +10,8 @@ The UKS global-double-hybrid gradient was already accepted (≤ 4.3e-9 Ha/Bohr
 against fourth-order energy FD on the V4 grid). Two things kept geomopt and
 frequencies out:
 
-1. **The gate.** `validate_workflow_support` (`src/dft/driver.cpp`) admitted the
+1. **The gate.** The capability check (now `validate_functional_support`,
+   `src/dft/capabilities.cpp`) admitted the
    UKS DH branch for `CalculationType::Gradient` only. It now admits GeomOpt,
    Frequency and GeomOptFrequency with the same conditions: no solvent,
    all-active conventional unshifted PT2 with stored T2, and the qualified grid

@@ -81,7 +81,10 @@ int main()
                     const bool workflow_ok = calculation == CalculationType::SinglePoint ||
                                              (calculation != CalculationType::LinearResponse && every_workflow) ||
                                              (calculation == CalculationType::Gradient && method == PostHF::CASSCF);
-                    check(calculation, reference, method, follow, reference_ok && workflow_ok);
+                    // ROMP2 has energies only.
+                    const bool romp2_gradient = letter == 'O' && calculation != CalculationType::SinglePoint &&
+                                                (method == PostHF::RMP2 || method == PostHF::UMP2);
+                    check(calculation, reference, method, follow, reference_ok && workflow_ok && !romp2_gradient);
                 }
 
     // The CASSCF gradient is state-specific with exact integrals; the refusal
@@ -119,6 +122,55 @@ int main()
         if (gradient != gradient_ok || !energy)
             ++failures, std::fprintf(stderr, "FAIL: frozen core with %zu entries\n", frozen.size());
     }
+
+    // Requests that exclude each other, whatever the method or functional.
+    const auto request = [&](const char *message, auto &&set)
+    {
+        HartreeFock::Calculator c;
+        set(c);
+        const auto result = HartreeFock::SCF::validate_request_support(c);
+        if (message == nullptr ? !result : (result || !result.error().contains(message)))
+            ++failures, std::fprintf(stderr, "FAIL: expected \"%s\", got \"%s\"\n", message ? message : "accepted",
+                                     result ? "accepted" : result.error().c_str());
+    };
+    using Calc = HartreeFock::Calculator;
+    const auto pcm = [](Calc &c) { c._solvation._model = HartreeFock::SolvationModel::PCM; };
+    request(nullptr, [](Calc &) {});
+    request(nullptr, pcm);
+    request(nullptr, [&](Calc &c) { pcm(c); c._calculation = CalculationType::GeomOptFrequency; });
+    request("imaginary-mode following", [&](Calc &c) { pcm(c); c._calculation = CalculationType::ImaginaryFollow; });
+    request("PCM is not supported with TDDFT", [&](Calc &c) { pcm(c); c._calculation = CalculationType::LinearResponse; });
+    request("PCM is not supported with stability", [&](Calc &c) { pcm(c); c._scf._stability_check = true; });
+    request("PCM is not supported with stability", [&](Calc &c) { pcm(c); c._scf._stability_follow = true; });
+    request("without post-HF correlation", [&](Calc &c) { pcm(c); c._correlation = PostHF::RMP2; });
+    request("PCM is not implemented for ROHF", [&](Calc &c) { pcm(c); c._scf._scf = SCFType::ROHF; });
+
+    const auto bsse = [](Calc &c) { c._bsse._enabled = true; };
+    request(nullptr, bsse);
+    request("not a post-HF method", [&](Calc &c) { bsse(c); c._correlation = PostHF::RMP2; });
+    request("other than energy", [&](Calc &c) { bsse(c); c._calculation = CalculationType::Frequency; });
+    request("not polarizability", [&](Calc &c) { bsse(c); c._output._polarizability = true; });
+    request("not stability analysis", [&](Calc &c) { bsse(c); c._scf._stability_check = true; });
+
+    const auto polar = [](Calc &c) { c._output._polarizability = true; };
+    request(nullptr, polar);
+    request("only for single-point", [&](Calc &c) { polar(c); c._calculation = CalculationType::Gradient; });
+    request("not supported for ROHF", [&](Calc &c) { polar(c); c._scf._scf = SCFType::ROHF; });
+    request("not supported with PCM", [&](Calc &c) { polar(c); pcm(c); });
+    request("laser_wavelength applies", [](Calc &c) { c._output._laser_wavelength_nm = 532.0; });
+
+    const auto raman = [](Calc &c) { c._output._raman = true; c._calculation = CalculationType::Frequency; };
+    request(nullptr, [&](Calc &c) { raman(c); c._output._laser_wavelength_nm = 532.0; });
+    request("raman needs calculation frequency", [&](Calc &c) { raman(c); c._calculation = CalculationType::SinglePoint; });
+    request("raman is not supported for ROHF", [&](Calc &c) { raman(c); c._scf._scf = SCFType::ROHF; });
+    request("raman is not supported with PCM", [&](Calc &c) { raman(c); pcm(c); });
+    request("HF and KS references only", [&](Calc &c) { raman(c); c._correlation = PostHF::RMP2; });
+
+    const auto field = [](Calc &c) { c._molecule._electric_field[2] = 0.001; };
+    request(nullptr, field);
+    request("electric_field is currently", [&](Calc &c) { field(c); c._calculation = CalculationType::Gradient; });
+    request("cannot be combined with guess full", [&](Calc &c) { field(c); c._scf._guess = HartreeFock::SCFGuess::ReadFull; });
+    request("not supported with counterpoise", [&](Calc &c) { field(c); bsse(c); });
 
     std::printf("hf capabilities: %d combinations, %d accepted, %d failures\n", checked, accepted, failures);
     return failures == 0 ? 0 : 1;

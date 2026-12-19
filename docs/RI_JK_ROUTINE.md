@@ -69,7 +69,7 @@ indices to the spherical working basis.
 
 The boundaries: the RI-JK gate in `src/scf/capabilities.cpp` (derivative workflows
 with correlation or PCM; the full point-group operations are not built under
-RI-JK, `enable_symmetry_blocking`), and `validate_ri_jk_support`
+RI-JK, `enable_symmetry_blocking`), and `validate_functional_support`
 in `src/dft/capabilities.cpp` (double hybrids, TDDFT, PCM;
 counterpoise in `src/dft/report.cpp`). Every SCF and KS gradient
 takes its 2e term from `build_ri_scf_two_electron_gradient` under RI, and

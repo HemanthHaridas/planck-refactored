@@ -1,12 +1,20 @@
 # What does each binary accept, and where is that decided?
 
-B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, described here, is merged (#249); the CASSCF gradient in the table below is #250.
+B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, the methods, is merged (#249); the CASSCF gradient in its table is #250. Slice 2, the functionals and the rules the parser held, is on `b2/functional-support`.
 
 ## Short answer
 
-A request should be refused from the input alone, by name, before any integral. It was not: refusals sat in about 20 files, many of them reached only after a converged SCF, and some requests were accepted and answered with something else. `hartree-fock` now checks workflow, reference and method against one table, `METHOD_SUPPORT` in [scf/capabilities.cpp](../src/scf/capabilities.cpp). The other rules are still separate checks.
+A request should be refused from the input alone, by name, before any integral. It was not: refusals sat in about 20 files, many of them reached only after a converged SCF, and some requests were accepted and answered with something else. Three checks now decide, in this order:
 
-## The inventory
+| Check | Decides | Called by |
+| --- | --- | --- |
+| `SCF::validate_request_support` ([scf/capabilities.cpp](../src/scf/capabilities.cpp)) | requests that exclude each other whatever the method: field, polarizability, Raman, PCM, counterpoise | both binaries, first, before counterpoise splits the molecule |
+| `SCF::validate_method_support`, table `METHOD_SUPPORT` (same file) | workflow, reference and method | `hartree-fock` |
+| `DFT::Driver::validate_functional_support`, table `FUNCTIONAL_SUPPORT` ([dft/capabilities.cpp](../src/dft/capabilities.cpp)) | workflow, options and functional | `planck-dft`, and again if a stability follow turns RKS into UKS |
+
+`hartree-fock` keeps separate checks for the spherical basis, RI-MP2 and RI-JK. The parser checks only that values are in range.
+
+## The inventory (slice 1)
 
 Both binaries were run on 1,359 inputs (LiH, or LiH⁺ for open shells, STO-3G): every workflow × reference × method in `hartree-fock`; every workflow × reference × seven functionals in `planck-dft`; and one option at a time on top (spherical basis, RI-MP2, RI-JK, PCM, field, frozen core, polarizability, Raman, SOSCF, stability, analytic Hessian, D3). 551 ran, 635 were refused before the SCF and 173 failed after it had started.
 
@@ -23,7 +31,7 @@ The MCSCF and ROHF rows leave out `tddft` runs, which the second row counts.
 
 **After slice 1**, the same 1,359 inputs: 496 run, and the 55 newly refused are the 20, 31 and 4 above, each with a message. Nothing else changed sides, and no request fails after the SCF any more.
 
-## The table
+## The method table
 
 One row per method: the references it runs with, and whether it has no nuclear gradient, one at the input geometry only (CASSCF, one root, exact integrals), or one that optimizations and frequencies can use. A method without a row is refused, so a new one cannot fall through to the Hartree-Fock gradient, which is how CASSCF did.
 
@@ -31,9 +39,31 @@ One case cannot be decided from the input. `stability_follow` may promote an uns
 
 `planck-hf-capabilities` checks all 546 combinations against expectations written out in the test, not read from the table. Nine cases in `tests/inputs/regression/capabilities/` run the findings end to end.
 
-## Next
+## The functional table
 
-1. The functional-dependent rules of `dft/capabilities.cpp` as rows over functional class and workflow. `validate_workflow_support` encodes them as four nested conditions.
-2. The parser's `validate_requested_methods` (`io.cpp`) moved beside the tables, so one place decides.
+One row per functional feature that restricts something: VV10, global double hybrid, range-separated double hybrid. The columns are what can be asked for: gradients (with optimization and frequencies), TDDFT, the orbital Hessian (SOSCF and stability), polarizability, gradients in a spherical basis or with PCM, and RI-JK. A functional can match several rows (ωB97M-V is a range-separated VV10 meta-GGA), and a request runs when every matching row allows it. A feature without restrictions, such as range separation alone, has no row.
 
-Numerical preconditions (grid qualification, PT2 options of the double-hybrid gradient) stay with their checks.
+This replaced five checks, one of them with four nested conditions. The refusal messages are generated from the row and the column. Numerical preconditions stay beside the table as checks on the gradients it admits: the qualified grids of meta-GGA and UKS double-hybrid gradients, and the PT2 options of double-hybrid gradients.
+
+`planck-dft-capabilities` checks 3,696 combinations of eight real libxc functionals, reference, workflow, option and grid against expectations written out in the test.
+
+## What slice 2 found
+
+The first inventory added one option at a time, so it missed pairs. Running the pairs on two H2 molecules found:
+
+| Finding | State |
+| --- | --- |
+| **`hartree-fock` counterpoise ignored the method and the workflow.** MP2, CCSD and FCI, and gradients, optimizations, frequencies and TDDFT, all printed the Hartree-Fock interaction energy and exited 0. Counterpoise returns before the method table was read | refused; also polarizability and stability analysis, which both binaries ignored |
+| `planck-dft` ran TDDFT on a PCM reference with a response kernel that has no solvent term | refused |
+| `METHOD_SUPPORT` accepted ROHF-MP2 gradients; only a second rule in the parser stopped them | refused by the table's check; the parser's copies are gone |
+| Stability analysis with PCM, in both binaries, used an orbital Hessian without the solvent term | refused until the term exists |
+| Spherical `hartree-fock` counterpoise exited 255 with no message when the basis has a d shell | refused until [step 1 of its scope](HF_COUNTERPOISE_SCOPE.md) |
+
+**Post-HF counterpoise energies printed by earlier versions are Hartree-Fock ones.** Double-hybrid counterpoise in `planck-dft` was not affected: its sub-calculations include the PT2 part.
+
+Nothing else changed sides. The old and new rules were compared on random requests combining many options at once: 3 million for `hartree-fock`, where the only differences are the counterpoise refusals above (the PCM stability refusal came after it), and 6.4 million over the eight functionals for `planck-dft`, where `validate_functional_support` agrees with the five checks it replaced on every one.
+
+## Open
+
+- **The PCM term of the orbital Hessian.** Stability analysis, SOSCF (which falls back to DIIS under PCM), polarizability and TDDFT all need it. It enters the singlet channels only: a triplet rotation does not change the total density.
+- The spherical, RI-MP2 and RI-JK checks of `hartree-fock` could become columns of `METHOD_SUPPORT`. Each is one short function today.

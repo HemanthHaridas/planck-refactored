@@ -116,7 +116,9 @@ lone-He stall (~1e-3). One mechanism, with a parameter.
 
 These remain nice-to-haves in Open Work:
 
-- counterpoise-corrected gradients and geometry optimization;
+- counterpoise-corrected gradients and geometry optimization, which are refused;
 - N-body counterpoise (more than two fragments);
-- post-HF counterpoise;
+- post-HF counterpoise, which is refused (until B2 slice 2 `hartree-fock` ignored the
+  method and printed the SCF interaction energy; scope:
+  [HF_COUNTERPOISE_SCOPE.md](HF_COUNTERPOISE_SCOPE.md));
 - counterpoise under PCM, which is refused.

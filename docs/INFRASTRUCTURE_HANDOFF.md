@@ -32,7 +32,7 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
 
 **2. R**, the last A3 step, branch `a3/r`: the DFT layers below the workflow library are in `DFT`, and `DFT::Driver` names only the workflow library. Every local gate passed on 2026-12-19. Left: review and merge.
 
-**3. The rest of B1 and B2.** B1: separate restricted and unrestricted CC references; the generator emits the type's name, so its emitters and tests move too. B2: the functional-dependent DFT rules and the parser's rules.
+**3. The rest of B1 and B2.** B1: separate restricted and unrestricted CC references; the generator emits the type's name, so its emitters and tests move too. B2: slice 2, the functional-dependent DFT rules and the parser's rules, is on `b2/functional-support`, stacked on `a3/r`. **Post-HF counterpoise energies from `hartree-fock` before it are Hartree-Fock ones.**
 
 Two things A3 left in the reports: `log_esp_report_dft` and both `log_multipole_report`s still compute what they print, though a report should compute nothing. And the log gate does not compare the `.uvvis.dat` files, only the peak table built from the same spectrum.
 

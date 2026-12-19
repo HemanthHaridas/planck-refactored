@@ -96,7 +96,7 @@ there is no new response code.
   - The KS SCF reads the SCF type and seeded densities at call time, so the
     switch needs no plumbing.
   - After a promotion the run is UKS for every later step. `functionals` is
-    therefore re-initialized polarized, and `validate_workflow_support` re-runs:
+    therefore re-initialized polarized, and `validate_functional_support` re-runs:
     a workflow UKS does not support (e.g. UKS double-hybrid geomopt) is refused
     rather than run unchecked.
 
