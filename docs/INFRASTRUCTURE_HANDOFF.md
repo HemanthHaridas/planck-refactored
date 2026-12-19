@@ -6,7 +6,7 @@ Handoff, 2026-12-18. This file follows the work left in [the audit](INFRASTRUCTU
 
 The build and state work is finished. A1 gave every source one owning library per compile policy (#199–#221, #224; [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)). A2 put calculation state behind one geometry transition and keyed caches, with peak memory unchanged (#211, #212, #220, #226; [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md)). B3 made the build contracts and the workflow routing and DH/UDH source policies behavioural (#225, #227; [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md)), and B5 added the licensed-validation gate and MPI smoke to CI (#223; [CI.md](CI.md)). #222 fixed the RI cache test.
 
-A3 took services out of the two drivers in the order set by [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md), and all of it is merged except the last step, R, implemented on `a3/r`. S0–S8 (#228–#231, #233, #234, #236, #238) took `dft/driver.cpp` from 6,055 to 413 lines; H1–H4 (#247, #248) took `hf_driver.cpp` from 1,983 to 1,209.
+A3 took services out of the two drivers in the order set by [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md), and all of it is merged; the last step, R, the namespaces, is #252. S0–S8 (#228–#231, #233, #234, #236, #238) took `dft/driver.cpp` from 6,055 to 413 lines; H1–H4 (#247, #248) took `hf_driver.cpp` from 1,983 to 1,209.
 
 The first slices of B1 and B2 are merged (#249). B1 gives orbital rotations one packed layout, `RotationBlock`. B2 decides workflow, reference and method from one table before the SCF ([CAPABILITIES.md](CAPABILITIES.md)). Its inventory found that CASSCF and RASSCF gradients, optimizations and frequencies had silently used the Hartree-Fock gradient; they are refused now. **CASSCF and RASSCF geometries and frequencies from versions before #249 are Hartree-Fock ones.**
 
@@ -28,11 +28,7 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
 
 ## What comes next
 
-**1. CASSCF gradients, step 2** ([scope](CASSCF_GRADIENTS_SCOPE.md)): keep a calculation on one CASSCF solution as the atoms move, or stop, so that optimizations and frequencies can be allowed. C1 H2O2 CAS(4,4), where one atom moved by 0.01 Bohr lands on another solution, is the first test.
-
-**2. R**, the last A3 step, branch `a3/r`: the DFT layers below the workflow library are in `DFT`, and `DFT::Driver` names only the workflow library. Every local gate passed on 2026-12-19. Left: review and merge.
-
-**3. The rest of B1 and B2.** B1: separate restricted and unrestricted CC references; the generator emits the type's name, so its emitters and tests move too. B2: slice 2, the functional-dependent DFT rules and the parser's rules, is on `b2/functional-support`, stacked on `a3/r`. **Post-HF counterpoise energies from `hartree-fock` before it are Hartree-Fock ones.**
+**1. The rest of B1 and B2.** B1: separate restricted and unrestricted CC references; the generator emits the type's name, so its emitters and tests move too. B2: slice 2, the functional-dependent DFT rules and the parser's rules, is on `b2/functional-support`. **Post-HF counterpoise energies from `hartree-fock` before it are Hartree-Fock ones.**
 
 Two things A3 left in the reports: `log_esp_report_dft` and both `log_multipole_report`s still compute what they print, though a report should compute nothing. And the log gate does not compare the `.uvvis.dat` files, only the peak table built from the same spectrum.
 

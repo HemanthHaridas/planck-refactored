@@ -22,6 +22,14 @@ namespace HartreeFock
         };
         using DisplacementRunner = std::function<std::expected<DisplacedResult, std::string>(HartreeFock::Calculator &)>;
 
+        // Which atoms compute_hessian displaces. SymmetryUnique assumes the
+        // wavefunction has the symmetry of the nuclei.
+        enum class DisplacedAtoms
+        {
+            SymmetryUnique,
+            All
+        };
+
         // Property layout: the dipole μ (3, a.u.), then, with the
         // polarizability, α as (xx, xy, xz, yy, yz, zz) (6, a.u.).
         constexpr int kDipoleProperties = 3;
@@ -83,7 +91,8 @@ namespace HartreeFock
         // polarizability when calc._raman (Raman).
         std::expected<HessianResult, std::string> compute_hessian(HartreeFock::Calculator &calc);
         std::expected<HessianResult, std::string> compute_hessian(HartreeFock::Calculator &calc,
-                                                                  const DisplacementRunner &runner);
+                                                                  const DisplacementRunner &runner,
+                                                                  DisplacedAtoms atoms = DisplacedAtoms::SymmetryUnique);
 
         // The property vector of the current SCF: the dipole, plus α when
         // `polarizability` (computed by `alpha`, the method's response solver).

@@ -277,10 +277,9 @@ Why this order:
   - K3 onward waits for the analytic RHF Hessian's kernels, and pays off
     only once orbital-relaxed MP2/CC gradients consume it.
 - **CASSCF gradients** (`docs/CASSCF_GRADIENTS_SCOPE.md`). Step 1, the
-  state-specific gradient, is #250. Next is step 2: optimization and frequencies
-  need each geometry to stay on the same CASSCF solution, and C1 H2O2 CAS(4,4)
-  changes solution at a displacement of 0.01 Bohr. State-averaged, RASSCF and
-  RI-CASSCF gradients follow.
+  state-specific gradient, is #250. Step 2, optimizations and frequencies that
+  stay on one CASSCF solution or stop, is #251, pinned against PySCF.
+  State-averaged, RASSCF and RI-CASSCF gradients follow.
 - **Frozen-core MP2 gradients** are refused by name: the builders lack the
   frozen–active relaxation blocks (PySCF `grad/mp2.py` L124–132). Item 8's
   frozen-core PT2 waits on this.
@@ -298,8 +297,6 @@ Why this order:
   - A1 (build ownership) and A2 (state ownership) are complete on `devel`
     (#224, #226 merged 2026-12-14); A2's `WorkingState` grouping and density
     frame can follow A3 now. B5's required checks are on: `devel` is protected.
-  - **A3 step R**, the namespaces ([answer](../../docs/DRIVER_SERVICES_SCOPE.md)):
-    implemented on `a3/r`, every local gate passed (2026-12-19); left are review and merge. The rest of A3 is merged.
   - **B1**: separate restricted and unrestricted CC references. Slice 1, orbital
     rotations, is merged (#249).
   - **B2** ([findings](../../docs/CAPABILITIES.md)): slice 1, methods, is merged

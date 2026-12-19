@@ -48,7 +48,7 @@ EXECUTABLE_SOURCES = tuple("src/" + p + ".cpp" for p in (
     "post_hf/cc/generated_kernel_registry", "post_hf/cc/rccgen", "post_hf/cc/tensor_backend",
     "post_hf/cc/uccgen",
     "post_hf/casscf/aug-hessian-orbital", "post_hf/casscf/casscf", "post_hf/casscf/casscf_driver_internal",
-    "post_hf/casscf/gradient",
+    "post_hf/casscf/follow", "post_hf/casscf/gradient",
     "post_hf/casscf/orbital", "post_hf/casscf/response", "post_hf/ci/ci", "post_hf/ci/fciqmc",
     "post_hf/ci/rdm", "post_hf/ci/strings", "post_hf/dispatch", "post_hf/fci", "post_hf/fciqmc_driver"))
 

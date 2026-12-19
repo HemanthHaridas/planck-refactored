@@ -28,6 +28,7 @@
 #include "opt/geomopt.h"
 #include "populations/esp.h"
 #include "populations/polarizability.h"
+#include "post_hf/casscf/follow.h"
 #include "post_hf/casscf/gradient.h"
 #include "post_hf/dispatch.h"
 #include "post_hf/integrals.h"
@@ -175,6 +176,17 @@ static PhaseStatus setup_symmetry(
         calculator._geometry._use_symm = false;
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "Symmetry Detection :",
                                      std::string("Disabled because ") + why);
+    }
+
+    // With symmetry on, CASSCF can stop at a solution that is stationary only
+    // under the restriction; a displaced geometry has none and leaves it.
+    const bool moves_atoms = calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
+                             calculator._calculation != HartreeFock::CalculationType::Gradient;
+    if (moves_atoms && calculator._correlation == HartreeFock::PostHF::CASSCF && calculator._geometry._use_symm)
+    {
+        calculator._geometry._use_symm = false;
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "Symmetry Detection :",
+                                     "Disabled because CASSCF is followed across geometries without symmetry");
     }
 
     // Detect Symmetry
@@ -808,6 +820,19 @@ static PhaseStatus check_constraints(
     return EXIT_SUCCESS;
 }
 
+// The method's Hessian: CASSCF follows its solution, everything else takes the
+// `hessian` keyword's choice.
+static std::expected<HartreeFock::Freq::HessianResult, std::string> compute_method_hessian(
+    HartreeFock::Calculator &calculator,
+    const std::string &label)
+{
+    if (calculator._correlation != HartreeFock::PostHF::CASSCF)
+        return HartreeFock::Freq::compute_selected_hessian(calculator, label);
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, label,
+                                 "Computing semi-numerical Hessian (analytic CASSCF gradients)");
+    return HartreeFock::Correlation::compute_casscf_hessian(calculator);
+}
+
 // Hessian, then a step along its largest imaginary mode. Sets displaced when
 // there is one to follow, so that the geometry optimization runs from there.
 static PhaseStatus follow_imaginary_mode(
@@ -815,7 +840,7 @@ static PhaseStatus follow_imaginary_mode(
     bool &displaced)
 {
     HartreeFock::Logger::blank();
-    auto freq_result = HartreeFock::Freq::compute_selected_hessian(calculator, "Imaginary Follow :");
+    auto freq_result = compute_method_hessian(calculator, "Imaginary Follow :");
     if (!freq_result)
     {
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,
@@ -1007,9 +1032,22 @@ static PhaseStatus run_geometry_optimization(
                                  use_ic ? "Starting IC-BFGS optimizer" : "Starting L-BFGS optimizer");
     HartreeFock::Logger::blank();
 
-    auto opt_result = use_ic
-                          ? HartreeFock::Opt::run_geomopt_ic(calculator)
-                          : HartreeFock::Opt::run_geomopt(calculator);
+    const bool casscf = calculator._correlation == HartreeFock::PostHF::CASSCF;
+    HartreeFock::Opt::GradientRunner runner;
+    if (casscf)
+    {
+        auto follow = HartreeFock::Correlation::casscf_gradient_runner(calculator);
+        if (!follow)
+        {
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Geometry Optimization :", follow.error());
+            return EXIT_FAILURE;
+        }
+        runner = std::move(*follow);
+    }
+    auto opt_result = casscf ? (use_ic ? HartreeFock::Opt::run_geomopt_ic(calculator, runner)
+                                       : HartreeFock::Opt::run_geomopt(calculator, runner))
+                      : use_ic ? HartreeFock::Opt::run_geomopt_ic(calculator)
+                               : HartreeFock::Opt::run_geomopt(calculator);
     if (!opt_result)
     {
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Geometry Optimization :",
@@ -1019,6 +1057,18 @@ static PhaseStatus run_geometry_optimization(
 
     log_geometry_optimization_report(calculator, *opt_result);
 
+    if (casscf)
+    {
+        // The symmetry SCF would publish the Hartree-Fock energy over the CASSCF
+        // one and rotate the frame away from the CASSCF orbitals.
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Final Symmetry SCF :",
+                                     "Skipped: the optimized CASSCF wavefunction is kept");
+        if (calculator._scf._save_checkpoint)
+            if (auto res = HartreeFock::Checkpoint::save(calculator, calculator._checkpoint_path); !res)
+                HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "Checkpoint :",
+                                             std::format("Save failed: {}", res.error()));
+        return EXIT_SUCCESS;
+    }
     run_final_symmetry_scf(calculator);
     return EXIT_SUCCESS;
 }
@@ -1033,7 +1083,7 @@ static PhaseStatus run_frequencies(
     //  also updates _gradient, so we don't need a separate gradient call here.)
 
     HartreeFock::Logger::blank();
-    auto freq_result = HartreeFock::Freq::compute_selected_hessian(calculator, "Frequency :");
+    auto freq_result = compute_method_hessian(calculator, "Frequency :");
     if (!freq_result)
     {
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,

@@ -6,7 +6,7 @@ buckets: **A**, unmaintainable liabilities that need replacement or containment;
 good designs to preserve. As of 2026-12-18, build ownership (A1), calculation-state
 ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
-(A3) is merged (#228–#248) and its last step, the namespace cleanup R, is implemented on `a3/r`.
+(A3) is merged (#228–#248, #252).
 The first slices of B1 and B2 are merged (#249). The audits of the `paper`
 branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found).
 This document lists what remains, in dependency order,
@@ -136,7 +136,7 @@ DFT services lowest layer first (the first breaks the `driver.cpp` ↔
 `udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
 before/after log comparison (`tests/log_gate.py`). All twelve are merged
 (#228–#248): `dft/driver.cpp` is 413 lines (from 6,055) and `hf_driver.cpp`
-1,209 (from 1,983). R, on `a3/r`, leaves `DFT::Driver` to the workflow library
+1,209 (from 1,983). R (#252) leaves `DFT::Driver` to the workflow library
 and puts the layers below it in `DFT`.
 
 **Problem.** Large drivers mix orchestration, algorithms and presentation. The
