@@ -5,11 +5,7 @@
 #include "bsse/counterpoise.h"
 
 #include "base/tables.h"
-#include "basis/basis.h"
-#include "integrals/base.h"
-#include "integrals/shellpair.h"
 #include "io/logging.h"
-#include "scf/scf.h"
 
 namespace HartreeFock
 {
@@ -39,17 +35,18 @@ namespace HartreeFock
             {
                 HartreeFock::Calculator sub;
 
-                // Copy the option blocks that drive an SCF energy. Deliberately do
+                // Copy the option blocks that drive an energy. Deliberately do
                 // NOT copy _bsse (avoid recursion), checkpoint path, or cached
                 // matrices — the sub-calc rebuilds everything from scratch.
                 sub._scf = parent._scf;
                 sub._dft = parent._dft; // functional, grid, dispersion (planck-dft)
+                sub._correlation = parent._correlation;
+                sub._mp2 = parent._mp2;
                 sub._basis = parent._basis;
                 sub._geometry = parent._geometry;
                 sub._integral = parent._integral;
                 sub._output = parent._output;
                 sub._calculation = HartreeFock::CalculationType::SinglePoint;
-                sub._correlation = HartreeFock::PostHF::None;
 
                 // Symmetry off, and a core-Hamiltonian guess for every sub-calc.
                 // HCore is used (rather than carrying the parent's guess) for two
@@ -118,60 +115,7 @@ namespace HartreeFock
                 return sub;
             }
 
-            // Run a single sub-calculation's SCF and return its total energy.
-            // Mirrors the driver's single-point energy path, minus checkpoint,
-            // symmetry, and spherical handling (CP sub-calcs are Cartesian and
-            // symmetry-free). Output is silenced; only the returned energy matters.
-            std::expected<double, std::string> run_subcalculation(
-                HartreeFock::Calculator &sub)
-            {
-                // Basis
-                const std::string gbs_file =
-                    sub._basis._basis_path + "/" + sub._basis._basis_name;
-                auto basis_res = HartreeFock::BasisFunctions::read_gbs_basis(
-                    gbs_file, sub._molecule, sub._basis._basis);
-                if (!basis_res)
-                    return std::unexpected(basis_res.error());
-                sub._shells = std::move(*basis_res);
-                sub.sync_ecp_core_electrons();
-
-                // Nuclear repulsion + SCF data structures
-                if (auto res = sub.initialize(); !res)
-                    return std::unexpected(res.error());
-
-                // Shell pairs and one-electron integrals
-                std::vector<HartreeFock::ShellPair> shellpairs =
-                    build_shellpairs(sub._shells);
-
-                auto [S, T] = _compute_1e(shellpairs, sub._shells.nbasis(),
-                                          sub._integral._engine, nullptr);
-                Eigen::MatrixXd V = _compute_potential(
-                    shellpairs, sub._shells, sub._molecule,
-                    sub._integral._engine, nullptr);
-                sub._overlap = S;
-                sub._hcore = T + V;
-
-                // SCF
-                switch (sub._scf._scf)
-                {
-                case HartreeFock::SCFType::RHF:
-                    if (auto res = HartreeFock::SCF::run_rhf(sub, shellpairs, nullptr); !res)
-                        return std::unexpected(res.error());
-                    break;
-                case HartreeFock::SCFType::ROHF:
-                    if (auto res = HartreeFock::SCF::run_rohf(sub, shellpairs, nullptr); !res)
-                        return std::unexpected(res.error());
-                    break;
-                case HartreeFock::SCFType::UHF:
-                    if (auto res = HartreeFock::SCF::run_uhf(sub, shellpairs, nullptr); !res)
-                        return std::unexpected(res.error());
-                    break;
-                }
-
-                return sub._results.total_energy;
-            }
-
-            // Run one SubCalcSpec end to end (build + SCF) with a progress line.
+            // Run one SubCalcSpec end to end with a progress line.
             std::expected<double, std::string> run_spec(
                 const HartreeFock::Calculator &parent, const SubCalcSpec &spec,
                 const SubCalcRunner &run_sub)
@@ -180,7 +124,7 @@ namespace HartreeFock
                                              std::format("Running sub-calculation: {}", spec.label));
                 HartreeFock::Calculator sub = build_subcalculator(parent, spec);
                 auto e = [&] {
-                    HartreeFock::Logger::ScopedSilence silence; // only the energy matters
+                    HartreeFock::Logger::ScopedSilence silence; // only the energy and errors matter
                     return run_sub(sub);
                 }();
                 if (!e)
@@ -220,12 +164,6 @@ namespace HartreeFock
                 HartreeFock::Logger::blank();
             }
         } // namespace
-
-        std::expected<CounterpoiseResult, std::string>
-        run_counterpoise(const HartreeFock::Calculator &parent)
-        {
-            return run_counterpoise(parent, run_subcalculation);
-        }
 
         std::expected<CounterpoiseResult, std::string>
         run_counterpoise(const HartreeFock::Calculator &parent, const SubCalcRunner &run_sub)

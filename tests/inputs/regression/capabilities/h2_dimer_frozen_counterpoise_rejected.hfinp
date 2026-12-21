@@ -1,4 +1,4 @@
-# Counterpoise used to ignore the method and report the Hartree-Fock value.
+# The dimer's frozen core is not a monomer's (docs/HF_COUNTERPOISE_SCOPE.md step 2).
 %begin_control
     basis       sto-3g
     calculation energy
@@ -8,6 +8,7 @@
 %begin_scf
     scf_type        rhf
     correlation     rmp2
+    mp2_frozen      1
     guess           hcore
     save_checkpoint .false.
 %end_scf

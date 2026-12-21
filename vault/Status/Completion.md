@@ -167,7 +167,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - RMP2 and UMP2 energies, conventional and direct, Cartesian and spherical,
   frozen core.
 - Analytic RMP2 and UMP2 gradients, geomopt and frequencies, Cartesian and
-  spherical (`docs/SPHERICAL_MP2_GRADIENT_SCOPE.md`). Frozen-core gradients
+  spherical (`docs/SPHERICAL_MP2_GRADIENTS.md`). Frozen-core gradients
   are refused by name.
 - **ROMP2** (semicanonical ROHF-MP2, Knowles et al. 1991;
   `docs/ROHF_CORRELATION_SCOPE.md`): either MP2 keyword on an ROHF

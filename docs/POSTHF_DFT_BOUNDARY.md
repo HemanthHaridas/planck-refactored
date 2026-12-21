@@ -1,4 +1,4 @@
-# How should `planck-dft` stay independent of CC and CASSCF without a hand-maintained source list?
+# How does `planck-dft` stay independent of CC and CASSCF without a hand-maintained source list?
 
 Answered 2026-12-12 (opened as a scope 2026-12-08). Status lives in
 `vault/Status/`.

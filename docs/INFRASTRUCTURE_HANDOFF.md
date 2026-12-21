@@ -1,6 +1,6 @@
 # Infrastructure audit: where the work stands and what comes next
 
-Handoff, 2026-12-18. This file follows the work left in [the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): what has landed, what the last merge changed, and the order of what remains. The design, measurements and ruled-out routes live in each item's answer doc; the status of record lives in `vault/Status/`. Delete this file once the work below is done or recorded there.
+Handoff, 2026-12-21. This file follows the work left in [the audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md): what has landed, what the last merge changed, and the order of what remains. The design, measurements and ruled-out routes live in each item's answer doc; the status of record lives in `vault/Status/`. Delete this file once the work below is done or recorded there.
 
 ## Where things stand
 
@@ -26,9 +26,26 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
 - **R12, fixed** (`ba648ca6`). The shell-pair prototypes of `0381a8eb` left two copies of the primitive-pair loop and its 1e-24 cutoff in [types.h](../src/base/types.h), and pairs built on the spot rounded `coeff_product` differently from the prototype-built list. The two-view constructor now delegates to the prototype, so there is one loop, and that loop multiplies the coefficients left to right and applies the component norms one at a time, as before `0381a8eb`, so every pair rounds as it did then. The first version of the fix rounded the products as `(cA NA)(cB NB)·(cnA cnB)`; that alone moved two ShortRange components of `planck-rys-box-invariance` to 1.58e-13 relative, over its 1e-13 bar.
 - **R11, fixed (#243), the gate back at `atol 0`.** `water_casscf44_c1_ccpvdz_threads4` differed from one thread in the tenth decimal on some hosted Linux runs only (run 50026783708: -76.0781256221 against -76.0781256216). Cause: a large Eigen product called from serial code goes to OpenBLAS, and the OpenMP OpenBLAS threads it by `omp_get_max_threads()` without reading `OPENBLAS_NUM_THREADS` (`num_cpu_avail` in 0.3.26), so the CI pin did nothing. Above MNK 262144 the call takes the threaded driver at four threads and the serial one at one, which round differently on some runner CPUs; that is why identical code passed on some runs. macOS Accelerate does not follow `OMP_NUM_THREADS`, so it never reproduced. A `DYLD_INSERT_LIBRARIES` shim around `dgemm_`/`dgemv_` (logging calls made outside an OpenMP region above the threading threshold) on a Homebrew-OpenBLAS build found two sites in this case: `transform_eri`'s GEMMs from `paper`, now run inside Planck's own loops over fixed blocks, and the Krylov Gram matrix `Vᵀ HV` in `solve_orbital_action_system` (CI-relaxed CASSCF response), whose full rebuild crosses the threshold past ~45 subspace vectors; its subspace algebra now runs under `SerialBlasScope` (`omp_set_num_threads(1)` around the BLAS calls only, never the Hessian action). The first fix alone (`c7ab5e6e`) still failed in PR #243. Results equal the old one-thread values; water aug-cc-pVTZ CAS(4,4) 11.76–11.77 s against 11.76–11.80 s on `devel`, same 15 macro-iterations and energy. A variant that rewrote the subspace algebra with `lazyProduct` changed the rounding and took 17 macro-iterations (+9 %), so it was dropped. Open: at nb ≥ 65 every nb³ product (C^T M C) in serial code is still threaded by OpenBLAS on Linux, so thread-count identity there depends on OpenBLAS; no gate covers it.
 
+## In flight, 2026-12-21
+
+- **#253, B2 slice 2** (`b2/functional-support`): open, and every required check has passed,
+  both licensed builds included. `devel` with #251 and #252 together passed CI.
+- **`bsse/one-single-point`**, on top of #253, local and not pushed:
+  1. `f24f1450`, counterpoise step 1 ([scope](HF_COUNTERPOISE_SCOPE.md)). It passed its full gate,
+     including the HF log comparison against `e3c1d6be`. A baseline for that comparison must be
+     configured with `build/`'s `PLANCK_CC_*` options: with the defaults, RCCSDT routes differently
+     and eleven CC cases differ for that reason alone.
+  2. The docs whose work has landed, rewritten as answers (the commit after `f24f1450`).
+  3. Not applied yet: the 18 answers still named `_SCOPE`, `_HANDOFF` or `_PLAN` renamed, with their
+     228 references. A rehearsal in a copy left no old name outside `vault/Status/History`, changed
+     only comments and help text in code, and passed strict Python. After applying it: build and
+     smoke. `build/cp-1/resume/rename_docs.py` does it (a dry run without `--apply`).
+
+  Open the PR once #253 merges; based on #253's branch, it would close when that branch is deleted.
+
 ## What comes next
 
-**1. The rest of B1 and B2.** B1: separate restricted and unrestricted CC references; the generator emits the type's name, so its emitters and tests move too. B2: slice 2, the functional-dependent DFT rules and the parser's rules, is on `b2/functional-support`. **Post-HF counterpoise energies from `hartree-fock` before it are Hartree-Fock ones.**
+**1. The rest of B1 and B2.** B1: separate restricted and unrestricted CC references; the generator emits the type's name, so its emitters and tests move too. B2: slice 2, the functional-dependent DFT rules and the parser's rules, is #253. **Post-HF counterpoise energies from `hartree-fock` before it are Hartree-Fock ones.**
 
 Two things A3 left in the reports: `log_esp_report_dft` and both `log_multipole_report`s still compute what they print, though a report should compute nothing. And the log gate does not compare the `.uvvis.dat` files, only the peak table built from the same spectrum.
 

@@ -1,4 +1,4 @@
-# How should Planck compute Raman (and IR) spectra?
+# How does Planck compute IR and Raman spectra?
 
 ## Answer
 

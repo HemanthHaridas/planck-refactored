@@ -285,8 +285,11 @@ Why this order:
   frozen-core PT2 waits on this.
 - **BSSE:** N-body counterpoise, counterpoise gradients and geomopt,
   counterpoise under PCM (refused today).
-  - Post-HF and spherical counterpoise in `hartree-fock`, both refused today
-    ([scope](../../docs/HF_COUNTERPOISE_SCOPE.md)).
+  - Post-HF and spherical counterpoise in `hartree-fock`: step 1 of the
+    [scope](../../docs/HF_COUNTERPOISE_SCOPE.md) is implemented on
+    `bsse/one-single-point`, on top of #253; its full gate passed 2026-12-21.
+    Then frozen core per fragment (step 2) and the correlation part in the
+    report (step 3).
 
 ## 3. Build and test
 
@@ -300,8 +303,7 @@ Why this order:
   - **B1**: separate restricted and unrestricted CC references. Slice 1, orbital
     rotations, is merged (#249).
   - **B2** ([findings](../../docs/CAPABILITIES.md)): slice 1, methods, is merged
-    (#249). Slice 2, the functionals and the parser's rules, is implemented on
-    `b2/functional-support`. It refuses stability analysis and TDDFT with PCM
+    (#249). Slice 2, the functionals and the parser's rules, is #253. It refuses stability analysis and TDDFT with PCM
     until the orbital Hessian has a solvent term.
   - Branch state and how to run the gates:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).

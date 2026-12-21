@@ -1,4 +1,4 @@
-# Who should own a calculation's state, and how should it move to a new geometry?
+# Who owns a calculation's state, and how does it move to a new geometry?
 
 Answered 2026-12-13 (opened as a scope 2026-12-12). Status lives in
 `vault/Status/`.

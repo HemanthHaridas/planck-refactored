@@ -1,4 +1,4 @@
-# What does RI-JK need before it is usable for routine HF and DFT?
+# What can RI-JK run in HF and DFT, and how was each piece validated?
 
 Answered 2026-11-16 (opened as a scope 2026-11-10). Status lives in
 `vault/Status/`. This doc is about correctness and reach, plus the speed
@@ -7,8 +7,8 @@ RI-K from C_occ) is `docs/ERI_FOCK_BLAS_SCOPE.md`.
 
 ## Answer
 
-**Nothing more, for HF and for pure, global-hybrid and range-separated
-DFT.** With `scf_ri_jk`, every one of these equals PySCF density fitting to
+**Everything routine: HF, and pure, global-hybrid and range-separated DFT.**
+With `scf_ri_jk`, every one of these equals PySCF density fitting to
 every printed digit on its gate molecules, Cartesian and spherical:
 
 - **HF** (RHF, UHF, ROHF): energies, SOSCF, stability, analytic gradients,
@@ -83,12 +83,11 @@ place the fitted/exact choice is made
 fitted J/K under RI (step 14). Post-HF methods (MP2, CC, CASSCF) on RI-JK
 orbitals keep exact integrals, which is a legitimate combination.
 
-## Record of the landed steps
+## The pieces: measurements and the defects they found
 
-The steps below are kept for their measurements and the defects they found;
-the step numbers are cited by commits, tests and code comments.
+The step numbers are cited by commits, tests and code comments.
 
-### 0. A gate for what existed
+### A gate for what existed (step 0)
 
 Water, water⁺, C1 H2O2 and H2O2⁺, Cartesian 6-31G*, `scf_ri_jk` with
 cc-pVDZ-RIFIT. All four equal PySCF `density_fit` to every printed digit,
@@ -109,7 +108,7 @@ A false alarm on the way: PySCF's `1e` guess puts H2O2⁺ UHF on a saddle
 +0.073). The reference script follows internal UHF instabilities before
 comparing.
 
-### 1. JK fitting bases
+### JK fitting bases (step 1)
 
 `basis-sets/def2-universal-JKFIT` (86 elements, H–Rn) and
 `basis-sets/cc-pVTZ-JKFIT` (16 elements), from the Basis Set Exchange
@@ -135,7 +134,7 @@ set already works through `mp2_ri_basis`. A separate keyword is worth it only
 for a run that wants RI-JK and RI-MP2 each with its own set, and that needs a
 second cache, not just a field.
 
-### 2. Spherical, by lifting the refusal
+### Spherical, by lifting the refusal (step 2)
 
 Neither planned route was needed. `compute_3c_eri` already transforms the
 orbital indices of (μν|Q) to the spherical working basis, so the fitted
@@ -152,18 +151,18 @@ PySCF `density_fit` to every printed digit (def2-universal-JKFIT, spherical
 Found on the way: spherical water⁺ UHF from `hcore` lands on a saddle
 (λ_min −0.072, RI and exact alike, 0.072 Eh up). That input uses `guess sad`.
 
-### 3. Refuse the inconsistent gradient
+### Why the exact-integral gradient was refused first (step 3; lifted by 9, 10 and 16)
 
 `calculation gradient` with `scf_ri_jk` used to return the exact-integral
 gradient at the RI orbitals. Water RHF, def2-universal-JKFIT: it missed a
 central-difference gradient of the RI energy by **9.9e-6 Ha/Bohr**, inside
 the default geometry-optimization threshold (3e-4), so silent; with the MP2
 RIFIT set (fitting error ~50× larger) it approaches it, and frequencies
-inherit it. The `hf_driver.cpp` gate now refuses gradient, geomopt,
-frequency, geomoptfreq and imaginaryfollow, naming the reason. Gated by
-`water_rhf_rijk_gradient_rejected` (core). Lifted by steps 9–10.
+inherit it. The `hf_driver.cpp` gate then refused gradient, geomopt,
+frequency, geomoptfreq and imaginaryfollow, naming the reason, until the
+fitted gradient existed. Lifted by steps 9–10.
 
-### 4. SOSCF and stability use the fitted operator
+### SOSCF and stability use the fitted operator (step 4)
 
 Before, RHF SOSCF rebuilt the full AO ERI tensor at every step for its CPHF
 Hessian, UHF SOSCF used exact direct J/K, and stability diagonalized the
@@ -188,7 +187,7 @@ reaches the RI energy, and neither log builds the AO tensor. Gated by
 `{water_rhf,h2o2_cation_uhf}_rijk_soscf_stability_631gd` (core); the old code
 fails both.
 
-### 5. ROHF, one branch
+### ROHF, one branch (step 5)
 
 The refusal said the Roothaan Fock "is not wired", but `run_rohf` builds the
 same (Ga, Gb) as UHF before assembling the effective Fock. It now primes the
@@ -198,7 +197,7 @@ printed digit, Cartesian (−75.5989675667) and spherical (−75.5972324349);
 fitting errors 1.9e-5 and 1.6e-5 Eh. `water_cation_rohf_rijk{,_spherical}_631gd`,
 core.
 
-### 5a. Heavy elements, ECPs, aux L = 6
+### Heavy elements, ECPs, aux L = 6 (step 5a)
 
 Recorded in `vault/Status/Completion.md` as "step 8a", from an earlier
 numbering. def2-universal-JKFIT carries i functions (L = 6) for the
@@ -208,14 +207,14 @@ aux shells, 383 aux functions; equals PySCF `density_fit` (ECP and bases from
 Planck's GBS) to every printed digit, −605.4799497321, fitting error 4.9e-5
 Eh. `agcl_rhf_rijk_def2svp_ecp`, core. No code changed.
 
-### 6. `planck-dft` refuses `scf_ri_jk`
+### Why `planck-dft` refused `scf_ri_jk` first (step 6; lifted by 12–18)
 
 The keyword was parsed in the shared `io.cpp`, but nothing under `src/dft/`
 read it: a KS input with `scf_ri_jk true` ran exact integrals and said
-nothing. `DFT::Driver::run` now refuses it by name before anything else runs.
-`water_rks_pbe_rijk_rejected` (core). Narrowed by step 12.
+nothing. `DFT::Driver::run` then refused it by name until step 12 began to wire it
+in.
 
-### 7. Streamed RI derivative contraction
+### Streamed RI derivative contraction (step 7)
 
 `compute_3c_eri_deriv` stored 3·natoms matrices of npair × naux, and
 `compute_2c_eri_deriv` 3·natoms of naux × naux, before
@@ -238,7 +237,7 @@ identical to the printed digits before and after (one kcal/mol digit moves
 at 8e-13). The memory saving shows only on an RI-JK gradient, because the
 RI-MP2 path still holds its own nao⁴ `dm2buf`; step 9 measures it.
 
-### 8. RI-MP2 frequencies
+### RI-MP2 frequencies (step 8)
 
 No new code: the semi-numerical Hessian runs the RI-MP2 gradient through
 `Opt::run_scf_gradient`, the per-geometry step geometry optimization already
@@ -265,7 +264,7 @@ RI-MP2 energies equal to every printed digit. Gated by
 invalidation disabled, both fail by up to 41 cm⁻¹. All 33 RI regression
 cases pass.
 
-### 9. RI-JK gradient, RHF, Cartesian
+### RI-JK gradient, RHF, Cartesian (step 9)
 
 Every SCF gradient takes its 2e term from `two_electron_gradient(gamma_fn)`,
 which takes Γ quartet by quartet and cannot carry RI. One sibling,
@@ -317,7 +316,7 @@ whole gradient run; the stored derivative tensors of step 7 would have been
 1.04 GiB on their own. 29 s, almost all in the serial derivative loops; after
 G6 threaded them, 7.9 s (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`).
 
-### 10. RI-JK gradient, UHF and ROHF
+### RI-JK gradient, UHF and ROHF (step 10)
 
 No code beyond the gate: the UHF and ROHF gradients already called step 9's
 helper with (P_a, P_b), and ROHF needs nothing more because its
@@ -345,7 +344,7 @@ displaced-geometry SCFs then changed basin and its FD came out 1.18 off;
 seeding them from the central density fixed that (1.4e-9). Its SCF also needs
 more than the default 50 cycles to reach `conv_tol_grad` 1e-9.
 
-### 11. B0: the RI pair factors are cached
+### B0: the RI pair factors are cached (step 11)
 
 `build_ri_j` and `build_ri_k` re-solved B = J V^{-1/2} from `_ri_j3c` on every
 call, twice per SCF iteration (`docs/ERI_FOCK_BLAS_SCOPE.md` B0 measured it
@@ -383,7 +382,7 @@ in the repository (`.gitignore` ignores `scripts/*` except an allowlist), so
 on a fresh clone the test could not even find its oracle; it is now on the
 allowlist.
 
-### 12. KS RI-J, pure functionals
+### KS RI-J, pure functionals (step 12)
 
 `assemble_current_ks_potential` skips the direct Coulomb build under
 `scf_ri_jk` and, after the Cartesian-to-working projection of the other KS
@@ -413,7 +412,7 @@ running. Gated by `water_rks_pbe_rijk_631gd` (was
 (the KS gradient would otherwise use exact J at RI orbitals, the step-3
 defect). References: `tests/pyscf/ri_jk_dft_references.py`.
 
-### 13. KS RI-K, global hybrids
+### KS RI-K, global hybrids (step 13)
 
 The post-projection RI block in `assemble_current_ks_potential` now also adds
 the exchange under `scf_ri_jk`: one `build_ri_3index_unpacked` shared by the
@@ -434,7 +433,7 @@ Gated by `water_rks_b3lyp_rijk_631gd` (was `water_rks_b3lyp_rijk_rejected`),
 `water_cation_uks_b3lyp_rijk_631gd`, `h2o2_rks_b3lyp_rijk_631gd` and the
 marker `water_rks_hse06_rijk_rejected` (now `_gradient_rejected`, step 17).
 
-### 14. KS SOSCF and stability use the fitted operator
+### KS SOSCF and stability use the fitted operator (step 14)
 
 `KsOrbitalHessianInputs` and `UksOrbitalHessianInputs`
 (`src/dft/ks_orbital_hessian.h`) carry an optional `ri` Calculator pointer,
@@ -460,7 +459,7 @@ existing KS stability gates' 1e-6 would miss the triplet's 5e-7). The SOSCF
 energy check cannot tell the two Hessians apart: both converge to the RI
 minimum.
 
-### 15. KS RI-JK gradient, Cartesian
+### KS RI-JK gradient, Cartesian (step 15)
 
 Both KS gradients already had the Γ step 9's helper covers,
 2 P_t⊗P_t − 2c (P_a·P_a + P_b·P_b). `compute_rks_gradient` reached it
@@ -486,7 +485,7 @@ instead. Gated by `water_rks_pbe_rijk_gradient_631gd` (was
 `water_cation_uks_b3lyp_rijk_gradient_631gd`, `water_rks_pbe_rijk_geomopt_631gd`
 and the marker `water_rks_pbe_rijk_spherical_gradient_rejected`.
 
-### 16. Spherical RI gradients
+### Spherical RI gradients (step 16)
 
 `build_ri_two_electron_gradient` now takes the three-index density in the
 working space (working AO pairs × fitted aux) and lifts it before streaming:
@@ -520,7 +519,7 @@ the RI-MP2 gradient itself was off. Once that was fixed
 (`docs/RI_MP2_GRADIENT_RESPONSE.md`) the refusal was removed; the
 spherical FD gates read 1.1e-7 / 1.5e-7.
 
-### 17. Range-separated RI-K, single points
+### Range-separated RI-K, single points (step 17)
 
 The RI 3c and 2c primitives take ω (`_3c_eri_primitive`,
 `_2c_eri_primitive`). Under erf(ω r)/r every ρ in the recurrence becomes λρ
@@ -572,7 +571,7 @@ case used a functional with c_sr = −c_fr.
 
 Gradients, SOSCF and stability followed in step 18.
 
-### 18. Range-separated RI-K: gradients, geomopt, SOSCF, stability
+### Range-separated RI-K: gradients, geomopt, SOSCF, stability (step 18)
 
 One term split serves every consumer: `RI::ri_exchange_terms(c_fr, c_sr, ω)`
 returns the table above as `{kernel, coefficient, ω}` terms, and the Fock
@@ -628,7 +627,7 @@ one; CAM exercises the same erf derivative path.
 Nothing in this scope. A separate `scf_ri_basis` keyword was decided against
 (step 1): RI-JK and RI-MP2 share one fitting cache.
 
-## Not in this scope
+## Out of scope
 
 Each is a new capability, not a gap in routine RI-JK, and is tracked in
 `vault/Status/Open Work.md`:

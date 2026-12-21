@@ -1,18 +1,19 @@
 # What does `hartree-fock` counterpoise need to run correlated methods?
 
-Scope, 2026-12-19. Design rules for ghosts are in [BSSE_PLAN.md](BSSE_PLAN.md); the
-KS side is done ([DFT_COUNTERPOISE.md](DFT_COUNTERPOISE.md)). This document expires when
+Scope, 2026-12-19. Step 1 is on `bsse/one-single-point`, on top of #253, and passed its full
+gate on 2026-12-21 ([below](#1-one-single-point-implemented)); steps 2 and 3 are open. Design rules
+for ghosts are in [BSSE_PLAN.md](BSSE_PLAN.md); the KS side is done ([DFT_COUNTERPOISE.md](DFT_COUNTERPOISE.md)). This document expires when
 the steps land: rewrite it then as the answer to its question.
 
 ## Short answer
 
-Very little chemistry and one refactor. MP2, frozen-core MP2 and CCSD(T) already give
-PySCF's energy on a ghosted monomer. What is wrong is the HF sub-calculation: a
-hand-written copy of the driver's single point that stopped at Cartesian SCF.
-Replace the copy with the driver's own phases, and the spherical basis and the
-post-HF methods both arrive through one mechanism.
+Very little chemistry and one refactor. The HF sub-calculation was a hand-written copy of
+the driver's single point that stopped at Cartesian SCF. It is gone: each fragment now runs
+the driver's own reference and post-HF method, so the spherical basis, all-electron MP2,
+coupled cluster and FCI came through one mechanism. What is left is input that means
+something different in each fragment (step 2) and the report (step 3).
 
-## What was measured
+## What was measured before the work
 
 Water dimer, 6-31G\*, second monomer ghosted, one thread; PySCF 2.15.0 with its own
 6-31G\*.
@@ -28,51 +29,66 @@ Water dimer, 6-31G\*, second monomer ghosted, one thread; PySCF 2.15.0 with its 
 | CCSD, spherical | −0.1956519982 | −0.1956520040 |
 | (T), spherical | −0.0018015829 | −0.0018015827 |
 
-Cartesian HF counterpoise is right: BSSE −0.0014836827 against −0.0014836810 Eh, and
-interaction −0.0075424406 against −0.0075424412 Eh. The total energies differ by up to
-1.5e-8 Eh; the gates should read Planck's own basis file, as the other PySCF references
-do, before that is called agreement.
+The small differences are PySCF's own basis and Bohr constant. With Planck's, the gates below
+agree to 2e-9 Eh or better.
 
-## Defects
+## Defects found
 
 1. **The method and the workflow were ignored.** The Hartree-Fock interaction energy was
-   printed for MP2, CCSD, FCI, gradients and frequencies. B2 slice 2 refuses them
-   ([CAPABILITIES.md](CAPABILITIES.md)).
-2. **Spherical counterpoise dies with no message** (exit 255) as soon as the basis has a d
-   shell: water dimer / 6-31G\* and He2 / cc-pVTZ. `run_subcalculation` stores the
+   printed for MP2, CCSD, FCI, gradients and frequencies. B2 slice 2 refused them
+   ([CAPABILITIES.md](CAPABILITIES.md)); step 1 runs the methods.
+2. **Spherical counterpoise died with no message** (exit 255) as soon as the basis has a d
+   shell: water dimer / 6-31G\* and He2 / cc-pVTZ. `run_subcalculation` stored the
    Cartesian S and T + V where a spherical SCF expects working-basis matrices. He2 /
-   cc-pVDZ works because s and p shells have the same size in both. Refused by name since B2 slice 2.
-3. **No regression case runs HF counterpoise.** The He2 input and its PySCF script exist
-   (`he2_bsse_ccpvdz`) but are not in the manifest, which is why defect 2 went unseen.
-4. **Options are dropped.** `build_subcalculator` does not copy `_mp2`, so RI-JK fails with
-   a message saying `mp2_ri_basis` is missing when the input sets it.
+   cc-pVDZ worked because s and p shells have the same size in both. Fixed by step 1.
+3. **No regression case ran HF counterpoise.** The He2 input and its PySCF script existed
+   (`he2_bsse_ccpvdz`) but were not in the manifest, which is why defect 2 went unseen.
+4. **Options were dropped.** `build_subcalculator` did not copy `_mp2`. RI-JK failed with a
+   message saying `mp2_ri_basis` was missing when the input set it, and double-hybrid
+   counterpoise in `planck-dft` ignored `mp2_frozen` and `mp2_use_ri`.
 
 An unconverged sub-calculation is not a defect: it is reported and stops the run.
 
 ## Steps
 
-### 1. One single point (closes defects 2 and 4, and lifts the method refusal)
+### 1. One single point (implemented)
 
-Take the phases `Driver::run` already has, in its order, as one function:
-`read_basis`, `check_capabilities`, `initialize`, `build_shellpairs`,
-`setup_one_electron`, `setup_scf`, `converge_scf`, then `run_post_hf`. `Driver::run`
-calls it, and passes it to `run_counterpoise` as the runner, which is what `planck-dft`
-does with its own `run`. Delete `run_subcalculation` and the one-argument
-`run_counterpoise`; `planck_bsse_*` then no longer needs the integrals or ECP libraries.
+`converge_reference` (`src/hf_driver.cpp`) holds the phases from the basis to the converged
+SCF. `Driver::run` calls it, and so does `fragment_energy`, which adds `run_post_hf` and
+returns `Calculator::current_total_energy()`. `run_counterpoise` takes that as its runner, as
+it takes `planck-dft`'s. Counterpoise calls no engine any more, so it is one policy-free library,
+`planck_bsse`, instead of one per policy.
 
-Four things have to be decided on the way:
+- **Errors are no longer silenced.** The phases log why they failed and return an exit code, and
+  fragments run under `ScopedSilence`. It now mutes everything but errors.
+- **Refused by name** in both binaries (`validate_request_support`): CASSCF, RASSCF, FCIQMC,
+  RI, frozen core, FCIDUMP, and a correlated method on an RHF reference with an open-shell
+  fragment, which would turn into UHF.
 
-- **The energy returned.** MP2 and CC set `correlated_total_energy`; FCI and CASSCF set
-  their own total. Return one value from one place, not a switch per method.
-- **Errors.** The phases log the reason and return an exit code, and the sub-calculation
-  runs under `ScopedSilence`, which silences errors too. `ScopedSilence` should let
-  errors through. Its other user, the SAD guess, must be checked for errors it means to
-  hide.
-- **Options.** The sub-calculation copies `_mp2`, and no checkpoint path, so that no `.hfchk` or
-  `.ccamp` file is shared by five runs.
-- **RI stays refused by name**, as in `planck-dft`: ghosts carry no fitting functions.
+Gates, all against PySCF with Planck's basis files (`tests/pyscf/cp_hf_references.py`): the five
+energies, BSSE and interaction of each case, to 2e-9 Eh (1e-8 for CCSD(T)).
 
-It also lifts the refusal of `basis_type spherical` in `Driver::run`.
+| Case | What it covers |
+| --- | --- |
+| `he2_bsse_ccpvdz` | the original HF case |
+| `water_dimer_rhf_cp_631gd`, `..._spherical_631gd` | HF, and the spherical d shells that crashed |
+| `water_dimer_rmp2_cp_631gd`, `..._spherical_631gd` | MP2 in both bases |
+| `water_dimer_ccsdt_cp_spherical_631gd` | CCSD(T) |
+| `oh_water_ump2_cp_631gd` | UMP2 with a radical fragment |
+| `h2_dimer_fci_cp_631g` | FCI, whose total is not SCF plus a correction |
+| `water_dimer_rmp2_cp_mpi_smoke` | two ranks against serial |
+
+State of the full gate (2026-12-19, on #253's branch): the build and its ownership tests, both
+capability tests, the refusal and counterpoise cases, strict Python, CTest, 346 of 346 core
+cases at four threads and at one, and 27 of 27 MPI smoke cases pass. The HF log comparison
+(2026-12-21, `HF=1 tests/log_gate.py`, 606 runs, the parent commit `e3c1d6be` against this
+branch) differs only where intended: three counterpoise refusals now name their reason, and the
+six new counterpoise cases are refused on the parent and run here. `dihydrogen_rmp2_ccpvdz`
+differs at roundoff, as it does between two runs of one binary. A first comparison also flagged
+eleven coupled-cluster cases. Its baseline had been configured without three of `build/`'s
+`PLANCK_CC_*` options, which changes the RCCSDT routing. Against a baseline with the same
+options, all 31 CC cases (62 runs, every results JSON) are identical apart from the new
+counterpoise CCSD(T) case.
 
 ### 2. What differs between the fragments
 
@@ -81,7 +97,7 @@ Three inputs mean something different in the dimer and in each monomer.
 | Input | Problem | Rule |
 | --- | --- | --- |
 | `mp2_frozen n` | the dimer freezes both monomers' cores; a monomer must freeze only its own | a `frozen a b` line in `%begin_bsse`, with a + b equal to `mp2_frozen`; refuse frozen core without it, and refuse index lists |
-| reference | a fragment with multiplicity > 1 turns RHF into UHF, so RMP2 or RCCSD loses its reference | with an open-shell fragment, a correlated run needs `scf_type uhf` and the unrestricted method for all five; on a closed-shell fragment UHF from `hcore` gives RHF |
+| reference | a fragment with multiplicity > 1 turns RHF into UHF, so RMP2 or RCCSD loses its reference | done in step 1: such a run needs `scf_type uhf` and the unrestricted method for all five; on a closed-shell fragment UHF from `hcore` gives RHF |
 | active space | CASSCF and RASSCF need one active space per calculation, and no rule derives a monomer's from the dimer's | refuse |
 
 FCIQMC stays refused: its error bar is larger than a typical BSSE.
@@ -92,26 +108,18 @@ Print the SCF and the correlation parts of BSSE and interaction as well as the t
 They converge differently with the basis, and a reader extrapolating to the basis-set
 limit needs them apart. Five energies become ten; the JSON gets the same fields.
 
-## Gates
+## Gates for step 2
 
-- **HF:** `he2_bsse_ccpvdz` enters the manifest; water dimer / 6-31G\*, Cartesian and
-  spherical, all five energies against PySCF.
-- **MP2:** the same dimer in both bases, all-electron and frozen core. PySCF's correlation parts
-  from the table's run, to be repeated with Planck's basis file:
+- Frozen-core MP2 on the water dimer in both bases. PySCF's correlation parts, with its own
+  6-31G\*, to be repeated with Planck's basis file:
 
   | Correlation part / Eh | BSSE | Interaction |
   | --- | --- | --- |
-  | MP2, Cartesian | −0.0016461555 | −0.0008233551 |
-  | Frozen-core MP2, Cartesian | −0.0015179834 | −0.0008141653 |
-  | MP2, spherical | −0.0013554671 | −0.0008379172 |
-  | Frozen-core MP2, spherical | −0.0013090684 | −0.0008325260 |
+  | Cartesian | −0.0015179834 | −0.0008141653 |
+  | Spherical | −0.0013090684 | −0.0008325260 |
 
-- **CCSD(T):** one case, both fragments, against PySCF.
-- **Open shell:** a radical and a closed-shell molecule with UMP2, against PySCF.
-- **Unchanged:** every KS counterpoise case, and the HF log gate, since `Driver::run` is
-  refactored.
-- **Refusals:** frozen core without `frozen`, CASSCF, FCIQMC, RI, PCM.
-- **MPI:** one case at two ranks.
+- Frozen core without a `frozen` line, or with counts that do not add up, is refused.
+- The same for a double hybrid in `planck-dft`.
 
 ## Cost
 
@@ -127,9 +135,3 @@ that: a minimal basis has no correlation to correct.
 - **Counterpoise gradients and optimization.** The gradient is the same linear combination of five
   gradients, but the ghost-centre derivative terms have no gate in `hartree-fock`.
 - N-body counterpoise, and counterpoise under PCM (a cavity around ghosts is undefined).
-
-## Order
-
-Step 1 alone fixes a crash and gives every all-electron correlated method, so it comes
-first, with the HF, MP2 and CCSD(T) gates. Step 2 follows in the same branch or the
-next. Step 3 is last and touches only the report.

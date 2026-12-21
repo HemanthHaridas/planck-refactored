@@ -1,4 +1,4 @@
-# What does the RMP2/UMP2 gradient need to run in a spherical basis?
+# How does the RMP2/UMP2 gradient run in a spherical basis?
 
 Answer (landed 2026-11-11 and 2026-11-12). The MP2 Lagrangian stays in the
 working basis. Every quantity the Cartesian derivative kernels contract is

@@ -1,4 +1,4 @@
-# How should scientific implementations be owned by build targets?
+# How do build targets own the scientific implementations?
 
 Answered 2026-12-12 (opened as a scope 2026-11-07). Status lives in
 `vault/Status/`.
@@ -81,7 +81,7 @@ lookup libraries and the external usage requirements (`planck_eigen`,
 | Population analyses (Mulliken, Löwdin, Mayer) | `planck_populations` | 18 → 3 | Call nothing else in the project |
 | ESP | `planck_esp_{openmp,openmp_runtime,mpi}` | 6 → 3 | Follows the engines; the contract forbids it any SCF library, which keeps `planck-esp-points` free of SCF code |
 | Polarizability | `planck_polarizability_{openmp,openmp_runtime,mpi}` | 5 → 3 | Follows the SCF operators |
-| Counterpoise (`bsse/`) | `planck_bsse_{openmp,openmp_runtime,mpi}` | 5 → 3 | Follows the SCF loops; the KS sub-run arrives as a callback |
+| Counterpoise (`bsse/`) | `planck_bsse` | 5 → 1 | Calls no engine: each driver passes its own single point |
 | MP2 T2 storage | `planck_mp2_t2_storage` | 7 → 1 | Calls nothing; two DH tests (`planck-dh-pt2-amplitude-density`, `planck-dft-coulomb-response`) link it without the rest of MP2 |
 | MP2 and the CPHF solvers | `planck_mp2_{openmp,openmp_runtime,mpi}` | 35 → 21 | Follow the gradient primitives, SCF operators and transforms; no SCF loop |
 | DFT support (`response_packing`, `udh_pt2_gradient`, `uks_level_shift`) | `planck_dft_support` | 22 → 3 | Eigen only, no `#pragma omp`; four serial tests link it without the XC grid |

@@ -1,4 +1,5 @@
-# The HF counterpoise sub-calculation is Cartesian only (docs/HF_COUNTERPOISE_SCOPE.md).
+# MP2 counterpoise, spherical.
+# Reference: tests/pyscf/cp_hf_references.py.
 %begin_control
     basis       6-31g*
     calculation energy
@@ -7,7 +8,10 @@
 
 %begin_scf
     scf_type        rhf
-    guess           hcore
+    correlation     rmp2
+    max_cycles      100
+    tol_energy      1.0e-11
+    tol_density     1.0e-10
     save_checkpoint .false.
 %end_scf
 
