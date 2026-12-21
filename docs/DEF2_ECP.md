@@ -1,8 +1,7 @@
-# What does Planck need to run def2 basis sets, including the ECPs for heavy elements?
+# How does Planck run def2 basis sets, including the ECPs for heavy elements?
 
 Answered 2026-11-07 (opened as a scope 2026-10-26). Status lives in
-`vault/Status/`. Landed in PR #180; the one open item, a libecpint repin, is
-under Not done.
+`vault/Status/`. Landed in PR #180; libecpint is pinned to upstream v1.1.0.
 
 ## Answer
 
@@ -18,10 +17,10 @@ potentials (ECPs), computed by libecpint, pinned to upstream v1.1.0
 | works | refused, with a message |
 |---|---|
 | def2-SVP, -SVPD, -TZVP, -TZVPP, -QZVP for H–Rn, spherical | A checkpoint load or cross-basis projection between different ECP cores (falls back to the core guess) |
-| RHF/UHF/ROHF energies, gradients, geometry optimization, frequencies | Basis or ECP L above libecpint's `LIBECPINT_MAX_L` (5) |
-| RMP2, RCCSD, CASSCF with an ECP | MP2 gradients (refused for every spherical basis, not ECP-specific) |
+| RHF/UHF/ROHF energies, gradients, geometry optimization, frequencies | Basis or ECP L above libecpint's `LIBECPINT_MAX_L` (8 since v1.1.0) |
+| RMP2, RCCSD, CASSCF with an ECP; MP2 gradients (`docs/SPHERICAL_MP2_GRADIENTS.md`) | |
 | RKS/UKS energies and gradients, TDDFT, KS stability | |
-| SAD guess, full point-group symmetry, checkpoint restart (v8), FCIDUMP | |
+| SAD guess, full point-group symmetry, checkpoint restart (core counts since v8), FCIDUMP | |
 
 ## Validation
 
@@ -344,11 +343,11 @@ from PySCF, the only cases not matching every digit. At Planck's default
 1e-12 or 1e-14 both match PySCF exactly, and PySCF does not move between
 `direct_scf_tol` 1e-13 and 1e-16. Both inputs set `tol_eri 1e-12`.
 
-## Step log
+## How it landed
 
 | step | commit | what |
 |---|---|---|
-| 1 | `6e5f191a` | def2-SVP/-SVPD/-TZVP/-TZVPP/-QZVP files (H–Kr, later H–Rn); five all-electron PySCF gates. RI fitting sets not added |
+| 1 | `6e5f191a` | def2-SVP/-SVPD/-TZVP/-TZVPP/-QZVP files (H–Kr, later H–Rn); five all-electron PySCF gates. RI fitting sets came with RI-JK (`docs/RI_JK_ROUTINE.md` step 1) |
 | 1b | `4ca06045`, `aedff720` | Å→Bohr constant fixed; suite re-pinned |
 | 2 | `2d3956e5` | 16 physical `atomic_numbers` reads → `nuclear_charge()` |
 | 3 | `99f142d1` | ECP parsing and storage; Z − n_core reaches the electron counts |
@@ -360,12 +359,12 @@ from PySCF, the only cases not matching every digit. At Planck's default
 | 6 | `195399ce` | DFT with ECPs (refusal lifted; PySCF ECP grid-response defect found) |
 | — | working tree | post-HF gates (RMP2, RCCSD, CASSCF); Cl offsets explained; RCCSD F_me fix |
 
-## Not done
+## Open outside Planck
 
-- **PySCF's DFT gradient is wrong on ECP atoms**; reporting it upstream is
-  `docs/PYSCF_ECP_GRID_RESPONSE_SCOPE.md`. Planck's reference script
-  corrects it at runtime.
+- **PySCF's DFT gradient was wrong on ECP atoms** up to v2.15.0; the fix is upstream
+  (`docs/PYSCF_ECP_GRID_RESPONSE_SCOPE.md`). Planck's reference script corrects it at
+  runtime until the pinned PySCF carries the fix.
 
-## Not in this scope
+## Out of scope
 
 Spin-orbit ECP terms, all-electron relativistic Hamiltonians (X2C, DKH).

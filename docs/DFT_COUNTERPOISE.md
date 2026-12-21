@@ -1,4 +1,4 @@
-# What does `planck-dft` need for ghost atoms and counterpoise?
+# How does `planck-dft` run ghost atoms and counterpoise?
 
 Answer, 2026-11-11 (opened as a scope on 2026-11-10). Status lives in
 `vault/Status/Open Work.md` and `vault/Status/Completion.md`. The HF design

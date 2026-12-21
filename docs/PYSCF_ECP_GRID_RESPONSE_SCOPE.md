@@ -16,7 +16,9 @@ lookup line causes both, and a single fix covers both.
   with the fix.
 
 **Filed 2026-11-07:** issue pyscf/pyscf#3597, PR pyscf/pyscf#3598 (head
-`91d731796`). Remaining: R6 once a release carries the fix. Status lives in `vault/Status/Open Work.md`.
+`91d731796`). **The fix is released in PySCF v2.15.1 (2026-11-17).** Remaining: R6, dropping
+Planck's runtime patch, which waits for a release that installs on macOS arm64. Status lives
+in `vault/Status/Open Work.md`.
 
 ## The finding
 

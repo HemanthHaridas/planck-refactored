@@ -1,4 +1,4 @@
-# How should scientific implementations be owned by build targets?
+# How do build targets own the scientific implementations?
 
 Answered 2026-12-12 (opened as a scope 2026-11-07). Status lives in
 `vault/Status/`.

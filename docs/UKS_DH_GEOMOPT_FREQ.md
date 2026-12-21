@@ -1,4 +1,4 @@
-# What does UKS double-hybrid geometry optimization and frequencies need?
+# How do UKS double-hybrid geometry optimization and frequencies run?
 
 Answered 2026-11-12. One shared gradient helper, the widened workflow gate, and
 the existing workflow audit pointed at a UKS input. The gradient itself is

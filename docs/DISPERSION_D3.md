@@ -61,7 +61,7 @@ Two traps checked on the way:
   it to `pbe0`; v1.0.0 does not know the alias.
 
 Ghost atoms are left out of the D3 structure (zero gradient rows), which is
-the counterpoise-consistent choice. DFT counterpoise itself is still open.
+the counterpoise-consistent choice (`docs/DFT_COUNTERPOISE.md`).
 
 ### Build
 
