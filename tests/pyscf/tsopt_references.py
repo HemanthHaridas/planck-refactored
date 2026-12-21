@@ -1,37 +1,41 @@
 """References for the transition-state gates (docs/IRC_SCOPE.md step 1).
 
 For each tsopt input: PySCF + geomeTRIC (transition=True, GAU_TIGHT) from the
-input's starting geometry, with Planck's GBS file and Bohr; then the PySCF
-analytic Hessian's frequencies at the TS it finds.
+input's starting geometry, with Planck's GBS file and Bohr (and, for a
+%begin_dft input, its functional and grid level); then the PySCF analytic
+Hessian's frequencies at the TS it finds.
   tests/pyscf/.venv/bin/python tests/pyscf/tsopt_references.py
 """
 import pathlib
-import re
+import sys
 
 import numpy as np
-from pyscf import gto, scf
+from pyscf import dft, scf
 from pyscf.geomopt.geometric_solver import optimize
-from pyscf.gto.basis import parse_gaussian
 from pyscf.hessian import thermo
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from input_utils import BOHR_ANGSTROM, build_molecule, grid_level, parse_input_file, pyscf_xc  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CASES = ["tests/inputs/regression/geometry/hcn_hnc_tsopt_631gd.hfinp",
-         "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsopt_321g.hfinp"]
-BOHR_ANGSTROM = 0.529177210903  # Planck's CODATA 2018 (src/base/tables.h)
+         "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsopt_321g.hfinp",
+         "tests/inputs/regression/dft/vinyl_alcohol_13shift_b3lyp_tsopt_321g.hfinp"]
 
 for case in CASES:
-    text = re.sub(r"#.*", "", (ROOT / case).read_text())
-    field = lambda key: re.search(rf"^\s*{key}\s+(\S+)", text, re.M).group(1)
-    rows = text.split("%begin_coords")[1].split("%end_coords")[0].strip().splitlines()
-    charge, multiplicity = map(int, rows[1].split())
-    atoms = [(r.split()[0], [float(v) for v in r.split()[1:4]]) for r in rows[2:]]
-    basis = {e: parse_gaussian.load(str(ROOT / "basis-sets" / field("basis").lower()), e) for e, _ in atoms}
-    mol = gto.M(atom=[(e, [c / BOHR_ANGSTROM for c in xyz]) for e, xyz in atoms], unit="Bohr",
-                cart=field("basis_type") != "spherical", basis=basis, charge=charge,
-                spin=multiplicity - 1, verbose=0)
+    spec = parse_input_file(ROOT / case)
+    mol = build_molecule(spec)
+    mol.symmetry = False
+    mol.build()
+    dft_section = spec.get("dft")
 
     def solver(m):
-        mf = scf.RHF(m)
+        if not dft_section:
+            mf = scf.RHF(m)
+        else:
+            mf = dft.RKS(m)
+            mf.xc = pyscf_xc(dft_section)[0]
+            mf.grids.level = grid_level(dft_section.get("grid", dft_section.get("grid_level")))
         mf.conv_tol, mf.conv_tol_grad = 1e-12, 1e-8
         return mf
 
@@ -39,11 +43,10 @@ for case in CASES:
     mf = solver(ts).run()
     freq = thermo.harmonic_analysis(ts, mf.Hessian().kernel())["freq_wavenumber"]
     imaginary = [f for f in freq if np.iscomplexobj(f) and abs(f.imag) > 1e-6]
-    xyz = ts.atom_coords() * BOHR_ANGSTROM
     print(case)
     print(f"  E_TS = {mf.e_tot:.10f} Eh")
-    print("  frequencies / cm-1:", ", ".join(f"{f.imag:.2f}i" if np.iscomplexobj(f) and abs(f.imag) > 1e-6
-                                            else f"{np.real(f):.2f}" for f in freq))
+    labels = [f"{f.imag:.2f}i" if np.iscomplexobj(f) and abs(f.imag) > 1e-6 else f"{np.real(f):.2f}" for f in freq]
+    print("  frequencies / cm-1:", ", ".join(labels))
     print(f"  imaginary modes: {len(imaginary)}")
-    for (e, _), r in zip(atoms, xyz):
-        print(f"  {e} {r[0]:14.8f} {r[1]:14.8f} {r[2]:14.8f}")
+    for symbol, r in zip([mol.atom_symbol(i) for i in range(mol.natm)], ts.atom_coords() * BOHR_ANGSTROM):
+        print(f"  {symbol} {r[0]:14.8f} {r[1]:14.8f} {r[2]:14.8f}")
