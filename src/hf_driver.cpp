@@ -1106,12 +1106,13 @@ static PhaseStatus run_frequencies(
     return EXIT_SUCCESS;
 }
 
-std::expected<int, std::string> HartreeFock::Driver::run(
+// Read the basis and converge the SCF for a molecule whose frame is set. This is
+// the reference every workflow starts from, and each counterpoise fragment.
+static PhaseStatus converge_reference(
     HartreeFock::Calculator &calculator,
-    [[maybe_unused]] const std::string &input_file,
-    const std::string &json_path)
+    std::vector<HartreeFock::ShellPair> &shellpairs,
+    std::optional<HartreeFock::Solvation::PCMState> &pcm_state)
 {
-    const auto program_start = SystemClock::now(); // Start time
     const bool qmc_profile = calculator._correlation == HartreeFock::PostHF::FCIQMC &&
                              calculator._fciqmc.profile;
     using ProfileClock = std::chrono::steady_clock;
@@ -1120,6 +1121,73 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     };
     const auto basis_start = profile_time();
 
+    if (auto status = read_basis(calculator); stopped(status))
+        return status;
+    if (auto status = check_capabilities(calculator); stopped(status))
+        return status;
+
+    // Now initialize SCF data structures
+    if (auto ready = calculator.initialize(); !ready)
+        return std::unexpected(ready.error());
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Basis Construction :", std::format("Generated {} Shells and {} contracted functions", calculator._shells.nshells(), calculator._shells.nbasis()));
+
+    // Now generate shell pairs
+    shellpairs = build_shellpairs(calculator._shells);
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Number of Shell pairs :", shellpairs.size());
+    HartreeFock::Logger::blank();
+
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "SCF Mode :", map_enum<HartreeFock::SCFMode>(calculator._scf._mode));
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Nuclear Repulsion :", std::format("{:.10f} Eh", calculator._nuclear_repulsion));
+    HartreeFock::Logger::blank();
+
+    const auto one_electron_start = profile_time();
+    if (auto status = setup_one_electron(calculator, shellpairs); stopped(status))
+        return status;
+
+    const auto scf_setup_start = profile_time();
+    if (auto status = setup_scf(calculator, pcm_state); stopped(status))
+        return status;
+
+    const auto scf_start = profile_time();
+    if (auto status = converge_scf(calculator, shellpairs, pcm_state); stopped(status))
+        return status;
+
+    if (qmc_profile)
+    {
+        using Seconds = std::chrono::duration<double>;
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "FCIQMC_PROFILE:",
+            std::format("phase=hf basis_setup_s={:.6f} one_electron_s={:.6f} "
+                        "scf_setup_s={:.6f} scf_s={:.6f}",
+                        Seconds(one_electron_start - basis_start).count(),
+                        Seconds(scf_setup_start - one_electron_start).count(),
+                        Seconds(scf_start - scf_setup_start).count(),
+                        Seconds(ProfileClock::now() - scf_start).count()));
+    }
+
+    return EXIT_SUCCESS;
+}
+
+// One counterpoise fragment: the same reference and post-HF method as a full run.
+static std::expected<double, std::string> fragment_energy(HartreeFock::Calculator &fragment)
+{
+    std::vector<HartreeFock::ShellPair> shellpairs;
+    std::optional<HartreeFock::Solvation::PCMState> pcm_state;
+    auto status = converge_reference(fragment, shellpairs, pcm_state);
+    if (!stopped(status))
+        status = HartreeFock::Correlation::run_post_hf(fragment, shellpairs);
+    if (!status)
+        return std::unexpected(status.error());
+    if (stopped(status))
+        return std::unexpected("see the error above");
+    return fragment.current_total_energy();
+}
+
+std::expected<int, std::string> HartreeFock::Driver::run(
+    HartreeFock::Calculator &calculator,
+    [[maybe_unused]] const std::string &input_file,
+    const std::string &json_path)
+{
+    const auto program_start = SystemClock::now(); // Start time
     // The caller (main) has already parsed the input into `calculator` and
     // derived the checkpoint path; this driver owns the workflow from here.
 
@@ -1142,18 +1210,9 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     // builder relies on.
     if (calculator._bsse._enabled)
     {
-        // run_subcalculation builds Cartesian integrals only
-        // (docs/HF_COUNTERPOISE_SCOPE.md step 1 lifts this).
-        if (calculator._basis._basis == HartreeFock::BasisType::Spherical)
-        {
-            HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Request :",
-                                         "counterpoise in hartree-fock does not support basis_type spherical yet; "
-                                         "use basis_type cartesian.");
-            return EXIT_FAILURE;
-        }
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Counterpoise :",
                                      "BSSE counterpoise correction requested");
-        if (auto res = HartreeFock::BSSE::run_counterpoise(calculator); !res)
+        if (auto res = HartreeFock::BSSE::run_counterpoise(calculator, fragment_energy); !res)
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Counterpoise Failed :", res.error());
             return EXIT_FAILURE;
@@ -1172,48 +1231,10 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     log_input_options(calculator);
     if (auto status = setup_symmetry(calculator, preserve_checkpoint_ao_frame); stopped(status))
         return status;
-    if (auto status = read_basis(calculator); stopped(status))
-        return status;
-    if (auto status = check_capabilities(calculator); stopped(status))
-        return status;
-
-    // Now initialize SCF data structures
-    calculator.initialize();
-    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Basis Construction :", std::format("Generated {} Shells and {} contracted functions", calculator._shells.nshells(), calculator._shells.nbasis()));
-
-    // Now generate shell pairs
-    std::vector<HartreeFock::ShellPair> shellpairs = build_shellpairs(calculator._shells);
-    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Number of Shell pairs :", shellpairs.size());
-    HartreeFock::Logger::blank();
-
-    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "SCF Mode :", map_enum<HartreeFock::SCFMode>(calculator._scf._mode));
-    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Nuclear Repulsion :", std::format("{:.10f} Eh", calculator._nuclear_repulsion));
-    HartreeFock::Logger::blank();
-
-    const auto one_electron_start = profile_time();
-    if (auto status = setup_one_electron(calculator, shellpairs); stopped(status))
-        return status;
-
-    const auto scf_setup_start = profile_time();
+    std::vector<HartreeFock::ShellPair> shellpairs;
     std::optional<HartreeFock::Solvation::PCMState> pcm_state;
-    if (auto status = setup_scf(calculator, pcm_state); stopped(status))
+    if (auto status = converge_reference(calculator, shellpairs, pcm_state); stopped(status))
         return status;
-
-    const auto scf_start = profile_time();
-    if (auto status = converge_scf(calculator, shellpairs, pcm_state); stopped(status))
-        return status;
-
-    if (qmc_profile)
-    {
-        using Seconds = std::chrono::duration<double>;
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "FCIQMC_PROFILE:",
-            std::format("phase=hf basis_setup_s={:.6f} one_electron_s={:.6f} "
-                        "scf_setup_s={:.6f} scf_s={:.6f}",
-                        Seconds(one_electron_start - basis_start).count(),
-                        Seconds(scf_setup_start - one_electron_start).count(),
-                        Seconds(scf_start - scf_setup_start).count(),
-                        Seconds(ProfileClock::now() - scf_start).count()));
-    }
 
     if (calculator._scf._stability_check && calculator._info._is_converged &&
         calculator._scf._scf != HartreeFock::SCFType::ROHF)

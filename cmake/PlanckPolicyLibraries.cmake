@@ -402,23 +402,20 @@ function(planck_link_polarizability consumer policy)
     target_link_libraries(${consumer} ${library})
 endfunction()
 
-# Boys-Bernardi counterpoise: runs the SCF loops on each fragment, so it follows
-# them. The KS sub-calculation arrives as a callback, so it reaches no DFT code.
-function(_planck_bsse_library out policy)
-    _planck_resolve_policy(policy ${policy} TRUE)
-    _planck_scf_library(scf ${policy})
-    _planck_integrals_library(integrals ${policy})
-    _planck_ecp_library(ecp ${policy})
-    _planck_basis_library(basis ${policy})
-    _planck_policy_library(planck_bsse_${policy} ${policy}
-        SOURCES ${SRC_DIR}/bsse/counterpoise.cpp
-        PUBLIC ${scf} ${integrals} ${ecp} ${basis})
-    set(${out} planck_bsse_${policy} PARENT_SCOPE)
+# Boys-Bernardi counterpoise: builds the five fragments and reports. Each driver
+# passes its own single point, so this calls no engine and is one copy.
+function(_planck_bsse_library)
+    if(NOT TARGET planck_bsse)
+        add_library(planck_bsse STATIC ${SRC_DIR}/bsse/counterpoise.cpp)
+        target_include_directories(planck_bsse PUBLIC ${SRC_DIR})
+        target_compile_features(planck_bsse PUBLIC cxx_std_23)
+        target_link_libraries(planck_bsse PUBLIC planck_eigen)
+    endif()
 endfunction()
 
-function(planck_link_bsse consumer policy)
-    _planck_bsse_library(library ${policy})
-    target_link_libraries(${consumer} ${library})
+function(planck_link_bsse consumer)
+    _planck_bsse_library()
+    target_link_libraries(${consumer} planck_bsse)
 endfunction()
 
 # Packed MP2 T2 amplitude storage: Eigen only, no #pragma omp, identical under
@@ -625,7 +622,7 @@ function(_planck_dft_workflow_library out policy)
     _planck_dft_xc_library(xc ${policy})
     _planck_opt_freq_library(opt_freq ${policy})
     _planck_mp2_library(mp2 ${policy})
-    _planck_bsse_library(bsse ${policy})
+    _planck_bsse_library()
     _planck_esp_library(esp ${policy})
     _planck_polarizability_library(polarizability ${policy})
     _planck_scf_library(scf ${policy})
@@ -647,7 +644,7 @@ function(_planck_dft_workflow_library out policy)
             ${SRC_DIR}/dft/driver.cpp
             ${SRC_DIR}/dft/ks_evaluator.cpp
             ${SRC_DIR}/dft/report.cpp
-        PUBLIC ${dft_scf} ${core} ${xc} planck_dft_support ${opt_freq} ${mp2} ${bsse} ${esp} ${polarizability}
+        PUBLIC ${dft_scf} ${core} ${xc} planck_dft_support ${opt_freq} ${mp2} planck_bsse ${esp} ${polarizability}
             ${scf} ${operators} planck_scf_solvers ${gradient} ${transforms} ${solvation}
             ${symmetry_integrals} ${integrals} ${ri} ${ecp} ${basis} planck_io planck_symmetry
         PRIVATE planck_dispersion planck_elements)
@@ -711,7 +708,7 @@ endfunction()
 
 # Modules with one copy for every policy (their builders take no policy).
 set(_PLANCK_POLICY_FREE_MODULES
-    rys_roots symmetry io scf_solvers populations mp2_t2_storage dft_support cc_core)
+    rys_roots symmetry io scf_solvers populations bsse mp2_t2_storage dft_support cc_core)
 
 # planck_consumer(<target> <policy> <module>...)
 # Compiles <target> with <policy> (openmp: compiler OpenMP and USE_OPENMP;

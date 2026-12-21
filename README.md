@@ -17,7 +17,7 @@ A quantum chemistry program implementing restricted, unrestricted, and restricte
 - **RHF / ROHF / UHF** — closed-shell, restricted open-shell, and unrestricted Hartree-Fock; ROHF uses a Roothaan-type effective Fock construction with aufbau orbital reordering and DIIS convergence
 - **RKS / UKS (Kohn-Sham DFT)** — closed-shell and open-shell Kohn-Sham SCF via the `planck-dft` executable; LDA, GGA, global hybrid, range-separated hybrid, and double-hybrid exchange-correlation functionals through libxc; four grid quality presets (Coarse/Normal/Fine/UltraFine); arbitrary libxc functionals by name or integer ID. Range-separated hybrids support single-point, gradient, geometry-optimization, frequency, and geomopt+frequency workflows. Global RKS double hybrids support analytic gradients, geometry optimization, and semi-numerical frequencies; a separately qualified UKS subset supports gradients only (all-active conventional UMP2, V4 grid, no solvent/range separation)
 - **PCM solvation** — self-consistent conductor-like polarizable continuum model (C-PCM) for single-point RHF/UHF/RKS/UKS calculations with user-defined dielectric, named solvents, atom-centered cavities, and surface discretization controls
-- **BSSE / counterpoise correction** — ghost atoms (basis-only centers, requested as `Gh(X)`/`@X`/`X:`) and a two-fragment Boys-Bernardi counterpoise driver (`%begin_bsse`) that runs the dimer, isolated monomers, and ghosted monomers to report BSSE alongside the raw and CP-corrected interaction energies; SCF-level (RHF/UHF/ROHF) single points, PySCF-validated
+- **BSSE / counterpoise correction** — ghost atoms (basis-only centers, requested as `Gh(X)`/`@X`/`X:`) and a two-fragment Boys-Bernardi counterpoise driver (`%begin_bsse`) that runs the dimer, isolated monomers, and ghosted monomers to report BSSE alongside the raw and CP-corrected interaction energies; HF, all-electron MP2, coupled cluster, FCI and Kohn-Sham single points, PySCF-validated
 - **TDDFT / linear response** — full Casida and optional TDA excited-state roots on top of converged KS orbitals, with RKS singlet/triplet support, UKS spin-conserving response, semilocal XC kernels, global-hybrid and erf range-separated exact exchange (B3LYP, PBE0, HSE06, CAM-B3LYP, ωB97X), transition dipoles, oscillator strengths, wavelengths, and Gaussian-broadened UV-Vis spectra
 - **Three integral engines** — Obara-Saika (`engine os`) for lightly-contracted bases; Head-Gordon-Pople (`engine hgp`) for routine contracted bases through 6-31G(d,p) and similar valence-double/triple-zeta sets, where the HRR is factored out of the primitive contraction loop and yields the lowest per-quartet cost in the low-to-medium angular-momentum regime; Rys quadrature (`engine rys`) for high angular momentum; automatic engine selection per shell quartet (`engine auto`)
 - **Electric multipole moments** — dipole and quadrupole moment analysis after SCF convergence for both `hartree-fock` and `planck-dft`
@@ -914,9 +914,12 @@ another code.
 Requests a Boys-Bernardi counterpoise / BSSE correction. When present, the driver
 runs five SCF calculations — the dimer, each isolated monomer, and each monomer in
 the full dimer basis (the partner kept as ghost atoms) — and reports the BSSE
-together with the raw and counterpoise-corrected interaction energies. SCF-level
-only (RHF/UHF/ROHF energies), two fragments, frozen at the input geometry; a
-post-HF method or any calculation other than `energy` is refused.
+together with the raw and counterpoise-corrected interaction energies. Works with
+RHF/UHF/ROHF, all-electron MP2, coupled cluster and FCI in <code>hartree-fock</code>, and with
+Kohn-Sham functionals in <code>planck-dft</code>. Two fragments, frozen at the input geometry.
+CASSCF, RASSCF, FCIQMC, frozen core, RI, and any calculation other than
+<code>energy</code> are refused. With an open-shell fragment, a correlated method needs
+<code>scf_type uhf</code> and its unrestricted form.
 </p>
 
 ```

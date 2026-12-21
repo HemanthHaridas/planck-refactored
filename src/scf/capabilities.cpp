@@ -1,5 +1,6 @@
 #include "scf/capabilities.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "io/logging.h"
@@ -62,19 +63,33 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
                                    "polarizability is not implemented).");
     }
 
-    // The five sub-calculations are plain SCF energies (BSSE::run_counterpoise):
-    // anything else was ignored, and the SCF interaction energy printed.
+    // Counterpoise runs five single points with the same options
+    // (BSSE::run_counterpoise, docs/HF_COUNTERPOISE_SCOPE.md), so whatever means
+    // something else in a fragment than in the dimer is refused.
     if (calculator._bsse._enabled)
     {
-        const char *ignored = correlated                          ? "a post-HF method"
-                              : !single_point                     ? "a calculation other than energy"
-                              : calculator._output._polarizability ? "polarizability"
-                              : calculator._scf._stability_check || calculator._scf._stability_follow
-                                  ? "stability analysis"
-                                  : nullptr;
-        if (ignored != nullptr)
-            return std::unexpected(std::string("counterpoise (%begin_bsse) computes SCF interaction energies only, not ") +
-                                   ignored + ".");
+        const auto method = calculator._correlation;
+        const auto &frozen = calculator._mp2.frozen;
+        const auto &multiplicities = calculator._bsse._multiplicities;
+        const bool open_shell_fragment =
+            std::any_of(multiplicities.begin(), multiplicities.end(), [](int m) { return m > 1; });
+        const char *refused =
+            !single_point ? "a calculation other than energy"
+            : method == HartreeFock::PostHF::CASSCF || method == HartreeFock::PostHF::RASSCF
+                ? "CASSCF or RASSCF (each fragment needs its own active space)"
+            : method == HartreeFock::PostHF::FCIQMC ? "FCIQMC (its error bar hides the superposition error)"
+            : calculator._output._polarizability    ? "polarizability"
+            : calculator._scf._stability_check || calculator._scf._stability_follow ? "stability analysis"
+            : !calculator._active_space.fcidump_path.empty()                         ? "fcidump"
+            : calculator._scf._ri_jk || calculator._mp2.use_ri ? "RI (fitting functions on ghost atoms are not validated)"
+            : frozen.size() > 1 || (frozen.size() == 1 && frozen[0] != 0)
+                ? "mp2_frozen (each fragment needs its own frozen core)"
+            : correlated && open_shell_fragment && calculator._scf._scf == HartreeFock::SCFType::RHF
+                ? "a correlated method on an rhf reference with an open-shell fragment (use scf_type uhf and the "
+                  "unrestricted method)"
+                : nullptr;
+        if (refused != nullptr)
+            return std::unexpected(std::string("counterpoise (%begin_bsse) does not support ") + refused + ".");
     }
 
     if (pcm)

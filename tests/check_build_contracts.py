@@ -223,7 +223,7 @@ POLICY_MODULES = {
     "populations": dict(directory="src/populations", sources=("bond-order", "lodwin", "mulliken"),
                         libraries={"planck_populations": "serial"}, mpi_distinct=False, any_consumer=True,
                         forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
-    # ESP follows the engines, polarizability the SCF operators, bsse the SCF loops.
+    # ESP follows the engines, polarizability the SCF operators; bsse calls neither.
     # ESP must reach no SCF code, which keeps planck-esp-points small.
     "ESP": dict(directory="src/populations", sources=("esp",),
                 libraries={"planck_esp_" + p: p for p in (*THREADING, "mpi")},
@@ -243,8 +243,8 @@ POLICY_MODULES = {
                 partial_directory=True, libraries={"planck_mp2_" + p: p for p in (*THREADING, "mpi")},
                 mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     "bsse": dict(directory="src/bsse", sources=("counterpoise",),
-                 libraries={"planck_bsse_" + p: p for p in (*THREADING, "mpi")},
-                 mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
+                 libraries={"planck_bsse": "serial"}, mpi_distinct=False, any_consumer=True,
+                 forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
     # dft/ is owned in four layers; main.cpp stays with planck-dft, so each claims
     # its sources. The support helpers call nothing: one copy. The XC layer calls
     # no engine and ignores USE_MPI; the core builds the KS potential and J/K,

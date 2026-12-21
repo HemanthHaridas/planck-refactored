@@ -47,13 +47,18 @@ ZPE_RE = re.compile(r"Zero-point energy :\s+([-+0-9Ee\.]+)")
 # frequency column, so the property columns are gated with the Hessian.
 SPECTRUM_RE = re.compile(r"Spectrum Mode\s+\d+\s*:\s+\S+((?:\s+[-+0-9Ee\.]+)+)")
 
+# Counterpoise prints a report in place of a single total: E(AB), the four
+# monomer energies, BSSE and both interactions (src/bsse/counterpoise.cpp).
+CP_DIMER_RE = re.compile(r"E\(AB\)\s+dimer basis\s*:\s+([-+0-9Ee\.]+) Eh")
+CP_RE = re.compile(r"^\[INF\]\s+(?:E\([AB]\)|BSSE|Interaction).*?:\s+([-+0-9Ee\.]+) Eh", re.MULTILINE)
+
 
 def detect_serial_binary(template: str) -> str:
     return "planck-dft" if re.search(r"%begin_dft\b", template) else "hartree-fock"
 
 
 def parse_energy(output: str) -> float:
-    matches = ENERGY_RE.findall(output)
+    matches = ENERGY_RE.findall(output) or CP_DIMER_RE.findall(output)
     if not matches:
         raise SystemExit("no `Total Energy` or `DFT Energy` line in output")
     return float(matches[-1])
@@ -61,6 +66,7 @@ def parse_energy(output: str) -> float:
 
 def parse_extra(output: str) -> list[float]:
     values = [float(v) for _, v in CORR_RE.findall(output)]
+    values.extend(float(v) for v in CP_RE.findall(output))
     for row in GRAD_RE.findall(output):
         values.extend(float(v) for v in row)
     values.extend(float(v) for v in FREQ_RE.findall(output))

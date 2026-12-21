@@ -1,6 +1,6 @@
 # What does each binary accept, and where is that decided?
 
-B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, the methods, is merged (#249); the CASSCF gradient in its table is #250. Slice 2, the functionals and the rules the parser held, is on `b2/functional-support`.
+B2 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b2-procedural-capability-checks-scale-poorly), started 2026-12-18. Slice 1, the methods, is merged (#249); the CASSCF gradient in its table is #250. Slice 2, the functionals and the rules the parser held, is #253.
 
 ## Short answer
 
@@ -57,7 +57,7 @@ The first inventory added one option at a time, so it missed pairs. Running the 
 | `planck-dft` ran TDDFT on a PCM reference with a response kernel that has no solvent term | refused |
 | `METHOD_SUPPORT` accepted ROHF-MP2 gradients; only a second rule in the parser stopped them | refused by the table's check; the parser's copies are gone |
 | Stability analysis with PCM, in both binaries, used an orbital Hessian without the solvent term | refused until the term exists |
-| Spherical `hartree-fock` counterpoise exited 255 with no message when the basis has a d shell | refused until [step 1 of its scope](HF_COUNTERPOISE_SCOPE.md) |
+| Spherical `hartree-fock` counterpoise exited 255 with no message when the basis has a d shell | refused, then fixed by [step 1 of its scope](HF_COUNTERPOISE_SCOPE.md), which also runs all-electron MP2, coupled cluster and FCI |
 
 **Post-HF counterpoise energies printed by earlier versions are Hartree-Fock ones.** Double-hybrid counterpoise in `planck-dft` was not affected: its sub-calculations include the PT2 part.
 
