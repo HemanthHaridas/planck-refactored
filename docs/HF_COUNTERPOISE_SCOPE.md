@@ -1,7 +1,8 @@
 # What does `hartree-fock` counterpoise need to run correlated methods?
 
 Scope, 2026-12-19. Step 1 is on `bsse/one-single-point`, on top of #253, and passed its full
-gate on 2026-12-21 ([below](#1-one-single-point-implemented)); steps 2 and 3 are open. Design rules
+gate on 2026-12-21 ([below](#1-one-single-point-implemented)), and is #254. Steps 2 and 3 are
+implemented on `bsse/frozen-and-report`, on top of it; their full gate is still to run. Design rules
 for ghosts are in [BSSE_PLAN.md](BSSE_PLAN.md); the KS side is done ([DFT_COUNTERPOISE.md](DFT_COUNTERPOISE.md)). This document expires when
 the steps land: rewrite it then as the answer to its question.
 
@@ -90,7 +91,7 @@ eleven coupled-cluster cases. Its baseline had been configured without three of 
 options, all 31 CC cases (62 runs, every results JSON) are identical apart from the new
 counterpoise CCSD(T) case.
 
-### 2. What differs between the fragments
+### 2. What differs between the fragments (implemented)
 
 Three inputs mean something different in the dimer and in each monomer.
 
@@ -102,24 +103,44 @@ Three inputs mean something different in the dimer and in each monomer.
 
 FCIQMC stays refused: its error bar is larger than a typical BSSE.
 
-### 3. The report
+As built: `OptionsBSSE::_frozen` holds the counts; `build_subcalculator` gives the dimer
+a + b and each monomer, ghosted or not, its own (the ghosts bring functions but no electrons,
+so a ghosted monomer's lowest occupied orbitals are still its own core). The rule is in
+`validate_request_support`, so it holds in both binaries, double hybrids included.
+
+### 3. The report (implemented)
 
 Print the SCF and the correlation parts of BSSE and interaction as well as the total.
 They converge differently with the basis, and a reader extrapolating to the basis-set
 limit needs them apart. Five energies become ten; the JSON gets the same fields.
 
-## Gates for step 2
+As built: `run_spec` returns each sub-calculation's total and, when it added a correlation
+energy (`have_correlated_total_energy`), its SCF or KS energy. A "Counterpoise Parts" block
+follows the report only then, and the existing report lines are unchanged. Counterpoise wrote
+no results JSON before; `dump_counterpoise_json` now writes the energies, each with an `_scf`
+part, and the correlation part of BSSE and both interactions.
+
+## Gates for steps 2 and 3
 
 - Frozen-core MP2 on the water dimer in both bases. PySCF's correlation parts, with its own
-  6-31G\*, to be repeated with Planck's basis file:
+  6-31G\*, before the work:
 
   | Correlation part / Eh | BSSE | Interaction |
   | --- | --- | --- |
   | Cartesian | −0.0015179834 | −0.0008141653 |
   | Spherical | −0.0013090684 | −0.0008325260 |
 
-- Frozen core without a `frozen` line, or with counts that do not add up, is refused.
-- The same for a double hybrid in `planck-dft`.
+  With Planck's basis file (`tests/pyscf/cp_hf_references.py`) they are −0.0015179844 and
+  −0.0008141650 (Cartesian), −0.0013090694 and −0.0008325258 (spherical), and Planck equals
+  them to 3e-10 Eh: `water_dimer_rmp2_fc_cp{,_spherical}_631gd`, which also check the five
+  energies, the SCF parts and the JSON.
+- Frozen core without a `frozen` line, or with counts that do not add up, is refused:
+  `h2_dimer_frozen{,_mismatch}_counterpoise_rejected` and seven `planck-hf-capabilities` probes.
+- The same for a double hybrid in `planck-dft`: `water_dimer_rks_b2plyp_fc_cp_631gd`, B2PLYP with
+  frozen core against PySCF's KS energy plus 0.27 × frozen-core MP2 on the same ghost grids
+  (`tests/pyscf/cp_dft_references.py`), to 1e-9 Eh.
+- All 18 counterpoise cases pass, including every step-1 case unchanged. Still to run: the full
+  gate (CTest, `core` at one and four threads, MPI smoke, the log comparison against #254).
 
 ## Cost
 

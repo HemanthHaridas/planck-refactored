@@ -2148,6 +2148,16 @@ namespace HartreeFock::IO
                     bsse._multiplicities.push_back(m);
                 }
             }
+            else if (lkey == "frozen")
+            {
+                int n;
+                while (iss >> n)
+                {
+                    if (n < 0)
+                        return std::unexpected("bsse: a frozen-core count must be >= 0: " + line);
+                    bsse._frozen.push_back(n);
+                }
+            }
             else
             {
                 return std::unexpected("bsse: unknown keyword '" + key + "': " + line);
@@ -2163,6 +2173,9 @@ namespace HartreeFock::IO
                                    std::to_string(bsse._fragments.size()) + ")");
         if (!bsse._multiplicities.empty() && bsse._multiplicities.size() != bsse._fragments.size())
             return std::unexpected("bsse: 'multiplicity' must list one value per fragment (" +
+                                   std::to_string(bsse._fragments.size()) + ")");
+        if (!bsse._frozen.empty() && bsse._frozen.size() != bsse._fragments.size())
+            return std::unexpected("bsse: 'frozen' must list one frozen-core count per fragment (" +
                                    std::to_string(bsse._fragments.size()) + ")");
 
         return {};

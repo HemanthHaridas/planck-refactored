@@ -1212,11 +1212,18 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     {
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Counterpoise :",
                                      "BSSE counterpoise correction requested");
-        if (auto res = HartreeFock::BSSE::run_counterpoise(calculator, fragment_energy); !res)
+        auto res = HartreeFock::BSSE::run_counterpoise(calculator, fragment_energy);
+        if (!res)
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Counterpoise Failed :", res.error());
             return EXIT_FAILURE;
         }
+        if (!json_path.empty())
+            if (auto written = HartreeFock::BSSE::dump_counterpoise_json(*res, json_path); !written)
+            {
+                HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "JSON Output Failed :", written.error());
+                return EXIT_FAILURE;
+            }
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Counterpoise :", "Done");
         return EXIT_SUCCESS;
     }

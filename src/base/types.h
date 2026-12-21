@@ -692,6 +692,10 @@ namespace HartreeFock
         // the number of fragments (validated in the parser).
         std::vector<int> _charges;
         std::vector<int> _multiplicities;
+        // Optional per-fragment frozen-core counts (`frozen a b`). The dimer
+        // freezes a + b, which must equal mp2_frozen; each monomer, ghosted or
+        // not, freezes its own. Empty => no frozen core.
+        std::vector<int> _frozen;
     };
 
     struct OptionsIntegral
