@@ -2940,7 +2940,7 @@
    "tags": ["core", "dft"],
    "_note": "Boundary marker: a double-hybrid polarizability needs the PT2 response, not CPKS (docs/IR_RAMAN_SPECTRA.md step 3); planck-dft refuses it by name.",
    "expected_exit_code": 1,
-   "contains": ["polarizability and raman are not available for double-hybrid functionals"]
+   "contains": ["Global double-hybrid functionals do not support polarizability or Raman"]
   },
   {
    "id": "h2o2_rks_svwn_631gd_polarizability_finite_field",
@@ -8805,7 +8805,7 @@
    "_note": "Double-hybrid gradients need a Cartesian basis (docs/SPHERICAL_DFT.md step 5); the refusal must name the workflow.",
    "expected_exit_code": 1,
    "contains": [
-    "A double-hybrid functional with analytic gradients is not yet supported by planck-dft with basis_type spherical"
+    "Global double-hybrid functionals do not support analytic gradients with basis_type spherical"
    ]
   },
   {
@@ -8821,7 +8821,7 @@
    "_note": "The RKS DH gradient has no frozen-core terms; before 2026-11-20 it ran and missed its own energy FD by 6.2e-5 Ha/Bohr.",
    "expected_exit_code": 1,
    "contains": [
-    "RKS double-hybrid analytic gradients do not support mp2_frozen"
+    "Double-hybrid analytic gradients do not support mp2_frozen"
    ]
   },
   {
@@ -8837,7 +8837,7 @@
    "_note": "The RKS DH gradient is conventional PT2; before 2026-11-20 RI PT2 ran and missed its own energy FD by 4.8e-7 Ha/Bohr.",
    "expected_exit_code": 1,
    "contains": [
-    "RKS double-hybrid analytic gradients do not support mp2_use_ri"
+    "Double-hybrid analytic gradients do not support mp2_use_ri"
    ]
   },
   {
@@ -8853,7 +8853,7 @@
    "_note": "B3: a range-separated double hybrid (wB2PLYP) has single-point energies only; replaces the source-text scope check in test_dh_workflow_audit.py.",
    "expected_exit_code": 1,
    "contains": [
-    "analytic gradients currently supports only single-point energies for range-separated and double-hybrid functionals"
+    "Range-separated double-hybrid functionals do not support analytic gradients"
    ]
   },
   {
@@ -8869,7 +8869,7 @@
    "_note": "B3: the RKS double-hybrid gradient has no solvent response; replaces the source-text scope check in test_dh_workflow_audit.py.",
    "expected_exit_code": 1,
    "contains": [
-    "DFT double-hybrid analytic gradients do not implement solvent response."
+    "Global double-hybrid functionals do not support analytic gradients with PCM"
    ]
   },
   {
@@ -8885,7 +8885,7 @@
    "_note": "B3: double-hybrid TDDFT is not implemented; replaces the source-text check that LinearResponse is outside the DH gradient scope.",
    "expected_exit_code": 1,
    "contains": [
-    "linear-response / TDDFT currently supports only single-point energies for range-separated and double-hybrid functionals"
+    "Global double-hybrid functionals do not support linear-response / TDDFT"
    ]
   },
   {
@@ -8917,7 +8917,7 @@
    "_note": "B3: the UKS double-hybrid gradient has no solvent response (the U10 runner's solvent rejection, now a regression case).",
    "expected_exit_code": 1,
    "contains": [
-    "UKS double-hybrid analytic gradients do not implement solvent response."
+    "Global double-hybrid functionals do not support analytic gradients with PCM"
    ]
   },
   {
@@ -12196,7 +12196,7 @@
   {"id": "water_r2scan_freq_rejected", "input": "tests/inputs/regression/dft/water_r2scan_freq_rejected.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_note": "Boundary marker (docs/META_GGA_SCOPE.md step 2): meta-GGA frequencies run on the analytic gradient, so they are refused on the default grid, which failed the gradient orientation audit.", "expected_exit_code": 1, "contains": ["meta-GGA analytic gradients require grid ultrafine"]},
   {"id": "water_r2scan_geomoptfreq_rejected", "input": "tests/inputs/regression/dft/water_r2scan_geomoptfreq_rejected.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_note": "Boundary marker (docs/META_GGA_SCOPE.md step 2): meta-GGA geometry optimization + frequencies run on the analytic gradient, so they are refused on the default grid, which failed the gradient orientation audit.", "expected_exit_code": 1, "contains": ["meta-GGA analytic gradients require grid ultrafine"]},
   {"id": "water_br89_laplacian_rejected", "input": "tests/inputs/regression/dft/water_br89_laplacian_rejected.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_note": "Boundary marker (docs/META_GGA_SCOPE.md step 1): refused by name rather than run without its tau terms.", "expected_exit_code": 1, "contains": ["depends on the density Laplacian, which planck-dft does not evaluate"]},
-  {"id": "water_wb97mv_vv10_rejected", "input": "tests/inputs/regression/dft/water_wb97mv_vv10_rejected.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_note": "Boundary marker (docs/META_GGA_SCOPE.md step 4): the response kernels do not carry VV10, so TDDFT is refused by name.", "expected_exit_code": 1, "contains": ["VV10 functionals (e.g. wB97M-V) support RKS/UKS single points, gradients", "not linear-response / TDDFT"]},
+  {"id": "water_wb97mv_vv10_rejected", "input": "tests/inputs/regression/dft/water_wb97mv_vv10_rejected.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_note": "Boundary marker (docs/META_GGA_SCOPE.md step 4): the response kernels do not carry VV10, so TDDFT is refused by name.", "expected_exit_code": 1, "contains": ["VV10 functionals do not support linear-response / TDDFT"]},
   {"id": "water_rks_r2scan_631gd_default_grid", "input": "tests/inputs/regression/dft/water_rks_r2scan_631gd_default_grid.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "r2SCAN, RKS, default grid. PySCF 2.15.0 (libxc 7.1.2) at grids.level 5 with its default NWChem pruning, the same grid as Planck's default pyscf-nwchem-2.13@fine point for point (tests/pyscf/meta_gga_references.py). On this grid all 21 meta-GGA gates agree to <= 4.4e-11 Eh, the PBE control's floor (<= 4.5e-11). docs/META_GGA_SCOPE.md step 1.", "expected_exit_code": 0, "checks": [{"type": "metric_close", "metric": "dft_total_energy", "expected": -76.3585831693, "atol": 1e-08}]},
   {"id": "water_cation_uks_m06l_631gd_default_grid", "input": "tests/inputs/regression/dft/water_cation_uks_m06l_631gd_default_grid.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "M06-L, UKS, default grid. PySCF 2.15.0 (libxc 7.1.2) at grids.level 5 with its default NWChem pruning, the same grid as Planck's default pyscf-nwchem-2.13@fine point for point (tests/pyscf/meta_gga_references.py). On this grid all 21 meta-GGA gates agree to <= 4.4e-11 Eh, the PBE control's floor (<= 4.5e-11). docs/META_GGA_SCOPE.md step 1.", "expected_exit_code": 0, "checks": [{"type": "metric_close", "metric": "dft_total_energy", "expected": -75.9330006344, "atol": 1e-08}]},
   {"id": "h2o2_rks_m062x_gradient_631gd", "input": "tests/inputs/regression/dft/h2o2_rks_m062x_gradient_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS M06-2X (meta-GGA hybrid): PySCF 2.15.0 (libxc 7.1.2) analytic gradient with grid_response, conv_tol_grad 1e-9, grids.level 7, the same grid as Planck's grid ultrafine point for point. The analytic tau term was first validated on an unpruned 150 x 590 grid: <= 3.8e-10 Ha/Bohr from PySCF and <= 1.4e-9 from Planck's own fourth-order energy FD (dft_gradient_fd.py, 1e-3/2e-3 Bohr), on all four gates. The tau term: dtau/dR from the AO second derivatives, basis motion plus grid-point motion.", "expected_exit_code": 0, "checks": [{"type": "gradient_close", "expected": [[-0.0192563809, 0.0259315255, -0.0052081725], [0.0162203588, -0.0118793295, 0.0043940045], [-0.010354824, -0.0147161628, -0.001118802], [0.0133908461, 0.0006639668, 0.0019329701]], "atol": 1e-08}]},
@@ -12427,6 +12427,80 @@
       "contains": [
         "Method :",
         "RASSCF runs single points only"
+      ]
+    },
+    {
+      "id": "h2_dimer_rmp2_counterpoise_rejected",
+      "input": "tests/inputs/regression/capabilities/h2_dimer_rmp2_counterpoise_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: counterpoise used to ignore the method and report the Hartree-Fock interaction energy.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Request :",
+        "computes SCF interaction energies only, not a post-HF method"
+      ]
+    },
+    {
+      "id": "h2_dimer_frequency_counterpoise_rejected",
+      "input": "tests/inputs/regression/capabilities/h2_dimer_frequency_counterpoise_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: counterpoise used to ignore the workflow and report the interaction energy.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Request :",
+        "not a calculation other than energy"
+      ]
+    },
+    {
+      "id": "h2_dimer_stability_pcm_rejected",
+      "input": "tests/inputs/regression/capabilities/h2_dimer_stability_pcm_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: the stability Hessian has no solvent term.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Request :",
+        "PCM is not supported with stability analysis"
+      ]
+    },
+    {
+      "id": "water_dimer_spherical_counterpoise_rejected",
+      "input": "tests/inputs/regression/capabilities/water_dimer_spherical_counterpoise_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: the HF sub-calculation is Cartesian only; a spherical basis with d shells used to exit 255 with no message.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Request :",
+        "does not support basis_type spherical yet"
+      ]
+    },
+    {
+      "id": "h2_dimer_tddft_pcm_rejected",
+      "input": "tests/inputs/regression/capabilities/h2_dimer_tddft_pcm_rejected.hfinp",
+      "executable": "planck-dft",
+      "tags": [
+        "core",
+        "dft"
+      ],
+      "_note": "Boundary marker: TDDFT on a PCM reference used to run without the solvent response.",
+      "expected_exit_code": 1,
+      "contains": [
+        "PCM is not supported with TDDFT"
       ]
     },
     {

@@ -1825,119 +1825,19 @@ namespace HartreeFock::IO
         return {};
     }
 
-    static std::expected<void, std::string> validate_requested_methods(
-        const HartreeFock::Calculator &calculator)
+    // Value ranges only. Which requests go together is decided by
+    // SCF::validate_request_support (scf/capabilities.cpp).
+    static std::expected<void, std::string> validate_pcm_values(
+        const HartreeFock::OptionsSolvation &solvation)
     {
-        if (calculator._molecule.has_electric_field())
-        {
-            // The field term has no nuclear gradient yet (it needs dipole
-            // derivative integrals), and a full restart reuses the checkpoint's
-            // H_core, which carries whatever field it was written with.
-            if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
-                return std::unexpected(
-                    "electric_field is currently available only for single-point energies; "
-                    "gradients, geometry optimization and frequencies in a field are not implemented.");
-            if (calculator._scf._guess == HartreeFock::SCFGuess::ReadFull)
-                return std::unexpected(
-                    "electric_field cannot be combined with guess full (the checkpoint's core "
-                    "Hamiltonian would be reused); use guess density.");
-            if (calculator._bsse._enabled)
-                return std::unexpected("electric_field is not supported with counterpoise (bsse).");
-        }
-
-        if (calculator._output._polarizability)
-        {
-            // docs/IR_RAMAN_SPECTRA.md: SCF (CPHF, step 2) and KS (CPKS, step 3)
-            // single points; double hybrids are refused in planck-dft.
-            if (calculator._calculation != HartreeFock::CalculationType::SinglePoint)
-                return std::unexpected("polarizability is currently available only for single-point calculations.");
-            if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
-                return std::unexpected("polarizability is not supported for ROHF (no ROHF orbital Hessian).");
-            if (calculator._solvation._model != HartreeFock::SolvationModel::None)
-                return std::unexpected("polarizability is not supported with PCM (the CPHF operator has no PCM response).");
-        }
-
-        if (calculator._output._laser_wavelength_nm > 0.0 && !calculator._output._polarizability &&
-            !calculator._output._raman)
-            return std::unexpected("laser_wavelength applies to polarizability or raman; set one of them.");
-
-        if (calculator._output._raman)
-        {
-            // docs/IR_RAMAN_SPECTRA.md step 5: the static α (CPHF/CPKS) at every
-            // displaced geometry of a frequency run, so its refusals apply.
-            if (calculator._calculation != HartreeFock::CalculationType::Frequency &&
-                calculator._calculation != HartreeFock::CalculationType::GeomOptFrequency)
-                return std::unexpected("raman needs calculation frequency (or geomoptfreq).");
-            if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
-                return std::unexpected("raman is not supported for ROHF (no ROHF orbital Hessian for the polarizability).");
-            if (calculator._solvation._model != HartreeFock::SolvationModel::None)
-                return std::unexpected("raman is not supported with PCM (the CPHF operator has no PCM response).");
-            if (calculator._correlation != HartreeFock::PostHF::None)
-                return std::unexpected("raman is available for HF and KS references only (a correlated "
-                                       "polarizability is not implemented).");
-        }
-
-        if ((calculator._correlation == HartreeFock::PostHF::RCCGEN ||
-             calculator._correlation == HartreeFock::PostHF::UCCGEN) &&
-            calculator._calculation != HartreeFock::CalculationType::SinglePoint)
-        {
-            return std::unexpected(
-                "Generated coupled cluster (ccsd(t), uccsd(t), cc2-cc6, ucc2-ucc6 and their "
-                "spelled forms) is currently available only for single-point calculations; "
-                "choose calculation_type sp.");
-        }
-
-        if (calculator._scf._scf == HartreeFock::SCFType::ROHF &&
-            (calculator._correlation == HartreeFock::PostHF::RMP2 ||
-             calculator._correlation == HartreeFock::PostHF::UMP2) &&
-            calculator._calculation != HartreeFock::CalculationType::SinglePoint)
-        {
-            // ROMP2 gradients need a three-block ROHF CPHF solver
-            // (docs/ROHF_CORRELATION_SCOPE.md, not in scope).
-            return std::unexpected(
-                "ROHF-MP2 is currently available only for single-point energies; "
-                "ROHF-MP2 gradients are not implemented.");
-        }
-
-        if (calculator._correlation == HartreeFock::PostHF::FCI &&
-            calculator._calculation != HartreeFock::CalculationType::SinglePoint)
-        {
-            return std::unexpected(
-                "FCI is currently available only for single-point calculations; "
-                "choose calculation_type sp or remove correlation fci.");
-        }
-
-        if (calculator._solvation._model != HartreeFock::SolvationModel::None)
-        {
-            // Analytic PCM gradients (docs/PCM_GEOMETRY.md step 4) drive
-            // geometry optimization and frequencies; every inner loop rebuilds
-            // the cavity at its geometry (step 5). Imaginary-mode following
-            // is not gated yet.
-            if (calculator._calculation == HartreeFock::CalculationType::ImaginaryFollow)
-            {
-                return std::unexpected(
-                    "PCM is not yet supported with imaginary-mode following.");
-            }
-
-            if (calculator._correlation != HartreeFock::PostHF::None)
-            {
-                return std::unexpected(
-                    "PCM is currently available only for SCF/DFT references without post-HF correlation.");
-            }
-
-            if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
-                return std::unexpected("PCM is not implemented for ROHF references");
-
-            if (calculator._solvation._dielectric <= 1.0)
-                return std::unexpected("PCM dielectric must be greater than 1.0");
-
-            if (calculator._solvation._surface_points_per_atom < 6)
-                return std::unexpected("PCM surface_points_per_atom must be at least 6");
-
-            if (calculator._solvation._cavity_scale <= 0.0)
-                return std::unexpected("PCM cavity_scale must be positive");
-        }
-
+        if (solvation._model == HartreeFock::SolvationModel::None)
+            return {};
+        if (solvation._dielectric <= 1.0)
+            return std::unexpected("PCM dielectric must be greater than 1.0");
+        if (solvation._surface_points_per_atom < 6)
+            return std::unexpected("PCM surface_points_per_atom must be at least 6");
+        if (solvation._cavity_scale <= 0.0)
+            return std::unexpected("PCM cavity_scale must be positive");
         return {};
     }
 
@@ -2605,7 +2505,7 @@ namespace HartreeFock::IO
                                            " is not assigned to any fragment");
         }
 
-        if (auto res = validate_requested_methods(calculator); !res)
+        if (auto res = validate_pcm_values(calculator._solvation); !res)
             return std::unexpected(res.error());
 
         return {};

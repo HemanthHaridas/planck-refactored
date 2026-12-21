@@ -1123,6 +1123,12 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     // The caller (main) has already parsed the input into `calculator` and
     // derived the checkpoint path; this driver owns the workflow from here.
 
+    if (auto request = HartreeFock::SCF::validate_request_support(calculator); !request)
+    {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Request :", request.error());
+        return EXIT_FAILURE;
+    }
+
     // Convert input coordinates to Bohr immediately — must happen before symmetry
     // detection and basis reading, both of which need _coordinates in Bohr.
     calculator.prepare_coordinates();
@@ -1136,6 +1142,15 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     // builder relies on.
     if (calculator._bsse._enabled)
     {
+        // run_subcalculation builds Cartesian integrals only
+        // (docs/HF_COUNTERPOISE_SCOPE.md step 1 lifts this).
+        if (calculator._basis._basis == HartreeFock::BasisType::Spherical)
+        {
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Request :",
+                                         "counterpoise in hartree-fock does not support basis_type spherical yet; "
+                                         "use basis_type cartesian.");
+            return EXIT_FAILURE;
+        }
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Counterpoise :",
                                      "BSSE counterpoise correction requested");
         if (auto res = HartreeFock::BSSE::run_counterpoise(calculator); !res)

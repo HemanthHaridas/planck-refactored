@@ -434,8 +434,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     lines and four imaginary-mode-following JSON files; 102 CTests and 297 core
     cases at one and four threads; MPI smoke.
 - **Driver services** (A3, [scope](../../docs/DRIVER_SERVICES_SCOPE.md)): merged
-  2026-12-14 to 2026-12-18 (#228–#231, #233, #234, #236, #238, #247, #248), all but
-  the namespace step R. `dft/driver.cpp` went from 6,055 to 413 lines and
+  2026-12-14 to 2026-12-19 (#228–#231, #233, #234, #236, #238, #247, #248, and the
+  namespaces in #252). `dft/driver.cpp` went from 6,055 to 413 lines and
   `hf_driver.cpp` from 1,983 to 1,209: the KS potential, prepared system, KS SCF,
   evaluator, response, capabilities and reporting, and on the HF side the
   capabilities, post-HF dispatch and reporting, are separate files.

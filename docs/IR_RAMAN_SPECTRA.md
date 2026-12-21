@@ -45,7 +45,7 @@ E(F) = E(0) − μ·F − ½F·α·F holds for ions too. SAD atoms build a fresh
 
 A field switches symmetry off through `Molecule::symmetry_blocker()`. That
 is the one rule both drivers apply; ghost atoms are the other reason it
-blocks symmetry. `validate_requested_methods` refuses a field in three
+blocks symmetry. `validate_request_support` (`src/scf/capabilities.cpp`) refuses a field in three
 cases:
 
 - with any workflow other than a single point (there is no field nuclear

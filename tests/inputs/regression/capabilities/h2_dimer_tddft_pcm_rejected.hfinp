@@ -1,0 +1,39 @@
+# TDDFT on a PCM reference used to run without the solvent response.
+%begin_control
+    basis       sto-3g
+    calculation tddft
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type        rhf
+    guess           hcore
+    save_checkpoint .false.
+%end_scf
+
+%begin_dft
+    exchange    b3lyp
+    correlation lyp
+    grid        coarse
+    lr_nstates  2
+%end_dft
+
+%begin_pcm
+    model   pcm
+    solvent water
+%end_pcm
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+4
+0 1
+H 0.0 0.0 0.0
+H 0.0 0.0 0.74
+H 2.5 0.1 0.0
+H 2.5 0.3 0.74
+%end_coords

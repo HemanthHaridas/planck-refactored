@@ -42,7 +42,7 @@ meta-GGA, is closed); when it lands, rewrite this doc as the full answer.
 | Response | TDDFT, SOSCF, stability and polarizability: RKS and UKS on any grid |
 | Refused by name | double hybrids with meta-GGA parts |
 | VV10 (ωB97M-V, B97M-V, ωB97X-V) | RKS and UKS single points, gradients, geomopt, frequencies; Cartesian and spherical; `planck-mpi`. VV10 on its own grid (PySCF's `nlcgrids` default). Meta-GGA VV10 functionals keep the `grid ultrafine` gradient requirement |
-| Refused by name | VV10 with TDDFT, SOSCF, stability, polarizability, Raman or imaginary-mode following (`validate_vv10_support`) |
+| Refused by name | VV10 with TDDFT, SOSCF, stability, polarizability, Raman or imaginary-mode following (`FUNCTIONAL_SUPPORT`, `src/dft/capabilities.cpp`) |
 | Refused by name, in the grid layer | Laplacian-dependent functionals (BR89, TB09) |
 | Not tested | PCM and D3 with a meta-GGA. Neither adds a meta-GGA term of its own, but no case covers them |
 
@@ -113,12 +113,12 @@ Both need only the AO gradients the GGA path already evaluates. In the code:
   mixing data, not the family, so meta-GGA hybrids take the existing global
   and range-separated paths.
 - **Refusals.**
-  - `validate_meta_gga_support` (`src/dft/driver.cpp`) refuses every
+  - `validate_functional_support` (`src/dft/capabilities.cpp`) refuses every
     double hybrid with meta-GGA parts, and routes gradients, geomopt and
     frequencies through `validate_qualified_meta_gga_grid`.
   - `validate_functional_compatibility` (`xc_grid.cpp`) refuses Laplacian
     (`needs_laplacian()`) functionals at the first XC evaluation.
-  - `validate_vv10_support` (`src/dft/driver.cpp`) refuses VV10 in the
+  - The VV10 row of its `FUNCTIONAL_SUPPORT` table refuses VV10 in the
     response workflows, whose kernels do not carry it.
 
 ### VV10

@@ -21,19 +21,9 @@ namespace DFT::Driver
     std::expected<InitializedFunctionals, std::string> initialize_functionals(
         HartreeFock::Calculator &calculator);
 
-    std::expected<void, std::string> validate_spherical_support(
-        const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals);
-
-    std::expected<void, std::string> validate_vv10_support(
-        const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals);
-
-    std::expected<void, std::string> validate_meta_gga_support(
-        const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals);
-
-    std::expected<void, std::string> validate_ri_jk_support(
-        const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals);
-
-    std::expected<void, std::string> validate_workflow_support(
+    // Whether the functional supports the requested workflow and options (the
+    // table in capabilities.cpp), and the preconditions of its gradients.
+    std::expected<void, std::string> validate_functional_support(
         const HartreeFock::Calculator &calculator,
         const InitializedFunctionals &functionals, const Options &options);
 

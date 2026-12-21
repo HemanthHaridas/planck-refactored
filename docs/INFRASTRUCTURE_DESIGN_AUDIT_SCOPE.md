@@ -6,7 +6,7 @@ buckets: **A**, unmaintainable liabilities that need replacement or containment;
 good designs to preserve. As of 2026-12-18, build ownership (A1), calculation-state
 ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
-(A3) is merged (#228–#248) and its last step, the namespace cleanup R, is implemented on `a3/r`.
+(A3) is merged (#228–#248, #252).
 The first slices of B1 and B2 are merged (#249). The audits of the `paper`
 branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found).
 This document lists what remains, in dependency order,
@@ -28,7 +28,7 @@ delivered milestone's design and evidence live in its own document.
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
 | 1 | **B1** tensor layout and spin types: the CC references (slice 1, orbital rotations, is merged) | — | CC and response interfaces |
-| 2 | **B2** capability representation: the functional-dependent and parser rules (slice 1, methods, is merged) | — | Input acceptance and method dispatch |
+| 2 | **B2** capability representation: slice 2, the functional-dependent and parser rules, is on `b2/functional-support` (slice 1, methods, is merged) | — | Input acceptance and method dispatch |
 | — | **B7** runtime provisioning | independent | Startup, caches, offline and MPI use |
 | — | **B8** structured results | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
 | — | **A4** remaining caller obligations | independent | Tensor writers and view consumers |
@@ -136,7 +136,7 @@ DFT services lowest layer first (the first breaks the `driver.cpp` ↔
 `udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
 before/after log comparison (`tests/log_gate.py`). All twelve are merged
 (#228–#248): `dft/driver.cpp` is 413 lines (from 6,055) and `hf_driver.cpp`
-1,209 (from 1,983). R, on `a3/r`, leaves `DFT::Driver` to the workflow library
+1,209 (from 1,983). R (#252) leaves `DFT::Driver` to the workflow library
 and puts the layers below it in `DFT`.
 
 **Problem.** Large drivers mix orchestration, algorithms and presentation. The
@@ -217,11 +217,11 @@ contracts kept until their adapters migrate.
 functional, RI, solvation and requested properties. Rules spread across parsing
 and workflow validation make a new axis expensive and entry points inconsistent.
 
-**How it was found.** The [DFT driver](../src/dft/driver.cpp) has separate
+**How it was found.** The [DFT driver](../src/dft/driver.cpp) had separate
 `validate_spherical_support`, `validate_vv10_support`, `validate_meta_gga_support`,
 `validate_ri_jk_support`, `validate_dh_gradient_pt2_options`,
 `validate_qualified_uks_dh_grid` and `validate_workflow_support`; the HF driver
-inlines its spherical, RI-MP2 and RI-JK gates. They are valuable checks; their
+inlined its spherical, RI-MP2 and RI-JK gates. They are valuable checks; their
 procedural composition hides the total contract.
 
 **Solution.** Typed calculation requests with shared capability predicates or
@@ -241,8 +241,13 @@ advertised capability, without running the whole Cartesian product in CI.
 **Slice 1 (methods; merged, #249).** The inventory ran 1,359
 inputs and found CASSCF and RASSCF derivatives that were silently Hartree-Fock
 ones. `hartree-fock` now decides workflow, reference and method from one table,
-before the SCF. [CAPABILITIES.md](CAPABILITIES.md) has the findings and what is
-left.
+before the SCF.
+
+**Slice 2 (functionals and the parser's rules; on `b2/functional-support`).** One
+table over functional features replaces the five KS checks named above, and the
+parser's rules moved beside the method table. It found that `hartree-fock`
+counterpoise ignored the method and printed the Hartree-Fock interaction energy.
+[CAPABILITIES.md](CAPABILITIES.md) has both slices' findings and what is open.
 
 ### B7 Provisioning and numerical startup are intertwined
 
