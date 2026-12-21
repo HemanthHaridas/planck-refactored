@@ -15,7 +15,8 @@ from pyscf.gto.basis import parse_gaussian
 from pyscf.hessian import thermo
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CASES = ["tests/inputs/regression/geometry/hcn_hnc_tsopt_631gd.hfinp"]
+CASES = ["tests/inputs/regression/geometry/hcn_hnc_tsopt_631gd.hfinp",
+         "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsopt_321g.hfinp"]
 BOHR_ANGSTROM = 0.529177210903  # Planck's CODATA 2018 (src/base/tables.h)
 
 for case in CASES:
