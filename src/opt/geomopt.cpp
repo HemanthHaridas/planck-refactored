@@ -2,6 +2,7 @@
 #include "intcoords.h"
 
 #include <cmath>
+#include <Eigen/Dense>
 #include <deque>
 #include <expected>
 #include <format>
@@ -803,5 +804,188 @@ std::expected<HartreeFock::Opt::GeomOptResult, std::string> HartreeFock::Opt::ru
     result.gradient = calc._results.gradient;
     result.final_coords = calc._molecule._standard;
 
+    return result;
+}
+
+// ─── Transition-state search (docs/IRC_SCOPE.md step 1) ─────────────────────
+
+void HartreeFock::Opt::bofill_update(Eigen::MatrixXd &H, const Eigen::VectorXd &s, const Eigen::VectorXd &y)
+{
+    const Eigen::VectorXd xi = y - H * s;
+    const double xs = xi.dot(s);
+    const double xx = xi.squaredNorm();
+    const double ss = s.squaredNorm();
+    if (ss < 1e-20 || xx < 1e-20)
+        return; // no step, or the model already predicts y exactly
+    // φ·ΔH_MS = φ ξξᵀ/(ξᵀs) written without dividing by ξᵀs, which may vanish.
+    const double phi = xs * xs / (xx * ss);
+    const Eigen::MatrixXd psb = (xi * s.transpose() + s * xi.transpose()) / ss -
+                                (xs / (ss * ss)) * (s * s.transpose());
+    H += (xs / (xx * ss)) * (xi * xi.transpose()) + (1.0 - phi) * psb;
+}
+
+Eigen::MatrixXd HartreeFock::Opt::internal_displacement_basis(const Eigen::MatrixXd &xyz)
+{
+    const Eigen::Index n = xyz.rows();
+    const Eigen::RowVector3d centre = xyz.colwise().mean();
+    Eigen::MatrixXd tr = Eigen::MatrixXd::Zero(3 * n, 6);
+    for (Eigen::Index a = 0; a < n; ++a)
+    {
+        const Eigen::RowVector3d r = xyz.row(a) - centre;
+        for (int k = 0; k < 3; ++k)
+            tr(3 * a + k, k) = 1.0;
+        // Infinitesimal rotations about x, y and z: e_k × r.
+        tr(3 * a + 1, 3) = -r(2);
+        tr(3 * a + 2, 3) = r(1);
+        tr(3 * a + 0, 4) = r(2);
+        tr(3 * a + 2, 4) = -r(0);
+        tr(3 * a + 0, 5) = -r(1);
+        tr(3 * a + 1, 5) = r(0);
+    }
+    // The pivoted QR's rank drops the rotation about a linear molecule's axis.
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(tr);
+    qr.setThreshold(1e-8);
+    const Eigen::MatrixXd q = qr.householderQ();
+    return q.rightCols(3 * n - qr.rank());
+}
+
+std::expected<HartreeFock::Opt::GeomOptResult, std::string> HartreeFock::Opt::run_tsopt(
+    HartreeFock::Calculator &calc,
+    const Eigen::MatrixXd &hessian0)
+{
+    return run_tsopt(calc, _run_sp_gradient_hf, hessian0);
+}
+
+std::expected<HartreeFock::Opt::GeomOptResult, std::string> HartreeFock::Opt::run_tsopt(
+    HartreeFock::Calculator &calc,
+    const GradientRunner &gradient_runner,
+    const Eigen::MatrixXd &hessian0)
+{
+    const Eigen::Index natoms = static_cast<Eigen::Index>(calc._molecule.natoms);
+    const Eigen::Index n3 = 3 * natoms;
+    const int max_iter = calc._geomopt_max_iter;
+    const double grad_tol = calc._geomopt_grad_tol;
+    const double disp_tol = 4.0 * grad_tol; // Bohr; Gaussian's force:displacement ratio
+    if (hessian0.rows() != n3 || hessian0.cols() != n3)
+        return std::unexpected("TS search: the Hessian is not 3N × 3N");
+
+    // ponytail: trust radius in Bohr on the whole step; every step is accepted.
+    // Reject steps with a bad ratio if a search is seen to wander.
+    constexpr double trust_max = 0.3, trust_min = 1e-3;
+    double trust = 0.1;
+
+    const auto set_geometry = [&](const Eigen::VectorXd &x) {
+        for (Eigen::Index a = 0; a < natoms; ++a)
+            for (int k = 0; k < 3; ++k)
+                calc._molecule._standard(a, k) = x[3 * a + k];
+    };
+    Eigen::VectorXd x(n3);
+    for (Eigen::Index a = 0; a < natoms; ++a)
+        for (int k = 0; k < 3; ++k)
+            x[3 * a + k] = calc._molecule._standard(a, k);
+
+    auto g_res = gradient_runner(calc);
+    if (!g_res)
+        return std::unexpected(g_res.error());
+    Eigen::VectorXd g = std::move(*g_res);
+    double E = calc.current_total_energy();
+
+    GeomOptResult result;
+    result.energies.push_back(E);
+    Eigen::MatrixXd H = 0.5 * (hessian0 + hessian0.transpose());
+    Eigen::VectorXd previous_mode;
+    double last_step_max = 0.0; // a start that is already stationary converges at once
+
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "TS Step 0 :",
+                                 std::format("E = {:.10f} Eh   max|g| = {:.3e}", E, g.cwiseAbs().maxCoeff()));
+    _log_step_geometry(calc);
+
+    const auto converged = [&] { return g.cwiseAbs().maxCoeff() < grad_tol && last_step_max < disp_tol; };
+    for (int iter = 0; iter < max_iter && !converged(); ++iter)
+    {
+        // Hessian eigenvectors in the internal displacements, as Cartesian columns.
+        const Eigen::MatrixXd V = internal_displacement_basis(x.reshaped<Eigen::RowMajor>(natoms, 3));
+        if (V.cols() == 0)
+            return std::unexpected("TS search: the molecule has no internal coordinates");
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(V.transpose() * H * V);
+        const Eigen::VectorXd b = es.eigenvalues();
+        const Eigen::MatrixXd U = V * es.eigenvectors();
+        const Eigen::VectorXd F = U.transpose() * g;
+        const Eigen::Index m = b.size();
+
+        // The mode to climb: the lowest at the start, then the previous one's successor.
+        Eigen::Index k = 0;
+        if (previous_mode.size() == n3)
+            (U.transpose() * previous_mode).cwiseAbs().maxCoeff(&k);
+
+        // Maximize along k (the upper root of its 2×2 RFO matrix); minimize along
+        // the rest (the lowest root of their augmented Hessian).
+        const double lambda_p = 0.5 * b[k] + 0.5 * std::sqrt(b[k] * b[k] + 4.0 * F[k] * F[k]);
+        Eigen::MatrixXd aug = Eigen::MatrixXd::Zero(m, m);
+        for (Eigen::Index i = 0, j = 0; i < m; ++i)
+        {
+            if (i == k)
+                continue;
+            aug(j, j) = b[i];
+            aug(j, m - 1) = aug(m - 1, j) = F[i];
+            ++j;
+        }
+        const double lambda_n = Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(aug, Eigen::EigenvaluesOnly).eigenvalues()[0];
+
+        Eigen::VectorXd step = Eigen::VectorXd::Zero(n3);
+        for (Eigen::Index i = 0; i < m; ++i)
+            if (std::abs(F[i]) > 1e-14) // a zero force leaves its mode alone (and keeps symmetry)
+                step -= F[i] / (b[i] - (i == k ? lambda_p : lambda_n)) * U.col(i);
+        if (const double norm = step.norm(); norm > trust)
+            step *= trust / norm;
+        const double predicted = g.dot(step) + 0.5 * step.dot(H * step);
+
+        set_geometry(x + step);
+        auto g_new_res = gradient_runner(calc);
+        if (!g_new_res)
+        {
+            set_geometry(x);
+            trust *= 0.5;
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, std::format("TS Step {} :", iter + 1),
+                                         std::format("gradient failed ({}); trust radius {:.4f} Bohr",
+                                                     g_new_res.error(), trust));
+            if (trust < trust_min)
+                return std::unexpected("TS search: " + g_new_res.error());
+            continue;
+        }
+        const double E_new = calc.current_total_energy();
+        // The ratio test means nothing once the predicted change is at the
+        // noise of the energy: near convergence it collapsed the radius (HCN).
+        if (std::abs(predicted) > 1e-6)
+        {
+            const double ratio = (E_new - E) / predicted;
+            if (ratio > 0.75 && ratio < 1.25 && step.norm() > 0.9 * trust)
+                trust = std::min(2.0 * trust, trust_max);
+            else if (ratio < 0.25 || ratio > 1.75)
+                trust = std::max(0.5 * trust, trust_min);
+        }
+
+        bofill_update(H, step, *g_new_res - g);
+        previous_mode = U.col(k);
+        x += step;
+        g = std::move(*g_new_res);
+        E = E_new;
+        last_step_max = step.cwiseAbs().maxCoeff();
+        result.energies.push_back(E);
+
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, std::format("TS Step {} :", iter + 1),
+                                     std::format("E = {:.10f} Eh   max|g| = {:.3e}   max|dx| = {:.3e}   "
+                                                 "climbing mode {} (eigenvalue {:+.4e})   trust {:.4f}",
+                                                 E, g.cwiseAbs().maxCoeff(), last_step_max, k + 1, b[k], trust));
+        _log_step_geometry(calc);
+    }
+
+    result.converged = converged();
+    result.energy = E;
+    result.iterations = static_cast<int>(result.energies.size()) - 1;
+    result.grad_max = g.cwiseAbs().maxCoeff();
+    result.grad_rms = std::sqrt(g.squaredNorm() / static_cast<double>(n3));
+    result.gradient = calc._results.gradient;
+    result.final_coords = calc._molecule._standard;
     return result;
 }

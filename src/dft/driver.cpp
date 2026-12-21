@@ -213,6 +213,56 @@ namespace DFT::Driver
                 .converged = opt_result->converged};
         }
 
+        // Transition-state search (docs/IRC_SCOPE.md step 1): the semi-numerical
+        // Hessian at the start, P-RFO, then a frequency run that must find
+        // exactly one imaginary mode.
+        std::expected<Result, std::string> run_transition_state(
+            HartreeFock::Calculator &calculator,
+            const InitializedFunctionals &functionals)
+        {
+            HartreeFock::Logger::blank();
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, "Transition State :",
+                std::format("Computing the starting Hessian from analytic {} gradients (step = {:.4f} Bohr)",
+                            functionals.has_double_hybrid_pt2 ? "double-hybrid" : "KS", calculator._hessian_step));
+            const Eigen::MatrixXd start_geometry = calculator._molecule._standard;
+            auto start = HartreeFock::Freq::compute_hessian(calculator, make_displacement_runner(functionals));
+            calculator._molecule.set_standard_from_bohr(start_geometry);
+            calculator.sync_coordinate_frames_from_standard();
+            if (!start)
+                return std::unexpected("transition-state starting Hessian failed: " + start.error());
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, "Transition State :",
+                std::format("P-RFO from a starting Hessian with {} imaginary mode(s)", start->n_imaginary));
+            HartreeFock::Logger::blank();
+
+            auto ts = HartreeFock::Opt::run_tsopt(calculator, make_gradient_runner(functionals), start->hessian);
+            if (!ts)
+                return std::unexpected(ts.error());
+            print_geometry_optimization_report(calculator, *ts);
+            if (!ts->converged)
+                return std::unexpected("the transition-state search did not converge; no frequency check was run.");
+
+            auto frequency = run_frequency_analysis(calculator, functionals);
+            if (!frequency)
+                return std::unexpected("DFT frequency analysis failed: " + frequency.error());
+            if (frequency->n_imaginary != 1)
+                return std::unexpected(std::format("the stationary point has {} imaginary frequencies, not 1: "
+                                                   "it is not a transition state.",
+                                                   frequency->n_imaginary));
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, "Transition State :",
+                std::format("First-order saddle point, imaginary frequency {:.2f}i cm\u207b\u00b9",
+                            -frequency->frequencies.minCoeff()));
+            return Result{
+                .total_energy = ts->energy,
+                .xc_energy = 0.0,
+                .integrated_electrons = 0.0,
+                .solvation_energy = calculator._results.solvation_energy,
+                .dispersion_energy = calculator._results.dispersion_energy,
+                .converged = true};
+        }
+
     } // namespace
 
     std::expected<Result, std::string>
@@ -399,6 +449,16 @@ namespace DFT::Driver
 
         case HartreeFock::CalculationType::ImaginaryFollow:
             return std::unexpected("DFT imaginary-mode following is not implemented yet");
+
+        case HartreeFock::CalculationType::TransitionState:
+        {
+            auto result = run_initial_single_point(calculator, options, *functionals);
+            if (!result)
+                return std::unexpected(result.error());
+            if (!result->converged)
+                return *result;
+            return run_transition_state(calculator, *functionals);
+        }
         }
 
         return std::unexpected("Unsupported DFT calculation type");

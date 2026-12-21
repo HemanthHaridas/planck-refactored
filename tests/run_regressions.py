@@ -93,6 +93,9 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     # "Final Symmetry SCF" prints only the SCF energy, so rhf_total_energy /
     # uhf_total_energy cannot gate a correlated optimization.
     "geomopt_final_energy": re.compile(r"Final Energy\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    # The transition-state saddle check (docs/IRC_SCOPE.md step 1); the
+    # frequency table's imaginary rows carry an "i" that vib_freq_N skips.
+    "ts_imaginary_frequency": re.compile(r"First-order saddle point, imaginary frequency\s+([0-9Ee\.]+)i"),
     # Vibrational frequencies from the freq table. The freq output is emitted
     # through the logger so each row carries an "[INF]" prefix; the MO energy
     # table (also indexed N) does NOT carry that prefix, so requiring it here

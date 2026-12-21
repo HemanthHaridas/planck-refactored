@@ -330,6 +330,9 @@ namespace HartreeFock::IO
                 {"imag_follow", HartreeFock::CalculationType::ImaginaryFollow},
                 {"irc_follow", HartreeFock::CalculationType::ImaginaryFollow},
 
+                {"tsopt", HartreeFock::CalculationType::TransitionState},
+                {"ts", HartreeFock::CalculationType::TransitionState},
+
                 {"tddft", HartreeFock::CalculationType::LinearResponse},
                 {"td-dft", HartreeFock::CalculationType::LinearResponse},
                 {"td_dft", HartreeFock::CalculationType::LinearResponse},
