@@ -12430,19 +12430,508 @@
       ]
     },
     {
-      "id": "h2_dimer_rmp2_counterpoise_rejected",
-      "input": "tests/inputs/regression/capabilities/h2_dimer_rmp2_counterpoise_rejected.hfinp",
+      "id": "h2_dimer_frozen_counterpoise_rejected",
+      "input": "tests/inputs/regression/capabilities/h2_dimer_frozen_counterpoise_rejected.hfinp",
       "executable": "hartree-fock",
       "tags": [
         "core",
         "smoke"
       ],
-      "_note": "Boundary marker: counterpoise used to ignore the method and report the Hartree-Fock interaction energy.",
+      "_note": "Boundary marker: one frozen count cannot describe the dimer and both monomers.",
       "expected_exit_code": 1,
       "contains": [
         "Request :",
-        "computes SCF interaction energies only, not a post-HF method"
+        "mp2_frozen (each fragment needs its own frozen core)"
       ]
+    },
+    {
+      "id": "h2_dimer_casscf_counterpoise_rejected",
+      "input": "tests/inputs/regression/capabilities/h2_dimer_casscf_counterpoise_rejected.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "smoke"
+      ],
+      "_note": "Boundary marker: no rule derives a monomer's active space from the dimer's.",
+      "expected_exit_code": 1,
+      "contains": [
+        "Request :",
+        "each fragment needs its own active space"
+      ]
+    },
+    {
+      "id": "h2_dimer_fci_cp_631g",
+      "input": "tests/inputs/regression/bsse/h2_dimer_fci_cp_631g.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "bsse"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md step 1).",
+      "expected_exit_code": 0,
+      "contains": [
+        "Counterpoise / BSSE Report"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "cp_dimer_energy",
+          "expected": -2.3008731047,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_a_energy",
+          "expected": -1.1516725409,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_b_energy",
+          "expected": -1.1514408067,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_a_energy",
+          "expected": -1.1517124628,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_b_energy",
+          "expected": -1.151484017,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_bsse",
+          "expected": -8.31322e-05,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_interaction_energy",
+          "expected": 0.0023233751,
+          "atol": 2e-09
+        }
+      ]
+    },
+    {
+      "id": "he2_bsse_ccpvdz",
+      "input": "tests/inputs/regression/bsse/he2_bsse_ccpvdz.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "bsse"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md step 1).",
+      "expected_exit_code": 0,
+      "contains": [
+        "Counterpoise / BSSE Report"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "cp_dimer_energy",
+          "expected": -5.7103200891,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_a_energy",
+          "expected": -2.8551604772,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_b_energy",
+          "expected": -2.8551604772,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_a_energy",
+          "expected": -2.8551710717,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_b_energy",
+          "expected": -2.8551710717,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_bsse",
+          "expected": -2.11889e-05,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_interaction_energy",
+          "expected": 2.20543e-05,
+          "atol": 2e-09
+        }
+      ]
+    },
+    {
+      "id": "oh_water_ump2_cp_631gd",
+      "input": "tests/inputs/regression/bsse/oh_water_ump2_cp_631gd.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "bsse"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md step 1).",
+      "expected_exit_code": 0,
+      "contains": [
+        "Counterpoise / BSSE Report"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "cp_dimer_energy",
+          "expected": -151.7346442445,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_a_energy",
+          "expected": -75.5229961537,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_b_energy",
+          "expected": -76.1990710498,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_a_energy",
+          "expected": -75.5237819863,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_b_energy",
+          "expected": -76.2014750353,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_bsse",
+          "expected": -0.003189818,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_interaction_energy",
+          "expected": -0.009387223,
+          "atol": 2e-09
+        }
+      ]
+    },
+    {
+      "id": "water_dimer_ccsdt_cp_spherical_631gd",
+      "input": "tests/inputs/regression/bsse/water_dimer_ccsdt_cp_spherical_631gd.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "bsse"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md step 1).",
+      "expected_exit_code": 0,
+      "contains": [
+        "Counterpoise / BSSE Report"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "cp_dimer_energy",
+          "expected": -152.4233210235,
+          "atol": 1e-08
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_a_energy",
+          "expected": -76.2061940039,
+          "atol": 1e-08
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_b_energy",
+          "expected": -76.2061520587,
+          "atol": 1e-08
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_a_energy",
+          "expected": -76.2069709829,
+          "atol": 1e-08
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_b_energy",
+          "expected": -76.2085698935,
+          "atol": 1e-08
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_bsse",
+          "expected": -0.0031948139,
+          "atol": 1e-08
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_interaction_energy",
+          "expected": -0.0077801471,
+          "atol": 1e-08
+        }
+      ]
+    },
+    {
+      "id": "water_dimer_rhf_cp_631gd",
+      "input": "tests/inputs/regression/bsse/water_dimer_rhf_cp_631gd.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "bsse"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md step 1).",
+      "expected_exit_code": 0,
+      "contains": [
+        "Counterpoise / BSSE Report"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "cp_dimer_energy",
+          "expected": -152.029828982,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_a_energy",
+          "expected": -76.0103469199,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_b_energy",
+          "expected": -76.0104559385,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_a_energy",
+          "expected": -76.0107201524,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_b_energy",
+          "expected": -76.0115663887,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_bsse",
+          "expected": -0.0014836827,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_interaction_energy",
+          "expected": -0.0075424409,
+          "atol": 2e-09
+        }
+      ]
+    },
+    {
+      "id": "water_dimer_rhf_cp_spherical_631gd",
+      "input": "tests/inputs/regression/bsse/water_dimer_rhf_cp_spherical_631gd.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "bsse"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md step 1).",
+      "expected_exit_code": 0,
+      "contains": [
+        "Counterpoise / BSSE Report"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "cp_dimer_energy",
+          "expected": -152.0272662408,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_a_energy",
+          "expected": -76.0089534305,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_b_energy",
+          "expected": -76.0090611497,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_a_energy",
+          "expected": -76.009517402,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_b_energy",
+          "expected": -76.0102185827,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_bsse",
+          "expected": -0.0017214044,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_interaction_energy",
+          "expected": -0.0075302562,
+          "atol": 2e-09
+        }
+      ]
+    },
+    {
+      "id": "water_dimer_rmp2_cp_631gd",
+      "input": "tests/inputs/regression/bsse/water_dimer_rmp2_cp_631gd.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "bsse"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md step 1).",
+      "expected_exit_code": 0,
+      "contains": [
+        "Counterpoise / BSSE Report"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "cp_dimer_energy",
+          "expected": -152.4096666379,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_a_energy",
+          "expected": -76.199099953,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_b_energy",
+          "expected": -76.1990710499,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_a_energy",
+          "expected": -76.1998006003,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_b_energy",
+          "expected": -76.2015002417,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_bsse",
+          "expected": -0.0031298392,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_interaction_energy",
+          "expected": -0.0083657958,
+          "atol": 2e-09
+        }
+      ]
+    },
+    {
+      "id": "water_dimer_rmp2_cp_spherical_631gd",
+      "input": "tests/inputs/regression/bsse/water_dimer_rmp2_cp_spherical_631gd.hfinp",
+      "executable": "hartree-fock",
+      "tags": [
+        "core",
+        "bsse"
+      ],
+      "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md step 1).",
+      "expected_exit_code": 0,
+      "contains": [
+        "Counterpoise / BSSE Report"
+      ],
+      "checks": [
+        {
+          "type": "metric_close",
+          "metric": "cp_dimer_energy",
+          "expected": -152.4022441382,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_a_energy",
+          "expected": -76.1954144989,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_monomer_b_energy",
+          "expected": -76.1953845935,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_a_energy",
+          "expected": -76.1961569632,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_ghosted_b_energy",
+          "expected": -76.1977190017,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_bsse",
+          "expected": -0.0030768725,
+          "atol": 2e-09
+        },
+        {
+          "type": "metric_close",
+          "metric": "cp_interaction_energy",
+          "expected": -0.0083681733,
+          "atol": 2e-09
+        }
+      ]
+    },
+    {
+      "id": "water_dimer_rmp2_cp_mpi_smoke",
+      "input": "tests/inputs/regression/bsse/water_dimer_rmp2_cp_631gd.hfinp",
+      "executable": "tests/mpi_smoke_compare.py",
+      "tags": [
+        "extended",
+        "bsse"
+      ],
+      "expected_exit_code": 0
     },
     {
       "id": "h2_dimer_frequency_counterpoise_rejected",
@@ -12456,7 +12945,7 @@
       "expected_exit_code": 1,
       "contains": [
         "Request :",
-        "not a calculation other than energy"
+        "does not support a calculation other than energy"
       ]
     },
     {
@@ -12472,21 +12961,6 @@
       "contains": [
         "Request :",
         "PCM is not supported with stability analysis"
-      ]
-    },
-    {
-      "id": "water_dimer_spherical_counterpoise_rejected",
-      "input": "tests/inputs/regression/capabilities/water_dimer_spherical_counterpoise_rejected.hfinp",
-      "executable": "hartree-fock",
-      "tags": [
-        "core",
-        "smoke"
-      ],
-      "_note": "Boundary marker: the HF sub-calculation is Cartesian only; a spherical basis with d shells used to exit 255 with no message.",
-      "expected_exit_code": 1,
-      "contains": [
-        "Request :",
-        "does not support basis_type spherical yet"
       ]
     },
     {

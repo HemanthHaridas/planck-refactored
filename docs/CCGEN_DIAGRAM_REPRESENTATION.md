@@ -16,8 +16,10 @@ result. A diagram front-end (Kállay–Surján integer strings) replaces Wick
 term enumeration to kill term-explosion waste and make dressed-intermediate
 recognition a topological subgraph match instead of a combinatorial
 exact-cover search. Recognition, assembly, spin-adaptation ordering, and emit
-are all landed and gated; the one remaining step is a C++ build-integration
-numeric energy gate, not a Python-side correctness question.
+are all landed and gated. The compiled C++ energy gate this pipeline still lacked has
+since been built, and it found that recognition dressing and spin adaptation do not
+compose (`CCGEN_DRESSING_AND_SPIN_ADAPTATION.md`): Planck's dressed kernels come from the
+derivation route instead (`CCGEN_TWO_DRESSING_ROUTES.md`).
 
 ```
 method name
@@ -254,12 +256,11 @@ set exactly and scales where the term path does not (CCSDTQ generation:
 - `test_dressing.py` / `test_dressed_equation.py` — recognition (all six
   operators), the exact canonical partition, and the emit path
   (default-identical, builders present, dependency order).
-- **The one remaining step is a C++ build-integration numeric energy gate
-  (D7.3.5)**: compile the emitted dressed kernel into Planck and check the
-  CC energy against the hand-written solver / PySCF. The emitted TU is not
-  `#include`d into a binary yet. This is not a Python-side correctness
-  question — the algebraic + canonical-Fock exactness already establish
-  equation-level correctness.
+- **The compiled energy gate (D7.3.5).** Equation-level exactness in Python was not
+  enough: compiled into Planck, the spin-adapted recognized kernels gave
+  E_corr = −0.0247182895 against an exact −0.0517746319. Any dressed route needs an
+  energy from the binary, against PySCF or the undressed kernels
+  (`CCGEN_DRESSED_KERNEL_PIPELINE.md`, `CCGEN_DRESSING_AND_SPIN_ADAPTATION.md`).
 
 ## What NOT to do
 

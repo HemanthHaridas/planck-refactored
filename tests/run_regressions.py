@@ -78,6 +78,10 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     "casscf_max_root_gnorm": re.compile(r"max_root_g=([-+0-9Ee\.]+)"),
     # Counterpoise report (src/bsse/counterpoise.cpp log_report).
     "cp_dimer_energy": re.compile(r"E\(AB\)\s+dimer basis\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_monomer_a_energy": re.compile(r"E\(A\)\s+monomer basis\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_monomer_b_energy": re.compile(r"E\(B\)\s+monomer basis\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_ghosted_a_energy": re.compile(r"E\(A\)\*\s+dimer basis \(CP\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_ghosted_b_energy": re.compile(r"E\(B\)\*\s+dimer basis \(CP\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
     "cp_bsse": re.compile(r"BSSE\s+:\s*([-+0-9Ee\.]+)\s+Eh"),
     "cp_interaction_energy": re.compile(r"Interaction \(CP-corrected\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
     "gradient_max": re.compile(r"Gradient max\|g\|\s*:\s*([-+0-9Ee\.]+)\s+Ha/Bohr"),

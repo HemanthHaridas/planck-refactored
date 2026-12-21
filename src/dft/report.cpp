@@ -710,14 +710,6 @@ namespace DFT::Driver
         if (auto request = HartreeFock::SCF::validate_request_support(calculator); !request)
             return std::unexpected(request.error());
 
-        // The rules on the functional run once it is known
-        // (validate_functional_support). RI-JK with counterpoise is refused here,
-        // before the sub-calculations (ghost atoms carry no fitting functions yet).
-        if (calculator._scf._ri_jk && calculator._bsse._enabled)
-            return std::unexpected(
-                "RI-JK SCF (scf_ri_jk) does not support counterpoise in planck-dft yet. "
-                "Disable RI-JK (scf_ri_jk false).");
-
         // Counterpoise: the shared five-calculation driver, each sub-calculation
         // a KS single point (docs/DFT_COUNTERPOISE.md §1).
         if (calculator._bsse._enabled)

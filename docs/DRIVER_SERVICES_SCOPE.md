@@ -1,6 +1,7 @@
 # Which services make up the HF and DFT drivers, and how was each move proven?
 
-The answer to A3 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#a3-workflow-drivers-own-numerical-services).
+Answered 2026-12-19 (opened as a scope 2026-12-14). Status lives in `vault/Status/`.
+This is the answer to A3 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#a3-workflow-drivers-own-numerical-services).
 It rests on A1 (one library per module and policy,
 [BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)), A2 (one geometry transition and
 published results, [CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md))
@@ -98,10 +99,10 @@ and the Hessian call; the DFT driver has no equivalent. Reporting is file-static
   UKS DH optimization/frequency and gradient cases, the DH refusals, and
   `planck-dh-static-policies`.
 
-## Target layering
+## The layers
 
 ```
-capabilities          validate an input against what each workflow supports (B2 builds on it)
+capabilities          validate an input against what each workflow supports (CAPABILITIES.md)
 prepared system       grids, AO blocks, PCM, VV10 grid, symmetry, SAO and the initial guess for one geometry
 KS potential          density and XC on the grid, J/K, the KS Fock matrices
 KS SCF                converge the KS equations for a prepared system
@@ -115,53 +116,53 @@ Each layer calls only the layers above it in this list. A service takes the
 calculator and its inputs and returns `std::expected`; failure propagates, nothing
 prints a result it did not compute.
 
-## Decisions
+## The rules the split followed
 
-1. **Moving and changing are separate changes.** Every step below moves code with
-   its comments and changes only what the move forces: includes, declarations,
-   the linkage of formerly file-local helpers. The two KS SCF loops move as they
-   are. Merging them, or sharing convergence logic with `scf/scf.cpp`, is an
-   algorithm change with its own scope and numerical gates, after A3.
+1. **Moving and changing are separate changes.** Every move took code with its
+   comments and changed only what the move forced: includes, declarations, the
+   linkage of formerly file-local helpers. The two KS SCF loops moved as they were.
+   Merging them, or sharing convergence logic with `scf/scf.cpp`, is an algorithm
+   change that needs its own scope and numerical gates.
 2. **The SCF service owns convergence; the evaluator owns corrections.** DIIS,
    SOSCF, level shifts and the convergence test stay inside the KS SCF. The double
-   hybrid's demand for a stationary state enters as an SCF option (today the loop
-   reads the functionals for it). The PT2 correction, the DH and UDH gradients
+   hybrid's demand for a stationary state enters as an SCF option. The PT2 correction, the DH and UDH gradients
    and dispersion belong to the evaluator, which is the one place that decides
    what "the energy at this geometry" includes; B3's mutations (a KS gradient in
    frequencies, a stale PT2 result) guard exactly this.
-3. **Dispersion leaves the SCF.** `run_ks_scf_scaffold` computes the D3/D4 energy
-   at its start. The build contract allows only `planck_dft_workflow_*` to reach
-   D3/D4, so a KS SCF in a lower library takes the dispersion energy as an input
-   computed by the evaluator. The value and where it is added are unchanged.
+3. **Dispersion is outside the SCF.** The build contract allows only
+   `planck_dft_workflow_*` to reach D3/D4, so the KS SCF takes the dispersion energy
+   as an input computed by the evaluator. The value and where it is added did not
+   change.
 4. **Library placement follows the A1 rules.** The KS potential, prepared system,
    KS SCF and response read `USE_MPI` (grid slicing, reductions) or call the
-   MPI-distinct engines, so each is MPI-distinct; they join `planck_dft_core_*`
-   or a new `planck_dft_scf_*` between core and workflow if core's consumers must
-   not see the SCF. Each new module gets its `POLICY_MODULES` entry and contract
-   fixtures. The evaluator and workflows stay in `planck_dft_workflow_*`.
-5. **No execution framework.** No step introduces a generic pipeline, registry or
-   task graph; workflows remain plain functions that call services in order.
+   MPI-distinct engines, so each is MPI-distinct. The potential is in
+   `planck_dft_core_*`; the rest are in `planck_dft_scf_*`, a layer of its own because
+   core's consumers must not see the SCF. Each module has its `POLICY_MODULES` entry
+   and contract fixtures. The evaluator and workflows are in `planck_dft_workflow_*`.
+5. **No execution framework.** There is no generic pipeline, registry or task
+   graph; workflows are plain functions that call services in order.
 6. **The namespace waited for the moves, and is one namespace.** Moved code kept
    `DFT::Driver` so each move changed no call site. Step R then put the lower
    layers in plain `DFT`, beside the grid, `xc_grid` and `ks_matrix` they build on.
    One namespace per layer was rejected: the library contracts already enforce the
    layers, and no names collide.
-7. **The HF driver follows the DFT pattern, not the reverse.** The DFT side has the
-   cycle, the over-linking and five times the code; the HF driver already has its
-   evaluator. HF steps reuse what the DFT steps establish.
+7. **The HF driver follows the DFT pattern, not the reverse.** The DFT side had the
+   cycle, the over-linking and five times the code; the HF driver already had its
+   evaluator. The HF steps reused what the DFT steps established.
 
-## Steps
+## How each move was proven
 
-Each step is one PR. Common gate for every step (G):
+Each move was one PR, or shared one, with this common gate (G):
 
 - full build and the build contracts; strict Python selection; every CTest;
   core suite at one and four threads; MPI smoke cases;
 - **the log gate:** `tests/log_gate.py record <bin dir> <out dir>` with the
-  build before and after the step, then `compare`: 239 cases (gradient,
+  build before and after the move, then `compare`: 239 cases (gradient,
   optimization, frequency, TDDFT, stability, polarizability and double-hybrid
   inputs) at one and four threads, logs and results JSON identical apart from
-  timings. Keep the "before" binaries in a `build/<config name>/` directory
-  (`RelWithDebInfo`, `MinSizeRel`), where they still find the build's runtime;
+  timings. The "before" binaries sit in a `build/<config name>/` directory
+  (`RelWithDebInfo`, `MinSizeRel`), where they still find the build's
+  runtime;
 - the B3 tests: `planck-workflow-seams`, `planck-working-state-rebuild`,
   `planck-dh-static-policies`, the DH and refusal cases.
 
@@ -184,16 +185,16 @@ Each step is one PR. Common gate for every step (G):
 
 After S8 and H4 the two drivers' geometry workflows (optimization, frequencies,
 imaginary-mode following) differ only in the evaluator they pass, and merging
-them is a candidate next step, not part of this scope.
+them is a possible later change with its own scope.
 
-## Risks and how each is checked
+## What guards the structure now
 
-| Risk | Check |
+| If this breaks | this fails |
 | --- | --- |
 | A correction applied twice or not at all at a displaced geometry | B3's mutations already fail on both; the S4 DFT seam case; the DH and UKS DH cases |
 | Changed convergence policy (iteration counts, DIIS restarts, level-shift release) | the log gate compares every iteration line, not only final energies |
 | Reporting before state is restored | the frequency and optimization cases compare the published geometry and energy; `planck-workflow-seams` checks restoration |
-| A static initialization order change when helpers leave the anonymous namespace | ODR and duplicate-symbol failures surface at link; the log gate catches a changed default |
+| A static initialization order change when helpers leave the anonymous namespace | duplicate-symbol failures surface at link; the log gate catches a changed default |
 | MPI ranks diverging after slicing code moves | `*_mpi_smoke` with `--timeout`; a dropped reduction hangs rather than miscomputes (see the MPI memory note) |
 | A split that keeps the cycle | S1's File API check; the contract fixtures for each new module |
 | Build fan-out for a new library | the build contracts count compile actions per source |
@@ -203,19 +204,18 @@ them is a candidate next step, not part of this scope.
 - **Unifying the RKS and UKS SCF loops inside A3.** It changes the algorithm;
   the loops differ in DIIS coupling, SOSCF packing and level-shift handling, and
   merging them needs its own numerical gate (decision 1).
-- **One SCF service for HF and KS now.** The HF loops in `scf/scf.cpp` and the KS
+- **One SCF service for HF and KS.** The HF loops in `scf/scf.cpp` and the KS
   loops share DIIS classes but not their convergence rules; sharing them is the
-  same algorithm change, after A3.
-- **Starting with the HF driver.** It has its evaluator already and no cycle; the
-  DFT driver is where reuse is blocked.
+  same algorithm change.
+- **Starting with the HF driver.** It had its evaluator already and no cycle; the
+  DFT driver is where reuse was blocked.
 - **A generic workflow engine or plugin registry** (decision 5, and the audit).
 - **Splitting by line count.** Each service is chosen by what it computes and who
   calls it, so a later caller can link it alone.
 
-## Not in this scope
+## Not done
 
-- The `WorkingState` grouping (A2 stage 2c), which this enables once S2 and S3 own
-  the fields they write ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#not-done)).
-- B1 (tensor and spin types) and B2 (capability representation), which build on
-  S5 and S6 and H2.
-- Any change to an algorithm, tolerance or output format.
+- The `WorkingState` grouping (A2 stage 2c), which the split made possible: the
+  prepared system and the KS SCF now own the fields they write ([CALCULATION_STATE_OWNERSHIP.md](CALCULATION_STATE_OWNERSHIP.md#not-done)).
+- `log_esp_report_dft` and both `log_multipole_report`s still compute what they print.
+- Merging the two KS SCF loops, and the two drivers' geometry workflows (above).

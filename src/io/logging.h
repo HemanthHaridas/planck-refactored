@@ -62,7 +62,8 @@ namespace HartreeFock
         template <typename... Args>
         static void logging(LogLevel level, const std::string &label, Args &&...message)
         {
-            if (is_silenced())
+            // ScopedSilence mutes a sub-calculation's log, not why it failed.
+            if (process_rank != 0 || (silence_depth > 0 && level != Error))
                 return;
 
             std::lock_guard<std::mutex> lock(log_mutex);

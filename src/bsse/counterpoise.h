@@ -12,7 +12,7 @@ namespace HartreeFock
     namespace BSSE
     {
         // Result of a Boys–Bernardi counterpoise calculation for a dimer A···B.
-        // All energies are SCF total energies in Hartree.
+        // All energies are total energies of the requested method in Hartree.
         struct CounterpoiseResult
         {
             double e_dimer = 0.0;     // E(AB) in the dimer basis
@@ -29,8 +29,7 @@ namespace HartreeFock
 
         // Runs one prepared sub-Calculator (sub-molecule, ghosts, options set)
         // and returns its total energy. The orchestration is the same for every
-        // method; only this differs (HF SCF in hartree-fock, the KS single point
-        // in planck-dft).
+        // method; only this differs (each driver passes its own single point).
         using SubCalcRunner =
             std::function<std::expected<double, std::string>(HartreeFock::Calculator &)>;
 
@@ -38,12 +37,9 @@ namespace HartreeFock
         // The parent calculator must already be parsed (molecule, basis, scf
         // options) with _coordinates in Bohr; this function builds the five
         // sub-calculations, runs each through `run_sub`, prints a report, and
-        // returns the energy decomposition. The one-argument form uses the HF
-        // SCF (RHF/UHF/ROHF). Errors propagate as strings.
+        // returns the energy decomposition. Errors propagate as strings.
         std::expected<CounterpoiseResult, std::string>
         run_counterpoise(const HartreeFock::Calculator &parent, const SubCalcRunner &run_sub);
-        std::expected<CounterpoiseResult, std::string>
-        run_counterpoise(const HartreeFock::Calculator &parent);
     } // namespace BSSE
 } // namespace HartreeFock
 

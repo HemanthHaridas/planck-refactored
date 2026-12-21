@@ -17,7 +17,8 @@ foreach(policy serial openmp openmp_runtime mpi)
     planck_link_populations(consumer_${policy})
     planck_link_esp(consumer_${policy} ${policy})
     planck_link_polarizability(consumer_${policy} ${policy})
-    planck_link_bsse(consumer_${policy} ${policy})
+    planck_link_bsse(consumer_${policy})
+    planck_link_scf(consumer_${policy} ${policy}) # nothing above needs the SCF loops
     consumer_policy(consumer_${policy} ${policy})
 endforeach()
 # The two narrow tests: population analyses alone, and ESP without SCF code.
@@ -37,8 +38,8 @@ elseif(MODE STREQUAL "mpi_on_openmp")
     add_executable(mpi_on_openmp main.cpp)
     planck_link_populations(mpi_on_openmp)
     planck_link_esp(mpi_on_openmp mpi)
-    planck_link_polarizability(mpi_on_openmp mpi)
-    planck_link_bsse(mpi_on_openmp openmp)
+    planck_link_polarizability(mpi_on_openmp openmp)
+    planck_link_bsse(mpi_on_openmp)
     target_compile_definitions(mpi_on_openmp PRIVATE USE_MPI USE_OPENMP)
     target_link_libraries(mpi_on_openmp OpenMP::OpenMP_CXX)
 elseif(MODE STREQUAL "esp_on_scf")
@@ -48,7 +49,7 @@ elseif(MODE STREQUAL "populations_on_ecpint")
     target_link_libraries(planck_populations PRIVATE libecpint_ep)
 elseif(MODE STREQUAL "generated_cc")
     add_custom_target(planck_cc_generated)
-    add_dependencies(planck_bsse_serial planck_cc_generated)
+    add_dependencies(planck_bsse planck_cc_generated)
 endif()
 '''
 
@@ -56,7 +57,7 @@ CALLS = {
     **scf.CALLS,
     "src/populations/esp.cpp": ("os", "spherical", "element"),
     "src/populations/polarizability.cpp": ("orbital_hessian", "multipole", "spherical"),
-    "src/bsse/counterpoise.cpp": ("scf", "gbs_parser", "ecp", "os"),
+    "src/bsse/counterpoise.cpp": (),
 }
 
 
@@ -142,11 +143,11 @@ class PopulationOwnershipTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one bsse owner per policy"):
             self.check("counterpoise_copied")
 
-    def test_mpi_consumer_on_openmp_bsse_is_rejected(self):
-        # The bsse module's own policy rule, checked before the SCF modules', which
-        # would also reject. The SCF modules share src/scf/ and are checked with it.
-        with self.assertRaisesRegex(ValueError, "incompatible bsse library"):
-            self.check("mpi_on_openmp", modules=("bsse", "SCF solvers", "SCF", "SCF operators"))
+    def test_mpi_consumer_on_openmp_polarizability_is_rejected(self):
+        # The module's own policy rule, checked before the SCF operators', which
+        # would also reject. Modules sharing src/populations/ are checked together.
+        with self.assertRaisesRegex(ValueError, "incompatible polarizability library"):
+            self.check("mpi_on_openmp", modules=("polarizability", "populations", "ESP", "SCF solvers", "SCF", "SCF operators"))
 
     def test_populations_on_libecpint_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unrelated populations dependencies"):

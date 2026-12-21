@@ -28,7 +28,7 @@ delivered milestone's design and evidence live in its own document.
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
 | 1 | **B1** tensor layout and spin types: the CC references (slice 1, orbital rotations, is merged) | — | CC and response interfaces |
-| 2 | **B2** capability representation: slice 2, the functional-dependent and parser rules, is on `b2/functional-support` (slice 1, methods, is merged) | — | Input acceptance and method dispatch |
+| 2 | **B2** capability representation: slice 2, the functional-dependent and parser rules, is #253 (slice 1, methods, is merged) | — | Input acceptance and method dispatch |
 | — | **B7** runtime provisioning | independent | Startup, caches, offline and MPI use |
 | — | **B8** structured results | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
 | — | **A4** remaining caller obligations | independent | Tensor writers and view consumers |
@@ -243,7 +243,7 @@ inputs and found CASSCF and RASSCF derivatives that were silently Hartree-Fock
 ones. `hartree-fock` now decides workflow, reference and method from one table,
 before the SCF.
 
-**Slice 2 (functionals and the parser's rules; on `b2/functional-support`).** One
+**Slice 2 (functionals and the parser's rules; #253).** One
 table over functional features replaces the five KS checks named above, and the
 parser's rules moved beside the method table. It found that `hartree-fock`
 counterpoise ignored the method and printed the Hartree-Fock interaction energy.
@@ -379,7 +379,7 @@ structured output may gain additive metadata.
   mechanism.
 - **A3:** pure moves before algorithm changes; the SCF owns convergence and the
   evaluator owns corrections and dispersion; DFT first; no execution framework
-  ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md#decisions)).
+  ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md#the-rules-the-split-followed)).
 - **A4:** factories and checked access return `std::expected`; constructors and
   vector accessors throw; hot accessors unchanged and `noexcept`.
 - **B3:** evaluated target and CTest boundaries plus linked oracles replace source

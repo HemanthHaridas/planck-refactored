@@ -1,12 +1,12 @@
-# What does Planck need for PCM geometry optimizations and frequencies?
+# How do PCM geometry optimizations and frequencies work in Planck?
 
 Answered 2026-11-08 (opened as a scope 2026-10-26). Status lives in
 `vault/Status/`.
 
 ## Answer
 
-**It needed a smooth cavity, an analytic gradient, and a cavity rebuilt at
-every geometry. All three exist.** C-PCM geometry optimization, frequencies,
+**Through a smooth cavity, an analytic gradient, and a cavity rebuilt at every
+geometry.** C-PCM geometry optimization, frequencies,
 and geometry optimization followed by frequencies run for RHF, UHF, RKS and
 UKS, in the Cartesian and spherical bases, in both binaries. Against PySCF
 2.13.0:
@@ -20,22 +20,22 @@ UKS, in the Cartesian and spherical bases, in both binaries. Against PySCF
 | Optimized energy | Water RHF / water RKS PBE | 1.3e-9 Eh / every printed digit |
 | Frequencies | Water RHF, against PySCF's analytic PCM Hessian | ≤ 0.31 cm⁻¹ |
 
-The path there:
+The pieces, with the gate that pins each:
 
 | Step | What | Landed | Gate |
 |---|---|---|---|
 | 1 | Smooth SWIG cavity | 2026-11-07 | Four `*_pcm_swig_631gd` cases; `water_rhf_pcm_smoothness_sto3g` |
 | 2 | No stored AO matrices | 2026-11-07 | All PCM cases unchanged |
 | 3 | Per-iteration cost back to parity | 2026-11-07 | Acene timing ladder |
-| 6 | Spherical basis | 2026-11-08 | Three `*_pcm_swig_spherical_631gd` cases |
 | 4a | Cavity data for the gradient | 2026-11-08 | — |
 | 4b | `grad_nuc`, `grad_solver` | 2026-11-08 | `planck-pcm-cavity-gradient-fd` |
 | 4c | `grad_qv` | 2026-11-08 | `planck-pcm-qv-gradient-fd` |
 | 4d | Gradient wired in | 2026-11-08 | Four `*_pcm_swig_gradient_*` cases; `h2o2_rhf_pcm_swig_gradient_fd_631gd` |
 | 5 | Geomopt and frequencies | 2026-11-08 | `water_rhf_pcm_swig_geomoptfreq_631gd`, `water_rks_pbe_pcm_swig_geomopt_631gd` |
+| 6 | Spherical basis | 2026-11-08 | Three `*_pcm_swig_spherical_631gd` cases |
 
 Every gate fails when the piece it covers is deliberately broken (see each
-step's record below).
+piece below).
 
 ## What the gradient contains
 
@@ -56,9 +56,11 @@ dG_rxn/dR has three parts, matching PySCF's `solvent/grad/pcm.py`:
 The gradient needs no CPHF, because the SCF with PCM is variational in the
 charges.
 
-## Record of the landed steps
+## The pieces
 
-### Step 1: the smooth cavity
+The step numbers are cited by commits, code comments and tests.
+
+### The smooth cavity (step 1)
 
 The energy is now a smooth function of the geometry. That was the
 prerequisite for a gradient: the old cavity jumped. Planck's C-PCM uses the
@@ -129,7 +131,7 @@ noticed, because real cavities always set ξ > 0. Its tesserae now carry
 and the reference uses erf. Putting plain 1/r back fails the test by
 3.9e-4.
 
-### Step 2: no stored AO matrices
+### No stored AO matrices (step 2)
 
 The cavity stores no AO matrices. `build_pcm_state` builds S and keeps only
 its LDLT factor. Each SCF iteration then does three things in
@@ -167,7 +169,7 @@ paging, which slowed the "before" run. Peak RSS under that pressure (2.4 to
 4.6 GB for a 6 GB tensor) does not measure memory use either. Do not time
 conventional runs whose ERI tensor approaches RAM.
 
-### Step 3: per-iteration cost back to parity
+### What a PCM iteration costs (step 3)
 
 The target was the stored-matrix design's wall time (14.3 s and 37.4 s back
 to back). Planck was already cheaper than PySCF per evaluation: PySCF's
@@ -279,30 +281,7 @@ CHELPG, ESP points and spherical ESP:
     −0.078; it remains the suite's only gate on a negative RHF
     real-internal eigenvalue.
 
-### Step 6: spherical basis
-
-`evaluate_pcm_reaction_field` converts the working density to Cartesian with
-`BasisFunctions::to_cartesian` before φ_el, and returns V_rxn through
-`to_working`. The zero matrix returned when PCM is off is sized by
-`working_nbasis()`. Every caller (the RHF/UHF SCF, the DFT SCF and the ESP
-reaction-field report) already passed and expected working-basis matrices,
-so no call site changed. Both refusals are removed. In Cartesian mode both
-conversions are the identity, so the Cartesian output is unchanged.
-
-| Case (6-31G*, `cart=False`) | PySCF 2.13.0 E / Eh | Tesserae |
-|---|---|---|
-| `water_rhf_pcm_swig_spherical_631gd` | −76.0158401249 | 542 |
-| `water_cation_uhf_pcm_swig_spherical_631gd` | −75.7488908168 | 542 |
-| `water_rks_pbe_pcm_swig_spherical_631gd` | −76.3201409489 | 542 |
-
-Planck matches each case to every printed digit, which covers the RHF, UHF
-and DFT call sites. The water cation uses `guess sad` (PySCF `minao`). From
-`hcore`, both codes stop on the open-shell saddle at −75.6750550413,
-0.076 Eh higher (UHF internal λ_min −0.0715; see vault Open Work). SAD
-reaches the stable minimum, 1.8e-3 above the Cartesian case, close to
-neutral water's 1.4e-3.
-
-### Step 4a: cavity data for the gradient
+### Cavity data the gradient needs (step 4a)
 
 `PCMState` keeps R_in,J and R_sw,J per atom (`switch_inner`,
 `switch_width`). The S build is `pcm_influence_matrix(points)`, and
@@ -310,7 +289,7 @@ neutral water's 1.4e-3.
 planned per-point w_i and per-atom R are not stored: ξ_i is already on each
 point and does not depend on geometry.
 
-### Step 4b: `grad_nuc` and `grad_solver`
+### The gradient: `grad_nuc` and `grad_solver` (step 4b)
 
 `pcm_grad_nuc` and `pcm_grad_solver` (`src/solvation/pcm.cpp`) take the
 charges q and return natoms × 3. They are separate functions so that 4d can
@@ -346,7 +325,7 @@ if a displacement changes the tessera set; at h ≥ 2e-3 the count moves from
   off-diagonal factor of 2 fails it at 1.08. Removing either skip still
   passes, which confirms they skip only terms that cancel exactly.
 
-### Step 4c: `grad_qv`
+### The gradient: `grad_qv` (step 4c)
 
 The kernel is `ObaraSaika::_compute_electronic_potential_gradient`
 (`os.cpp`), and `Solvation::pcm_grad_qv` wraps it. The wrapper converts the
@@ -389,7 +368,7 @@ cc-pVTZ, against gradients of about 1e-2. The atom sum is 1e-17.
   was not built. The FD is independent of the kernel and covers Gaussian
   charges, which is the case PCM uses.
 
-### Step 4d: the gradient, wired in and gated
+### The gradient, wired in and gated (step 4d)
 
 `Gradient::pcm_gradient(calc, shell_pairs, state*)` (`src/gradient/gradient.cpp`)
 returns natoms × 3, or zero without PCM. It re-solves q at the converged
@@ -453,7 +432,7 @@ anthracene), even though it takes the VRR one level higher and runs three
 slices, because it groups the tesserae by atom. The serial O(n_tess²)
 `grad_solver` stays well under 0.1 s, so it is not threaded.
 
-### Step 5: geometry optimization and frequencies
+### Geometry optimization and frequencies (step 5)
 
 Lifting the input gate was not enough. The HF inner loops called `run_*`
 and `compute_*_gradient` without a PCM state, so PCM would have been
@@ -472,7 +451,7 @@ planck-dft needed no new code: `prepare_current_geometry` already rebuilt
 adds the PCM term. The plan to move the build into
 `rebuild_basis_dependent_state` was dropped: one `build_pcm_state` call per
 loop is shorter than changing that helper's return type for every caller.
-`io.cpp` now rejects only imaginary-mode following under PCM.
+Only imaginary-mode following is refused under PCM.
 
 `tests/pyscf/pcm_swig_references.py` optimizes `geomopt` inputs with
 `geometric_solver` (`gau_tight`) and, for `geomoptfreq`, takes harmonic
@@ -499,9 +478,33 @@ orientation dependence did not show here.
 - no cavity in the Hessian loop: gas-phase frequencies (bend 1763.24,
   stretch 4031.66 cm⁻¹).
 
+### The spherical basis (step 6)
+
+`evaluate_pcm_reaction_field` converts the working density to Cartesian with
+`BasisFunctions::to_cartesian` before φ_el, and returns V_rxn through
+`to_working`. The zero matrix returned when PCM is off is sized by
+`working_nbasis()`. Every caller (the RHF/UHF SCF, the DFT SCF and the ESP
+reaction-field report) already passed and expected working-basis matrices,
+so no call site changed. Both refusals are removed. In Cartesian mode both
+conversions are the identity, so the Cartesian output is unchanged.
+
+| Case (6-31G*, `cart=False`) | PySCF 2.13.0 E / Eh | Tesserae |
+|---|---|---|
+| `water_rhf_pcm_swig_spherical_631gd` | −76.0158401249 | 542 |
+| `water_cation_uhf_pcm_swig_spherical_631gd` | −75.7488908168 | 542 |
+| `water_rks_pbe_pcm_swig_spherical_631gd` | −76.3201409489 | 542 |
+
+Planck matches each case to every printed digit, which covers the RHF, UHF
+and DFT call sites. The water cation uses `guess sad` (PySCF `minao`). From
+`hcore`, both codes stop on the open-shell saddle at −75.6750550413,
+0.076 Eh higher (UHF internal λ_min −0.0715; see vault Open Work). SAD
+reaches the stable minimum, 1.8e-3 above the Cartesian case, close to
+neutral water's 1.4e-3.
+
 ## Not done
 
-- **Imaginary-mode following with PCM** is still rejected by `io.cpp`. The
+- **Imaginary-mode following with PCM** is still refused (`validate_request_support`,
+  `src/scf/capabilities.cpp`). The
   HF loops it uses now carry the cavity, but no case gates it.
 - **Not gated for geomopt and frequencies:** UHF/UKS, the spherical basis,
   and planck-dft frequencies. They run through the same code paths as the
@@ -510,7 +513,7 @@ orientation dependence did not show here.
   bound, and a cheaper φ_el contraction. Take these up only if a larger
   system shows the sweeps dominating again.
 
-## Not in this scope
+## Out of scope
 
 IEF-PCM, SS(V)PE, COSMO's (ε−1)/(ε+½) as an option, and non-electrostatic
 terms (cavitation, dispersion-repulsion, as in SMD). Also out: PCM for TDDFT

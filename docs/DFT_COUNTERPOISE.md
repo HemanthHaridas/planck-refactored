@@ -1,4 +1,4 @@
-# What does `planck-dft` need for ghost atoms and counterpoise?
+# How does `planck-dft` run ghost atoms and counterpoise?
 
 Answer, 2026-11-11 (opened as a scope on 2026-11-10). Status lives in
 `vault/Status/Open Work.md` and `vault/Status/Completion.md`. The HF design
@@ -24,7 +24,8 @@ All gates are against PySCF 2.13.0, except where noted.
 runs each through `run_sub`. The orchestration (atom selection, ghosting,
 fragment charges, the report) has nothing method-specific in it.
 
-- **`hartree-fock`** uses the one-argument overload, which passes the HF SCF.
+- **`hartree-fock`** passes `fragment_energy` (`src/hf_driver.cpp`): its own reference
+  and post-HF method ([HF_COUNTERPOISE_SCOPE.md](HF_COUNTERPOISE_SCOPE.md)).
 - **`planck-dft`** passes `DFT::Driver::run(sub)` from the CLI entry
   (`src/dft/driver.cpp`), and errors out if that run does not converge. Only
   single points are allowed; other calculation types are refused by name.
@@ -118,7 +119,7 @@ These remain nice-to-haves in Open Work:
 
 - counterpoise-corrected gradients and geometry optimization, which are refused;
 - N-body counterpoise (more than two fragments);
-- post-HF counterpoise, which is refused (until B2 slice 2 `hartree-fock` ignored the
-  method and printed the SCF interaction energy; scope:
-  [HF_COUNTERPOISE_SCOPE.md](HF_COUNTERPOISE_SCOPE.md));
+- frozen-core counterpoise, refused in both binaries: one count cannot describe the
+  dimer and both monomers ([HF_COUNTERPOISE_SCOPE.md](HF_COUNTERPOISE_SCOPE.md) step 2).
+  Double-hybrid counterpoise used to drop `mp2_frozen` and `mp2_use_ri` silently;
 - counterpoise under PCM, which is refused.

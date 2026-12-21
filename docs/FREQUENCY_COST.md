@@ -1,4 +1,4 @@
-# How should Planck make frequencies cheaper on large systems?
+# What made semi-numerical frequencies cheaper on large systems?
 
 Answered 2026-11-29 (opened as a scope 2026-11-10). Status lives in
 `vault/Status/`.

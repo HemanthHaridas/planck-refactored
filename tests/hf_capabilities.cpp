@@ -157,10 +157,24 @@ int main()
 
     const auto bsse = [](Calc &c) { c._bsse._enabled = true; };
     request(nullptr, bsse);
-    request("not a post-HF method", [&](Calc &c) { bsse(c); c._correlation = PostHF::RMP2; });
+    for (const PostHF method : {PostHF::RMP2, PostHF::UMP2, PostHF::RCCSD, PostHF::RCCGEN, PostHF::FCI})
+        request(nullptr, [&](Calc &c) { bsse(c); c._correlation = method; });
+    request("its own active space", [&](Calc &c) { bsse(c); c._correlation = PostHF::CASSCF; });
+    request("its own active space", [&](Calc &c) { bsse(c); c._correlation = PostHF::RASSCF; });
+    request("support FCIQMC", [&](Calc &c) { bsse(c); c._correlation = PostHF::FCIQMC; });
+    request("support fcidump", [&](Calc &c) { bsse(c); c._active_space.fcidump_path = "x"; });
+    request("support RI", [&](Calc &c) { bsse(c); c._mp2.use_ri = true; });
+    request("support RI", [&](Calc &c) { bsse(c); c._scf._ri_jk = true; });
+    request("its own frozen core", [&](Calc &c) { bsse(c); c._mp2.frozen = {2}; });
+    request(nullptr, [&](Calc &c) { bsse(c); c._mp2.frozen = {0}; });
+    // An open-shell fragment turns RHF into UHF, which RMP2 cannot use.
+    const auto radical = [&](Calc &c) { bsse(c); c._bsse._multiplicities = {2, 1}; };
+    request(nullptr, radical);
+    request("open-shell fragment", [&](Calc &c) { radical(c); c._correlation = PostHF::RMP2; });
+    request(nullptr, [&](Calc &c) { radical(c); c._correlation = PostHF::UMP2; c._scf._scf = SCFType::UHF; });
     request("other than energy", [&](Calc &c) { bsse(c); c._calculation = CalculationType::Frequency; });
-    request("not polarizability", [&](Calc &c) { bsse(c); c._output._polarizability = true; });
-    request("not stability analysis", [&](Calc &c) { bsse(c); c._scf._stability_check = true; });
+    request("support polarizability", [&](Calc &c) { bsse(c); c._output._polarizability = true; });
+    request("support stability analysis", [&](Calc &c) { bsse(c); c._scf._stability_check = true; });
 
     const auto polar = [](Calc &c) { c._output._polarizability = true; };
     request(nullptr, polar);
