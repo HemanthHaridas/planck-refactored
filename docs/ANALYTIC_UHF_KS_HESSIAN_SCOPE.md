@@ -76,9 +76,19 @@ can be gated against PySCF.
        Σ_σ [ 2 Σ F^x_σ ∘ D1^y_σ − 2 Σ S^x ∘ (C_σ U^y_σ ε_oσ C_oσᵀ) − Σ S^x_oo,σ ∘ e1^y_σ ],
 
    the RHF assembly's 4, 4 and 2 halved per spin. e1^y_σ as RHF with G_σ.
-5. **Driver and refusals.** `analytic_hessian_refusal` admits UHF; `water_uhf_analytic_hessian_rejected`
-   becomes a running case, and `hessian auto` takes UHF. ROHF stays refused (item 6's ROHF orbital
-   Hessian comes first).
+   **Done 2026-12-22:** `analytic_rhf_hessian` assembles both, one spin loop with occupation f (RHF
+   one channel, f = 2; UHF two, f = 1), so the RHF Hessian is bitwise unchanged (Cartesian,
+   spherical, ECP and RI-JK cases at one thread). Every element equals PySCF `hessian.UHF`:
+   `oh_uhf_analytic_hessian_631gd` 3.3e-10, `h2o_cation_uhf_analytic_hessian_spherical_631gd` (C1)
+   3.0e-10, closed-shell water as UHF 3.4e-10 Ha/Bohr². With symmetry on
+   (`h2o_cation_uhf_analytic_hessian_631gd_symm`, 6 of 9 columns) the frequencies equal symmetry
+   off to 1.2e-10 cm⁻¹, and the analytic frequencies equal the semi-numerical ones to 0.09 cm⁻¹.
+   K of both spins' dP in the response's G fails both pinned cases (6.3e-2, 8.2e-2).
+5. **Driver and refusals.** **Done with step 4:** `hessian analytic` runs UHF; `hessian auto` keeps
+   it semi-numerical until step 6, so a UHF frequency run keeps its IR intensities. UHF with Raman
+   and UHF with RI-JK (no fitted UHF ERI Hessian) are refused by name
+   (`water_uhf_raman_analytic_hessian_rejected`, the former `water_uhf_analytic_hessian_rejected`).
+   ROHF stays refused (item 6's ROHF orbital Hessian comes first).
 6. **IR.** The dipole derivatives from the UHF field response, the RHF 2n+1 route spin-summed.
    Raman follows once IR is gated.
 
