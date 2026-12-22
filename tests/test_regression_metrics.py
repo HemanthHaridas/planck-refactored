@@ -35,6 +35,12 @@ class VibrationalFrequencyTests(unittest.TestCase):
             with self.subTest(output=output):
                 self.assertNotIn("vib_freq_7", extract_metrics(output))
 
+    def test_nan_is_reported_not_raised(self):
+        # glibc prints a NaN with its sign bit as "-nan"; the unanchored IR
+        # pattern captures the "-". It once aborted the whole core suite.
+        metrics = extract_metrics("[INF] Spectrum Mode    1 :     2512.60i        -nan\n")
+        self.assertEqual(metrics.get("unparsed_metrics"), ["ir_intensity_1='-'"])
+
 
 if __name__ == "__main__":
     unittest.main()

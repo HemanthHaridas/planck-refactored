@@ -84,6 +84,11 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     "cp_ghosted_b_energy": re.compile(r"E\(B\)\*\s+dimer basis \(CP\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
     "cp_bsse": re.compile(r"BSSE\s+:\s*([-+0-9Ee\.]+)\s+Eh"),
     "cp_interaction_energy": re.compile(r"Interaction \(CP-corrected\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    # Its SCF and correlation parts, printed for correlated methods (step 3).
+    "cp_bsse_scf": re.compile(r"BSSE \(SCF\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_bsse_correlation": re.compile(r"BSSE \(correlation\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_interaction_scf": re.compile(r"Interaction, CP \(SCF\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_interaction_correlation": re.compile(r"Interaction, CP \(corr\.\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
     "gradient_max": re.compile(r"Gradient max\|g\|\s*:\s*([-+0-9Ee\.]+)\s+Ha/Bohr"),
     "gradient_rms": re.compile(r"Gradient rms\|g\|\s*:\s*([-+0-9Ee\.]+)\s+Ha/Bohr"),
     # Post-geomopt converged force from the "Final max|g|" summary line. Distinct
@@ -97,6 +102,9 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     # "Final Symmetry SCF" prints only the SCF energy, so rhf_total_energy /
     # uhf_total_energy cannot gate a correlated optimization.
     "geomopt_final_energy": re.compile(r"Final Energy\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    # The transition-state saddle check (docs/IRC_SCOPE.md step 1); the
+    # frequency table's imaginary rows carry an "i" that vib_freq_N skips.
+    "ts_imaginary_frequency": re.compile(r"First-order saddle point, imaginary frequency\s+([0-9Ee\.]+)i"),
     # Vibrational frequencies from the freq table. The freq output is emitted
     # through the logger so each row carries an "[INF]" prefix; the MO energy
     # table (also indexed N) does NOT carry that prefix, so requiring it here
@@ -206,6 +214,7 @@ class CaseResult:
     duration_s: float
     details: list[str]
     metrics: dict[str, Any]
+    output: str = ""  # the full output, written by --failure-log-dir when the case fails
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
@@ -231,7 +240,13 @@ def extract_metrics(output: str) -> dict[str, Any]:
         if key in ("point_group", "casscf_converged_via_plateau"):
             metrics[key] = value.strip()
         else:
-            metrics[key] = float(value)
+            # A number column can print "-nan" (glibc), whose "-" the
+            # unanchored patterns capture: fail that case by name rather than
+            # abort the whole suite.
+            try:
+                metrics[key] = float(value)
+            except ValueError:
+                metrics.setdefault("unparsed_metrics", []).append(f"{key}={value!r}")
 
     # `cc_lambda`: one line per λ block (docs/CC_LAMBDA_SCOPE.md, 3c), e.g.
     # "Lambda rms l2_abab = 5.80e-03" -> metric lambda_rms_l2_abab.
@@ -486,6 +501,7 @@ def run_case(
             duration_s=duration_s,
             details=detail_lines,
             metrics={},
+            output=partial_output,
         )
     duration_s = time.perf_counter() - start
 
@@ -493,6 +509,9 @@ def run_case(
     metrics = extract_metrics(output)
     details: list[str] = []
     passed = True
+    if "unparsed_metrics" in metrics:
+        passed = False
+        details.append("non-numeric metric values: " + ", ".join(metrics.pop("unparsed_metrics")))
 
     # A case may declare `skip_if_contains`: if the run's output contains this
     # text, the case is not applicable to this build and is reported as a PASS
@@ -717,7 +736,8 @@ def run_case(
                 passed = False
                 details.append(f"results JSON {label}: expected {expected} +/- {atol:.2e}, got {actual}")
 
-    return CaseResult(case_id=case_id, passed=passed, duration_s=duration_s, details=details, metrics=metrics)
+    return CaseResult(case_id=case_id, passed=passed, duration_s=duration_s, details=details, metrics=metrics,
+                      output=output)
 
 
 def apply_cross_case_checks(
@@ -812,6 +832,8 @@ def main() -> int:
     parser.add_argument("--suite", default="core", choices=["smoke", "core", "extended", "all"])
     parser.add_argument("--case", action="append", default=[])
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--failure-log-dir", default=None,
+                        help="write each failed case's full output to <dir>/<case id>.log")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[1]
@@ -873,6 +895,10 @@ def main() -> int:
             print(f"    {line}")
         if not result.passed:
             failures += 1
+            if args.failure_log_dir:
+                log_dir = Path(args.failure_log_dir)
+                log_dir.mkdir(parents=True, exist_ok=True)
+                (log_dir / f"{result.case_id}.log").write_text(result.output, encoding="utf-8")
 
     total_duration = time.perf_counter() - total_start
     skip_note = f", {len(skipped)} skipped" if skipped else ""

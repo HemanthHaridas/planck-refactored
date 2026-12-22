@@ -164,6 +164,8 @@ namespace DFT::Driver
                 return "geometry optimization + frequency analysis";
             case HartreeFock::CalculationType::ImaginaryFollow:
                 return "imaginary-mode following";
+            case HartreeFock::CalculationType::TransitionState:
+                return "transition-state optimization";
             }
 
             return "this workflow";

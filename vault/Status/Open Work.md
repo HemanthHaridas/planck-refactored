@@ -9,7 +9,8 @@ tags: [status, open-work, canonical, roadmap]
 
 # Open Work
 
-Infrastructure (§3) updated 2026-12-18. Last rewritten: 2026-12-04, when meta-GGA (item 3) closed and its
+Closing order re-derived 2026-12-21 from the dependency chains. Infrastructure (§3)
+updated 2026-12-18. Last rewritten: 2026-12-04, when meta-GGA (item 3) closed and its
 τ-aware pruning rule became item 13. This is the canonical list of what remains. What
 is done lives in `vault/Status/Completion.md`. Each item names its scope or
 answer doc, which holds the measurements and the ruled-out routes. Superseded
@@ -45,7 +46,19 @@ Without these the product is broken or misleading.
 
 2. **SCF robustness on medium systems.** 32-water RKS hits `max_cycles`; it
    runs and iterates, at 4.8 GB. Step 1 is to reproduce it on the current
-   build. Scope: `docs/SCF_CONVERGENCE_MEDIUM_SYSTEMS_SCOPE.md`.
+   build. It waits for a larger machine (decided 2026-12-21: not on the
+   8 GB Mac). Scope: `docs/SCF_CONVERGENCE_MEDIUM_SYSTEMS_SCOPE.md`.
+14. **Reaction paths: IRC and transition-state optimization.** The last
+    workflow missing from the capabilities, with no workaround: Planck has
+    no saddle-point search and no path following (`ImaginaryFollow` only
+    steps off a saddle toward a minimum). Step 1 is P-RFO TS optimization
+    with Bofill updates, which the IRC reuses; it is on `ts/tsopt` and passed
+    its full gate 2026-12-21. Step 2 is the
+    Gonzalez–Schlegel IRC in mass-weighted Cartesians, from `tsopt`'s result
+    (`tsirc`) or a given TS. Both binaries, on the existing gradient runners,
+    Hessians and endpoint optimizer. Gated against
+    PySCF + geomeTRIC 1.1 (endpoints, E(s) at common arc length, the TS
+    frequency). Scope: `docs/IRC_SCOPE.md`.
 
 ### Expected, with a workaround
 
@@ -69,7 +82,9 @@ Without these the product is broken or misleading.
      analytic path's memory. Runbook: `tests/benchmarks/CLUSTER_RUNBOOK.md`.
 8. **Double-hybrid gradient extensions,** in order: spherical, frozen-core
    PT2, then RI-DH (O9). Frozen-core PT2 waits on frozen-core MP2 gradients
-   (§2). Scope: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
+   (§2). The scope's step-2 correctness check is settled: both RKS and UKS DH
+   gradients refuse `mp2_frozen` (`validate_dh_gradient_pt2_options`).
+   Scope: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 12. **Analytic UHF and KS Hessians.** Scope:
     `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`. UHF is done, with IR (steps
     1.1–1.6, 2026-12-22); ROHF, RKS and UKS frequencies still run on the
@@ -138,37 +153,85 @@ Without these the product is broken or misleading.
 ### Closing order
 
 The priority above ranks importance. This is the order the open items can
-close in, following their dependency chains.
+close in, following their dependency chains (re-derived 2026-12-21). It
+covers the §2 and §3 items that block a priority item or are in flight, not
+only the numbered ones. Between 2026-12-04 and 2026-12-21 no numbered item
+moved; the work went to A3, B1/B2, CASSCF gradients and counterpoise.
+
+**Dependency edges** (A → B: B cannot close before A):
+
+- ROHF orbital Hessian (item 6, step 2b) → ROMP2 gradient, the ROHF analytic
+  Hessian (item 12), and ROHF stability, SOSCF and polarizability (nice to
+  have).
+- Frozen-core MP2 gradient (§2) → frozen-core DH PT2 (item 8, step 2) and a
+  frozen-core ROMP2 gradient.
+- B1, the CC references (§3) → ROHF-CCSD (item 6, step 3). A semicanonical
+  reference with f_ov ≠ 0 is a third kind of reference. Add it to explicit
+  RCC/UCC types, not to the overloaded `CanonicalRHFCCReference`.
+- Spherical DH gradient (item 8, step 1) → the cc-pVDZ UKS FD qualification →
+  item 13 step 5 (re-qualifying the UKS DH gradient on the tight grid) → DH
+  auto-select.
+- Counterpoise steps 1 (#254) and 2–3 (#256): merged.
+- Spherical MP2 gradients (done) → item 8 step 1. Nothing else blocks it.
+
+**Code-blocked chains, in order:**
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 12. Analytic UHF and KS Hessians | nothing | scope → UHF → RKS → UKS, each with IR (the RHF property route carries over) |
-| 2 | 13. The tight grid (V5 + 4a) | a ≥ 12 GB machine for the anthracene runs; V5's design can start now | anthracene runs + V5 design → qualify (energy, D:V_XC, D:f_XC:D, holdout) → orientation audit → choose V5 or name `@ultrafine`, relax the `grid ultrafine` gate and re-pin → re-qualify the UKS DH gradient (with item 8's cc-pVDZ FD) → DH auto-select |
-| 3 | 6. ROHF correlation | nothing | ROHF orbital Hessian → ROMP2 gradient; in parallel: can determinant-space CC take f_ov ≠ 0? (sets the size) → generated ROHF-CCSD (ccgen drops the canonical-only assumption) → ROHF-(T) |
-| 4 | 8. DH gradient extensions | frozen-core MP2 gradients (§2) | spherical → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 5 | 2. SCF robustness | a cluster (4.8 GB for step 1) | reproduce → SAD, SOSCF stall, level shift, then EDIIS+DIIS, depending on what the reproduction shows |
-| 6 | 7. Cheaper frequencies (D) | cluster time | the multi-node, 30–40-atom and memory measurements |
+| 1 | Done: counterpoise steps 2 and 3 | merged 2026-12-22 (#256) | — |
+| 1b | 14. IRC and TS optimization | step 1 merged (#255); its B3LYP TS case once got a NaN Hessian at the final frequency check on Linux CI and passed the next run (intermittent, never on macOS): CI uploads a failing case's full log | step 0 (`tsopt`/`irc`/`tsirc`, the shared saddle check, the mode sign rule) → step 1 (P-RFO `tsopt` with Bofill updates, both binaries) → step 2 (GS2 IRC reusing the Bofill update; `tsirc` at one Hessian) |
+| 2 | 12. Analytic UHF and KS Hessians | nothing (ROHF waits on order 5) | scope → UHF → RKS → UKS, each with IR and Raman (the RHF property route carries over) → range-separated exchange |
+| 3 | Frozen-core MP2 gradient (§2) | nothing | frozen–active relaxation block in `build_rmp2_lagrangian` and the UMP2 builder, PySCF `MP2(frozen=…).Gradients()` gate (PySCF ≥ 2.15) |
+| 4 | 8. DH gradient extensions | step 2 on order 3 | spherical (startable now) → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
+| 5 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient; the second derivative) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies. Then: ROHF analytic Hessian (item 12), ROHF stability, SOSCF and polarizability |
+| 6 | B1, the CC references (§3) | nothing | explicit RCC/UCC reference types, results unchanged |
+| 7 | 6. ROHF correlation, CC side | order 6; the determinant-space check is free now | does `solve_determinant_cc` accept f_ov ≠ 0? (decides the size) → ccgen with `canonical_fock=False` → tensor ROHF-CCSD → ROHF-(T) (same generator change) |
+| 8 | CASSCF gradients, steps 3–5 (§2) | step 4 waits on a decision | state-averaged (expose the CI-relaxed SA Hessian to the shared GMRES; PySCF `sacasscf` gates) → RASSCF (**decide**: optimize the RAS1/2/3 rotations, or add their response) → RI-CASSCF |
+| 9 | 13. The tight grid (V5 + 4a) | anthracene runs need ≥ 12 GB; step 5 waits on order 4's cc-pVDZ qualification | V5 design (startable now) + anthracene runs → qualify (energy, D:V_XC, D:f_XC:D, holdout) → orientation audit → choose V5 or name `@ultrafine`, relax the `grid ultrafine` gate and re-pin → re-qualify the UKS DH gradient → DH auto-select |
+
+**Blocked on hardware** (run whenever the machine exists, alongside the code
+above):
+
+| Item | Needs | Chain |
+|---|---|---|
+| 2. SCF robustness | a machine larger than the 8 GB Mac (decided 2026-12-21) | reproduce on the current build → SAD, SOSCF stall, level shift, then EDIIS+DIIS, depending on what the reproduction shows |
+| 7. Cheaper frequencies (D) | cluster time | the multi-node, 30–40-atom and memory measurements (`tests/benchmarks/CLUSTER_RUNBOOK.md`) |
+| 13, step 1 | ≥ 12 GB | the anthracene and large-aromatic reference-grid runs |
+| FCIQMC walker scan (§5) | off the laptop | Cr₂ CAS(12,13) at 25k/100k/400k walkers |
+
+**Blocked upstream:** R6, waiting on a PySCF release with a macOS arm64
+wheel (→ drop `patch_pyscf_grid_response_radii`); pyscf-dispersion's macOS
+wheel (→ easier HF-D3 and modified-damping references, §2 DFT).
+
+**Waiting on a decision, not on code:** a smooth wPBEh variant (§1);
+`mp2_level_shift` wired in or deleted (§1); refusing `ccN` and migrating the
+seven inputs (§2); the RASSCF route (order 8); the libxc bump to 7.1.2 (§3).
 
 Why this order:
 
-- **Item 12 first.** Meta-GGA and D4 are done, so users can run the modern
-  functionals; KS frequencies are the bulk of routine frequency runs, and
-  the RHF Hessian's response machinery, block solve and property route
-  carry over.
-- **Item 13 (the tight grid) after item 12.** Its workarounds (`grid
-  ultrafine`, an unnamed tight preset) are correct today and cost about 2×
-  on meta-GGA derivatives only. V5's design can proceed without hardware;
-  the anthracene runs, which decide both V5 and the tight preset, wait for
-  a ≥ 12 GB machine. It moves ahead if a larger aromatic fails the
-  ultrafine tier.
-- **ROHF correlation and the DH extensions are narrower.** Each serves fewer
-  runs and has a working alternative: UHF-based methods, and Cartesian DH
-  gradients.
-- **Orders 5–6 wait on hardware, not code.** Run them whenever cluster or
-  large-memory time exists, alongside whatever code item is in progress.
-  - Item 2 sits late only because it is blocked. It is now the only open
-    "Necessary" item.
-  - Item 7's code is finished, so it closes as soon as cluster time exists.
+- **Order 1 first** because it is done but for review. Step 1 changed
+  `Driver::run`, and it is in `devel` now (#254), so later branches start
+  from it.
+- **Item 14 right after.** It is the last workflow missing outright, it
+  needs nothing else, and step 1 is one module on existing machinery.
+- **Item 12 next.** It is the most-used gap: KS runs are most frequency
+  runs, and the RHF Hessian's response machinery, block solve and property
+  route carry over. Its UHF, RKS and UKS parts need nothing else.
+- **The frozen-core MP2 gradient moves up from §2.** It is small, PySCF can
+  gate it, and it unblocks item 8 step 2 and a frozen-core ROMP2 gradient.
+  Production DH and MP2 geometries are frozen-core.
+- **Item 8 before item 6.** Its spherical step is startable now and feeds item
+  13's last step. Item 6's MP2 side (order 5) can run in parallel. Its CC
+  side waits on B1, because adding the f_ov reference before the RCC/UCC
+  split would mean a second rewrite.
+- **CASSCF steps 3–5 are narrower** (excited-state geometries). The
+  state-specific gradient covers ground states.
+- **Item 13 sits late for its hardware, not for its importance.** Its
+  workarounds (`grid ultrafine`, an unnamed tight preset) are correct today.
+  V5's design needs no hardware. It moves ahead if a larger aromatic fails
+  the ultrafine tier.
+- **Item 2 is the only open "Necessary" item,** and it waits for a machine
+  larger than the 8 GB Mac.
 
 ## 1. Correctness decisions and external dependencies
 
@@ -287,10 +350,9 @@ Why this order:
 - **BSSE:** N-body counterpoise, counterpoise gradients and geomopt,
   counterpoise under PCM (refused today).
   - Post-HF and spherical counterpoise in `hartree-fock`: step 1 of the
-    [scope](../../docs/HF_COUNTERPOISE_SCOPE.md) is implemented on
-    `bsse/one-single-point`, on top of #253; its full gate passed 2026-12-21.
-    Then frozen core per fragment (step 2) and the correlation part in the
-    report (step 3).
+    [scope](../../docs/HF_COUNTERPOISE_SCOPE.md) is #254 (merged).
+    Steps 2 (frozen core per fragment) and 3 (SCF and correlation parts in
+    the report and JSON) are merged (#256).
 
 ## 3. Build and test
 
@@ -304,7 +366,7 @@ Why this order:
   - **B1**: separate restricted and unrestricted CC references. Slice 1, orbital
     rotations, is merged (#249).
   - **B2** ([findings](../../docs/CAPABILITIES.md)): slice 1, methods, is merged
-    (#249). Slice 2, the functionals and the parser's rules, is #253. It refuses stability analysis and TDDFT with PCM
+    (#249). Slice 2, the functionals and the parser's rules, is merged (#253). It refuses stability analysis and TDDFT with PCM
     until the orbital Hessian has a solvent term.
   - Branch state and how to run the gates:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).

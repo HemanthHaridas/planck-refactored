@@ -61,6 +61,34 @@ namespace HartreeFock
         std::expected<GeomOptResult, std::string> run_geomopt_ic(HartreeFock::Calculator &calc);
         std::expected<GeomOptResult, std::string> run_geomopt_ic(HartreeFock::Calculator &calc,
                                                                  const GradientRunner &gradient_runner);
+
+        // Bofill's update of a Hessian that may be indefinite: the
+        // Murtagh–Sargent (SR1) and Powell (PSB) updates mixed by
+        // φ = (ξᵀs)² / (ξᵀξ sᵀs), ξ = y − H s. Unlike BFGS it keeps a negative
+        // eigenvalue, so saddle searches and reaction paths use it.
+        void bofill_update(Eigen::MatrixXd &H, const Eigen::VectorXd &s, const Eigen::VectorXd &y);
+
+        // Orthonormal basis (3N × 3N−6, or 3N−5 when linear) of the Cartesian
+        // displacements that are neither translations nor rotations of xyz
+        // (natoms × 3, Bohr).
+        Eigen::MatrixXd internal_displacement_basis(const Eigen::MatrixXd &xyz);
+
+        // Transition-state search (docs/IRC_SCOPE.md step 1): partitioned
+        // rational-function optimization (Baker 1986) in Cartesians with
+        // translations and rotations projected out. It maximizes along one
+        // Hessian eigenvector (the lowest at the start, then the one overlapping
+        // most with the previous step's) and minimizes along the rest, from the
+        // exact Cartesian Hessian hessian0 (3N × 3N, Ha/Bohr²) at the current
+        // geometry, updated with Bofill. Trust radius with a ratio test; every
+        // step is taken. Converged when max|g| < geomopt_grad_tol and the last
+        // step's largest component is below 4 × geomopt_grad_tol Bohr. Same
+        // return semantics as run_geomopt; checking the result is a first-order
+        // saddle is the caller's (a frequency run).
+        std::expected<GeomOptResult, std::string> run_tsopt(HartreeFock::Calculator &calc,
+                                                            const Eigen::MatrixXd &hessian0);
+        std::expected<GeomOptResult, std::string> run_tsopt(HartreeFock::Calculator &calc,
+                                                            const GradientRunner &gradient_runner,
+                                                            const Eigen::MatrixXd &hessian0);
     } // namespace Opt
 } // namespace HartreeFock
 

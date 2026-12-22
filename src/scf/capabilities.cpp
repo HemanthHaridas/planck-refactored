@@ -1,6 +1,7 @@
 #include "scf/capabilities.h"
 
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
 #include "io/logging.h"
@@ -30,6 +31,10 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
         if (calculator._bsse._enabled)
             return std::unexpected("electric_field is not supported with counterpoise (bsse).");
     }
+
+    // P-RFO steps in Cartesians with no constraint projection (docs/IRC_SCOPE.md).
+    if (calc == HartreeFock::CalculationType::TransitionState && !calculator._constraints.empty())
+        return std::unexpected("transition-state optimization does not support constraints.");
 
     if (calculator._output._polarizability)
     {
@@ -69,7 +74,11 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
     if (calculator._bsse._enabled)
     {
         const auto method = calculator._correlation;
+        // One mp2_frozen entry is a count; the fragments' counts must add up to it.
         const auto &frozen = calculator._mp2.frozen;
+        const int frozen_count = frozen.size() == 1 ? frozen[0] : 0;
+        const auto &fragment_frozen = calculator._bsse._frozen;
+        const int fragment_frozen_sum = std::accumulate(fragment_frozen.begin(), fragment_frozen.end(), 0);
         const auto &multiplicities = calculator._bsse._multiplicities;
         const bool open_shell_fragment =
             std::any_of(multiplicities.begin(), multiplicities.end(), [](int m) { return m > 1; });
@@ -82,8 +91,10 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
             : calculator._scf._stability_check || calculator._scf._stability_follow ? "stability analysis"
             : !calculator._active_space.fcidump_path.empty()                         ? "fcidump"
             : calculator._scf._ri_jk || calculator._mp2.use_ri ? "RI (fitting functions on ghost atoms are not validated)"
-            : frozen.size() > 1 || (frozen.size() == 1 && frozen[0] != 0)
-                ? "mp2_frozen (each fragment needs its own frozen core)"
+            : frozen.size() > 1 ? "an mp2_frozen orbital list (give a count, and each fragment's in a `frozen a b` line)"
+            : frozen_count != 0 && fragment_frozen.empty()
+                ? "mp2_frozen without a `frozen a b` line in %begin_bsse (each fragment needs its own frozen core)"
+            : fragment_frozen_sum != frozen_count ? "a `frozen a b` line whose counts do not add up to mp2_frozen"
             : correlated && open_shell_fragment && calculator._scf._scf == HartreeFock::SCFType::RHF
                 ? "a correlated method on an rhf reference with an open-shell fragment (use scf_type uhf and the "
                   "unrestricted method)"
@@ -99,6 +110,8 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
         // at its geometry (step 5). Imaginary-mode following is not gated yet.
         if (calc == HartreeFock::CalculationType::ImaginaryFollow)
             return std::unexpected("PCM is not yet supported with imaginary-mode following.");
+        if (calc == HartreeFock::CalculationType::TransitionState)
+            return std::unexpected("PCM is not yet supported with transition-state optimization.");
         if (calc == HartreeFock::CalculationType::LinearResponse)
             return std::unexpected("PCM is not supported with TDDFT (the response kernel has no solvent term).");
         if (calculator._scf._stability_check || calculator._scf._stability_follow)
@@ -147,11 +160,7 @@ std::expected<void, std::string> HartreeFock::SCF::validate_spherical_support(
     // _cart_to_sph normalization and the C·(T+V)·Cᵀ working-basis lift
     // re-run at every displaced geometry (src/scf/working_state.{h,cpp}).
     if (calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
-        calculator._calculation != HartreeFock::CalculationType::Gradient &&
-        calculator._calculation != HartreeFock::CalculationType::GeomOpt &&
-        calculator._calculation != HartreeFock::CalculationType::Frequency &&
-        calculator._calculation != HartreeFock::CalculationType::GeomOptFrequency &&
-        calculator._calculation != HartreeFock::CalculationType::ImaginaryFollow)
+        !HartreeFock::uses_nuclear_gradient(calculator._calculation))
         return reject("Calculation type " + map_enum(calculator._calculation));
     if (calculator._scf._scf != HartreeFock::SCFType::RHF &&
         calculator._scf._scf != HartreeFock::SCFType::UHF &&
@@ -229,11 +238,7 @@ std::expected<void, std::string> HartreeFock::SCF::validate_ri_mp2_support(
     const bool ri_workflow_ok =
         (calculator._scf._scf == HartreeFock::SCFType::RHF ||
          calculator._scf._scf == HartreeFock::SCFType::UHF) &&
-        (calculator._calculation == HartreeFock::CalculationType::Gradient ||
-         calculator._calculation == HartreeFock::CalculationType::GeomOpt ||
-         calculator._calculation == HartreeFock::CalculationType::Frequency ||
-         calculator._calculation == HartreeFock::CalculationType::GeomOptFrequency ||
-         calculator._calculation == HartreeFock::CalculationType::ImaginaryFollow);
+        HartreeFock::uses_nuclear_gradient(calculator._calculation);
     if (calculator._mp2.use_ri &&
         calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
         !ri_workflow_ok)
@@ -266,12 +271,7 @@ std::expected<void, std::string> HartreeFock::SCF::validate_ri_jk_support(
         return {};
 
     const auto calc = calculator._calculation;
-    const bool derivative_workflow =
-        calc == HartreeFock::CalculationType::Gradient ||
-        calc == HartreeFock::CalculationType::GeomOpt ||
-        calc == HartreeFock::CalculationType::Frequency ||
-        calc == HartreeFock::CalculationType::GeomOptFrequency ||
-        calc == HartreeFock::CalculationType::ImaginaryFollow;
+    const bool derivative_workflow = HartreeFock::uses_nuclear_gradient(calc);
     const char *derivative_gap =
         calculator._correlation != HartreeFock::PostHF::None
             ? "correlated gradient"

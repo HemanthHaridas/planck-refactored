@@ -31,7 +31,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Gradients | analytic for HF, MP2, RI-MP2, single-state CASSCF, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
 | DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3 and D4; TDDFT |
 | Solvation | C-PCM (SWIG) energies, gradients, geomopt and frequencies for HF and KS |
-| BSSE | ghost atoms and two-fragment counterpoise for HF and KS |
+| BSSE | ghost atoms and two-fragment counterpoise for HF, post-HF and KS, frozen core per fragment |
 | Parallel | OpenMP throughout; MPI for direct SCF, conventional ERI builds and RI; Eigen products on BLAS |
 | CI | Licensed Linux rank-3/rank-4 gate with MPI smoke cases; early unlicensed Python, compiler, and serial/OpenMP jobs; `devel` protected by required checks since 2026-12-14; a real fork PR not yet exercised |
 
@@ -228,6 +228,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical except double hybrids.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
+- **Transition-state search** (`calculation tsopt`, `docs/IRC_SCOPE.md` step 1,
+  #255): P-RFO with Bofill updates from a starting Hessian, then a frequency
+  check that must find one imaginary mode, in both binaries. Equal to PySCF +
+  geomeTRIC on HCN ↔ HNC and the C1 vinyl-alcohol 1,3-H shift (HF and B3LYP).
+  PCM and constraints are refused.
 - **Frequencies:** semi-numerical Hessian from analytic gradients, with
   warm-started displaced SCFs, displacing only symmetry-unique atoms (the
   rest from the point-group operations) and split across MPI ranks;
@@ -360,6 +365,13 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - Two-fragment Boys–Bernardi counterpoise with per-fragment charge and
   multiplicity, one driver for HF and KS. Ghost grids use the element's Z.
   Equal to PySCF on He2, water dimer, and with D3.
+- **Post-HF counterpoise in `hartree-fock`** (`docs/HF_COUNTERPOISE_SCOPE.md`,
+  #254, #256): each fragment runs the driver's own single point, so MP2, UMP2,
+  CC, CCSD(T) and FCI, Cartesian and spherical. Frozen core per fragment
+  (`frozen a b`, also for double hybrids), and BSSE and the interactions split
+  into SCF and correlation parts in the report and JSON. Equal to PySCF to
+  2e-9 Eh (1e-8 for CCSD(T)). **Post-HF counterpoise energies from versions
+  before #254 are Hartree-Fock ones.**
 
 ## Parallel and output
 

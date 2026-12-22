@@ -1824,6 +1824,12 @@ if(BUILD_TESTING)
     planck_consumer(planck-workflow-seams serial opt_freq)
     target_link_libraries(planck-workflow-seams planck_eigen planck_lookup)
 
+    # The transition-state search's parts on model surfaces (docs/IRC_SCOPE.md
+    # step 1); no integrals.
+    add_executable(planck-tsopt-model ${CMAKE_SOURCE_DIR}/tests/tsopt_model.cpp)
+    planck_consumer(planck-tsopt-model serial opt_freq)
+    target_link_libraries(planck-tsopt-model planck_eigen planck_lookup)
+
     add_executable(planck-group-operations
         ${CMAKE_SOURCE_DIR}/tests/group_operations.cpp
         # group_operations.cpp now computes the Cartesian overlap to correct O_R into
@@ -2596,6 +2602,7 @@ if(BUILD_TESTING)
     )
 
     add_test(NAME planck-workflow-seams COMMAND planck-workflow-seams)
+    add_test(NAME planck-tsopt-model COMMAND planck-tsopt-model)
 
     add_test(
         NAME planck-group-operations

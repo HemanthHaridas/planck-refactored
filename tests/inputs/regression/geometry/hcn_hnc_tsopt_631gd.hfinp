@@ -1,0 +1,33 @@
+# Transition-state search (docs/IRC_SCOPE.md step 1): the HCN <-> HNC
+# isomerization TS, RHF/6-31G*, from a rough bridged-H guess. Reference:
+# PySCF + geomeTRIC transition=True (tests/pyscf/tsopt_references.py).
+%begin_control
+    basis       6-31g*
+    calculation tsopt
+    verbosity   normal
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             hcore
+    max_cycles        100
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .true.
+    geomopt_grad_tol 1.5e-5
+%end_geom
+
+%begin_coords
+3
+0 1
+C 0.000000 0.000000 0.000000
+N 0.000000 0.000000 1.200000
+H 1.050000 0.000000 0.450000
+%end_coords

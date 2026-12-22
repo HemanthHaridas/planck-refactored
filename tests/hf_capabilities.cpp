@@ -66,7 +66,8 @@ namespace
 int main()
 {
     const std::pair<SCFType, char> references[] = {{SCFType::RHF, 'R'}, {SCFType::UHF, 'U'}, {SCFType::ROHF, 'O'}};
-    for (int c = 0; c <= static_cast<int>(CalculationType::LinearResponse); ++c)
+    // Every workflow, through the last enumerator (TransitionState follows LinearResponse).
+    for (int c = 0; c <= static_cast<int>(CalculationType::TransitionState); ++c)
         for (const auto &[reference, letter] : references)
             for (int m = 0; m <= static_cast<int>(PostHF::FCIQMC); ++m)
                 for (const bool follow : {false, true})
@@ -164,8 +165,20 @@ int main()
     request("support fcidump", [&](Calc &c) { bsse(c); c._active_space.fcidump_path = "x"; });
     request("support RI", [&](Calc &c) { bsse(c); c._mp2.use_ri = true; });
     request("support RI", [&](Calc &c) { bsse(c); c._scf._ri_jk = true; });
-    request("its own frozen core", [&](Calc &c) { bsse(c); c._mp2.frozen = {2}; });
-    request(nullptr, [&](Calc &c) { bsse(c); c._mp2.frozen = {0}; });
+    // Each fragment freezes its own core: `frozen a b` with a + b = mp2_frozen.
+    const auto frozen = [&](Calc &c, std::vector<int> count, std::vector<int> fragments) {
+        bsse(c);
+        c._correlation = PostHF::RMP2;
+        c._mp2.frozen = std::move(count);
+        c._bsse._frozen = std::move(fragments);
+    };
+    request("its own frozen core", [&](Calc &c) { frozen(c, {2}, {}); });
+    request(nullptr, [&](Calc &c) { frozen(c, {0}, {}); });
+    request(nullptr, [&](Calc &c) { frozen(c, {2}, {1, 1}); });
+    request(nullptr, [&](Calc &c) { frozen(c, {1}, {1, 0}); });
+    request("do not add up to mp2_frozen", [&](Calc &c) { frozen(c, {2}, {1, 0}); });
+    request("do not add up to mp2_frozen", [&](Calc &c) { frozen(c, {}, {1, 1}); });
+    request("orbital list", [&](Calc &c) { frozen(c, {0, 1}, {1, 1}); });
     // An open-shell fragment turns RHF into UHF, which RMP2 cannot use.
     const auto radical = [&](Calc &c) { bsse(c); c._bsse._multiplicities = {2, 1}; };
     request(nullptr, radical);

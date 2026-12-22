@@ -618,6 +618,8 @@ const inline std::string map_enum<HartreeFock::CalculationType>(HartreeFock::Cal
         return "Imaginary Mode Follow";
     case HartreeFock::CalculationType::LinearResponse:
         return "TDDFT / Linear Response";
+    case HartreeFock::CalculationType::TransitionState:
+        return "Transition State Optimization";
     }
     return "Unknown";
 }
