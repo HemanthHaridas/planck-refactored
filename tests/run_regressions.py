@@ -209,6 +209,7 @@ class CaseResult:
     duration_s: float
     details: list[str]
     metrics: dict[str, Any]
+    output: str = ""  # the full output, written by --failure-log-dir when the case fails
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
@@ -495,6 +496,7 @@ def run_case(
             duration_s=duration_s,
             details=detail_lines,
             metrics={},
+            output=partial_output,
         )
     duration_s = time.perf_counter() - start
 
@@ -729,7 +731,8 @@ def run_case(
                 passed = False
                 details.append(f"results JSON {label}: expected {expected} +/- {atol:.2e}, got {actual}")
 
-    return CaseResult(case_id=case_id, passed=passed, duration_s=duration_s, details=details, metrics=metrics)
+    return CaseResult(case_id=case_id, passed=passed, duration_s=duration_s, details=details, metrics=metrics,
+                      output=output)
 
 
 def apply_cross_case_checks(
@@ -824,6 +827,8 @@ def main() -> int:
     parser.add_argument("--suite", default="core", choices=["smoke", "core", "extended", "all"])
     parser.add_argument("--case", action="append", default=[])
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--failure-log-dir", default=None,
+                        help="write each failed case's full output to <dir>/<case id>.log")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[1]
@@ -885,6 +890,10 @@ def main() -> int:
             print(f"    {line}")
         if not result.passed:
             failures += 1
+            if args.failure_log_dir:
+                log_dir = Path(args.failure_log_dir)
+                log_dir.mkdir(parents=True, exist_ok=True)
+                (log_dir / f"{result.case_id}.log").write_text(result.output, encoding="utf-8")
 
     total_duration = time.perf_counter() - total_start
     skip_note = f", {len(skipped)} skipped" if skipped else ""

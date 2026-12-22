@@ -208,7 +208,16 @@ jobs:
       if: matrix.cc_maxorder == 3
       env:
         BASIS_PATH: ${{ github.workspace }}/basis-sets
-      run: python3 tests/run_regressions.py --build-dir build --suite core
+      run: python3 tests/run_regressions.py --build-dir build --suite core --failure-log-dir regression-failures
+
+    - name: Upload failed regression logs
+      # The suite prints only the last 40 lines of a failure; the full output is here.
+      if: failure() && matrix.cc_maxorder == 3
+      uses: actions/upload-artifact@v4
+      with:
+        name: regression-failures-cc${{ matrix.cc_maxorder }}
+        path: regression-failures/
+        if-no-files-found: ignore
 
     - name: MPI smoke cases
       # planck-mpi at 2 and 3 ranks against the serial binaries, to every
