@@ -9,7 +9,7 @@ tags: [status, completion, validated, canonical]
 
 # Completion Status
 
-Last updated: 2026-12-18
+Last updated: 2026-12-22
 
 What Planck can do today and how each piece is validated. What remains is in
 `vault/Status/Open Work.md`. How each piece landed (the dated log, with its
@@ -238,6 +238,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   rest from the point-group operations) and split across MPI ranks;
   geomopt+frequency; imaginary-mode following
   (HF binary only, not under PCM).
+  The vibrational subspace is the complement of the rigid-body vectors from a
+  Householder QR (#258): Eigen's `BDCSVD` of the degenerate T+R projector gave
+  NaN modes at some geometries (the intermittent Linux NaN of the B3LYP TS
+  case), and a non-finite displaced gradient now stops the Hessian by name.
 - **Analytic RHF Hessian** (`hessian analytic`, `docs/ANALYTIC_HESSIAN.md`):
   explicit 1e and ERI terms (ERI on a second-derivative block kernel), derivative
   Fock matrices, 3N CPHF in one block solve, assembled as PySCF's `hess_elec`.
