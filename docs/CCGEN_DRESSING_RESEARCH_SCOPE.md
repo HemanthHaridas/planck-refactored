@@ -429,3 +429,34 @@ Every case matched the pre-P1 binary to all 10 printed decimals:
 *Note on `be_rccsdtq_sto3g`:* at `no=2, nv=3`, tiny rank-4 loop nests are
 builder-dispatch-dominated, so `t4` merge builders add ~10% overhead there
 while larger bases (`6-31G`, `cc-pVDZ`) gain 1.20×–1.50×.
+
+---
+
+## R4b — Shared Sub-Builders in `build_*_residual_ops` (2026-12-22)
+
+Implemented in `python/ccgen/emit/planck_tensor_cpp.py`
+(`_direct_sibling_deps`, `_topological_spec_closure`, `pass_siblings=True` in
+`_emit_intermediate_builder`, topological local/move emission in
+`_emit_residual_ops`). Every transitive sub-builder needed by a residual-ops
+struct is now built **once** in topological order inside `build_*_residual_ops`
+and passed by `const Tensor&` into dependent merge builders, freeing local-only
+sub-builders when `build_*_residual_ops` returns.
+
+- **Eliminated redundant builds:** 8 → 4 $O(o^3 v^3)$ `W_t2v_oovv` builds per
+  iteration in CCSD; **0 repeated sub-builder calls** (down from 63/170) in
+  Λ-CCSD; 0 repeated residual sub-builders across RCCSDT and UCCSD.
+- **Gates:** `test_merged_amplitude_reads.py` **5/5 passed** (added
+  `test_shared_subbuilders_called_once_in_residual_ops`); `test_lambda_emit.py`
+  **7/7 passed** (compiled-C++ RCC CCSD/CCSDT/CCSDTQ + UCC CCSD/CCSDT);
+  **11/11 molecular CC regression gates passed**.
+
+### Measured C++ wall-clock A/B (Release, `OMP_NUM_THREADS=4`, Apple Silicon)
+
+| Case | Pre-P1 (R0) | P1 only | P1 + Shared Sub-Builders | Total speedup | Energy check |
+|---|---:|---:|---:|---:|---|
+| `water_dimer_ccpvtz` (`ccsd(t)`) | — | 38.278 s | **23.831 s** | **1.61×** (vs P1) | exact (`-152.7012785675`) |
+| `water_rccsd_lambda_631g` | 0.303 s | 0.202 s | **0.180 s** | **1.68×** | exact (`-76.1193196213`) |
+| `water_rccsd_lambda_ccpvdz` (sph) | 0.506 s | 0.372 s | **0.304 s** | **1.66×** | exact (`-76.2400824587`) |
+| `water_rccsdt_631g` (generated) | 0.819 s | 0.681 s | **0.587 s** | **1.40×** | exact (`-76.1203959329`) |
+| `oh_uccsd_lambda_631g` | 0.386 s | 0.330 s | **0.279 s** | **1.38×** | exact (`-75.4619959288`) |
+| `be_rccsdtq_sto3g` | 0.806 s | 0.898 s | **0.847 s** | 0.95× (1.06× vs P1) | exact (`-14.4036550465`) |

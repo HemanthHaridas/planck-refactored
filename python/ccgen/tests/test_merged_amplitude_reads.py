@@ -214,6 +214,36 @@ class MergedAmplitudeReadsTests(unittest.TestCase):
         rel = float(np.linalg.norm(ref - got) / max(np.linalg.norm(ref), 1e-30))
         self.assertGreater(rel, 0.05, "unsound S3 t3 spelling should fail")
 
+    def test_shared_subbuilders_called_once_in_residual_ops(self):
+        """Shared sub-builders: inside build_<struct> and all build_W_* bodies,
+        every sub-builder must be called at most once (zero redundant rebuilds)."""
+        from ccgen.generate import print_cpp_planck
+
+        for label, kw in (
+            ("rccsd", dict(method="ccsd", dressing="derived", spin_adapt=True, force_arbitrary=True)),
+            ("rccsdt", dict(method="ccsdt", dressing="derived", spin_adapt=True, force_arbitrary=True)),
+            ("lambda-ccsd", dict(method="ccsd", dressing="derived", spin_adapt=True, force_arbitrary=True, lambda_=True)),
+            ("uccsd", dict(method="ccsd", dressing="derived", ucc=True, force_arbitrary=True)),
+        ):
+            src = print_cpp_planck(**kw)
+            # No build_W_* body may invoke another build_W_* inline when shared_ops is active.
+            for m in re.finditer(
+                    r"^(?:Tensor\dD|TensorND) (build_W_[A-Za-z0-9_]+)\(.*?\n\}",
+                    src, re.S | re.M):
+                body = m.group(0)
+                inline_calls = re.findall(r"build_W_[A-Za-z0-9_]+\(", body)[1:]
+                self.assertEqual(
+                    inline_calls, [],
+                    f"{label}: {m.group(1)} still calls sub-builders inline: {inline_calls}")
+            # Inside build_*_residual_ops, every build_W_* appears at most once.
+            ops_m = re.search(
+                r"^static \S+_residual_ops build_\S+_residual_ops\(.*?\n\}",
+                src, re.S | re.M)
+            self.assertIsNotNone(ops_m, f"{label}: missing build_*_residual_ops")
+            ops_calls = re.findall(r"(build_W_[A-Za-z0-9_]+)\(", ops_m.group(0))
+            dupes = {c for c in ops_calls if ops_calls.count(c) > 1}
+            self.assertEqual(dupes, set(), f"{label}: duplicate calls in residual_ops: {dupes}")
+
 
 if __name__ == "__main__":
     unittest.main()

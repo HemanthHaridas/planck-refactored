@@ -1813,6 +1813,25 @@ def _builder_index_spins(spec: IntermediateSpec, steps) -> dict[str, str]:
     return merged
 
 
+def _direct_sibling_deps(
+    spec: IntermediateSpec,
+    sibling_specs: dict[str, IntermediateSpec] | None,
+    lowered_definition_terms: tuple = (),
+) -> list[str]:
+    """Ordered, deduplicated names of sibling intermediates referenced by *spec*."""
+    if not sibling_specs:
+        return []
+    referenced: list[str] = []
+    seen: set[str] = set()
+    for term in lowered_definition_terms or spec.definition_terms:
+        for factor in term.factors:
+            name = getattr(factor, "name", None)
+            if name in sibling_specs and name != spec.name and name not in seen:
+                seen.add(name)
+                referenced.append(name)
+    return referenced
+
+
 def _emit_intermediate_builder(
     method: str,
     spec: IntermediateSpec,
@@ -1824,11 +1843,17 @@ def _emit_intermediate_builder(
     ucc: bool = False,
     slot_spins: dict[str, tuple[str, ...]] | None = None,
     lam: bool = False,
+    pass_siblings: bool = False,
 ) -> str:
     """``slot_spins`` (UCC): every derived operator's slot spins, built once
     per file by `_operator_slot_spins`. A definition term that reads only
     other operators (a merged sum, U3b) has no spin-tagged factor of its own,
-    so its loop bounds and this builder's extents come from this table."""
+    so its loop bounds and this builder's extents come from this table.
+
+    ``pass_siblings``: when True, sibling intermediates referenced by *spec*
+    are received as trailing ``const Tensor&`` parameters (built once in
+    topological order by ``build_<shared_ops>``) instead of being rebuilt
+    inline inside this function."""
     result_type = _tensor_type(spec.rank)
     if ucc and slot_spins is None:
         slot_spins = _operator_slot_spins((sibling_specs or {}).values())
@@ -1847,12 +1872,17 @@ def _emit_intermediate_builder(
     else:
         builder_indices = spec.indices
 
+    referenced = _direct_sibling_deps(spec, sibling_specs, lowered_definition_terms)
+
     lines: list[str] = []
     lines.append(f"{result_type} {_builder_symbol(method, spec.name, lam, ucc)}(")
     lines.append("    const CanonicalRHFCCReference &reference,")
     lines.append("    const TensorCCBlockCache &mo_blocks,")
     lines.append(f"    const {denominator_type} &denominators,")
-    params = _amp_params(amplitude_type, lam)
+    params = list(_amp_params(amplitude_type, lam))
+    if pass_siblings and referenced:
+        for name in referenced:
+            params.append(f"const {_tensor_type(sibling_specs[name].rank)} &{name}")
     lines.extend(f"    {q}{',' if k + 1 < len(params) else ')'}" for k, q in enumerate(params))
     lines.append("{")
     lines.extend(_orbital_count_preamble(ucc))
@@ -1871,34 +1901,15 @@ def _emit_intermediate_builder(
         f"    // Intermediate {spec.name} ({spec.index_space_sig}, usage={spec.usage_count})"
     )
 
-    # V1.3: bind the SIBLING intermediates this definition references, the same way
-    # `_emit_kernel` binds the ones its residual terms reference. `sibling_names` only
-    # makes such a factor RENDER as a bare identifier; without a binding the emitted C++
-    # said `tau(i, j, e, f)` with no `tau` in scope, so the dressed TU never compiled
-    # (Wmnij and Wabef both reference tau). Emitted before the amplitude-view bindings
-    # and the body so the declaration precedes every use.
-    #
-    # Ordering is the caller's responsibility: `intermediates` is dependency-ordered
-    # (pseudo-amplitude specs first, then the operators referencing them), so a sibling's
-    # own `build_` is already declared above this function. `sibling_specs` is passed as
-    # an ordered mapping rather than recomputed here to keep that single source of truth.
-    if sibling_specs:
-        referenced: list[str] = []
-        seen: set[str] = set()
-        for term in lowered_definition_terms or spec.definition_terms:
-            for factor in term.factors:
-                name = getattr(factor, "name", None)
-                if (name in sibling_specs and name != spec.name
-                        and name not in seen):
-                    seen.add(name)
-                    referenced.append(name)
-        if referenced:
-            for name in referenced:
-                lines.append(
-                    f"    const auto {name} = {_builder_symbol(method, name, lam, ucc)}("
-                    f"{_call_args(lam)});"
-                )
-            lines.append("")
+    # V1.3: bind the SIBLING intermediates this definition references, unless
+    # `pass_siblings` already bound them as `const Tensor&` parameters.
+    if referenced and not pass_siblings:
+        for name in referenced:
+            lines.append(
+                f"    const auto {name} = {_builder_symbol(method, name, lam, ucc)}("
+                f"{_call_args(lam)});"
+            )
+        lines.append("")
 
     # M3.0: emit the builder body as a factored contraction tree (scratch-step
     # pairwise contractions) instead of one flat n-ary nest, when it factors
@@ -1961,12 +1972,47 @@ def _residual_ops_name(method: str, ucc: bool, lam: bool = False) -> str:
     return f"{'ucc_' if ucc else ''}{_lam_tag(lam)}{method}_residual_ops"
 
 
-def _emit_residual_ops(method, struct, specs, force_arbitrary, lam=False, ucc=False) -> list[str]:
-    """The residual-ops struct and its builder (U3a). A builder builds what
-    it reads itself (the restricted `t2merge` builders call sibling
-    builders), so member order does not matter.
-    ponytail: those inner sibling builds can repeat a struct member; passing
-    the struct into the builders would remove them."""
+def _topological_spec_closure(
+    roots: list[IntermediateSpec],
+    sibling_specs: dict[str, IntermediateSpec],
+) -> list[IntermediateSpec]:
+    """Return every spec in *roots* and its transitive sibling dependencies in
+    dependency-first topological order (each spec appears once, after all its
+    dependencies)."""
+    ordered: list[IntermediateSpec] = []
+    visited: set[str] = set()
+
+    def visit(spec: IntermediateSpec) -> None:
+        if spec.name in visited:
+            return
+        visited.add(spec.name)
+        for dep in _direct_sibling_deps(spec, sibling_specs):
+            visit(sibling_specs[dep])
+        ordered.append(spec)
+
+    for root in roots:
+        visit(root)
+    return ordered
+
+
+def _emit_residual_ops(
+    method,
+    struct,
+    specs,
+    force_arbitrary,
+    lam=False,
+    ucc=False,
+    build_order: list[IntermediateSpec] | None = None,
+    sibling_specs: dict[str, IntermediateSpec] | None = None,
+) -> list[str]:
+    """The residual-ops struct and its builder (U3a + shared sub-builders).
+
+    Every spec in *build_order* (the transitive dependency closure of *specs*)
+    is built ONCE in topological order and passed by ``const&`` into every
+    dependent builder, eliminating repeated sub-builder calls (e.g. 8 -> 4
+    ``W_t2v_oovv`` builds in CCSD and 63/170 repeated sub-builders in Λ-CCSD).
+    Local-only sub-builders not in *specs* are freed when ``build_<struct>``
+    returns; members of *specs* are moved into the returned struct."""
     amplitude_type = _amplitude_type(method, force_arbitrary)
     denominator_type = _denominator_type(method, force_arbitrary)
     lines = [f"struct {struct}", "{"]
@@ -1978,10 +2024,26 @@ def _emit_residual_ops(method, struct, specs, force_arbitrary, lam=False, ucc=Fa
               f"    const {denominator_type} &denominators,"]
     params = _amp_params(amplitude_type, lam)
     lines += [f"    {q}{',' if k + 1 < len(params) else ')'}" for k, q in enumerate(params)]
-    lines += ["{", f"    return {struct}{{"]
-    lines += [f"        {_builder_symbol(method, spec.name, lam, ucc)}({_call_args(lam)}),"
-              for spec in specs]
-    lines += ["    };", "}"]
+    lines += ["{"]
+    if build_order is not None and sibling_specs is not None:
+        union_names = {s.name for s in specs}
+        base_args = _call_args(lam)
+        for spec in build_order:
+            deps = _direct_sibling_deps(spec, sibling_specs)
+            call_args = base_args + ("".join(f", {d}" for d in deps))
+            qual = "auto" if spec.name in union_names else "const auto"
+            lines.append(
+                f"    {qual} {spec.name} = {_builder_symbol(method, spec.name, lam, ucc)}"
+                f"({call_args});"
+            )
+        lines.append(f"    return {struct}{{")
+        lines += [f"        std::move({spec.name})," for spec in specs]
+        lines += ["    };", "}"]
+    else:
+        lines += [f"    return {struct}{{"]
+        lines += [f"        {_builder_symbol(method, spec.name, lam, ucc)}({_call_args(lam)}),"
+                  for spec in specs]
+        lines += ["    };", "}"]
     return lines
 
 
@@ -2205,11 +2267,31 @@ def emit_planck_translation_unit(
     lines.append("{")
     lines.append("")
 
+    # U3a + shared sub-builders: compute the residual-ops struct and its
+    # transitive builder closure BEFORE emitting intermediate builders, so
+    # builders in the closure receive their sibling dependencies by `const&`
+    # instead of rebuilding them inline.
+    shared_ops = None
+    union: list[IntermediateSpec] = []
+    ops_build_order: list[IntermediateSpec] = []
+    ops_closure_names: set[str] = set()
+    sibling_spec_map = {spec.name: spec for spec in intermediates} if intermediates else {}
+    if intermediates and _bundle_emitted(method, force_arbitrary):
+        seen: set[str] = set()
+        for target, terms in equations.items():
+            if target == "energy":
+                continue
+            for spec in _required_intermediates(terms, sibling_spec_map):
+                if spec.name not in seen:
+                    seen.add(spec.name)
+                    union.append(spec)
+        if union:
+            shared_ops = _residual_ops_name(method, ucc, lam)
+            ops_build_order = _topological_spec_closure(union, sibling_spec_map)
+            ops_closure_names = {s.name for s in ops_build_order}
+
     if intermediates:
         sibling_names = frozenset(spec.name for spec in intermediates)
-        # Ordered by construction: `intermediates` is dependency-ordered, so a sibling
-        # referenced by a later spec already has its `build_` emitted above it (V1.3).
-        sibling_spec_map = {spec.name: spec for spec in intermediates}
         file_slot_spins = _operator_slot_spins(intermediates) if ucc else None
         for spec in intermediates:
             if not _is_supported_tensor_rank(spec.rank):
@@ -2218,32 +2300,14 @@ def emit_planck_translation_unit(
                 method, spec, sibling_names, factor_body=factor_builder_bodies,
                 stride_order=factor_builder_bodies, force_arbitrary=force_arbitrary,
                 sibling_specs=sibling_spec_map, ucc=ucc, slot_spins=file_slot_spins,
-                lam=lam))
+                lam=lam, pass_siblings=(spec.name in ops_closure_names)))
             lines.append("")
 
-    # U3a: a file that emits a kernel bundle builds every intermediate its
-    # residual kernels read once per residual evaluation, in one struct, and
-    # passes it to each kernel. Before, each kernel built its own, so an
-    # intermediate read by k kernels was built k times (UCC CCSD: 31 of 92
-    # built 2-3 times, 10 % of the residual).
-    # ponytail: every residual intermediate is alive at once; if peak memory
-    # binds, hoist only those read by more than one kernel.
-    shared_ops = None
-    if intermediates and _bundle_emitted(method, force_arbitrary):
-        intermediate_map = {spec.name: spec for spec in intermediates}
-        union: list[IntermediateSpec] = []
-        seen: set[str] = set()
-        for target, terms in equations.items():
-            if target == "energy":
-                continue
-            for spec in _required_intermediates(terms, intermediate_map):
-                if spec.name not in seen:
-                    seen.add(spec.name)
-                    union.append(spec)
-        if union:
-            shared_ops = _residual_ops_name(method, ucc, lam)
-            lines.extend(_emit_residual_ops(method, shared_ops, union, force_arbitrary, lam, ucc))
-            lines.append("")
+    if shared_ops:
+        lines.extend(_emit_residual_ops(
+            method, shared_ops, union, force_arbitrary, lam, ucc,
+            build_order=ops_build_order, sibling_specs=sibling_spec_map))
+        lines.append("")
 
     for target, terms in equations.items():
         lines.append(
