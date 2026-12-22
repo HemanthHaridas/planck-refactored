@@ -11,24 +11,36 @@ namespace HartreeFock
 {
     namespace BSSE
     {
-        // Result of a Boys–Bernardi counterpoise calculation for a dimer A···B.
-        // All energies are total energies of the requested method in Hartree.
-        struct CounterpoiseResult
+        // The five energies of a Boys–Bernardi counterpoise calculation for a
+        // dimer A···B and the three quantities derived from them, in Hartree.
+        struct CounterpoiseEnergies
         {
-            double e_dimer = 0.0;     // E(AB) in the dimer basis
-            double e_mono_a = 0.0;    // E(A) in A's own (monomer) basis
-            double e_mono_b = 0.0;    // E(B) in B's own (monomer) basis
-            double e_mono_a_cp = 0.0; // E(A)* in the dimer basis (B ghosted)
-            double e_mono_b_cp = 0.0; // E(B)* in the dimer basis (A ghosted)
+            double dimer = 0.0;     // E(AB) in the dimer basis
+            double mono_a = 0.0;    // E(A) in A's own (monomer) basis
+            double mono_b = 0.0;    // E(B) in B's own (monomer) basis
+            double mono_a_cp = 0.0; // E(A)* in the dimer basis (B ghosted)
+            double mono_b_cp = 0.0; // E(B)* in the dimer basis (A ghosted)
 
-            // Derived quantities (filled by run_counterpoise).
             double bsse = 0.0;            // [E(A)*-E(A)] + [E(B)*-E(B)]  (<= 0)
             double interaction_raw = 0.0; // E(AB) - E(A) - E(B)
             double interaction_cp = 0.0;  // E(AB) - E(A)* - E(B)*  (= raw - bsse)
         };
 
+        // The requested method's energies, and those of its reference (the SCF
+        // or KS energy) alone: their difference is the correlation part, which
+        // converges differently with the basis (docs/HF_COUNTERPOISE_SCOPE.md
+        // step 3). correlated is false when every total is its reference.
+        struct CounterpoiseResult
+        {
+            CounterpoiseEnergies total;
+            CounterpoiseEnergies reference;
+            bool correlated = false;
+        };
+
         // Runs one prepared sub-Calculator (sub-molecule, ghosts, options set)
-        // and returns its total energy. The orchestration is the same for every
+        // and returns its total energy; when it added a correlation energy
+        // (_results.have_correlated_total_energy), its reference energy is read
+        // back from _results.total_energy. The orchestration is the same for every
         // method; only this differs (each driver passes its own single point).
         using SubCalcRunner =
             std::function<std::expected<double, std::string>(HartreeFock::Calculator &)>;
@@ -40,6 +52,12 @@ namespace HartreeFock
         // returns the energy decomposition. Errors propagate as strings.
         std::expected<CounterpoiseResult, std::string>
         run_counterpoise(const HartreeFock::Calculator &parent, const SubCalcRunner &run_sub);
+
+        // The results JSON of a counterpoise run (--json): every energy above,
+        // the reference part with an _scf suffix and, for BSSE and the
+        // interactions, the correlation part with a _correlation suffix.
+        std::expected<void, std::string> dump_counterpoise_json(const CounterpoiseResult &result,
+                                                                const std::string &path);
     } // namespace BSSE
 } // namespace HartreeFock
 

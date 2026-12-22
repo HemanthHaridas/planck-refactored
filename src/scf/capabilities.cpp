@@ -1,6 +1,7 @@
 #include "scf/capabilities.h"
 
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
 #include "io/logging.h"
@@ -69,7 +70,11 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
     if (calculator._bsse._enabled)
     {
         const auto method = calculator._correlation;
+        // One mp2_frozen entry is a count; the fragments' counts must add up to it.
         const auto &frozen = calculator._mp2.frozen;
+        const int frozen_count = frozen.size() == 1 ? frozen[0] : 0;
+        const auto &fragment_frozen = calculator._bsse._frozen;
+        const int fragment_frozen_sum = std::accumulate(fragment_frozen.begin(), fragment_frozen.end(), 0);
         const auto &multiplicities = calculator._bsse._multiplicities;
         const bool open_shell_fragment =
             std::any_of(multiplicities.begin(), multiplicities.end(), [](int m) { return m > 1; });
@@ -82,8 +87,10 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
             : calculator._scf._stability_check || calculator._scf._stability_follow ? "stability analysis"
             : !calculator._active_space.fcidump_path.empty()                         ? "fcidump"
             : calculator._scf._ri_jk || calculator._mp2.use_ri ? "RI (fitting functions on ghost atoms are not validated)"
-            : frozen.size() > 1 || (frozen.size() == 1 && frozen[0] != 0)
-                ? "mp2_frozen (each fragment needs its own frozen core)"
+            : frozen.size() > 1 ? "an mp2_frozen orbital list (give a count, and each fragment's in a `frozen a b` line)"
+            : frozen_count != 0 && fragment_frozen.empty()
+                ? "mp2_frozen without a `frozen a b` line in %begin_bsse (each fragment needs its own frozen core)"
+            : fragment_frozen_sum != frozen_count ? "a `frozen a b` line whose counts do not add up to mp2_frozen"
             : correlated && open_shell_fragment && calculator._scf._scf == HartreeFock::SCFType::RHF
                 ? "a correlated method on an rhf reference with an open-shell fragment (use scf_type uhf and the "
                   "unrestricted method)"

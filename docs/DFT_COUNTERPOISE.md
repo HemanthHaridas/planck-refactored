@@ -28,7 +28,11 @@ fragment charges, the report) has nothing method-specific in it.
   and post-HF method ([HF_COUNTERPOISE_SCOPE.md](HF_COUNTERPOISE_SCOPE.md)).
 - **`planck-dft`** passes `DFT::Driver::run(sub)` from the CLI entry
   (`src/dft/driver.cpp`), and errors out if that run does not converge. Only
-  single points are allowed; other calculation types are refused by name.
+  single points are allowed; other calculation types are refused by name. A
+  double hybrid with `mp2_frozen` needs the `frozen a b` line, as in
+  `hartree-fock`, and its report splits BSSE and the interaction into KS and
+  PT2 parts (`water_dimer_rks_b2plyp_fc_cp_631gd`;
+  [HF_COUNTERPOISE_SCOPE.md](HF_COUNTERPOISE_SCOPE.md) steps 2 and 3).
 - **The sub-calculator copies `_dft`.** That carries the functional, the grid
   and the dispersion setting.
 - **PCM is refused for both binaries.** `_solvation` is not copied, so PCM
@@ -119,7 +123,4 @@ These remain nice-to-haves in Open Work:
 
 - counterpoise-corrected gradients and geometry optimization, which are refused;
 - N-body counterpoise (more than two fragments);
-- frozen-core counterpoise, refused in both binaries: one count cannot describe the
-  dimer and both monomers ([HF_COUNTERPOISE_SCOPE.md](HF_COUNTERPOISE_SCOPE.md) step 2).
-  Double-hybrid counterpoise used to drop `mp2_frozen` and `mp2_use_ri` silently;
 - counterpoise under PCM, which is refused.

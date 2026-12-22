@@ -1,7 +1,10 @@
 """References for the hartree-fock counterpoise gates (docs/HF_COUNTERPOISE_SCOPE.md).
 
 The five Boys-Bernardi energies of tests/inputs/regression/bsse/*.hfinp with
-Planck's GBS files and its Bohr, the method read from the input.
+Planck's GBS files and its Bohr, the method read from the input, then BSSE and
+the CP interaction. A correlated input adds a second line with the SCF part of
+each (docs/HF_COUNTERPOISE_SCOPE.md step 3). `frozen a b` freezes a + b core
+orbitals in the dimer and each fragment's own count in its monomers.
   tests/pyscf/.venv/bin/python tests/pyscf/cp_hf_references.py
 """
 import pathlib
@@ -16,7 +19,8 @@ CASES = ROOT / "tests/inputs/regression/bsse"
 BOHR_ANGSTROM = 0.529177210903  # Planck's CODATA 2018 (src/base/tables.h)
 
 
-def total_energy(mol, reference, method):
+def total_energy(mol, reference, method, frozen=0):
+    """(total energy, SCF energy) of the method on mol."""
     mf = (scf.UHF if reference == "uhf" else scf.RHF)(mol)
     mf.init_guess = "hcore"
     mf.conv_tol, mf.conv_tol_grad, mf.max_cycle = 1e-13, 1e-8, 200
@@ -25,18 +29,18 @@ def total_energy(mol, reference, method):
     if reference == "uhf":  # the references must be minima, not saddles
         assert mf.stability(return_status=True)[2], "UHF solution is unstable"
     if method is None:
-        return mf.e_tot
+        return mf.e_tot, mf.e_tot
     if method in ("rmp2", "ump2"):
-        return mf.e_tot + mp.MP2(mf).run().e_corr
+        return mf.e_tot + mp.MP2(mf, frozen=frozen or None).run().e_corr, mf.e_tot
     if method == "ccsd(t)":
         solver = cc.CCSD(mf)
         solver.conv_tol, solver.conv_tol_normt = 1e-11, 1e-9
         solver.run()
-        return solver.e_tot + solver.ccsd_t()
+        return solver.e_tot + solver.ccsd_t(), mf.e_tot
     if method == "fci":
         solver = fci.FCI(mf)
         solver.conv_tol = 1e-12
-        return solver.kernel()[0]
+        return solver.kernel()[0], mf.e_tot
     raise ValueError(method)
 
 
@@ -51,14 +55,22 @@ for path in sorted(CASES.glob("*.hfinp")):
     mults = [int(x) for x in re.search(r"^\s*multiplicity\s+(\S+)\s+(\S+)", text, re.M).groups()]
     basis = {e: parse_gaussian.load(str(ROOT / "basis-sets" / field("basis").lower()), e) for e, _ in atoms}
 
-    def energy(real, ghost, q, m):
+    frozen = [int(x) for x in re.search(r"^\s*frozen\s+(\S+)\s+(\S+)", text, re.M).groups()] \
+        if re.search(r"^\s*frozen\s", text, re.M) else [0, 0]
+
+    def energy(real, ghost, q, m, n_frozen):
         spec = [f"{atoms[i][0]} {atoms[i][1]}" for i in real] + [f"ghost-{atoms[i][0]} {atoms[i][1]}" for i in ghost]
         mol = gto.M(atom="\n".join(spec), unit=BOHR_ANGSTROM, cart=field("basis_type") != "spherical",
                     basis=basis, charge=q, spin=m - 1, verbose=0)
-        return total_energy(mol, field("scf_type"), field("correlation"))
+        return total_energy(mol, field("scf_type"), field("correlation"), n_frozen)
 
-    ab = energy(A + B, [], charge, multiplicity)
-    a, b = energy(A, [], charges[0], mults[0]), energy(B, [], charges[1], mults[1])
-    ag, bg = energy(A, B, charges[0], mults[0]), energy(B, A, charges[1], mults[1])
-    print(f"{path.stem} {ab:.10f} {a:.10f} {b:.10f} {ag:.10f} {bg:.10f} {ag - a + bg - b:.10f} {ab - ag - bg:.10f}")
+    runs = [energy(A + B, [], charge, multiplicity, sum(frozen)),
+            energy(A, [], charges[0], mults[0], frozen[0]), energy(B, [], charges[1], mults[1], frozen[1]),
+            energy(A, B, charges[0], mults[0], frozen[0]), energy(B, A, charges[1], mults[1], frozen[1])]
+    for part, label in ((0, ""), (1, "  SCF part:")):
+        if part and all(t == s for t, s in runs):
+            break
+        ab, a, b, ag, bg = (r[part] for r in runs)
+        print(f"{label or path.stem} {ab:.10f} {a:.10f} {b:.10f} {ag:.10f} {bg:.10f} {ag - a + bg - b:.10f} "
+              f"{ab - ag - bg:.10f} {ab - a - b:.10f}")
     sys.stdout.flush()

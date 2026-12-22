@@ -728,6 +728,9 @@ namespace DFT::Driver
                 });
             if (!cp)
                 return std::unexpected("counterpoise failed: " + cp.error());
+            if (!json_path.empty())
+                if (auto written = HartreeFock::BSSE::dump_counterpoise_json(*cp, json_path); !written)
+                    return std::unexpected(written.error());
             return EXIT_SUCCESS;
         }
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Calculation Type :", map_enum(calculator._calculation));
