@@ -513,7 +513,8 @@ namespace HartreeFock::Freq
             const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const SymmetryOrbits &orbits, const NuclearResponse &resp, const Eigen::MatrixXd &P_cart,
             const std::vector<Eigen::MatrixXd> &dP, const std::vector<Eigen::MatrixXd> &GdP,
-            const std::vector<int> &ao_atom, bool raman, AnalyticHessianExtras &out)
+            const std::vector<int> &ao_atom, bool raman, AnalyticHessianExtras &out,
+            const KSHessianTerms *ks = nullptr)
         {
             const auto &mol = calc._molecule;
             const auto &scf = calc._info._scf;
@@ -575,10 +576,21 @@ namespace HartreeFock::Freq
                     const RowMajor rhs = -dmo.block(no, 0, nv, no);
                     B.col(k).segment(sp == 0 ? 0 : n_s[0], n_s[sp]) = Eigen::Map<const Eigen::VectorXd>(rhs.data(), n_s[sp]);
                 }
-            auto Xf = solve_cphf_block(uhf ? HartreeFock::Correlation::OrbitalHessian::uhf(
-                                                 calc, shell_pairs, *Cs[0], *Cs[1], *eps_s[0], *eps_s[1], nocc_s[0], nocc_s[1])
-                                           : HartreeFock::Correlation::OrbitalHessian::rhf(calc, shell_pairs, C, eps, nocc),
-                                       B);
+            std::expected<Eigen::MatrixXd, std::string> Xf;
+            if (ks)
+            {
+                // KS (step 2.4): the field responses on the KS operator.
+                Eigen::VectorXd diag(n_s[0]);
+                for (int a = 0; a < nvir; ++a)
+                    for (int i = 0; i < nocc; ++i)
+                        diag(static_cast<Eigen::Index>(a) * nocc + i) = eps(nocc + a) - eps(i);
+                Xf = solve_cphf_block(ks_orbital_hessian(calc, shell_pairs, Co, Cv, diag, *ks), diag, B);
+            }
+            else
+                Xf = solve_cphf_block(uhf ? HartreeFock::Correlation::OrbitalHessian::uhf(
+                                                calc, shell_pairs, *Cs[0], *Cs[1], *eps_s[0], *eps_s[1], nocc_s[0], nocc_s[1])
+                                          : HartreeFock::Correlation::OrbitalHessian::rhf(calc, shell_pairs, C, eps, nocc),
+                                      B);
             if (!Xf)
                 return fail("field CPHF: " + Xf.error());
             // Per channel: U^k, the field density P^k = f (D + Dᵀ) and its
@@ -605,7 +617,8 @@ namespace HartreeFock::Freq
                 else
                     fch[k] = {&Pfs[0][k], 1.0, &Pfs[0][k], -0.5};
             }
-            auto GPf = HartreeFock::SCF::fock_batch(calc, shell_pairs, fch);
+            auto GPf = ks ? closed_shell_response(calc, shell_pairs, std::vector<Eigen::MatrixXd>(Pfs[0].begin(), Pfs[0].end()), ks)
+                          : HartreeFock::SCF::fock_batch(calc, shell_pairs, fch);
             if (!GPf)
                 return fail(GPf.error());
             for (std::size_t k = 0; k < 3; ++k)
@@ -930,14 +943,13 @@ namespace HartreeFock::Freq
         if (extras)
         {
             extras->asymmetry = (H - H.transpose()).cwiseAbs().maxCoeff();
-            // IR for RHF and UHF; Raman RHF only (UHF Raman is refused). KS: step 2.4.
-            if (!ks)
-            {
-                auto props = property_derivatives(calc, shell_pairs, orbits, *resp, *P_cart, dP, *Gd, *ao_atom,
-                                                  extras->raman, *extras);
-                if (!props)
-                    return std::unexpected(props.error());
-            }
+            // IR for RHF, UHF and RKS; Raman RHF only (UHF and KS Raman are refused).
+            if (ks && extras->raman)
+                return std::unexpected("analytic Hessian: KS Raman activities are not implemented");
+            auto props = property_derivatives(calc, shell_pairs, orbits, *resp, *P_cart, dP, *Gd, *ao_atom,
+                                              extras->raman, *extras, ks);
+            if (!props)
+                return std::unexpected(props.error());
         }
         return (0.5 * (H + H.transpose())).eval();
     }

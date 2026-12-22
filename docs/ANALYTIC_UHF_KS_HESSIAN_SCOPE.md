@@ -160,6 +160,13 @@ The RKS sub-steps, each gated before the next:
    7.2e-10 Ha/Bohr². Dropping ∇ρ^x·∇ρ^y, the GGA response in V_xc^x, or using c = 1 in the KS ERI
    Hessian each fails its check. The GGA refusal case became `water_rks_pbe_d3_analytic_hessian_rejected`.
 4. **2.4 IR**, the field response with f_xc, as UHF's step 1.6.
+   **Done 2026-12-22.** `property_derivatives` solves the three field responses on the KS operator
+   and builds their Fock with J − ½cK + f_xc; F^x already carries V_xc^x, whose trace with P^k is
+   the field derivative of ∫ v_xc ρ^x. The field and nuclear routes agree to 1.0–2.2e-10 a.u.
+   Against PySCF's analytic RKS Hessian with five-point dipole derivatives on the reference grid
+   held fixed (its SCF at conv_tol_grad 1e-11: at 1e-9 the reference drifted 1/h, 7e-4 km/mol),
+   the intensities agree to ≤ 7e-6 km/mol (SVWN, PBE, B3LYP), pinned at 1e-3. An HF field Fock
+   build (no f_xc) fails every pin. KS Raman is refused.
 5. **2.5 Refusals, then `hessian auto`.** Refused by name: grids coarser than the default (the
    measurement below), meta-GGAs, range-separated exchange (until its own step), VV10, double
    hybrids, PCM, RI-JK, and dispersion corrections until their second derivatives are in.

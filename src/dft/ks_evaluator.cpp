@@ -729,9 +729,14 @@ namespace DFT::Driver
             return std::unexpected(H.error());
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
                                      std::format("max |H - H^T| before symmetrizing {:.3e} Ha/Bohr^2", extras.asymmetry));
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
+                                     std::format("dipole derivatives, nuclear vs field response: max diff {:.3e} a.u.",
+                                                 extras.dipole_interchange));
         HartreeFock::Freq::HessianResult result;
         result.hessian = std::move(*H);
+        result.property_derivatives = std::move(extras.property_derivatives);
         HartreeFock::Freq::vibrational_analysis(result, calculator);
+        HartreeFock::Freq::vibrational_intensities(result, calculator);
         return result;
     }
 } // namespace DFT::Driver
