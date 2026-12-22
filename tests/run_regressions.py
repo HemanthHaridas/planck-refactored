@@ -234,7 +234,13 @@ def extract_metrics(output: str) -> dict[str, Any]:
         if key in ("point_group", "casscf_converged_via_plateau"):
             metrics[key] = value.strip()
         else:
-            metrics[key] = float(value)
+            # A number column can print "-nan" (glibc), whose "-" the
+            # unanchored patterns capture: fail that case by name rather than
+            # abort the whole suite.
+            try:
+                metrics[key] = float(value)
+            except ValueError:
+                metrics.setdefault("unparsed_metrics", []).append(f"{key}={value!r}")
 
     # `cc_lambda`: one line per λ block (docs/CC_LAMBDA_SCOPE.md, 3c), e.g.
     # "Lambda rms l2_abab = 5.80e-03" -> metric lambda_rms_l2_abab.
@@ -496,6 +502,9 @@ def run_case(
     metrics = extract_metrics(output)
     details: list[str] = []
     passed = True
+    if "unparsed_metrics" in metrics:
+        passed = False
+        details.append("non-numeric metric values: " + ", ".join(metrics.pop("unparsed_metrics")))
 
     # A case may declare `skip_if_contains`: if the run's output contains this
     # text, the case is not applicable to this build and is reported as a PASS
