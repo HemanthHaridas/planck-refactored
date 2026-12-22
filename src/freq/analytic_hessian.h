@@ -26,6 +26,9 @@ namespace HartreeFock::Freq
         // CPHF; the oo block is −½ S^x_oo by orthonormality and is not stored.
         std::vector<std::size_t> columns;
         std::vector<Eigen::MatrixXd> U;
+        // UHF (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 1.3): F1 and U are then α, and
+        // these β; empty for RHF.
+        std::vector<Eigen::MatrixXd> F1b, Ub;
         int batched_actions = 0; // operator applications, all coordinates together
     };
 
@@ -45,6 +48,8 @@ namespace HartreeFock::Freq
     // G = J − ½K, dP_U = 2 (C_v U C_oᵀ + transpose). The last term is the
     // response of the fixed oo block U_oo = −½ S^x_oo. Convention as PySCF's
     // hessian.rhf.solve_mo1 (cphf.solve with s1).
+    // For a UHF reference it solves both spins in one block, as PySCF's
+    // hessian.uhf.solve_mo1 (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 1.3).
     //
     // `columns` limits the solve to those coordinates (empty: all 3N); S^x
     // and F^x are built for every coordinate.

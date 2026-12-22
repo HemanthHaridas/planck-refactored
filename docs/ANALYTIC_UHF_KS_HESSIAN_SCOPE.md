@@ -64,6 +64,13 @@ can be gated against PySCF.
    with U^σ_oo = −½ S^x_oo,σ. This is the RHF equation with the factor 2 of the oo-response term
    gone (each spin's density carries occupation 1): J sees both spins' oo response, K only its own.
    PySCF: `hessian/uhf.py` `solve_mo1`, `scf/ucphf.solve`.
+   **Done 2026-12-22:** `solve_uhf_nuclear_response` (`src/freq/analytic_hessian.cpp`), reached
+   from `solve_nuclear_response` on a UHF reference; β in `NuclearResponse::F1b`/`Ub`. The response
+   admits UHF (`response_refusal`) while `analytic_hessian_refusal` still refuses it until step 1.4.
+   `planck-uhf-nuclear-response`: dPσ/dx from the response equals five-point FD of converged UHF
+   densities on C1 water⁺ / 6-31G, all 9 coordinates (1.8e-8 relative), and closed-shell water as UHF
+   gives the RHF dP/dx (7.4e-14). K of both spins' oo density fails both (0.66, 0.32). 18 batched
+   actions for 9 coordinates and both spins.
 4. **The assembly**, as PySCF's `hessian/uhf.py` `hess_elec`, with D1^y_σ = C_σ U^y_σ C_oσᵀ:
 
        Σ_σ [ 2 Σ F^x_σ ∘ D1^y_σ − 2 Σ S^x ∘ (C_σ U^y_σ ε_oσ C_oσᵀ) − Σ S^x_oo,σ ∘ e1^y_σ ],

@@ -2366,6 +2366,18 @@ if(BUILD_TESTING)
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     add_test(NAME planck-hessian-terms COMMAND planck-hessian-terms)
 
+    # The UHF nuclear response vs FD of converged spin densities, and the
+    # closed-shell UHF response vs RHF (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 1.3).
+    add_executable(planck-uhf-nuclear-response
+        ${CMAKE_SOURCE_DIR}/tests/uhf_nuclear_response.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-uhf-nuclear-response openmp opt_freq)
+    target_link_libraries(planck-uhf-nuclear-response planck_eigen planck_lookup)
+    set_target_properties(planck-uhf-nuclear-response PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    add_test(NAME planck-uhf-nuclear-response COMMAND planck-uhf-nuclear-response)
+
     # PCM cavity-gradient terms vs finite differences
     # (docs/PCM_GEOMETRY.md step 4b).
     add_executable(planck-pcm-cavity-gradient-fd
