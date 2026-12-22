@@ -170,15 +170,15 @@ moved; the work went to A3, B1/B2, CASSCF gradients and counterpoise.
 - Spherical DH gradient (item 8, step 1) → the cc-pVDZ UKS FD qualification →
   item 13 step 5 (re-qualifying the UKS DH gradient on the tight grid) → DH
   auto-select.
-- Counterpoise step 1 (#254, merged) → steps 2 and 3 (#256).
+- Counterpoise steps 1 (#254) and 2–3 (#256): merged.
 - Spherical MP2 gradients (done) → item 8 step 1. Nothing else blocks it.
 
 **Code-blocked chains, in order:**
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | In review: counterpoise steps 2 and 3 | #256; full gate passed 2026-12-22 | merge (`docs/HF_COUNTERPOISE_SCOPE.md`: a `frozen a b` line per fragment in both binaries; SCF and correlation parts in the report and JSON) |
-| 1b | 14. IRC and TS optimization | step 1 is #255; its B3LYP TS case gets a NaN Hessian at the final frequency check on Linux CI only (macOS passes), under investigation | step 0 (`tsopt`/`irc`/`tsirc`, the shared saddle check, the mode sign rule) → step 1 (P-RFO `tsopt` with Bofill updates, both binaries) → step 2 (GS2 IRC reusing the Bofill update; `tsirc` at one Hessian) |
+| 1 | Done: counterpoise steps 2 and 3 | merged 2026-12-22 (#256) | — |
+| 1b | 14. IRC and TS optimization | step 1 merged (#255); its B3LYP TS case once got a NaN Hessian at the final frequency check on Linux CI and passed the next run (intermittent, never on macOS): CI uploads a failing case's full log | step 0 (`tsopt`/`irc`/`tsirc`, the shared saddle check, the mode sign rule) → step 1 (P-RFO `tsopt` with Bofill updates, both binaries) → step 2 (GS2 IRC reusing the Bofill update; `tsirc` at one Hessian) |
 | 2 | 12. Analytic UHF and KS Hessians | nothing (ROHF waits on order 5) | scope → UHF → RKS → UKS, each with IR and Raman (the RHF property route carries over) → range-separated exchange |
 | 3 | Frozen-core MP2 gradient (§2) | nothing | frozen–active relaxation block in `build_rmp2_lagrangian` and the UMP2 builder, PySCF `MP2(frozen=…).Gradients()` gate (PySCF ≥ 2.15) |
 | 4 | 8. DH gradient extensions | step 2 on order 3 | spherical (startable now) → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
@@ -351,8 +351,7 @@ Why this order:
   - Post-HF and spherical counterpoise in `hartree-fock`: step 1 of the
     [scope](../../docs/HF_COUNTERPOISE_SCOPE.md) is #254 (merged).
     Steps 2 (frozen core per fragment) and 3 (SCF and correlation parts in
-    the report and JSON) are on `bsse/frozen-and-report` and passed their full
-    gate on 2026-12-22; the PR is not open yet.
+    the report and JSON) are merged (#256).
 
 ## 3. Build and test
 
