@@ -96,6 +96,26 @@ An analytic KS Hessian can:
 (a) is the one that can be proven element by element and is what the RHF route did; (b) can follow
 as an option if a frequency on a coarse grid needs it. **The choice is the user's.**
 
+**Measured, 2026-12-22.** B3LYP / Cartesian 6-31G\*, at Planck's own `geomoptfreq` geometries
+(`geomopt_grad_tol 1.5e-5`), PySCF 2.15.0 on the same grid. A is PySCF's analytic Hessian (no weight
+terms); FDw and FD0 are central differences of its analytic gradients with and without grid
+response, at Planck's step of 0.005 Bohr. All Hessians share one harmonic analysis with Planck's
+masses.
+
+| Case | Grid | FDw − FD0 (the weight terms) | FD0 − A (step error) | A − FDw (what (a) gives up) |
+|---|---|---|---|---|
+| water | default (`fine`, PySCF level 5) | 0.014–0.020 cm⁻¹ | 0.03–0.06 | ≤ 0.05 |
+| H2O2 | default | ≤ 0.08 (torsion; others ≤ 0.04) | ≤ 0.21 (torsion) | ≤ 0.29 (torsion; others ≤ 0.04) |
+| water | `coarse` (level 1) | 0.4–0.6 | 0.2–0.4 | ≤ 0.37 |
+| H2O2 | `coarse` | ≤ 4.3 | ≤ 18.5 | **19** (938 against 957 cm⁻¹) |
+
+On the default grid, leaving the weight terms out costs at most about 0.1 cm⁻¹, less than the step
+error the semi-numerical Hessian already carries, so (a) is the more accurate of the two there. On
+`coarse` an analytic Hessian without them is unusable. So: (a), admitted on the default grid and
+finer, and refused (or, under `hessian auto`, the semi-numerical one) on coarser grids; `normal` is
+unmeasured. The same runs check Planck's KS gradient grid response: its semi-numerical Hessian equals
+PySCF's FDw to ≤ 8.3e-8 Ha/Bohr² per element, frequencies to 0.001 cm⁻¹.
+
 ## Gates
 
 For every step, against PySCF 2.15.0 on Planck's GBS files with CODATA 2018 Bohr
