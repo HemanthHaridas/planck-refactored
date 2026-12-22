@@ -170,15 +170,15 @@ moved; the work went to A3, B1/B2, CASSCF gradients and counterpoise.
 - Spherical DH gradient (item 8, step 1) → the cc-pVDZ UKS FD qualification →
   item 13 step 5 (re-qualifying the UKS DH gradient on the tight grid) → DH
   auto-select.
-- Counterpoise step 1 (#254, merged) → steps 2 and 3, stacked on it.
+- Counterpoise step 1 (#254, merged) → steps 2 and 3 (#256).
 - Spherical MP2 gradients (done) → item 8 step 1. Nothing else blocks it.
 
 **Code-blocked chains, in order:**
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | In flight: counterpoise steps 2 and 3 | #253 and #254 (step 1) merged 2026-12-21; steps 2 and 3 committed on `bsse/frozen-and-report`, full gate to run | gate → PR (`docs/HF_COUNTERPOISE_SCOPE.md`: a `frozen a b` line per fragment in both binaries; SCF and correlation parts in the report and JSON) |
-| 1b | 14. IRC and TS optimization | step 1 gated on `ts/tsopt` | step 0 (`tsopt`/`irc`/`tsirc`, the shared saddle check, the mode sign rule) → step 1 (P-RFO `tsopt` with Bofill updates, both binaries) → step 2 (GS2 IRC reusing the Bofill update; `tsirc` at one Hessian) |
+| 1 | In review: counterpoise steps 2 and 3 | #256; full gate passed 2026-12-22 | merge (`docs/HF_COUNTERPOISE_SCOPE.md`: a `frozen a b` line per fragment in both binaries; SCF and correlation parts in the report and JSON) |
+| 1b | 14. IRC and TS optimization | step 1 is #255; its B3LYP TS case gets a NaN Hessian at the final frequency check on Linux CI only (macOS passes), under investigation | step 0 (`tsopt`/`irc`/`tsirc`, the shared saddle check, the mode sign rule) → step 1 (P-RFO `tsopt` with Bofill updates, both binaries) → step 2 (GS2 IRC reusing the Bofill update; `tsirc` at one Hessian) |
 | 2 | 12. Analytic UHF and KS Hessians | nothing (ROHF waits on order 5) | scope → UHF → RKS → UKS, each with IR and Raman (the RHF property route carries over) → range-separated exchange |
 | 3 | Frozen-core MP2 gradient (§2) | nothing | frozen–active relaxation block in `build_rmp2_lagrangian` and the UMP2 builder, PySCF `MP2(frozen=…).Gradients()` gate (PySCF ≥ 2.15) |
 | 4 | 8. DH gradient extensions | step 2 on order 3 | spherical (startable now) → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
@@ -208,8 +208,9 @@ seven inputs (§2); the RASSCF route (order 8); the libxc bump to 7.1.2 (§3).
 
 Why this order:
 
-- **Order 1 first** because it is nearly done. Step 1 changed `Driver::run`,
-  and it is in `devel` now (#254), so later branches start from it.
+- **Order 1 first** because it is done but for review. Step 1 changed
+  `Driver::run`, and it is in `devel` now (#254), so later branches start
+  from it.
 - **Item 14 right after.** It is the last workflow missing outright, it
   needs nothing else, and step 1 is one module on existing machinery.
 - **Item 12 next.** It is the most-used gap: KS runs are most frequency
@@ -365,7 +366,7 @@ Why this order:
   - **B1**: separate restricted and unrestricted CC references. Slice 1, orbital
     rotations, is merged (#249).
   - **B2** ([findings](../../docs/CAPABILITIES.md)): slice 1, methods, is merged
-    (#249). Slice 2, the functionals and the parser's rules, is #253. It refuses stability analysis and TDDFT with PCM
+    (#249). Slice 2, the functionals and the parser's rules, is merged (#253). It refuses stability analysis and TDDFT with PCM
     until the orbital Hessian has a solvent term.
   - Branch state and how to run the gates:
     [the handoff](../../docs/INFRASTRUCTURE_HANDOFF.md).
