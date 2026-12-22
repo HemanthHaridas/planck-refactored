@@ -916,10 +916,12 @@ runs five SCF calculations — the dimer, each isolated monomer, and each monome
 the full dimer basis (the partner kept as ghost atoms) — and reports the BSSE
 together with the raw and counterpoise-corrected interaction energies. Works with
 RHF/UHF/ROHF, all-electron MP2, coupled cluster and FCI in <code>hartree-fock</code>, and with
-Kohn-Sham functionals in <code>planck-dft</code>. Two fragments, frozen at the input geometry.
-CASSCF, RASSCF, FCIQMC, frozen core, RI, and any calculation other than
-<code>energy</code> are refused. With an open-shell fragment, a correlated method needs
-<code>scf_type uhf</code> and its unrestricted form.
+Kohn-Sham functionals in <code>planck-dft</code>, double hybrids included. Two fragments, frozen
+at the input geometry. For a correlated method the report also gives the SCF and correlation
+parts of the BSSE and the interaction energies, and <code>--json</code> writes all of them.
+CASSCF, RASSCF, FCIQMC, RI, and any calculation other than <code>energy</code> are refused.
+With an open-shell fragment, a correlated method needs <code>scf_type uhf</code> and its
+unrestricted form.
 </p>
 
 ```
@@ -928,6 +930,7 @@ CASSCF, RASSCF, FCIQMC, frozen core, RI, and any calculation other than
     fragment      4 5 6            # fragment B
     charge        0 0              # optional, per fragment (default 0)
     multiplicity  1 1              # optional, per fragment (default 1)
+    frozen        1 1              # with mp2_frozen: each fragment's frozen-core count
 %end_bsse
 ```
 
@@ -936,6 +939,7 @@ CASSCF, RASSCF, FCIQMC, frozen core, RI, and any calculation other than
 - **fragment** — one line per fragment listing its atoms by 1-based index. Exactly two `fragment` lines are required, and together they must include every atom exactly once.
 - **charge** — optional per-fragment charges for the monomer sub-calculations (one value per fragment). Defaults to 0 for each fragment.
 - **multiplicity** — optional per-fragment spin multiplicities (one value per fragment, ≥ 1). Defaults to 1. A fragment with multiplicity > 1 is run as UHF.
+- **frozen** — the frozen-core count of each fragment, required with `mp2_frozen`. The dimer freezes their sum, which must equal `mp2_frozen` (a count, not an orbital list); each monomer, ghosted or not, freezes its own.
 
 </div>
 

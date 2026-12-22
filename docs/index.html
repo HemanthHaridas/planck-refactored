@@ -360,6 +360,8 @@
 <li class="toc-level-3"><a href="#the-five-counterpoise-energies">The five counterpoise energies</a></li>
 <li class="toc-level-3"><a href="#two-worked-examples">Two worked examples</a></li>
 <li class="toc-level-3"><a href="#one-driver-for-every-method">One driver for every method</a></li>
+<li class="toc-level-3"><a href="#correlated-counterpoise-what-differs-between-the-fragments">Correlated counterpoise: what differs between the fragments</a></li>
+<li class="toc-level-3"><a href="#the-scf-and-correlation-parts">The SCF and correlation parts</a></li>
 <li class="toc-level-3"><a href="#implementation-note-the-initial-guess-and-the-monomer-references">Implementation Note: the initial guess and the monomer references</a></li>
 <li class="toc-level-3"><a href="#scope-and-generality">Scope and generality</a></li>
 <li class="toc-level-2"><a href="#25-molecular-properties">25. Molecular Properties</a></li>
@@ -5125,14 +5127,47 @@ E_A^{*} = E_B^{*} &amp;= -2.85517107.
 <h3 id="one-driver-for-every-method">One driver for every method</h3>
 <p>The five-calculation recipe never asks <em>how</em> an energy is computed. Planck&#x27;s <code>run_counterpoise</code> (<code>src/bsse/counterpoise.cpp</code>) therefore takes the single-point calculation as a parameter:</p>
 <ul>
-<li><code>hartree-fock</code> passes its SCF;</li>
-<li><code>planck-dft</code> passes its Kohn-Sham single point, so DFT counterpoise is the same driver, not a copy.</li>
+<li><code>hartree-fock</code> passes its whole single point: the phases from the basis to the converged SCF (<code>converge_reference</code>, the same function <code>Driver::run</code> calls) and then the requested post-HF method (<code>run_post_hf</code>). MP2, coupled cluster and FCI counterpoise, Cartesian or spherical, come with it;</li>
+<li><code>planck-dft</code> passes its Kohn-Sham single point, double hybrids included, so DFT counterpoise is the same driver, not a copy.</li>
 </ul>
 <p>The driver builds each sub-calculation (atom selection, ghosting, fragment charge and multiplicity) and runs it through whatever function it was given. Supporting another method means passing another function.</p>
+<p><strong>A lesson in why it is built this way.</strong> The <code>hartree-fock</code> sub-calculation used to be a hand-written copy of the single point that stopped at a Cartesian SCF. Two defects followed from that copy, and neither raised an error:</p>
+<ul>
+<li>an MP2, CCSD or FCI input printed the <em>Hartree-Fock</em> interaction energy;</li>
+<li>a spherical basis with a d shell exited with no message, because the copy stored Cartesian overlap and core-Hamiltonian matrices where a spherical SCF expects working-basis ones.</li>
+</ul>
+<p>Calling the driver&#x27;s own phases removed both at once, and every later feature of the single point now reaches counterpoise without further work.</p>
+<h3 id="correlated-counterpoise-what-differs-between-the-fragments">Correlated counterpoise: what differs between the fragments</h3>
+<p>Five calculations share one input, so any option that means something different in the dimer and in a monomer has to be resolved per fragment. Three such options matter.</p>
+<ul>
+<li><strong>Frozen core.</strong> <code>mp2_frozen 2</code> on the water dimer freezes both oxygen 1s orbitals. Copied unchanged into a monomer it would freeze the oxygen 1s <em>and</em> the lowest valence orbital. So the fragments&#x27; counts are given explicitly, <code>frozen 1 1</code> in <code>%begin_bsse</code>: the dimer freezes <span class="math-inline">\(a + b\)</span>, which must equal <code>mp2_frozen</code>, and each monomer freezes only its own. A ghosted monomer freezes its own count too, since the ghosts bring functions but no electrons, so its lowest occupied orbitals are still its own core. Frozen core without the line, counts that do not add up, and orbital lists are refused by name.</li>
+<li><strong>The reference.</strong> A radical fragment makes an RHF input run UHF, which RMP2 or RCCSD cannot use. Such a run needs <code>scf_type uhf</code> and the unrestricted method for all five calculations. On a closed-shell fragment UHF from <code>hcore</code> simply converges to RHF.</li>
+<li><strong>The active space.</strong> CASSCF and RASSCF need one active space per calculation, and no rule derives a monomer&#x27;s from the dimer&#x27;s. They are refused, and so is FCIQMC, whose stochastic error bar is larger than a typical BSSE.</li>
+</ul>
+<h3 id="the-scf-and-correlation-parts">The SCF and correlation parts</h3>
+<p>For a correlated method every energy splits into its SCF part and a correlation part, and so do the BSSE and the interaction energies. Planck prints both parts when the method adds a correlation energy (and writes them to <code>--json</code>), because they behave differently with the basis:</p>
+<ul>
+<li>the <strong>SCF part</strong> converges quickly, roughly exponentially in the cardinal number <span class="math-inline">\(X\)</span> of a correlation-consistent basis;</li>
+<li>the <strong>correlation part</strong> converges slowly, roughly as <span class="math-inline">\(X^{-3}\)</span>, because a Gaussian basis describes the electron-electron cusp badly.</li>
+</ul>
+<p>A basis-set-limit extrapolation therefore treats the two parts separately, and it needs them apart.</p>
+<p>Frozen-core MP2 on the water dimer in 6-31G\* (Cartesian) shows why:</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>/ kcal mol<span class="math-inline">\(^{-1}\)</span></th>
+<th>total</th>
+<th>SCF part</th>
+<th>correlation part</th>
+</tr></thead>
+<tbody>
+<tr><td>BSSE</td><td><span class="math-inline">\(-1.884\)</span></td><td><span class="math-inline">\(-0.931\)</span></td><td><span class="math-inline">\(-0.953\)</span></td></tr>
+<tr><td>Interaction, CP-corrected</td><td><span class="math-inline">\(-5.244\)</span></td><td><span class="math-inline">\(-4.733\)</span></td><td><span class="math-inline">\(-0.511\)</span></td></tr>
+</tbody></table></div>
+<p>The correlation part is a tenth of the interaction energy but <em>half</em> of the BSSE. Correlation needs high angular momentum and diffuse functions, which a double-zeta basis lacks, so a monomer gains more correlation energy than SCF energy from its partner&#x27;s functions. Counterpoise-correcting only the SCF part would leave most of this error in place.</p>
 <h3 id="implementation-note-the-initial-guess-and-the-monomer-references">Implementation Note: the initial guess and the monomer references</h3>
 <p>The monomer reference energies <span class="math-inline">\(E_A, E_B\)</span> must be the <em>true</em> SCF minima, or the BSSE is meaningless. Small isolated fragments are exactly where Planck once got this wrong: a lone helium atom in cc-pVDZ started from SAD stopped <span class="math-inline">\(5.6\times10^{-6}\)</span> Eh above the true minimum while reporting convergence (see §6, &quot;Historical Pitfall: Isolated-Atom SAD and the Convergence Test&quot;). That was a defect in the convergence test, now fixed and gated by <code>he_sad_ccpvdz</code>, so SAD is again safe for monomer references. The general advice still stands: for a counterpoise study, check the monomer energies against a second guess or a reference program rather than trusting the iteration count. That is the same &quot;sanity-check the converged solution, do not trust the loop&quot; lesson as the broken-symmetry case study in §6.</p>
 <h3 id="scope-and-generality">Scope and generality</h3>
-<p>Planck&#x27;s counterpoise handles a <strong>dimer</strong> (two fragments) with HF or Kohn-Sham DFT single points. PCM is refused, because a cavity built around ghost atoms is not defined. The same construction extends naturally — though with more bookkeeping — to the site-site (Valiron-Mayer) <span class="math-inline">\(N\)</span>-body counterpoise for clusters, to correlated methods (one simply uses the correlated monomer and dimer energies in the same five-term expression), and to gradients (where the ghost basis functions also contribute Pulay terms). The ghost-atom primitive itself is more general than counterpoise: placing ghosts in any single calculation lets you probe basis-set extension effects, build mixed-basis descriptions, or study how much a neighbor&#x27;s functions improve a fragment — all without changing the physical system.</p>
+<p>Planck&#x27;s counterpoise handles a <strong>dimer</strong> (two fragments) with single points of HF, MP2, coupled cluster and FCI, and of Kohn-Sham DFT including double hybrids. PCM is refused, because a cavity built around ghost atoms is not defined. The same construction extends naturally — though with more bookkeeping — to the site-site (Valiron-Mayer) <span class="math-inline">\(N\)</span>-body counterpoise for clusters, and to gradients (where the ghost basis functions also contribute Pulay terms). The ghost-atom primitive itself is more general than counterpoise: placing ghosts in any single calculation lets you probe basis-set extension effects, build mixed-basis descriptions, or study how much a neighbor&#x27;s functions improve a fragment — all without changing the physical system.</p>
 <h2 id="25-molecular-properties">25. Molecular Properties</h2>
 <p>After SCF convergence Planck can compute several molecular properties from the converged density matrix. Dipole and quadrupole moments are printed automatically; population and bond-order reports are printed when <code>print_populations true</code> or the output <code>verbosity</code> is <code>verbose</code> / <code>debug</code>. This section covers the theory behind each property and the code path that evaluates it.</p>
 <h3 id="mulliken-population-analysis">Mulliken Population Analysis</h3>
@@ -5854,8 +5889,8 @@ driver.cpp
 <tr><td>PCM coupling to post-HF (MP2, CC, CASSCF)</td><td>Not implemented</td></tr>
 <tr><td>Ghost atoms (basis-only centers; <code>Gh()</code>/<code>@</code>/<code>:</code> syntax)</td><td>Complete</td></tr>
 <tr><td>Effective core potentials (def2, Rb onward)</td><td>Single points in <code>hartree-fock</code> via libecpint. RHF is PySCF-gated (HI, AgCl, PdCO, AuH·H2O, to 1.1e-9 Eh); post-HF energies take the same H_core but are not gated yet. Checkpoints (version 8) store ECP core counts and refuse to mix cores; FCIDUMP writes the valence-only Hamiltonian (PySCF-checked). RHF/UHF/ROHF ECP gradients, geometry optimization and frequencies are PySCF-gated (≤3e-8 Ha/Bohr, 0.03 cm⁻¹); <code>planck-dft</code> rejects ECP bases</td></tr>
-<tr><td>Counterpoise / BSSE correction (two-fragment dimer, RHF/UHF/ROHF and RKS/UKS energy)</td><td>Complete (HF PySCF-validated to <span class="math-inline">\(4\times10^{-11}\)</span> Eh; DFT He<span class="math-inline">\(_2\)</span> and water dimer to every printed digit; one driver, Section 24)</td></tr>
-<tr><td>BSSE with PCM / N-body / gradients / post-HF references</td><td>Not implemented (counterpoise with PCM is refused by name)</td></tr>
+<tr><td>Counterpoise / BSSE correction (two-fragment dimer energies)</td><td>Complete for HF, MP2, coupled cluster and FCI (RHF/UHF/ROHF references) and RKS/UKS including double hybrids, Cartesian and spherical. Frozen core per fragment (<code>frozen a b</code>); SCF and correlation parts of BSSE and the interaction reported and written to <code>--json</code>. PySCF-gated with Planck&#x27;s basis files to 2e-9 Eh (1e-8 for CCSD(T)); one driver, Section 24. CASSCF, RASSCF, FCIQMC, RI and FCIDUMP refused by name</td></tr>
+<tr><td>BSSE with PCM / N-body / gradients</td><td>Not implemented (counterpoise with PCM is refused by name)</td></tr>
 </tbody></table></div>
 <hr>
 <h2 id="30-how-to-study-this-codebase">30. How to Study This Codebase</h2>

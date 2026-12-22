@@ -84,6 +84,11 @@ METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     "cp_ghosted_b_energy": re.compile(r"E\(B\)\*\s+dimer basis \(CP\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
     "cp_bsse": re.compile(r"BSSE\s+:\s*([-+0-9Ee\.]+)\s+Eh"),
     "cp_interaction_energy": re.compile(r"Interaction \(CP-corrected\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    # Its SCF and correlation parts, printed for correlated methods (step 3).
+    "cp_bsse_scf": re.compile(r"BSSE \(SCF\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_bsse_correlation": re.compile(r"BSSE \(correlation\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_interaction_scf": re.compile(r"Interaction, CP \(SCF\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
+    "cp_interaction_correlation": re.compile(r"Interaction, CP \(corr\.\)\s*:\s*([-+0-9Ee\.]+)\s+Eh"),
     "gradient_max": re.compile(r"Gradient max\|g\|\s*:\s*([-+0-9Ee\.]+)\s+Ha/Bohr"),
     "gradient_rms": re.compile(r"Gradient rms\|g\|\s*:\s*([-+0-9Ee\.]+)\s+Ha/Bohr"),
     # Post-geomopt converged force from the "Final max|g|" summary line. Distinct

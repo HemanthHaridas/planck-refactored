@@ -349,10 +349,10 @@ Why this order:
 - **BSSE:** N-body counterpoise, counterpoise gradients and geomopt,
   counterpoise under PCM (refused today).
   - Post-HF and spherical counterpoise in `hartree-fock`: step 1 of the
-    [scope](../../docs/HF_COUNTERPOISE_SCOPE.md) is implemented on
-    `bsse/one-single-point`, on top of #253; its full gate passed 2026-12-21.
-    Then frozen core per fragment (step 2) and the correlation part in the
-    report (step 3).
+    [scope](../../docs/HF_COUNTERPOISE_SCOPE.md) is #254 (merged).
+    Steps 2 (frozen core per fragment) and 3 (SCF and correlation parts in
+    the report and JSON) are on `bsse/frozen-and-report` and passed their full
+    gate on 2026-12-22; the PR is not open yet.
 
 ## 3. Build and test
 

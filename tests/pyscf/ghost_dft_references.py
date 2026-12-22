@@ -13,13 +13,15 @@ the ghosts made real; the electronic problem keeps the ghosts.
 import pathlib
 import re
 
-from pyscf import dft, gto
+from pyscf import dft, gto, mp
 from pyscf.gto.basis import parse_gaussian
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CASES = ROOT / "tests/inputs/regression/dft"
 BOHR_ANGSTROM = 0.529177210903  # Planck's CODATA 2018 (src/base/tables.h)
-XC = {"pbe": "pbe", "b3lyp": "b3lypg"}  # Planck's B3LYP is libxc's (VWN-RPA)
+XC = {"pbe": "pbe", "b3lyp": "b3lypg",  # Planck's B3LYP is libxc's (VWN-RPA)
+      "b2plyp": "0.47*B88 + 0.53*HF, 0.73*LYP"}  # + 0.27 E_MP2 on its orbitals
+PT2 = {"b2plyp": 0.27}
 
 
 def field(text, key):
@@ -37,13 +39,17 @@ def parse(path):
         g = re.fullmatch(r"Gh\((\w+)\)", tok[0])
         atoms.append((g.group(1) if g else tok[0], tok[1:4], bool(g)))
     guess = re.search(r"^\s*guess\s+(\S+)", text, re.M)
-    return dict(text=text, basis=field(text, "basis"), xc=XC[field(text, "exchange")],
+    exchange = field(text, "exchange")
+    return dict(text=text, basis=field(text, "basis"), xc=XC[exchange], pt2=PT2.get(exchange),
                 cart=field(text, "basis_type") != "spherical", charge=charge, mult=mult,
                 guess=guess.group(1) if guess else "hcore", atoms=atoms)
 
 
-def energy(atoms, charge, mult, xc, basis, cart, guess="hcore"):
-    """KS energy of `atoms` [(element, xyz, is_ghost)], ghost grids at the element's Z."""
+def energy(atoms, charge, mult, xc, basis, cart, guess="hcore", pt2=None, frozen=0, parts=False):
+    """KS energy of `atoms` [(element, xyz, is_ghost)], ghost grids at the element's Z.
+
+    pt2 adds pt2 x the MP2 correlation on the KS orbitals (a double hybrid),
+    with `frozen` core orbitals; parts returns (total, KS energy)."""
     bas = {e: parse_gaussian.load(str(ROOT / "basis-sets" / basis), e) for e, _, _ in atoms}
 
     def mol(ghosts, chg, spin):
@@ -65,7 +71,8 @@ def energy(atoms, charge, mult, xc, basis, cart, guess="hcore"):
     mf.conv_tol = 1e-12
     e = mf.kernel()
     assert mf.converged
-    return e
+    total = e if pt2 is None else e + pt2 * mp.MP2(mf, frozen=frozen or None).kernel()[0]
+    return (total, e) if parts else total
 
 
 if __name__ == "__main__":
