@@ -1069,8 +1069,16 @@ def factorize_equations(eqs, *, top_k=None, savings_fraction=None,
 # ── R2: merge terms that read one operand the same way ─────────────
 
 # Spatial RCC t2(a,b,i,j) = t2(b,a,j,i): the (ia)(jb) pair swap. The same pair
-# swap holds for a physicist ERI, <pq|rs> = <qp|sr>.
+# swap holds for a physicist ERI, <pq|rs> = <qp|sr>, and for spatial l2(i,j,a,b).
 _PAIR_SWAP_SPELLINGS = ((0, 1, 2, 3), (1, 0, 3, 2))
+# Spatial RCC t3(a,b,c,i,j,k) represents the alpha-alpha-beta sector (t3_aab):
+# antisymmetric in (a,b) and in (i,j), so simultaneous (a<->b, i<->j) has sign +1.
+# It does NOT have full S3 symmetry (exchanging alpha with beta is invalid).
+_T3_AAB_SPELLINGS = ((0, 1, 2, 3, 4, 5), (1, 0, 2, 4, 3, 5))
+_IDENTITY_2 = ((0, 1),)
+_IDENTITY_4 = ((0, 1, 2, 3),)
+_IDENTITY_6 = ((0, 1, 2, 3, 4, 5),)
+_IDENTITY_8 = ((0, 1, 2, 3, 4, 5, 6, 7),)
 
 
 def merge_common_operand_reads(terms, target, operand="t2",
@@ -1259,7 +1267,7 @@ def drop_unread_specs(eqs, specs):
 
 
 def merge_operand_reads(eqs, specs, ucc=False):
-    """R2 then R2b over a whole residual manifold, after the factorizer:
+    """R2, R2b, and P1 over a whole residual manifold, after the factorizer:
     returns (eqs, specs) with merged terms and the dead specs dropped.
 
     R2: terms reading t2 the same way share one contraction against the sum
@@ -1268,27 +1276,69 @@ def merge_operand_reads(eqs, specs, ucc=False):
     R2b: the same on v, over what R2 left reading v, seeing through W's read
     once; the ladder t2.v and t1.(t1 v) become one contraction with
     tau = t2 + t1 t1. docs/CCSD_T_SIZE_SCOPE.md.
+    P1 (docs/CCGEN_DRESSING_RESEARCH_SCOPE.md): extends the same distributive
+    pass to higher-rank amplitudes (`t3`, `t4`) and Lambda multipliers
+    (`l2`, `l1`), using only exact sign-+1 symmetries (`_T3_AAB_SPELLINGS` for
+    spatial `t3_aab`, identity for UCC `t3_*` and `t4`, `_PAIR_SWAP_SPELLINGS`
+    for same-spin/spatial `l2`, identity for `l2_abab` and `l1`).
 
     U3b, ``ucc``: the same passes once per spin block (`t2_aaaa`, ...,
-    `v_bbbb`). The pair swap (b,a,j,i) is a sign +1 symmetry of a same-spin
-    block, as of the spatial one; on abab it lands on baba, another block,
-    so abab merges on the identity spelling only. The pass carries no sign,
-    so a single swap (sign -1 on a same-spin block) is never offered."""
-    blocks = ("aaaa", "abab", "bbbb") if ucc else ("",)
+    `v_bbbb`, `t3_aaaaaa`, ...). The pair swap (b,a,j,i) is a sign +1 symmetry
+    of a same-spin block, as of the spatial one; on abab it lands on baba,
+    another block, so abab merges on the identity spelling only. The pass
+    carries no sign, so a single swap (sign -1 on a same-spin block) is never
+    offered."""
     eqs = dict(eqs)
     specs = list(specs or [])
+
+    def _run_pass(operand, spellings, max_rest, use_inline):
+        nonlocal specs
+        inline = single_use_specs(eqs, specs) if use_inline else None
+        for target in list(eqs):
+            if target == "energy":
+                continue
+            eqs[target], merged = merge_common_operand_reads(
+                eqs[target], target, operand=operand, spellings=spellings,
+                max_rest=max_rest, inline=inline)
+            specs += merged
+        specs = drop_unread_specs(eqs, specs)
+
+    blocks4 = ("aaaa", "abab", "bbbb") if ucc else ("",)
     for base, max_rest in (("t2", 1), ("v", 2)):
-        for block in blocks:
+        for block in blocks4:
             operand = f"{base}_{block}" if block else base
-            spellings = ((0, 1, 2, 3),) if block == "abab" else _PAIR_SWAP_SPELLINGS
-            inline = single_use_specs(eqs, specs) if base == "v" else None
-            for target in list(eqs):
-                if target == "energy":
-                    continue
-                eqs[target], merged = merge_common_operand_reads(
-                    eqs[target], target, operand=operand, spellings=spellings,
-                    max_rest=max_rest, inline=inline)
-                specs += merged
+            spellings = _IDENTITY_4 if block == "abab" else _PAIR_SWAP_SPELLINGS
+            _run_pass(operand, spellings, max_rest, use_inline=(base == "v"))
+
+    # Present factor names in non-energy manifolds (avoids no-op passes on CCSD).
+    present = {
+        f.name
+        for m, ts in eqs.items() if m != "energy"
+        for t in ts for f in t.factors
+    }
+
+    # P1: higher-rank amplitudes (t3, t4) and Lambda multipliers (l2, l1).
+    if ucc:
+        for blk in ("t3_aaaaaa", "t3_aabaab", "t3_abbabb", "t3_bbbbbb"):
+            if blk in present:
+                _run_pass(blk, _IDENTITY_6, 1, use_inline=True)
+        for blk in ("l2_aaaa", "l2_abab", "l2_bbbb"):
+            if blk in present:
+                sp = _IDENTITY_4 if blk == "l2_abab" else _PAIR_SWAP_SPELLINGS
+                _run_pass(blk, sp, 1, use_inline=True)
+        for blk in ("l1_aa", "l1_bb"):
+            if blk in present:
+                _run_pass(blk, _IDENTITY_2, 1, use_inline=True)
+    else:
+        if "t3" in present:
+            _run_pass("t3", _T3_AAB_SPELLINGS, 1, use_inline=True)
+        if "t4" in present:
+            _run_pass("t4", _IDENTITY_8, 1, use_inline=True)
+        if "l2" in present:
+            _run_pass("l2", _PAIR_SWAP_SPELLINGS, 1, use_inline=True)
+        if "l1" in present:
+            _run_pass("l1", _IDENTITY_2, 1, use_inline=True)
+
     return eqs, drop_unread_specs(eqs, specs)
 
 
