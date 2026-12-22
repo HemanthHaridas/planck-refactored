@@ -630,8 +630,6 @@ namespace DFT::Driver
             return "meta-GGA and VV10 functionals are not implemented";
         if (f.has_range_separation)
             return "range-separated exchange is not implemented";
-        if (!f.exchange.is_lda_like() || !f.correlation.is_lda_like())
-            return "GGA functionals are not implemented yet (step 2.3)";
         if (calc._solvation._model != HartreeFock::SolvationModel::None)
             return "PCM is not implemented";
         if (calc._scf._ri_jk)
@@ -677,8 +675,16 @@ namespace DFT::Driver
         for (std::size_t a = 0; a < atoms_bf->size(); ++a)
             for (const int mu : (*atoms_bf)[a])
                 ao_atom[static_cast<std::size_t>(mu)] = static_cast<int>(a);
-        auto xc = rks_xc_nuclear_terms(grid, ao, *aoh, ao_atom, mol.natoms, *P_cart, functionals.exchange,
-                                       functionals.correlation);
+        std::optional<AOGridThird> ao3;
+        if (functionals.exchange.is_gga_like())
+        {
+            auto t = evaluate_ao_third_derivatives_on_grid(shells, grid);
+            if (!t)
+                return fail(t.error());
+            ao3 = std::move(*t);
+        }
+        auto xc = rks_xc_nuclear_terms(grid, ao, *aoh, ao3 ? &*ao3 : nullptr, ao_atom, mol.natoms, *P_cart,
+                                       functionals.exchange, functionals.correlation);
         if (!xc)
             return fail(xc.error());
         auto kernel = prepare_rks_xc_kernel(grid, ao, *P_cart, functionals.exchange, functionals.correlation);

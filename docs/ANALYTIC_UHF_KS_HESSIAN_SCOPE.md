@@ -148,6 +148,17 @@ The RKS sub-steps, each gated before the next:
    range-separated, double hybrids, PCM, RI-JK, dispersion, Raman.
 3. **2.3 GGA and global hybrids.** AO third derivatives on the grid, the GGA terms of 2.1, and the
    exact exchange scaled in the ERI Hessian and derivative Fock. PBE and B3LYP gated as 2.2.
+   **Done 2026-12-22.** `evaluate_ao_third_derivatives_on_grid` (`src/dft/ao_grid.h`) from the
+   1-D recurrence g_l' = l g_{l-1} − 2α g_{l+1} of a separable Cartesian Gaussian; it equals FD of
+   the AO Hessian along shifted points (3.7e-7 at h = 2.5e-4 Bohr, converging as h⁴: the O 1s
+   primitives, α ≈ 5500, make FD of AO derivatives slow). `rks_xc_nuclear_terms` takes it for
+   GGA: the explicit term gains 2v_σ(∇ρ^x·∇ρ^y + ∇ρ·∇ρ^{xy}) and the f_ρσ, f_σσ terms, V_xc^x the
+   AO motion of 2v_σ ∇ρ·∇(φφ) and its density response. `planck-ks-hessian-terms` (PBE): the
+   explicit term against FD of the fixed-grid gradient (∇ρ^x from `dg_axis_spin`) 2.6e-8, V_xc^x
+   3.2e-10, both converging as h⁴. Every element equals PySCF `hessian.RKS`:
+   `water_rks_pbe_analytic_hessian_631g` 2.3e-10, `water_rks_b3lyp_analytic_hessian_spherical_631gd`
+   7.2e-10 Ha/Bohr². Dropping ∇ρ^x·∇ρ^y, the GGA response in V_xc^x, or using c = 1 in the KS ERI
+   Hessian each fails its check. The GGA refusal case became `water_rks_pbe_d3_analytic_hessian_rejected`.
 4. **2.4 IR**, the field response with f_xc, as UHF's step 1.6.
 5. **2.5 Refusals, then `hessian auto`.** Refused by name: grids coarser than the default (the
    measurement below), meta-GGAs, range-separated exchange (until its own step), VV10, double
