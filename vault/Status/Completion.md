@@ -243,12 +243,23 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   the integral passes split over MPI ranks (frequencies equal to serial at
   atol 0). 6.7× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G,
   6.3× at equal ranks (2 × 4 threads), so it is the default (`hessian auto`;
-  UHF, ROHF, KS, correlated and PCM fall back to the semi-numerical
+  ROHF, KS, correlated and PCM fall back to the semi-numerical
   Hessian). IR intensities and Raman activities from analytic dipole and
   polarizability derivatives (2n+1, no second-order solve;
   `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`): equal to the semi-numerical
   values within its step error; ∂μ/∂x by the nuclear and field routes
   agrees to ≤ 9e-10.
+- **Analytic UHF Hessian** (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md` steps
+  1.1–1.6, 2026-12-22): the RHF route with every term per spin (occupation
+  f = 1 against RHF's 2): the explicit ERI Hessian on the UHF Γ, the
+  derivative Fock as two channels of one pass, the CPHF for both spins and
+  every coordinate in one block solve, and IR from the spin-resolved field
+  and nuclear responses. Every element equals PySCF `hessian.UHF` to
+  ≤ 3.4e-10 Ha/Bohr² (OH, C1 water cation spherical, closed-shell water);
+  IR intensities to ≤ 1.5e-4 km/mol against PySCF's analytic Hessian with
+  five-point dipole derivatives. Symmetry-unique columns and the spherical
+  basis included; `hessian auto` takes it. UHF Raman and UHF with RI-JK are
+  refused by name. The RHF Hessian, IR and Raman are bitwise unchanged.
 - **Analytic Raman at a laser wavelength** (`docs/ANALYTIC_DYNAMIC_RAMAN.md`):
   ∂α(ω)/∂x as the derivative of the response Lagrangian of α(ω) along U^x,
   one formula for ω ≥ 0 that replaced the static V_vo derivation (equal at
