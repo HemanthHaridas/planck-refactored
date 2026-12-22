@@ -8805,6 +8805,114 @@ Convergence criterion: maximum absolute gradient element
 \(\max_i |\partial E / \partial X_i| < \epsilon_{grad}\) (default \(3 \times 10^{-4}\)
 Ha/Bohr).
 
+### Transition-State Search: Partitioned Rational-Function Optimization
+
+A minimum has a positive-definite Hessian. A **transition state** is a
+first-order saddle point: the gradient vanishes, and the Hessian has exactly
+one negative eigenvalue. Its eigenvector is the reaction coordinate. A
+minimizer cannot find one, because every step it takes lowers the energy.
+`calculation tsopt` uses the **partitioned rational-function optimizer**
+(P-RFO, Baker 1986): it maximizes along one Hessian eigenvector and minimizes
+along all the others.
+
+**The step.** Diagonalize the model Hessian, \(\mathbf H = \sum_i b_i\,
+\mathbf u_i \mathbf u_i^{\mathsf T}\), and write the gradient in that basis,
+\(F_i = \mathbf u_i^{\mathsf T}\mathbf g\). A Newton step,
+\(h_i = -F_i/b_i\), already goes uphill along a mode with \(b_i < 0\), but it
+heads for whichever stationary point the quadratic model has, and it blows up
+where \(b_i \approx 0\). RFO replaces each \(b_i\) by \(b_i - \lambda\) with a
+shift chosen from a small augmented eigenproblem:
+
+- along the mode \(k\) being climbed, \(\lambda_p\) is the *upper* root of
+  \(\begin{pmatrix} b_k & F_k \\ F_k & 0 \end{pmatrix}\),
+  \(\lambda_p = \tfrac12 b_k + \tfrac12\sqrt{b_k^2 + 4F_k^2} \ge \max(b_k, 0)\);
+- along the rest, \(\lambda_n\) is the *lowest* eigenvalue of the augmented
+  Hessian of the remaining modes, which lies below every remaining \(b_i\).
+
+Then
+
+\[
+h_k = -\frac{F_k}{b_k - \lambda_p}, \qquad
+h_i = -\frac{F_i}{b_i - \lambda_n} \quad (i \neq k).
+\]
+
+The signs of the denominators are now fixed: along \(k\) the step always
+climbs, along every other mode it always descends, whatever the current
+curvature. Even a start with no negative eigenvalue at all climbs toward the
+saddle. A mode with zero force gets no step, so a search that starts in a
+symmetric geometry stays symmetric: the force along every
+non-totally-symmetric mode is zero.
+
+**Which mode to climb.** At the start, the lowest. After that, the
+eigenvector with the largest overlap with the previous step's climbing mode,
+*not* the lowest one. Near a saddle the order of the eigenvalues can change
+from one step to the next, and following the lowest would switch reaction
+coordinates in mid-search.
+
+**The Hessian update.** The exact Hessian is computed once, at the start
+(Planck's analytic RHF Hessian under `hessian auto`, the semi-numerical one
+otherwise). After each step it is updated from the gradient change \(\mathbf
+y\) along the step \(\mathbf s\). BFGS cannot be used here: it keeps the
+Hessian positive definite, and so erases the negative eigenvalue the search
+depends on. Planck uses **Bofill's update**, which mixes two updates that do
+not enforce positivity. With \(\boldsymbol\xi = \mathbf y - \mathbf H\mathbf s\):
+
+\[
+\Delta\mathbf H_{\text{MS}} = \frac{\boldsymbol\xi\boldsymbol\xi^{\mathsf T}}{\boldsymbol\xi^{\mathsf T}\mathbf s},
+\qquad
+\Delta\mathbf H_{\text{PSB}} = \frac{\boldsymbol\xi\mathbf s^{\mathsf T} + \mathbf s\boldsymbol\xi^{\mathsf T}}{\mathbf s^{\mathsf T}\mathbf s}
+ - \frac{(\boldsymbol\xi^{\mathsf T}\mathbf s)\,\mathbf s\mathbf s^{\mathsf T}}{(\mathbf s^{\mathsf T}\mathbf s)^2},
+\]
+\[
+\mathbf H \leftarrow \mathbf H + \phi\,\Delta\mathbf H_{\text{MS}} + (1-\phi)\,\Delta\mathbf H_{\text{PSB}},
+\qquad \phi = \frac{(\boldsymbol\xi^{\mathsf T}\mathbf s)^2}{(\boldsymbol\xi^{\mathsf T}\boldsymbol\xi)(\mathbf s^{\mathsf T}\mathbf s)}.
+\]
+
+Both parts satisfy the secant condition \(\mathbf H_{\text{new}}\mathbf s =
+\mathbf y\). Murtagh–Sargent (symmetric rank one) is the better model of an
+indefinite surface but divides by \(\boldsymbol\xi^{\mathsf T}\mathbf s\),
+which can vanish. \(\phi\) shifts the weight to Powell's update exactly when
+that happens. Written as \(\phi\,\Delta\mathbf H_{\text{MS}} =
+(\boldsymbol\xi^{\mathsf T}\mathbf s)\,\boldsymbol\xi\boldsymbol\xi^{\mathsf
+T}/[(\boldsymbol\xi^{\mathsf T}\boldsymbol\xi)(\mathbf s^{\mathsf T}\mathbf
+s)]\), the product never divides by zero (`Opt::bofill_update`).
+
+**Coordinates.** Planck steps in Cartesians, with translations and rotations
+projected out (`Opt::internal_displacement_basis`, 3N−6 or 3N−5 internal
+displacements). The exact Hessian is Cartesian. Moving it into the redundant
+internal coordinates of the minimizer would need the second-derivative term
+\(\mathbf K = \sum_q g_q\, \partial^2 q/\partial\mathbf x^2\) as well as the
+B-matrix, and an iterative back-transform for every step.
+
+**Trust radius and convergence.** The step is scaled to a trust radius, which
+grows when the predicted energy change \(\mathbf g^{\mathsf T}\mathbf s +
+\tfrac12\mathbf s^{\mathsf T}\mathbf H\mathbf s\) matches the actual one and
+shrinks when it does not. The comparison is skipped once the predicted change
+is below \(10^{-6}\) Eh: there the ratio is noise, and on HCN it collapsed the
+radius from 0.1 to 0.0014 Bohr in the last few steps. The search converges
+when the largest gradient component is below `geomopt_grad_tol` and the last
+step's largest component below four times that (in Bohr).
+
+**The final check.** A converged P-RFO search is a stationary point, but not
+necessarily a first-order saddle. So `tsopt` ends with a frequency run and
+refuses a result with zero or with two or more imaginary modes.
+
+**Worked examples** (PySCF + geomeTRIC `transition=True` as the reference):
+
+| Reaction | Steps | \(E_{\text{TS}}\) / Eh | Imaginary frequency |
+|---|---|---|---|
+| HCN ⇌ HNC, RHF/6-31G\* (Cs) | 7 | \(-92.7919534188\), equal | 1227.35i cm\(^{-1}\), equal |
+| Vinyl alcohol → acetaldehyde, RHF/3-21G (C1) | 14 | within \(10^{-10}\) | 2512.60i cm\(^{-1}\), equal |
+| The same, B3LYP/3-21G | 12 | \(4\times10^{-9}\) above geomeTRIC's | 2088.92i vs 2088.96i cm\(^{-1}\) |
+
+Every other frequency agrees to 0.04 cm\(^{-1}\) or better. The vinyl alcohol
+start has *two* imaginary modes: P-RFO climbs one and minimizes the other,
+which is the case a minimizer started near a saddle cannot handle. In the
+B3LYP case PySCF's energy at Planck's TS equals Planck's to \(10^{-10}\) Eh,
+with a gradient of \(1.9\times10^{-6}\) Ha/Bohr on PySCF's own surface. The
+\(4\times10^{-9}\) is the difference between two geometries that both
+satisfy the convergence criterion, not between the two programs' energies.
+
 ---
 
 ## 21. Vibrational Analysis
@@ -11647,6 +11755,7 @@ driver.cpp
 | Converged SCF orbitals from the true Fock | `src/scf/scf.cpp`, `src/dft/driver.cpp` | `diagonalize_fock` in `run_rhf`; final re-diagonalization in `run_uhf` and the RKS/UKS loops |
 | L-BFGS optimizer | `src/opt/geomopt.cpp` | `run_geomopt` |
 | Internal coordinates | `src/opt/intcoords.cpp` | Wilson B matrix |
+| Transition-state search (P-RFO) | `src/opt/geomopt.cpp`, `src/hf_driver.cpp`, `src/dft/driver.cpp` | `run_tsopt`, `bofill_update`, `internal_displacement_basis`; `run_transition_state` in each driver |
 | Semi-numerical Hessian | `src/freq/hessian.cpp` | `compute_hessian` |
 | Full-group Cartesian operations \(\mathbf D_R\) | `src/symmetry/vibrational_symmetry.cpp` | `cartesian_symmetry_operations` |
 | Rank-local compute layer (Hessian displacements over MPI) | `src/base/mpi_env.h` | `Mpi::comm`, `Mpi::ScopedLocal` |
@@ -11748,6 +11857,7 @@ driver.cpp
 | FCIQMC (`correlation fciqmc`) | Complete (shift and projected estimators with blocked error bars, initiator option, fixed-seed reproducibility; reproduces exact FCI on N2/STO-3G, gated by `n2_fciqmc_sto3g`) |
 | CASSCF / RASSCF | Complete |
 | Geometry optimization (RHF/UHF/ROHF/RMP2/UMP2) | Complete |
+| Transition-state search (`calculation tsopt`, P-RFO with Bofill updates) | Complete in both binaries for every method with an analytic gradient (Section 20): the method's Hessian at the start, then a frequency check that refuses anything but one imaginary mode. Equal to PySCF + geomeTRIC on HCN ⇌ HNC and a C1 1,3-H shift (RHF and B3LYP). PCM and constraints refused by name; IRC is the next step (`docs/IRC_SCOPE.md`) |
 | Semi-numerical Hessian | Complete. Every displaced SCF starts from the reference density; only symmetry-unique atoms are displaced (image columns from \(\mathbf H_{:,b} = \mathbf D_R \mathbf H_{:,a}\mathbf R^T\), full point group); under `planck-mpi` the displacements are split across ranks, bitwise equal to serial (Section 21) |
 | Finite electric field (`electric_field`) | Complete for single-point energies in both binaries; symmetry off; \(-\partial E/\partial F\) gated against the analytic dipole for RHF/UHF/RKS/UKS. No field gradients; post-HF energies in a field read the same H_core but are not gated |
 | Static dipole polarizability (`polarizability`) | Complete for RHF/UHF (CPHF) and RKS/UKS (CPKS: LDA, GGA, global and range-separated hybrids), Cartesian and spherical; equal to `pyscf-properties` to every printed digit (KS on the same grid). ROHF, PCM and double hybrids refused (Section 25) |

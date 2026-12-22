@@ -274,9 +274,7 @@ static PhaseStatus check_capabilities(
         refused("Method :", HartreeFock::SCF::validate_method_support(calculator)))
         return EXIT_FAILURE;
 
-    const bool hessian_workflow = calculator._calculation == HartreeFock::CalculationType::Frequency ||
-                                  calculator._calculation == HartreeFock::CalculationType::GeomOptFrequency ||
-                                  calculator._calculation == HartreeFock::CalculationType::ImaginaryFollow;
+    const bool hessian_workflow = HartreeFock::uses_hessian(calculator._calculation);
     if (hessian_workflow && calculator._geometry._hessian == HartreeFock::OptionsGeometry::HessianMethod::Analytic)
         if (auto why = HartreeFock::Freq::analytic_hessian_input_refusal(calculator))
         {
@@ -1023,6 +1021,36 @@ static void run_final_symmetry_scf(
     }
 }
 
+// CASSCF follows its own solution across geometries; every other method uses
+// Opt::run_scf_gradient, which an empty runner selects.
+static std::expected<HartreeFock::Opt::GradientRunner, std::string> method_gradient_runner(
+    HartreeFock::Calculator &calculator)
+{
+    if (calculator._correlation != HartreeFock::PostHF::CASSCF)
+        return HartreeFock::Opt::GradientRunner{};
+    return HartreeFock::Correlation::casscf_gradient_runner(calculator);
+}
+
+// After an optimization: the symmetry SCF at the result, or for CASSCF the
+// optimized wavefunction kept and checkpointed.
+static void finish_at_optimized_geometry(
+    HartreeFock::Calculator &calculator)
+{
+    if (calculator._correlation == HartreeFock::PostHF::CASSCF)
+    {
+        // The symmetry SCF would publish the Hartree-Fock energy over the CASSCF
+        // one and rotate the frame away from the CASSCF orbitals.
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Final Symmetry SCF :",
+                                     "Skipped: the optimized CASSCF wavefunction is kept");
+        if (calculator._scf._save_checkpoint)
+            if (auto res = HartreeFock::Checkpoint::save(calculator, calculator._checkpoint_path); !res)
+                HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "Checkpoint :",
+                                             std::format("Save failed: {}", res.error()));
+        return;
+    }
+    run_final_symmetry_scf(calculator);
+}
+
 // Optimize the geometry and report it.
 static PhaseStatus run_geometry_optimization(
     HartreeFock::Calculator &calculator)
@@ -1032,20 +1060,14 @@ static PhaseStatus run_geometry_optimization(
                                  use_ic ? "Starting IC-BFGS optimizer" : "Starting L-BFGS optimizer");
     HartreeFock::Logger::blank();
 
-    const bool casscf = calculator._correlation == HartreeFock::PostHF::CASSCF;
-    HartreeFock::Opt::GradientRunner runner;
-    if (casscf)
+    auto runner = method_gradient_runner(calculator);
+    if (!runner)
     {
-        auto follow = HartreeFock::Correlation::casscf_gradient_runner(calculator);
-        if (!follow)
-        {
-            HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Geometry Optimization :", follow.error());
-            return EXIT_FAILURE;
-        }
-        runner = std::move(*follow);
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Geometry Optimization :", runner.error());
+        return EXIT_FAILURE;
     }
-    auto opt_result = casscf ? (use_ic ? HartreeFock::Opt::run_geomopt_ic(calculator, runner)
-                                       : HartreeFock::Opt::run_geomopt(calculator, runner))
+    auto opt_result = *runner ? (use_ic ? HartreeFock::Opt::run_geomopt_ic(calculator, *runner)
+                                        : HartreeFock::Opt::run_geomopt(calculator, *runner))
                       : use_ic ? HartreeFock::Opt::run_geomopt_ic(calculator)
                                : HartreeFock::Opt::run_geomopt(calculator);
     if (!opt_result)
@@ -1056,20 +1078,7 @@ static PhaseStatus run_geometry_optimization(
     }
 
     log_geometry_optimization_report(calculator, *opt_result);
-
-    if (casscf)
-    {
-        // The symmetry SCF would publish the Hartree-Fock energy over the CASSCF
-        // one and rotate the frame away from the CASSCF orbitals.
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Final Symmetry SCF :",
-                                     "Skipped: the optimized CASSCF wavefunction is kept");
-        if (calculator._scf._save_checkpoint)
-            if (auto res = HartreeFock::Checkpoint::save(calculator, calculator._checkpoint_path); !res)
-                HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "Checkpoint :",
-                                             std::format("Save failed: {}", res.error()));
-        return EXIT_SUCCESS;
-    }
-    run_final_symmetry_scf(calculator);
+    finish_at_optimized_geometry(calculator);
     return EXIT_SUCCESS;
 }
 
@@ -1103,6 +1112,50 @@ static PhaseStatus run_frequencies(
     calculator._results.raman_cross_sections = freq_result->raman_cross_sections;
 
     log_frequency_report(calculator, *freq_result);
+    return EXIT_SUCCESS;
+}
+
+// Transition-state search (docs/IRC_SCOPE.md step 1): the Hessian at the
+// start, P-RFO, the symmetry SCF, then a frequency run that must find exactly
+// one imaginary mode.
+static PhaseStatus run_transition_state(
+    HartreeFock::Calculator &calculator)
+{
+    const auto failed = [](const std::string &why) {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Transition State :", why);
+        return EXIT_FAILURE;
+    };
+    HartreeFock::Logger::blank();
+    auto start = compute_method_hessian(calculator, "Transition State :");
+    if (!start)
+        return failed(start.error());
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Transition State :",
+                                 std::format("P-RFO from a starting Hessian with {} imaginary mode(s)",
+                                             start->n_imaginary));
+    HartreeFock::Logger::blank();
+
+    auto runner = method_gradient_runner(calculator);
+    if (!runner)
+        return failed(runner.error());
+    auto ts = *runner ? HartreeFock::Opt::run_tsopt(calculator, *runner, start->hessian)
+                      : HartreeFock::Opt::run_tsopt(calculator, start->hessian);
+    if (!ts)
+        return failed(ts.error());
+    log_geometry_optimization_report(calculator, *ts);
+    if (!ts->converged)
+        return failed("the saddle search did not converge; no frequency check was run.");
+
+    finish_at_optimized_geometry(calculator);
+    if (auto status = run_frequencies(calculator); stopped(status))
+        return status;
+    const auto &freq = calculator._results.frequencies;
+    const auto n_imaginary = (freq.array() < 0.0).count();
+    if (n_imaginary != 1)
+        return failed(std::format("the stationary point has {} imaginary frequencies, not 1: "
+                                  "it is not a transition state.", n_imaginary));
+    HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Transition State :",
+                                 std::format("First-order saddle point, imaginary frequency {:.2f}i cm\u207b\u00b9",
+                                             -freq.minCoeff()));
     return EXIT_SUCCESS;
 }
 
@@ -1309,6 +1362,13 @@ std::expected<int, std::string> HartreeFock::Driver::run(
          (calculator._calculation == HartreeFock::CalculationType::ImaginaryFollow && imag_follow_armed)))
     {
         if (auto status = run_geometry_optimization(calculator); stopped(status))
+            return status;
+    }
+
+    if (calculator._info._is_converged &&
+        calculator._calculation == HartreeFock::CalculationType::TransitionState)
+    {
+        if (auto status = run_transition_state(calculator); stopped(status))
             return status;
     }
 

@@ -30,23 +30,21 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
 
 - **Merged 2026-12-21:** #253 (B2 slice 2) and #254 (counterpoise step 1, with the docs whose work
   had landed rewritten as answers).
-- **#256, counterpoise steps 2 and 3** (`bsse/frozen-and-report`, [scope](HF_COUNTERPOISE_SCOPE.md)):
-  open; its full local gate passed on 2026-12-22, including the HF log comparison against #254. A
-  baseline for that comparison must be configured with `build/`'s `PLANCK_CC_*` options: with the
-  defaults, RCCSDT routes differently and eleven CC cases differ for that reason alone. Build the
-  baseline in its own worktree (`git worktree add --detach ../<dir> <commit>`) so `build/` stays at
-  HEAD.
-- **#255, transition-state search** (`ts/tsopt`, [scope](IRC_SCOPE.md) step 1): open, failing CI.
-  On Linux, `vinyl_alcohol_13shift_b3lyp_tsopt_321g` gets a NaN Hessian at the final frequency
-  check, after P-RFO has converged; macOS passes, also with malloc scribbling. Its NaN frequencies
-  printed as `-nan`, which crashed `run_regressions.py` and hid the case; the runner now fails the
-  case by name (`12ab4649`) and CI uploads each failed case's full output as the
-  `regression-failures-cc3` artifact (`ca6e7293`).
+- **Merged 2026-12-22:** #256 (counterpoise steps 2 and 3) and #255 (transition-state search,
+  [scope](IRC_SCOPE.md) step 1). A log-gate baseline must be configured with `build/`'s
+  `PLANCK_CC_*` options: with the defaults, RCCSDT routes differently and eleven CC cases differ for
+  that reason alone. Build it in its own worktree (`git worktree add --detach ../<dir> <commit>`) so
+  `build/` stays at HEAD.
+- **Open: an intermittent NaN in `vinyl_alcohol_13shift_b3lyp_tsopt_321g` on Linux.** One CI run got
+  a NaN Hessian at the final frequency check, after P-RFO had converged; the next run on the same
+  code passed, and macOS never fails, also with malloc scribbling. Suspects: a thread race,
+  uninitialized memory, or threaded OpenBLAS (R11). Its `-nan` once crashed `run_regressions.py` and
+  hid the case; the runner now fails the case by name (`12ab4649`), and CI uploads each failed case's
+  full output as the `regression-failures-cc3` artifact (`ca6e7293`): read it when it next fails.
 - **Not applied yet:** the 18 answers still named `_SCOPE`, `_HANDOFF` or `_PLAN` renamed, with their
   228 references. A rehearsal in a copy left no old name outside `vault/Status/History`, changed only
   comments and help text in code, and passed strict Python. After applying it: build and smoke.
-  `build/cp-1/resume/rename_docs.py` does it (a dry run without `--apply`). Apply it after #255 and
-  #256 merge, since both touch docs it renames.
+  `build/cp-1/resume/rename_docs.py` does it (a dry run without `--apply`). Both PRs it waited on are merged.
 - **The licensed Boys core blob** is served by a Cloudflare Worker (`../planck-boys-core/worker/`)
   that proxies the private repo's releases with a fine-grained GitHub PAT. On 2026-12-22 the PAT had
   expired: every fetch returned 404 (`GitHub returned 401` in the body), and every licensed run

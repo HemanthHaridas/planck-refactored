@@ -96,8 +96,22 @@ namespace HartreeFock
         Frequency,        // Frequency Calculation
         GeomOptFrequency, // Geometry optimization followed by frequency calculation
         ImaginaryFollow,  // Freq → displace along largest imaginary mode → geomopt
-        LinearResponse    // TDDFT / linear-response excited states
+        LinearResponse,   // TDDFT / linear-response excited states
+        TransitionState   // Hessian → P-RFO saddle search → frequency check (docs/IRC_SCOPE.md step 1)
     };
+
+    // Workflows that differentiate the energy with respect to the nuclei, and
+    // the subset that builds a Hessian. Capability checks ask these instead of
+    // listing calculation types.
+    constexpr bool uses_nuclear_gradient(CalculationType c) noexcept
+    {
+        return c != CalculationType::SinglePoint && c != CalculationType::LinearResponse;
+    }
+    constexpr bool uses_hessian(CalculationType c) noexcept
+    {
+        return c == CalculationType::Frequency || c == CalculationType::GeomOptFrequency ||
+               c == CalculationType::ImaginaryFollow || c == CalculationType::TransitionState;
+    }
 
     enum class SCFMode
     {

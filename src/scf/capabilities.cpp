@@ -32,6 +32,10 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
             return std::unexpected("electric_field is not supported with counterpoise (bsse).");
     }
 
+    // P-RFO steps in Cartesians with no constraint projection (docs/IRC_SCOPE.md).
+    if (calc == HartreeFock::CalculationType::TransitionState && !calculator._constraints.empty())
+        return std::unexpected("transition-state optimization does not support constraints.");
+
     if (calculator._output._polarizability)
     {
         // docs/IR_RAMAN_SPECTRA.md: SCF (CPHF, step 2) and KS (CPKS, step 3)
@@ -106,6 +110,8 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
         // at its geometry (step 5). Imaginary-mode following is not gated yet.
         if (calc == HartreeFock::CalculationType::ImaginaryFollow)
             return std::unexpected("PCM is not yet supported with imaginary-mode following.");
+        if (calc == HartreeFock::CalculationType::TransitionState)
+            return std::unexpected("PCM is not yet supported with transition-state optimization.");
         if (calc == HartreeFock::CalculationType::LinearResponse)
             return std::unexpected("PCM is not supported with TDDFT (the response kernel has no solvent term).");
         if (calculator._scf._stability_check || calculator._scf._stability_follow)
@@ -154,11 +160,7 @@ std::expected<void, std::string> HartreeFock::SCF::validate_spherical_support(
     // _cart_to_sph normalization and the C·(T+V)·Cᵀ working-basis lift
     // re-run at every displaced geometry (src/scf/working_state.{h,cpp}).
     if (calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
-        calculator._calculation != HartreeFock::CalculationType::Gradient &&
-        calculator._calculation != HartreeFock::CalculationType::GeomOpt &&
-        calculator._calculation != HartreeFock::CalculationType::Frequency &&
-        calculator._calculation != HartreeFock::CalculationType::GeomOptFrequency &&
-        calculator._calculation != HartreeFock::CalculationType::ImaginaryFollow)
+        !HartreeFock::uses_nuclear_gradient(calculator._calculation))
         return reject("Calculation type " + map_enum(calculator._calculation));
     if (calculator._scf._scf != HartreeFock::SCFType::RHF &&
         calculator._scf._scf != HartreeFock::SCFType::UHF &&
@@ -236,11 +238,7 @@ std::expected<void, std::string> HartreeFock::SCF::validate_ri_mp2_support(
     const bool ri_workflow_ok =
         (calculator._scf._scf == HartreeFock::SCFType::RHF ||
          calculator._scf._scf == HartreeFock::SCFType::UHF) &&
-        (calculator._calculation == HartreeFock::CalculationType::Gradient ||
-         calculator._calculation == HartreeFock::CalculationType::GeomOpt ||
-         calculator._calculation == HartreeFock::CalculationType::Frequency ||
-         calculator._calculation == HartreeFock::CalculationType::GeomOptFrequency ||
-         calculator._calculation == HartreeFock::CalculationType::ImaginaryFollow);
+        HartreeFock::uses_nuclear_gradient(calculator._calculation);
     if (calculator._mp2.use_ri &&
         calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
         !ri_workflow_ok)
@@ -273,12 +271,7 @@ std::expected<void, std::string> HartreeFock::SCF::validate_ri_jk_support(
         return {};
 
     const auto calc = calculator._calculation;
-    const bool derivative_workflow =
-        calc == HartreeFock::CalculationType::Gradient ||
-        calc == HartreeFock::CalculationType::GeomOpt ||
-        calc == HartreeFock::CalculationType::Frequency ||
-        calc == HartreeFock::CalculationType::GeomOptFrequency ||
-        calc == HartreeFock::CalculationType::ImaginaryFollow;
+    const bool derivative_workflow = HartreeFock::uses_nuclear_gradient(calc);
     const char *derivative_gap =
         calculator._correlation != HartreeFock::PostHF::None
             ? "correlated gradient"

@@ -36,8 +36,7 @@ namespace
     bool expected(const Case &f, CalculationType calc, SCFType reference, Option option, Grid grid)
     {
         const bool tddft = calc == CalculationType::LinearResponse;
-        const bool derivative = calc == CalculationType::Gradient || calc == CalculationType::GeomOpt ||
-                                calc == CalculationType::Frequency || calc == CalculationType::GeomOptFrequency;
+        const bool derivative = HartreeFock::uses_nuclear_gradient(calc);
         if (calc == CalculationType::ImaginaryFollow || option == RIJKNoAux)
             return false;
         if (option == RIJK && (tddft || f.double_hybrid))
@@ -113,7 +112,8 @@ int main()
                 functionals->has_double_hybrid_pt2 != f.double_hybrid || functionals->has_vv10 != f.vv10)
                 ++failures, std::fprintf(stderr, "FAIL: %s is classified differently\n", f.name);
 
-            for (int calc = 0; calc <= static_cast<int>(CalculationType::LinearResponse); ++calc)
+            // Every workflow, through the last enumerator (TransitionState follows LinearResponse).
+            for (int calc = 0; calc <= static_cast<int>(CalculationType::TransitionState); ++calc)
                 for (int option = 0; option < OptionCount; ++option)
                     for (int grid = 0; grid < GridCount; ++grid)
                     {
