@@ -6245,9 +6245,9 @@ splitting (UCC) and applies three exact rewrites:
    transpose-equivalent builders onto one shared tensor.
 2. **Distributive common-operand merging** (`merge_operand_reads`): factors
    sums sharing an identical outer operand read
-   $\sum_n c_n A(P)\,R_n \to A(P)\,Y$ with $Y = \sum_n c_n R_n$. On rank-2
-   doubles (`t2`, `v`) this collapses 31 $o^3 v^3$ contractions into 6 and forms
-   $\tau = t_2 + t_1 t_1$ automatically; on rank ≥ 3 (`t3` using exact `AAB`
+   \(\sum_n c_n A(P)\,R_n \to A(P)\,Y\) with \(Y = \sum_n c_n R_n\). On rank-2
+   doubles (`t2`, `v`) this collapses 31 \(o^3 v^3\) contractions into 6 and forms
+   \(\tau = t_2 + t_1 t_1\) automatically; on rank ≥ 3 (`t3` using exact `AAB`
    pair-swap symmetry, `t4`, UCC `t3_*`) and Λ-CC (`l2`, `l1`), it cuts FLOPs
    by up to 2.71× on RCCSDT, 2.15× on UCCSDT, and 1.27×–1.50× on Λ-CCSD
    (`docs/CCGEN_DRESSING_RESEARCH_SCOPE.md`).
