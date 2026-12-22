@@ -51,6 +51,10 @@ can be gated against PySCF.
    (exact). A wrong exchange factor fails both at 0.16 and 0.38 relative.
 2. **The UHF derivative Fock:** `G^x_σ = J^x[Pt] − K^x[Pσ]`, two channels of the existing general
    `_compute_derivative_fock`, one integral pass. F^x_σ = h^x + G^x_σ.
+   **Done 2026-12-22,** with no production code: `derivative_fock(calc, …, channels)` already takes
+   the channels (and has the RI-JK twin), and the assembly calls it. `planck-hessian-terms` checks the
+   two channels against FD of `_compute_2e_fock_uhf_direct` per spin at random Pα, Pβ (6.8e-12) and
+   their translational invariance; the α channel with Pβ's exchange density fails at 0.79.
 3. **The CPHF**, per spin, all coordinates in one `gmres_batch` on `OrbitalHessian::uhf`:
 
        (e_a − e_i) U^σ_ai + [G_σ(dP_U)]_ai

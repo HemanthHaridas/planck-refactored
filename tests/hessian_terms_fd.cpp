@@ -23,6 +23,8 @@
 //     equal five-point finite differences of the RHF two-electron Fock build
 //     J − ½K (_compute_2e_fock_direct) at a fixed random symmetric P with the
 //     basis moved, and sum to zero over atoms in each direction.
+//     The UHF channels {Pt, 1, Pσ, −1} pass the same checks against the UHF
+//     Fock build J[Pt] − K[Pσ] (_compute_2e_fock_uhf_direct) at random Pα, Pβ.
 //  4. The block kernel (HgpDeriv2BlockKernel, step 6b) equals the
 //     per-component _compute_eri_deriv2_elem on every component of every
 //     shell-quartet block of water in 6-31G*, cc-pVDZ and cc-pVTZ (d and f
@@ -386,6 +388,47 @@ int main()
             }
         report("K^x of an antisymmetric density vs FD at fixed A", wK, sK, 1e-8);
         report("K^x of an antisymmetric density is antisymmetric", aK, sK, 1e-12);
+    }
+
+    // 5b. The UHF derivative Fock (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step
+    // 1.2): channels {Pt, 1, Pσ, −1}, one per spin, in one pass, against FD of
+    // the UHF Fock build G_σ = J[Pt] − K[Pσ] (_compute_2e_fock_uhf_direct).
+    {
+        Eigen::MatrixXd Pa = Eigen::MatrixXd::Random(nb, nb), Pb = Eigen::MatrixXd::Random(nb, nb);
+        Pa = 0.5 * (Pa + Pa.transpose()).eval();
+        Pb = 0.5 * (Pb + Pb.transpose()).eval();
+        const Eigen::MatrixXd Pt = Pa + Pb;
+        const std::vector<HartreeFock::Integrals::FockChannel> uch{{&Pt, 1.0, &Pa, -1.0}, {&Pt, 1.0, &Pb, -1.0}};
+        const auto Gx = HartreeFock::ObaraSaika::_compute_derivative_fock(f0->pairs, z.size(), f0->ao_atom, uch, 1e-14);
+        const auto G_at = [&](const Eigen::MatrixXd &Rd) -> Eigen::MatrixXd
+        {
+            auto f = build(z, Rd);
+            const auto [Ga, Gb] = HartreeFock::ObaraSaika::_compute_2e_fock_uhf_direct(
+                f->pairs, Pa, Pb, nb, HartreeFock::ERIKernel::Coulomb, 0.0, 1e-14);
+            Eigen::MatrixXd both(nb, 2 * nb);
+            both << Ga, Gb;
+            return both;
+        };
+        double wG = 0, sG = 0, trans = 0;
+        for (Eigen::Index a = 0; a < R.rows(); ++a)
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::MatrixXd fd = five_point(G_at, a, q);
+                const std::size_t x = static_cast<std::size_t>(3 * a + q);
+                for (int m = 0; m < 2; ++m)
+                    wG = std::max(wG, (fd.middleCols(m * nb, nb) - Gx[2 * x + m]).cwiseAbs().maxCoeff());
+                sG = std::max(sG, fd.cwiseAbs().maxCoeff());
+            }
+        for (int q = 0; q < 3; ++q)
+            for (int m = 0; m < 2; ++m)
+            {
+                Eigen::MatrixXd sum = Eigen::MatrixXd::Zero(nb, nb);
+                for (Eigen::Index a = 0; a < R.rows(); ++a)
+                    sum += Gx[2 * static_cast<std::size_t>(3 * a + q) + m];
+                trans = std::max(trans, sum.cwiseAbs().maxCoeff());
+            }
+        report("UHF G^x_s vs FD of J[Pt] - K[Ps] at fixed Pa, Pb", wG, sG, 1e-8);
+        report("UHF G^x_s translational invariance", trans, sG, 1e-10);
     }
 
     // 3. The explicit ERI Hessian at a fixed random P (RHF Γ).
