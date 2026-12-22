@@ -35,12 +35,30 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
   `PLANCK_CC_*` options: with the defaults, RCCSDT routes differently and eleven CC cases differ for
   that reason alone. Build it in its own worktree (`git worktree add --detach ../<dir> <commit>`) so
   `build/` stays at HEAD.
-- **Open: an intermittent NaN in `vinyl_alcohol_13shift_b3lyp_tsopt_321g` on Linux.** One CI run got
-  a NaN Hessian at the final frequency check, after P-RFO had converged; the next run on the same
-  code passed, and macOS never fails, also with malloc scribbling. Suspects: a thread race,
-  uninitialized memory, or threaded OpenBLAS (R11). Its `-nan` once crashed `run_regressions.py` and
-  hid the case; the runner now fails the case by name (`12ab4649`), and CI uploads each failed case's
-  full output as the `regression-failures-cc3` artifact (`ca6e7293`): read it when it next fails.
+- **#258, NaN frequencies in `vinyl_alcohol_13shift_b3lyp_tsopt_321g` (open; fixes CI).** Linux CI
+  failed this case on some runs (#255's first run, `devel` run 51028849769, #257 run 51029230173):
+  every frequency of the final check was NaN. The cause is `vibrational_analysis`
+  (`src/freq/hessian.cpp`), not the Hessian: it took the vibrational subspace from an SVD of the
+  projector I − Q_tr Q_trᵀ, whose singular values are exactly 1 and 0, and Eigen 3.4's `BDCSVD`
+  returned NaN singular vectors for some geometries. Which geometries fail depends on their last bits
+  (the same TS from the log's 8-decimal Ångström values does not), so only some runs' converged
+  transition states hit it; macOS fails too at the CI geometry. The Hessian and all 42 displaced
+  gradients were finite. The fix takes the subspace from a Householder QR and orthonormalises the
+  T+R vectors with `JacobiSVD`; `planck-workflow-seams` pins the CI geometry to the last bit (it fails
+  before, passes after), and a non-finite displaced gradient now stops the semi-numerical Hessian by
+  name. How it was found: the runner change (`12ab4649`) named the case, the `regression-failures-cc3`
+  artifact (`ca6e7293`) gave the full log, the log's TS geometry reproduced locally, and a temporary
+  dump of `vibrational_analysis`'s input gave the exact bits.
+- **#257, the analytic UHF Hessian** (`hessian/uhf`, [scope](ANALYTIC_UHF_KS_HESSIAN_SCOPE.md) steps
+  1.1–1.6): open. Its CI failed only on the case above (357/358 core cases). It needs #258 first.
+- **`hessian/rks`** (pushed, no PR): the RKS Hessian, steps 2.1–2.4 (LDA, GGA, global hybrids, IR),
+  every element equal to PySCF `hessian.RKS`, on top of #257. Left: step 2.5 (refusals before the
+  SCF, the grid check, then `hessian auto`). Its worktree is `../planck-cp-base`.
+- **Merge order:**
+  1. #258, when its CI is green.
+  2. #257: `gh pr update-branch 257` (merges `devel`, so it gets the fix), CI, merge.
+  3. `hessian/rks`: rebase onto `devel`, open its PR (based on `devel`; a PR based on `hessian/uhf`
+     would be closed when that branch is deleted).
 - **Not applied yet:** the 18 answers still named `_SCOPE`, `_HANDOFF` or `_PLAN` renamed, with their
   228 references. A rehearsal in a copy left no old name outside `vault/Status/History`, changed only
   comments and help text in code, and passed strict Python. After applying it: build and smoke.

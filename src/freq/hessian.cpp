@@ -97,9 +97,11 @@ static Eigen::MatrixXd _eckart_basis(const HartreeFock::Calculator &calc)
         D(i + 2, 5) = 0.0;
     }
 
-    // Orthonormalise via thin SVD; discard near-zero singular values
-    Eigen::BDCSVD<Eigen::MatrixXd> svd(D,
-                                       Eigen::ComputeThinU | Eigen::ComputeThinV);
+    // Orthonormalise via thin SVD; discard near-zero singular values. Jacobi,
+    // not BDCSVD: Eigen 3.4's divide-and-conquer SVD can return NaN singular
+    // vectors when singular values coincide (see vibrational_analysis).
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(D,
+                                          Eigen::ComputeThinU | Eigen::ComputeThinV);
     const Eigen::VectorXd &sv = svd.singularValues();
     const double tol = 1e-10 * sv[0];
     int n_tr = 0;
@@ -142,17 +144,14 @@ void HartreeFock::Freq::vibrational_analysis(
     result.n_vib = n_vib;
     result.is_linear = (n_tr == 5);
 
-    // Project T+R modes out of the mass-weighted Hessian.
-    // P = I - Q Q^T is the projector onto the vibrational subspace.
-    // Its rank-n_vib column space is spanned by the leading n_vib left
-    // singular vectors of P.
-    const Eigen::MatrixXd P =
-        Eigen::MatrixXd::Identity(n3, n3) - Q_tr * Q_tr.transpose();
-
-    Eigen::BDCSVD<Eigen::MatrixXd> svd_p(P,
-                                         Eigen::ComputeThinU | Eigen::ComputeThinV);
-    const Eigen::MatrixXd Q_vib =
-        svd_p.matrixU().leftCols(n_vib); // (3N, n_vib)
+    // The vibrational subspace is the orthogonal complement of the T+R one:
+    // the last n_vib columns of the full Q of a Householder QR of Q_tr. This
+    // replaced the left singular vectors of the projector I − Q_tr Q_trᵀ, whose
+    // singular values are exactly 1 and 0: on such a matrix Eigen 3.4's BDCSVD
+    // returned NaN singular vectors for some geometries (a CI transition
+    // state, tests/workflow_seams.cpp), and every frequency came out NaN.
+    const Eigen::MatrixXd Q_full = Eigen::HouseholderQR<Eigen::MatrixXd>(Q_tr).householderQ();
+    const Eigen::MatrixXd Q_vib = Q_full.rightCols(n_vib); // (3N, n_vib)
 
     // Reduced mass-weighted Hessian in vibrational subspace
     const Eigen::MatrixXd H_vib = Q_vib.transpose() * H_mw * Q_vib;
@@ -537,6 +536,16 @@ HartreeFock::Freq::compute_hessian(
                 failure = g_bck.error();
                 break;
             }
+            // A non-finite gradient would make the whole Hessian NaN silently.
+            for (const auto *g : {&*g_fwd, &*g_bck})
+                if (!g->gradient.allFinite())
+                {
+                    failure = std::format("the gradient at displacement {} {}{} is not finite",
+                                          atom + 1, "xyz"[dir], g == &*g_fwd ? "+h" : "-h");
+                    break;
+                }
+            if (!failure.empty())
+                break;
 
             // Central difference: H[:,j] = (g_fwd - g_bck) / (2h), atom-major
             for (std::size_t a = 0; a < N; ++a)

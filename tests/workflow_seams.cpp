@@ -14,6 +14,11 @@
 //        errors with the coordinates restored.
 //   2. run_geomopt_ic with no internal coordinates (one atom) falls back to the
 //      Cartesian optimizer with the caller's gradient runner, not the HF one.
+//   3. vibrational_analysis on the vinyl-alcohol transition state of a failing
+//      CI run (#255's merge): its projector onto the vibrational subspace has
+//      singular values exactly 1 and 0, on which Eigen 3.4's BDCSVD returned
+//      NaN singular vectors, so every frequency was NaN. The frequencies must
+//      be finite and the modes orthonormal.
 //
 // They replace the source-text routing checks that test_dh_workflow_audit.py
 // carried for compute_hessian and the internal-coordinate fallback.
@@ -206,11 +211,47 @@ namespace
         if (!result->converged || calc._molecule._standard.norm() > 1e-3)
             fail("internal fallback: the optimizer did not reach the runner's minimum");
     }
+    void check_vibrational_analysis_degenerate_projector()
+    {
+        HartreeFock::Calculator calc;
+        auto &mol = calc._molecule;
+        mol.natoms = 7;
+        mol.atomic_numbers.resize(7);
+        mol.atomic_numbers << 6, 6, 8, 1, 1, 1, 1;
+        mol.atomic_masses.resize(7);
+        mol.atomic_masses << 12.011, 12.011, 15.999, 1.008, 1.008, 1.008, 1.008;
+        // Bohr, to the last bit: the converged TS of CI run 51028849769 as
+        // vibrational_analysis received it. The failure depends on the last
+        // bits (the same geometry from 8-decimal Angstrom does not fail).
+        Eigen::MatrixXd x(7, 3);
+        x << -0.06675495329763026, -0.24444692124829873, -0.014478420162739031,
+             2.6041682098298153, -0.11752442984813243, -0.013723398986906051,
+             3.348604311542839, 2.2519314427136914, 0.11393823988964637,
+             0.88645965913673219, 2.5005049777975965, 0.50719417705460834,
+             -1.0773170088469659, -1.8707634599583391, 0.72421748726864421,
+             -0.91001721177345207, 0.51796045701265503, -1.7446128838855599,
+             4.002083454021232, -1.6203674541025836, -0.044966732334136311;
+        mol.set_standard_from_bohr(x);
+        calc.sync_coordinate_frames_from_standard();
+        // Any symmetric Hessian will do: the defect was in the projector.
+        Eigen::MatrixXd A = Eigen::MatrixXd::Random(21, 21);
+        HartreeFock::Freq::HessianResult result;
+        result.hessian = A * A.transpose();
+        HartreeFock::Freq::vibrational_analysis(result, calc);
+        if (result.n_vib != 15)
+            fail("vibrational_analysis: expected 15 vibrational modes, got " + std::to_string(result.n_vib));
+        if (!result.frequencies.allFinite())
+            fail("vibrational_analysis: non-finite frequencies on the degenerate projector");
+        const Eigen::MatrixXd &L = result.mass_weighted_modes;
+        if (!L.allFinite() || (L.transpose() * L - Eigen::MatrixXd::Identity(L.cols(), L.cols())).cwiseAbs().maxCoeff() > 1e-10)
+            fail("vibrational_analysis: mass-weighted modes are not orthonormal");
+    }
 } // namespace
 
 int main()
 {
     check_hessian();
+    check_vibrational_analysis_degenerate_projector();
     check_hessian_failures();
     check_internal_fallback_keeps_runner();
     if (!g_ok)
