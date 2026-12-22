@@ -2270,15 +2270,20 @@ std::array<double, 81> HartreeFock::ObaraSaika::_compute_eri_deriv2_elem(
     return out;
 }
 
-Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
+namespace
+{
+// ¼ Σ Γ ∂²(pq|rs) for any two-particle density Γ(i, j, k, l): the traversal
+// both _compute_eri_hessian overloads share (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md
+// step 1.1), as accumulate_block_eri_gradient serves every gradient's Γ.
+template <typename GammaFn>
+Eigen::MatrixXd eri_hessian_from_gamma(
     const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
-    const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri)
+    const std::vector<int> &ao_atom, std::size_t nb, const GammaFn &gamma, double tol_eri)
 {
     using HartreeFock::Integrals::BlockEriRequest;
+    using HartreeFock::ObaraSaika::_compute_eri_deriv2_elem;
+    using HartreeFock::ObaraSaika::_contracted_eri_elem;
     const Eigen::Index ncoord = static_cast<Eigen::Index>(3 * natoms);
-    const std::size_t nb = static_cast<std::size_t>(P.rows());
-    const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
-    { return 2.0 * P(i, j) * P(k, l) - exchange_scale * P(i, k) * P(j, l); };
     // Γ summed over the (ij), (kl) index swaps, as the gradient's
     // pair_permuted_gamma (src/gradient/two_electron_gradient.h).
     const auto pair_gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
@@ -2431,6 +2436,31 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
         H += b;
     HartreeFock::Mpi::allreduce_inplace(H.data(), static_cast<std::size_t>(H.size()));
     return H;
+}
+} // namespace
+
+Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+    const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri)
+{
+    const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+    { return 2.0 * P(i, j) * P(k, l) - exchange_scale * P(i, k) * P(j, l); };
+    return eri_hessian_from_gamma(shell_pairs, natoms, ao_atom, static_cast<std::size_t>(P.rows()), gamma, tol_eri);
+}
+
+Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
+    const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+    const std::vector<int> &ao_atom, const Eigen::MatrixXd &Pa, const Eigen::MatrixXd &Pb,
+    double exchange_scale, double tol_eri)
+{
+    // The UHF gradient's Γ (src/gradient/gradient.cpp), exchange scaled.
+    const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+    {
+        return 2.0 * (Pa(i, j) + Pb(i, j)) * (Pa(k, l) + Pb(k, l)) -
+               2.0 * exchange_scale * (Pa(i, k) * Pa(j, l) + Pb(i, k) * Pb(j, l));
+    };
+    return eri_hessian_from_gamma(shell_pairs, natoms, ao_atom, static_cast<std::size_t>(Pa.rows()), gamma,
+                                  tol_eri);
 }
 
 // ─── Derivative Fock matrices (docs/ANALYTIC_HESSIAN.md step 7) ────────

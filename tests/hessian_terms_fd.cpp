@@ -16,7 +16,9 @@
 //     five-point finite differences of the 2e gradient ¼ Σ Γ ∂(pq|rs),
 //     built here from the existing first-derivative kernel
 //     (_compute_eri_deriv_elem) over the same quartet walk as the gradient.
-//     Symmetric and translationally invariant too.
+//     Symmetric and translationally invariant too. The UHF form (random Pα,
+//     Pβ; Γ = 2 Pt Pt − 2 (Pα Pα + Pβ Pβ)) passes the same checks and equals
+//     the RHF one at Pα = Pβ = P/2.
 //  5. The derivative Fock matrices G^x[P] (_compute_derivative_fock, step 7)
 //     equal five-point finite differences of the RHF two-electron Fock build
 //     J − ½K (_compute_2e_fock_direct) at a fixed random symmetric P with the
@@ -390,16 +392,17 @@ int main()
     constexpr double tol_eri = 1e-14;
     const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
     { return 2.0 * P(i, j) * P(k, l) - P(i, k) * P(j, l); };
-    const auto pair_gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+    // The 2e gradient ¼ Σ Γ ∂(pq|rs) per component, serial, for any Γ.
+    const auto g2_with = [&](const auto &gamma_fn, const Eigen::MatrixXd &Rd) -> Eigen::VectorXd
     {
-        double g = gamma(i, j, k, l);
-        if (k != l) g += gamma(i, j, l, k);
-        if (i != j) g += gamma(j, i, k, l);
-        if (i != j && k != l) g += gamma(j, i, l, k);
-        return g;
-    };
-    const auto g2_at = [&](const Eigen::MatrixXd &Rd) -> Eigen::VectorXd
-    {
+        const auto pair_gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+        {
+            double g = gamma_fn(i, j, k, l);
+            if (k != l) g += gamma_fn(i, j, l, k);
+            if (i != j) g += gamma_fn(j, i, k, l);
+            if (i != j && k != l) g += gamma_fn(j, i, l, k);
+            return g;
+        };
         auto f = build(z, Rd);
         Eigen::VectorXd g = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(ncoord));
         const auto &sp = f->pairs;
@@ -417,6 +420,7 @@ int main()
             }
         return g;
     };
+    const auto g2_at = [&](const Eigen::MatrixXd &Rd) { return g2_with(gamma, Rd); };
     const auto t0 = std::chrono::steady_clock::now();
     const Eigen::MatrixXd H2 =
         HartreeFock::ObaraSaika::_compute_eri_hessian(f0->pairs, z.size(), f0->ao_atom, P, 1.0, tol_eri);
@@ -436,5 +440,42 @@ int main()
         }
     report("ERI Hessian vs FD of the 2e gradient", w2, s2, 1e-8);
     structure("ERI Hessian", H2, R.rows());
+
+    // 3b. The UHF form (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 1.1): at
+    // Pα = Pβ = P/2 it is the RHF one, and at independent random Pα, Pβ it is
+    // the derivative of the UHF 2e gradient, Γ = 2 Pt Pt − 2 (Pα Pα + Pβ Pβ).
+    {
+        const Eigen::MatrixXd half = 0.5 * P;
+        const Eigen::MatrixXd Hu = HartreeFock::ObaraSaika::_compute_eri_hessian(
+            f0->pairs, z.size(), f0->ao_atom, half, half, 1.0, tol_eri);
+        report("UHF ERI Hessian at Pa = Pb = P/2 vs RHF", (Hu - H2).cwiseAbs().maxCoeff(),
+               H2.cwiseAbs().maxCoeff(), 1e-12);
+    }
+    {
+        Eigen::MatrixXd Pa(nb, nb), Pb(nb, nb);
+        for (std::size_t i = 0; i < nb; ++i)
+            for (std::size_t j = 0; j < nb; ++j)
+                Pa(i, j) = dist(rng), Pb(i, j) = dist(rng);
+        Pa = 0.5 * (Pa + Pa.transpose()).eval();
+        Pb = 0.5 * (Pb + Pb.transpose()).eval();
+        const auto gamma_u = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+        {
+            return 2.0 * (Pa(i, j) + Pb(i, j)) * (Pa(k, l) + Pb(k, l)) -
+                   2.0 * (Pa(i, k) * Pa(j, l) + Pb(i, k) * Pb(j, l));
+        };
+        const auto g2u_at = [&](const Eigen::MatrixXd &Rd) { return g2_with(gamma_u, Rd); };
+        const Eigen::MatrixXd Hu = HartreeFock::ObaraSaika::_compute_eri_hessian(
+            f0->pairs, z.size(), f0->ao_atom, Pa, Pb, 1.0, tol_eri);
+        double wu = 0, su = 0;
+        for (Eigen::Index a = 0; a < R.rows(); ++a)
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::VectorXd col = five_point(g2u_at, a, q);
+                wu = std::max(wu, (col - Hu.col(3 * a + q)).cwiseAbs().maxCoeff());
+                su = std::max(su, col.cwiseAbs().maxCoeff());
+            }
+        report("UHF ERI Hessian vs FD of the UHF 2e gradient", wu, su, 1e-8);
+        structure("UHF ERI Hessian", Hu, R.rows());
+    }
     return g_ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

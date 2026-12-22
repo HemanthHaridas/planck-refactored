@@ -45,6 +45,10 @@ can be gated against PySCF.
    Hessian the same functor form with the RHF Γ as its existing wrapper, so there is one traversal
    and the RHF path computes the same numbers. The second-derivative block kernel contracts Γ
    after the integrals, so it is unchanged.
+   **Done 2026-12-22:** `eri_hessian_from_gamma` is the one traversal; the RHF overload is bitwise
+   unchanged (`HESSIAN_TERMS_QUICK` checksum at 1 and 4 threads), and `planck-hessian-terms` checks
+   the UHF overload against FD of the UHF 2e gradient (3.8e-11) and the RHF form at Pα = Pβ = P/2
+   (exact). A wrong exchange factor fails both at 0.16 and 0.38 relative.
 2. **The UHF derivative Fock:** `G^x_σ = J^x[Pt] − K^x[Pσ]`, two channels of the existing general
    `_compute_derivative_fock`, one integral pass. F^x_σ = h^x + G^x_σ.
 3. **The CPHF**, per spin, all coordinates in one `gmres_batch` on `OrbitalHessian::uhf`:
