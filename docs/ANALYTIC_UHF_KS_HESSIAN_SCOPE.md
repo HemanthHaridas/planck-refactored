@@ -84,13 +84,21 @@ can be gated against PySCF.
    (`h2o_cation_uhf_analytic_hessian_631gd_symm`, 6 of 9 columns) the frequencies equal symmetry
    off to 1.2e-10 cm⁻¹, and the analytic frequencies equal the semi-numerical ones to 0.09 cm⁻¹.
    K of both spins' dP in the response's G fails both pinned cases (6.3e-2, 8.2e-2).
-5. **Driver and refusals.** **Done with step 4:** `hessian analytic` runs UHF; `hessian auto` keeps
-   it semi-numerical until step 6, so a UHF frequency run keeps its IR intensities. UHF with Raman
-   and UHF with RI-JK (no fitted UHF ERI Hessian) are refused by name
+5. **Driver and refusals.** **Done with steps 4 and 6:** `hessian analytic` and `hessian auto` run
+   UHF. UHF with Raman (`hessian auto` takes the semi-numerical Hessian for it) and UHF with RI-JK
+   (no fitted UHF ERI Hessian) are refused by name
    (`water_uhf_raman_analytic_hessian_rejected`, the former `water_uhf_analytic_hessian_rejected`).
    ROHF stays refused (item 6's ROHF orbital Hessian comes first).
 6. **IR.** The dipole derivatives from the UHF field response, the RHF 2n+1 route spin-summed.
    Raman follows once IR is gated.
+   **Done 2026-12-22:** `property_derivatives` runs per spin with occupation f, the field CPHF
+   stacked on `OrbitalHessian::uhf`. Its two routes, field and nuclear response, agree to ≤ 2.6e-10
+   a.u. on the three UHF cases. Against PySCF's analytic UHF Hessian with five-point dipole
+   derivatives (h = 1e-3 Bohr) through the same analysis, the intensities agree to 3e-5–1.5e-4
+   km/mol (≤ 7e-7 relative), pinned at 1e-3; the semi-numerical run is up to 0.097 km/mol off,
+   its step error. K of both spins' field density fails every pin (OH 16.54 → 22.02) and the route
+   check (6.6e-2). Every RHF IR and Raman results JSON (19 cases) is bitwise unchanged.
+   `oh_uhf_analytic_hessian_631gd` runs under `hessian auto`.
 
 ### 2. RKS, then 3. UKS
 

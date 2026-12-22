@@ -49,9 +49,9 @@ it is exact where the semi-numerical one carries a 1e-5 step error.**
 - **Coverage.** Closed-shell RHF, Cartesian or spherical, with ECPs, with
   point-group symmetry, under MPI, and under RI-JK (fitted twins of the
   explicit ERI Hessian and the derivative Fock, `docs/RI_JK_HESSIAN.md`).
-  UHF runs under `hessian analytic`, without IR or Raman yet
-  (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`), so `hessian auto` keeps it
-  semi-numerical. Everything else (ROHF, KS, correlated methods, PCM) falls
+  UHF runs too, with IR but not yet Raman
+  (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`). Everything else (ROHF, KS,
+  correlated methods, PCM, UHF with Raman or RI-JK) falls
   back to the semi-numerical Hessian under `hessian auto` and is refused by
   name under `hessian analytic`.
 
