@@ -2,6 +2,7 @@
 #define DFT_KS_EVALUATOR_H
 
 #include <expected>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,17 @@ namespace DFT::Driver
         HartreeFock::Calculator &calculator,
         const Eigen::Ref<const Eigen::MatrixXd> &gradient_standard_frame,
         const Eigen::Ref<const Eigen::MatrixXd> &requested_frame_bohr);
+
+    // The analytic RKS Hessian at the current geometry (docs/
+    // ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 2.2): the RHF route of
+    // Freq::analytic_rhf_hessian with the XC terms, f_xc and the exact-exchange
+    // fraction supplied here, on the grid fixed in space (no grid-weight
+    // derivatives, as PySCF). Converges the reference first. LDA, closed
+    // shell; the reason otherwise.
+    std::optional<std::string> analytic_ks_hessian_refusal(
+        const HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals);
+    std::expected<HartreeFock::Freq::HessianResult, std::string> compute_analytic_ks_hessian(
+        HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals);
 
     // The C4 runners over run_analytic_gradient_current_geometry. They hold a
     // reference to `functionals`, which must outlive them.

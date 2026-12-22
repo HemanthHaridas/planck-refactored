@@ -16,6 +16,8 @@
 #include "dh_integrals.h"
 #include "dh_pt2_gradient.h"
 #include "dh_zvector.h"
+#include "dft/analytic_hessian.h"
+#include "freq/analytic_hessian.h"
 #include "dispersion.h"
 #include "gradient/gradient.h"
 #include "io/logging.h"
@@ -616,4 +618,114 @@ namespace DFT::Driver
     }
 
     } // namespace
+
+    std::optional<std::string> analytic_ks_hessian_refusal(
+        const HartreeFock::Calculator &calc, const InitializedFunctionals &f)
+    {
+        if (calc._scf._scf != HartreeFock::SCFType::RHF)
+            return "the analytic KS Hessian is RKS only (UKS is its step 3)";
+        if (f.has_double_hybrid_pt2)
+            return "double hybrids need second-order response";
+        if (f.has_meta_gga || f.has_vv10)
+            return "meta-GGA and VV10 functionals are not implemented";
+        if (f.has_range_separation)
+            return "range-separated exchange is not implemented";
+        if (!f.exchange.is_lda_like() || !f.correlation.is_lda_like())
+            return "GGA functionals are not implemented yet (step 2.3)";
+        if (calc._solvation._model != HartreeFock::SolvationModel::None)
+            return "PCM is not implemented";
+        if (calc._scf._ri_jk)
+            return "RI-JK is not implemented";
+        if (calc._dft._dispersion != "none")
+            return "dispersion corrections have no analytic second derivatives yet";
+        if (calc._output._raman)
+            return "Raman activities are not implemented";
+        return std::nullopt;
+    }
+
+    std::expected<HartreeFock::Freq::HessianResult, std::string> compute_analytic_ks_hessian(
+        HartreeFock::Calculator &calculator, const InitializedFunctionals &functionals)
+    {
+        if (auto why = analytic_ks_hessian_refusal(calculator, functionals))
+            return std::unexpected("hessian analytic: " + *why + "; use hessian numerical.");
+        auto prepared = prepare_current_geometry(calculator, true);
+        if (!prepared)
+            return std::unexpected(prepared.error());
+        auto reference = run_ks_scf_scaffold(calculator, *prepared, functionals.exchange, functionals.correlation);
+        if (!reference)
+            return std::unexpected(reference.error());
+        if (!reference->converged)
+            return std::unexpected("analytic KS Hessian: the reference SCF did not converge");
+
+        // The grid layer works on Cartesian AOs (as the KS potential): the
+        // density goes there, matrices come back to the working basis.
+        const auto &shells = calculator._shells;
+        const auto &mol = calculator._molecule;
+        const auto &grid = prepared->molecular_grid;
+        const AOGridEvaluation &ao = prepared->dense_ao();
+        const auto fail = [](const std::string &e) { return std::unexpected("analytic KS Hessian: " + e); };
+        auto P_cart = HartreeFock::BasisFunctions::to_cartesian(shells, calculator._info._scf.alpha.density);
+        if (!P_cart)
+            return fail(P_cart.error());
+        auto aoh = evaluate_ao_hessian_on_grid(shells, grid);
+        if (!aoh)
+            return fail(aoh.error());
+        auto atoms_bf = Gradient::atom_bf_lists(mol, shells);
+        if (!atoms_bf)
+            return fail(atoms_bf.error());
+        std::vector<int> ao_atom(static_cast<std::size_t>(ao.nbasis()));
+        for (std::size_t a = 0; a < atoms_bf->size(); ++a)
+            for (const int mu : (*atoms_bf)[a])
+                ao_atom[static_cast<std::size_t>(mu)] = static_cast<int>(a);
+        auto xc = rks_xc_nuclear_terms(grid, ao, *aoh, ao_atom, mol.natoms, *P_cart, functionals.exchange,
+                                       functionals.correlation);
+        if (!xc)
+            return fail(xc.error());
+        auto kernel = prepare_rks_xc_kernel(grid, ao, *P_cart, functionals.exchange, functionals.correlation);
+        if (!kernel)
+            return fail(kernel.error());
+
+        HartreeFock::Freq::KSHessianTerms ks;
+        ks.exact_exchange = functionals.implemented_exact_exchange_coefficient;
+        ks.xc_hessian = std::move(xc->hessian);
+        for (const auto &V : xc->fock)
+        {
+            auto W = HartreeFock::BasisFunctions::to_working(shells, V);
+            if (!W)
+                return fail(W.error());
+            ks.xc_fock.push_back(std::move(*W));
+        }
+        // ponytail: one grid pass per density (RKSXCKernel has no batch);
+        // UKSXCKernel::apply_batch shows the shape if the response needs it.
+        ks.fxc = [&](const std::vector<Eigen::MatrixXd> &D) -> std::expected<std::vector<Eigen::MatrixXd>, std::string>
+        {
+            std::vector<Eigen::MatrixXd> out;
+            out.reserve(D.size());
+            for (const auto &d : D)
+            {
+                auto dc = HartreeFock::BasisFunctions::to_cartesian(shells, d);
+                if (!dc)
+                    return std::unexpected(dc.error());
+                auto v = kernel->apply(*dc);
+                if (!v)
+                    return std::unexpected(v.error());
+                auto w = HartreeFock::BasisFunctions::to_working(shells, *v);
+                if (!w)
+                    return std::unexpected(w.error());
+                out.push_back(std::move(*w));
+            }
+            return out;
+        };
+
+        HartreeFock::Freq::AnalyticHessianExtras extras;
+        auto H = HartreeFock::Freq::analytic_rhf_hessian(calculator, prepared->shell_pairs, &extras, &ks);
+        if (!H)
+            return std::unexpected(H.error());
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
+                                     std::format("max |H - H^T| before symmetrizing {:.3e} Ha/Bohr^2", extras.asymmetry));
+        HartreeFock::Freq::HessianResult result;
+        result.hessian = std::move(*H);
+        HartreeFock::Freq::vibrational_analysis(result, calculator);
+        return result;
+    }
 } // namespace DFT::Driver

@@ -1,0 +1,37 @@
+# Boundary marker: the analytic RKS Hessian is LDA only until GGA lands
+# (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 2.3).
+%begin_control
+    basis          6-31g
+    calculation    frequency
+    verbosity      normal
+    basis_type     cartesian
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             sad
+    max_cycles        200
+    tol_energy        1.0e-11
+    tol_density       1.0e-11
+    save_checkpoint   .false.
+%end_scf
+
+%begin_dft
+    exchange      pbe
+    correlation   pbe
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+    hessian     analytic
+%end_geom
+
+%begin_coords
+3
+0 1
+O  0.000000  0.000000  0.000000
+H  0.960000  0.070000  0.030000
+H -0.270000  0.930000 -0.060000
+%end_coords

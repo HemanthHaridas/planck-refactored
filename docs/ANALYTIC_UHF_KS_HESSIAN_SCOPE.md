@@ -135,6 +135,17 @@ The RKS sub-steps, each gated before the next:
    (`build_uks_orbital_hessian_batch_op` at α = β), F^x = h^x + G^x[P] (exchange scaled) + V_xc^x,
    and the RHF assembly with f_xc in G(dP); `hessian analytic` in `planck-dft`. Gated element by
    element against PySCF `hessian.RKS` (SVWN) on the same grid, Cartesian and spherical, C1.
+   **Done 2026-12-22.** The RHF assembly takes a `KSHessianTerms` (`src/freq/analytic_hessian.h`):
+   the explicit XC Hessian, V_xc^x, c and an f_xc batch callback, so `opt_freq` needs no grid.
+   Every response build becomes J − ½cK + f_xc (`closed_shell_response`), the CPKS runs on
+   `ks_orbital_hessian` with `OrbitalHessian::rhf`'s layout, and the RHF path is untouched when no
+   terms are passed (19 RHF results bitwise). `DFT::Driver::compute_analytic_ks_hessian` builds the
+   terms on Cartesian AOs, as the KS potential does, and `hessian analytic` takes it in
+   `planck-dft`; `hessian auto` stays semi-numerical until 2.5, and no IR yet (2.4). Every element
+   equals PySCF `hessian.RKS`: `water_rks_svwn_analytic_hessian_631g` 4.1e-10,
+   `..._spherical_631gd` 4.2e-10 Ha/Bohr². Without f_xc both fail (2.4e-2, 1.9e-2). Refusals so far
+   (after the SCF): UKS, GGA (`water_rks_pbe_analytic_hessian_rejected`), meta-GGA, VV10,
+   range-separated, double hybrids, PCM, RI-JK, dispersion, Raman.
 3. **2.3 GGA and global hybrids.** AO third derivatives on the grid, the GGA terms of 2.1, and the
    exact exchange scaled in the ERI Hessian and derivative Fock. PBE and B3LYP gated as 2.2.
 4. **2.4 IR**, the field response with f_xc, as UHF's step 1.6.
