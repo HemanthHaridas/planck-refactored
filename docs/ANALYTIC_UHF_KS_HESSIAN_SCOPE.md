@@ -114,6 +114,34 @@ Each adds, on top of its HF counterpart with the exact exchange scaled:
 - **Not**: VV10 (its second derivative is a step of META_GGA_SCOPE), double hybrids (second-order
   response, ruled out in ANALYTIC_HESSIAN.md), PCM (cavity second derivatives).
 
+With the grid-weight derivatives left out (below), the grid is fixed in space: its points and
+weights do not move with the atoms, only the basis functions do. That is PySCF's definition, and
+it gives every XC term a clean oracle: finite differences with the basis moved and the grid held.
+
+The RKS sub-steps, each gated before the next:
+
+1. **2.1 LDA terms at fixed density, grid fixed.** The explicit XC Hessian
+   Σ_xy = ∫ v_xc ρ^{xy} + ∫ f_xc ρ^x ρ^y (ρ^x, ρ^{xy} the density's derivatives with P held and the
+   basis moved; AO second derivatives, which `AOGridHessian` gives) and the XC derivative Fock
+   V_xc^x = ∫ v_xc ∂_x(φ_μ φ_ν) + ∫ f_xc ρ^x φ_μ φ_ν. Oracles: the explicit term against FD of the
+   fixed-grid XC gradient ∫ v_xc ρ^x, V_xc^x against FD of the V_xc matrix, both with the grid held.
+   **Done 2026-12-22:** `DFT::rks_xc_nuclear_terms` (`src/dft/analytic_hessian.cpp`).
+   `planck-ks-hessian-terms` (C1 water / 6-31G, SVWN, P = 2CCᵀ): the explicit term against FD of the
+   fixed-grid gradient Σ w v_ρ ρ^x (ρ^x from the gradient code's `drho_channel`) 1.4e-9 relative,
+   V_xc^x against FD of `assemble_xc_matrix` 3.1e-12. The cross-atom ρ^{xy} term at factor 1 fails
+   the first (87), V_xc^x without its f_ρρ term the second (2.6). The cross-atom and same-atom
+   ρ^{xy} terms are each ~11 against a total of ~0.13: they largely cancel.
+2. **2.2 RKS CPKS, assembly and driver, LDA.** The response on the KS orbital Hessian
+   (`build_uks_orbital_hessian_batch_op` at α = β), F^x = h^x + G^x[P] (exchange scaled) + V_xc^x,
+   and the RHF assembly with f_xc in G(dP); `hessian analytic` in `planck-dft`. Gated element by
+   element against PySCF `hessian.RKS` (SVWN) on the same grid, Cartesian and spherical, C1.
+3. **2.3 GGA and global hybrids.** AO third derivatives on the grid, the GGA terms of 2.1, and the
+   exact exchange scaled in the ERI Hessian and derivative Fock. PBE and B3LYP gated as 2.2.
+4. **2.4 IR**, the field response with f_xc, as UHF's step 1.6.
+5. **2.5 Refusals, then `hessian auto`.** Refused by name: grids coarser than the default (the
+   measurement below), meta-GGAs, range-separated exchange (until its own step), VV10, double
+   hybrids, PCM, RI-JK, and dispersion corrections until their second derivatives are in.
+
 ## Decision before step 2: grid-weight derivatives
 
 Planck's KS gradient includes the Becke weight derivatives, so its semi-numerical Hessian does too.

@@ -161,4 +161,26 @@ namespace DFT
 
 } // namespace DFT
 
+namespace DFT
+{
+    // The XC terms of the analytic RKS nuclear Hessian at fixed density P
+    // (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 2.1), on a grid fixed in
+    // space: its points and weights do not move with the atoms, only the basis
+    // functions do (no grid-weight derivatives, as PySCF). With ρ^x and ρ^{xy}
+    // the density's derivatives with P held and the basis moved,
+    //   hessian(x, y) = ∫ w [v_ρ ρ^{xy} + f_ρρ ρ^x ρ^y]                 (3N × 3N)
+    //   fock[x]_μν     = ∫ w [v_ρ ∂_x(φ_μ φ_ν) + f_ρρ ρ^x φ_μ φ_ν]       (3N matrices)
+    // x = 3·atom + direction; ao_atom[μ] is the atom of AO μ (the AO basis of
+    // `ao`, working or Cartesian). LDA only for now (GGA: step 2.3).
+    struct RKSXCNuclearTerms
+    {
+        Eigen::MatrixXd hessian;
+        std::vector<Eigen::MatrixXd> fock;
+    };
+    [[nodiscard]] std::expected<RKSXCNuclearTerms, std::string> rks_xc_nuclear_terms(
+        const MolecularGrid &grid, const AOGridEvaluation &ao, const AOGridHessian &ao_hessian,
+        const std::vector<int> &ao_atom, std::size_t natoms, const Eigen::Ref<const Eigen::MatrixXd> &density,
+        const XC::Functional &exchange, const XC::Functional &correlation);
+} // namespace DFT
+
 #endif // DFT_ANALYTIC_HESSIAN_H
