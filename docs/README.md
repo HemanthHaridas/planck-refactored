@@ -20,9 +20,9 @@ must be rewritten into an architecture answer as soon as that work lands and is 
 
 ### Answered questions — dressed CC kernels
 
-- `CCGEN_DRESSED_KERNEL_PIPELINE.md` — how does a dressed CC residual become a running C++ kernel?
+- `CCGEN_TWO_DRESSING_ROUTES.md` — how do ccgen's two dressing routes differ, and why is derivation the production route?
+- `CCGEN_DRESSING_AND_SPIN_ADAPTATION.md` — why was recognition dressing retired, and what emitter/profiling lessons were kept?
 - `CCGEN_SPIN_ADAPTER_CONTRACT.md` — what does the spin adapter guarantee, and how do you check it?
-- `CCGEN_DRESSING_COST.md` — why does dressed-operator recognition cost what it costs?
 
 ### Answered questions — unrestricted (open-shell) CC
 

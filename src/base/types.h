@@ -555,10 +555,10 @@ namespace HartreeFock
         // would let them silently disagree. Off by default, so the dense path is
         // unchanged unless asked for.
         //
-        // NOTE this breaks the RI handoff doc's standing "the SCF reference stays
-        // dense" invariant BY DESIGN, and only when explicitly enabled -- see
-        // docs/RI_DENSITY_FITTING_HANDOFF.md section 1. With it off, that
-        // invariant holds exactly as before.
+        // NOTE: with `_ri_jk` enabled, the SCF itself uses the density-fitted
+        // J/K operator rather than exact four-index ERIs (see
+        // docs/RI_JK_ROUTINE.md and docs/RI_MP2_GRADIENT_RESPONSE.md). With it
+        // off, the SCF reference stays exact as before.
         bool _ri_jk = false;
         bool _save_checkpoint = true;   // Save checkpoint after convergence
         bool _stability_check = false;  // Run wavefunction stability analysis after SCF

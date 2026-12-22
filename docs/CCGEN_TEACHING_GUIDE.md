@@ -1389,6 +1389,39 @@ a low-rank intermediate first) — operator composition, operator reuse, and
 excitation rank are three distinct concepts. Full statement, proofs, and tables
 in `docs/CCGEN_HIGHER_OPERATOR_REUSE.md`; gated by `tests/test_factorize.py`.
 
+#### Production derived dressing and distributive operand-read merging (`R2` / `R2b` / `P1`)
+
+Production builds enable the derivation route via `-DPLANCK_CC_DRESS_OPERATORS=ON`
+(and unconditionally for rank-2 `ccsd(t)` and Λ/density kernels; hand-seeded
+recognition in `optimization/dressing.py` is retired and rejected by B6 in
+`docs/CC_GENERATOR_MODES.md`). Running *after* spin adaptation (spatial RCC) or
+spin-block splitting (UCC), the live pipeline applies three layers in sequence:
+
+1. **Binary-subtree derivation + transpose merging** (`factorize_equations(...,
+   merge_transposes=True)`): extracts reused sub-contractions directly in the
+   adapted basis, folds transpose-equivalent builders onto one shared array
+   (`optimization/operator_identity.py`), and emits each builder's own body as a
+   factored contraction tree (`factor_builder_bodies=True`).
+2. **Distributive common-operand merging** (`merge_operand_reads`,
+   `factorize.py`): rewrites sums sharing the same outer operand read
+   $\sum_n c_n A(P)\,R_n \to A(P)\,Y$ with $Y = \sum_n c_n R_n$, using only
+   exact sign-`+1` symmetries:
+   - `t2` (pair-swap on spatial/same-spin; identity on `abab`) and `v` (inlining
+     single-use intermediates, which forms $\tau = t_2 + t_1 t_1$ automatically)
+     — `R2`/`R2b`.
+   - `t3` (exact `AAB` pair-swap `(a↔b, i↔j)` for spatial `t3_aab` — **never**
+     full $S_3$; identity for UCC `t3_*`), `t4` (identity), and Λ multipliers
+     `l2` / `l1` — `P1` (`docs/CCGEN_DRESSING_RESEARCH_SCOPE.md`, cutting FLOPs
+     2.71× on RCCSDT, 2.15× on UCCSDT, and 1.27× on Λ-CCSD).
+3. **GEMM lowering & OpenMP** (`cc_gemm_contract` + `PLANCK_EIGEN_BLAS=ON` +
+   `PLANCK_CC_OMP_COLLAPSE=3`): collapses the merged high-rank contractions onto
+   BLAS3 products and sharded C++ TUs (`emit/shard.py`).
+
+Gated numerically on asymmetric, basis-matched fixtures (`no=3, nv=4`,
+`ucc_closed_shell_tensors`) by `tests/test_factorize_value_preservation.py` and
+`tests/test_merged_amplitude_reads.py` (including an explicit mutation check
+proving unsound $S_3$ `t3` spellings fail).
+
 ### 24. Mental Model for Contributors
 
 The easiest way to understand `ccgen` is to think of it as six stacked layers:

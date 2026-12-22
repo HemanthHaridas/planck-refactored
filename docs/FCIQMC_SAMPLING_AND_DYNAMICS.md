@@ -1,24 +1,22 @@
 # FCIQMC Excitation Generator and Propagator
 
-Canonical status now lives in:
+Status lives in `vault/Status/Completion.md` and `vault/Status/Open Work.md`.
 
-- `vault/Status/Completion.md`
-- `vault/Status/Open Work.md`
-
-This file answers a narrower architecture question:
+This file answers one architecture question:
 
 **What does an FCIQMC iteration actually compute, and how do you know it is right when a wrong answer looks exactly like a right one?**
 
 ## Short answer
 
-This layer needs unusual care because it fails silently: a generator whose reported `p_gen` disagrees with its actual sampling distribution produces a plausible, converged, wrong energy — walkers evolve, the population stabilizes, the shift settles, and the number is simply not the FCI answer, with no crash, no non-convergence, no NaN. The whole design is built around one rule: every layer is checked against an independent implementation, never against itself. This covers the excitation generator (`p_gen`) and the propagator (spawn, death, annihilation) — steps F2 and F3 of the ladder in `FCIQMC_RESEARCH_SCOPE.md`. Both are landed and gated by `planck-fciqmc-walkers` (~11 s). Code lives in `src/post_hf/ci/fciqmc.{h,cpp}`.
+This layer needs unusual care because it fails silently: a generator whose reported `p_gen` disagrees with its actual sampling distribution produces a plausible, converged, wrong energy — walkers evolve, the population stabilizes, the shift settles, and the number is simply not the FCI answer, with no crash, no non-convergence, no NaN. The whole design is built around one rule: every layer is checked against an independent implementation, never against itself. This covers the excitation generator (`p_gen`) and the propagator (spawn, death, annihilation) — steps F2 and F3 of the ladder in `FCIQMC_RESEARCH_SCOPE.md`. Both are landed and gated by `planck-fciqmc-walkers` (~11 s). Code lives in `src/post_hf/ci/fciqmc.{h,cpp}` and `src/post_hf/ci/spawn_accumulator.h`.
 
 ## Where the logic lives
 
-- `src/post_hf/ci/fciqmc.{h,cpp}` — walker state, RNG, generator, propagator
+- `src/post_hf/ci/fciqmc.{h,cpp}` — `CanonicalWalkerPopulation`, `compress_with_l1_norm`, RNG, generator, propagator
+- `src/post_hf/ci/spawn_accumulator.h` — per-bin `SpawnAccumulator` sort/fold and `merge_finalized_spawn_bins_pairwise_parallel`
 - `tests/fciqmc_walkers.cpp` (`planck-fciqmc-walkers`) — the gate
-- `slater_condon_element`, `ci.h:43` — `H_ij` for the spawn
-- `build_ci_diagonal`, `ci.h:101` — `H_ii` for the death step
+- `slater_condon_element`, `src/post_hf/ci/ci.h:43` — `H_ij` for the spawn
+- `build_ci_diagonal`, `src/post_hf/ci/ci.h:101` — `H_ii` for the death step
 - `tests/{blocking,reproducibility}.py`, `metric_within_sigma` — statistical gate machinery
 - `h2_fci_sto3g` — exact reference, total FCI `-1.1372744062`
 - `tests/inputs/exploratory/fciqmc/cr2_casscf_target.hfinp` — the target case
@@ -43,7 +41,7 @@ Design rule:
 
 ### 3. Non-uniform `p_gen` is correct; the gate must test agreement, never uniformity
 
-`draw_excitation` picks one of five classes (alpha single, beta single, alpha-alpha, beta-beta, alpha-beta double) with equal probability among the non-empty ones, then indexes within it — giving `p_gen = (1/n_live_classes) * (1/class_size)`, which varies 10x on water/STO-3G and 21x on N2/STO-3G. Non-uniformity is not the bug; what matters is that the *reported* `p_gen` matches the sampler's actual distribution.
+`draw_excitation` picks one of five classes (alpha single, beta single, alpha-alpha, beta-beta, alpha-beta double) with equal probability among the non-empty ones, then indexes within it — giving `p_gen = (1/n_live_classes) * (1/class_size)`, which varies 10× on water/STO-3G and 21× on N2/STO-3G. Non-uniformity is not the bug; what matters is that the *reported* `p_gen` matches the sampler's actual distribution.
 
 Design rule:
 
@@ -59,20 +57,20 @@ Design rule:
 
 ### 5. When a sampled quantity is used as a divisor, unbiasedness of the estimator is the wrong property to check
 
-Restricted-space sampling (`draw_excitation_in_space`) uses rejection sampling and divides `p_gen` by the acceptance rate, which must be measured separately and passed in as a constant (`measure_acceptance_rate`), never estimated from the attempt count of the call that just succeeded. `E[p_gen * attempts]` is exactly the conditional probability — the per-call estimator is unbiased for `p_gen`, and every obvious check of it passes — but the spawn uses `|H_ij| / p_gen`, and `E[1/X] != 1/E[X]`. Measured at `p_accept = 0.3`: mean of `p_gen` correct to 0.1%, mean of `1/p_gen` 1.72x too large.
+Restricted-space sampling (`draw_excitation_in_space`) uses rejection sampling and divides `p_gen` by the acceptance rate, which must be measured separately and passed in as a constant (`measure_acceptance_rate`), never estimated from the attempt count of the call that just succeeded. `E[p_gen * attempts]` is exactly the conditional probability — the per-call estimator is unbiased for `p_gen`, and every obvious check of it passes — but the spawn uses `|H_ij| / p_gen`, and `E[1/X] != 1/E[X]`. Measured at `p_accept = 0.3`: mean of `p_gen` correct to 0.1%, mean of `1/p_gen` 1.72× too large.
 
 Design rule:
 
 - When a sampled quantity feeds a division downstream, check the estimator of the specific quantity the consumer actually computes (here, `1/p_gen`), not the estimator of the sampled quantity itself (`p_gen`) — unbiasedness does not transfer across a nonlinear transform.
 - Pin both halves (the unbiased `p_gen` estimator and the biased `1/p_gen` consumption) in one regression test, so the separate measurement of the acceptance rate cannot be simplified away on the grounds that the obvious check passes.
 
-### 6. Annihilation is not a separate pass — it is what a signed, determinant-keyed accumulator already does
+### 6. Annihilation falls out of sorted signed accumulation and canonical pairwise merging
 
-Adding `-w` to a determinant holding `+w` cancels it automatically inside `WalkerPopulation`, which is why the container is a map rather than a walker list, and why `compress()` (removing exact zeros left behind by annihilation) earns its place — without it, every determinant ever touched by one spawn would stay resident forever.
+Production propagation no longer accumulates into the old `WalkerPopulation` hash map (which remains only for `propagate_deterministic` and small unit tests). Instead, each of the 64 parent bins appends signed spawn and death contributions into its private `SpawnAccumulator`, which sorts and folds equal determinants locally; `merge_finalized_spawn_bins_pairwise_parallel` (`src/post_hf/ci/spawn_accumulator.h`) then merges the 64 finalized streams in a level-parallel tagged pairwise tree into a determinant-sorted contiguous `CanonicalWalkerPopulation` (`src/post_hf/ci/fciqmc.h`), summing equal determinants in fixed ascending-bin order so opposite-sign contributions cancel deterministically across thread counts (`docs/FCIQMC_PARALLELISM.md`). `CanonicalWalkerPopulation::compress_with_l1_norm` then removes exact zeros left behind by annihilation (and applies stochastic occupation rounding when configured), so cancelled determinants do not stay resident.
 
 Design rule:
 
-- Design the walker container's data structure so the required physics (annihilation) falls out of the storage choice itself, rather than being implemented as an explicit separate step that could disagree with the storage.
+- Keep annihilation inside the deterministic signed sort/fold + tagged pairwise merge into `CanonicalWalkerPopulation`, rather than implementing it as an ad-hoc separate pass or an unordered hash-map accumulation whose floating-point order depends on bucket layout or thread scheduling.
 
 ### 7. Validate the deterministic dynamics before any statistics enter
 
@@ -81,7 +79,7 @@ Design rule:
 Design rule:
 
 - Build and gate a deterministic (exhaustive, oracle-driven) version of any stochastic dynamics first, exactly against a hand-computed reference, before adding sampling on top.
-- Keep any step with no meaningful variance to sample (here, the diagonal death step, one element per determinant) deterministic in both the deterministic and stochastic propagators — sampling it would add variance for nothing.
+- Keep the diagonal death update (`weight * (1 - dt * (H_ii - S))`, one element per determinant) deterministic per parent, and apply stochastic occupation rounding **after** annihilation in `CanonicalWalkerPopulation::compress_with_l1_norm` (the November 17 Defect 1 fix in `docs/FCIQMC_SCALING_INVESTIGATION.md`): any surviving weight with `|w|` below the spawn granularity (`occupation`) is rounded to `±occupation` with probability `|w|/occupation` and removed otherwise, using a determinant-keyed `rounding_root->derive_parent(det)` stream so thread-count invariance is preserved and sub-walker fractional remnants cannot accumulate across thousands of steps.
 
 ### 8. The projected energy is a biased ratio estimator, and the bias must be gated as a trend, not a single value
 
@@ -112,16 +110,18 @@ Design rule:
 
 ## What was found
 
-1. **The excitation generator's `p_gen` is non-uniform by design and validated for agreement, not uniformity** — see invariants 3-4.
-2. **The restricted-space acceptance-rate bias (1.72x) was found and fixed** by requiring the acceptance rate to be measured once and passed as a constant, never re-estimated per call — see invariant 5.
+1. **The excitation generator's `p_gen` is non-uniform by design and validated for agreement, not uniformity** — see invariants 3–4.
+2. **The restricted-space acceptance-rate bias (1.72×) was found and fixed** by requiring the acceptance rate to be measured once and passed as a constant, never re-estimated per call — see invariant 5.
 3. **The deterministic-then-stochastic validation order caught nothing wrong in the dynamics themselves** — `propagate_deterministic` matches a hand matvec to 1e-12, and `propagate_stochastic`'s mean matches it within 5 sigma per component.
-4. **The projected-energy bias was characterized as a 1/N trend**, not a defect to eliminate, and the estimator now reports invalid rather than a misleadingly precise number at small `|c_0|` — see invariant 8.
-5. **No "too-large dt diverges" gate exists at this layer, by a measured decision** — three attempts each rested on a false premise (see invariant 9); that property is gated one layer up, where it is actually observable.
-6. **Reproducibility is gated on full trajectories with a mutation-verified negative control** — see invariant 10.
+4. **Surviving sub-walker weights needed post-annihilation stochastic rounding** (`compress_with_l1_norm`, Nov 17 Defect 1) — deterministic death alone left fractional remnants resident for thousands of steps; see invariant 7.
+5. **The projected-energy bias was characterized as a 1/N trend**, not a defect to eliminate, and the estimator now reports invalid rather than a misleadingly precise number at small `|c_0|` — see invariant 8.
+6. **No "too-large dt diverges" gate exists at this layer, by a measured decision** — three attempts each rested on a false premise (see invariant 9); that property is gated one layer up, where it is actually observable.
+7. **Reproducibility is gated on full trajectories with a mutation-verified negative control** — see invariant 10.
 
 ## Validation strategy that should remain in place
 
-- `planck-fciqmc-walkers`, covering the excitation generator's frequency and support checks, the restricted-space acceptance-rate bias regression, the deterministic-vs-matvec and stochastic-vs-deterministic-mean checks, the projected-energy bias trend across population sizes, and whole-trajectory reproducibility with its negative control
+- `planck-fciqmc-walkers`, covering the excitation generator's frequency and support checks, the restricted-space acceptance-rate bias regression, the deterministic-vs-matvec and stochastic-vs-deterministic-mean checks, `test_occupation_rounding` for `compress_with_l1_norm`, the projected-energy bias trend across population sizes, and whole-trajectory reproducibility with its negative control
+- `planck-fciqmc-accumulator`, checking `SpawnAccumulator` sort/fold and `merge_finalized_spawn_bins_pairwise_parallel` against the sequential and heap merge oracles at raw-bit level
 - Brute-force `enumerate_connections` kept as the permanent independent oracle, never replaced by a self-consistency check against the production generator
 - Deriving gate tolerances from the measurement (see the generalizable lessons below), never picking a round-number tolerance by hand
 

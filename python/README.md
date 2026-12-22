@@ -4,14 +4,14 @@ A symbolic coupled-cluster equation generator that derives spin-orbital CC resid
 
 ccgen has **two generation engines** that produce the same equations:
 
-- **`wick`** (default) — the textbook path: Baker-Campbell-Hausdorff (BCH) expansion of the similarity-transformed Hamiltonian, Wick's theorem for the Fermi-vacuum matrix elements, then canonicalization.
-- **`diagram`** — enumerate canonical Kállay–Surján diagrams and assign each a solve-free topological weight. Canonical by construction, so no term explosion; far cheaper at high rank (CCSDTQ generation ~3 s vs ~600 s), and validated to produce the same residual as the wick engine.
+- **`diagram`** (default) — enumerate canonical Kállay–Surján diagrams and assign each a solve-free topological weight. Canonical by construction, so no term explosion; far cheaper at high rank (CCSDTQ generation ~3 s vs ~615 s), and validated to produce the same residual as the wick engine.
+- **`wick`** (opt-in reference) — the textbook path: Baker-Campbell-Hausdorff (BCH) expansion of the similarity-transformed Hamiltonian, Wick's theorem for the Fermi-vacuum matrix elements, then canonicalization.
 
-The generated equations are validated against PySCF and full-CI **through CCSDTQ** (see [Validation](#validation)). They are not yet compiled into any Planck binary — the shipping CC solver is the hand-written `src/post_hf/cc/ccsd.cpp`; ccgen is the algebraic derivation + code-generation layer feeding the arbitrary-order solver and the diagram work.
+The generated equations are validated against PySCF and full-CI **through CCSDTQ** (see [Validation](#validation)). Generated kernels are compiled in shards into the `planck_cc_generated` static library and ship in both `hartree-fock` and `planck-mpi` — backing `ccsd(t)`, `uccsd(t)`, arbitrary-order rank 3/4+ RCC, arbitrary-order UCC (`-DPLANCK_CC_UCC=ON`), and Λ-CC / unrelaxed 1-RDM.
 
 ## Features
 
-- **Two engines, same equations**: `engine="wick"` (default, textbook) or `engine="diagram"` (canonical-by-construction, ~205× faster generation at CCSDTQ, residual-equal to wick)
+- **Two engines, same equations**: `engine="diagram"` (default, canonical-by-construction, ~205× faster generation at CCSDTQ) or `engine="wick"` (opt-in textbook reference, residual-equal to diagram)
 - **Arbitrary truncation**: CCD, CCSD, CCSDT, CCSDTQ, and beyond (up to CC6)
 - **Multiple emission backends**: human-readable equations, NumPy einsum, and C++ loop nests (naive / tiled+OpenMP / BLAS-lowered / Planck-native)
 - **Solve-free diagram weight**: each diagram's sign × magnitude derived from its topology alone — no per-method fit, no external oracle at generation time
@@ -24,7 +24,16 @@ The generated equations are validated against PySCF and full-CI **through CCSDTQ
 
 ## Theory
 
-### The wick engine (default)
+### The diagram engine (default)
+
+Instead of enumerating labeled terms, enumerate **diagrams** — the Kállay–Surján integer-triplet encoding, one triplet `(μ₁, μ₂, μ₃)` per cluster operator (its excitation level; internal lines to the Hamiltonian; particle internal lines). Diagrams are canonical by construction, so duplicates are never generated. Each diagram gets a **weight** derived from its topology:
+
+- **magnitude** = `equivalent_vertex_factor · ∏(1/n_ext!) / 2^(equivalent_line_pairs + vertex_pairs)`
+- **sign** = `(-1)^bra_level · external_pairing_parity · (-1)^loops · (-1 if the Fock line contracts a hole)`
+
+The diagram is then expanded into the same `AlgebraTerm`s the rest of the pipeline consumes. The two engines emit different term *multisets* (the diagram path merges repeated-factor exchange pairs the wick path keeps split) but the same *residual tensor* — so they are compared by residual equality, and the diagram path emits slightly fewer terms.
+
+### The wick engine (opt-in reference)
 
 The standard CC derivation pipeline:
 
@@ -37,16 +46,7 @@ The standard CC derivation pipeline:
 7. **Connectivity filtering** — union-find on the contraction graph discards disconnected terms (linked-cluster theorem).
 8. **Optimization / intermediate extraction** (optional).
 
-This path is pedagogically clear but enumerates every algebraic term and dedups afterwards, so the work grows fast with rank (78× more terms projected than survive at CCSDT; ~10 min to generate CCSDTQ).
-
-### The diagram engine
-
-Instead of enumerating labeled terms, enumerate **diagrams** — the Kállay–Surján integer-triplet encoding, one triplet `(μ₁, μ₂, μ₃)` per cluster operator (its excitation level; internal lines to the Hamiltonian; particle internal lines). Diagrams are canonical by construction, so duplicates are never generated. Each diagram gets a **weight** derived from its topology:
-
-- **magnitude** = `equivalent_vertex_factor · ∏(1/n_ext!) / 2^(equivalent_line_pairs + vertex_pairs)`
-- **sign** = `(-1)^bra_level · external_pairing_parity · (-1)^loops · (-1 if the Fock line contracts a hole)`
-
-The diagram is then expanded into the same `AlgebraTerm`s the rest of the pipeline consumes. The two engines emit different term *multisets* (the diagram path merges repeated-factor exchange pairs the wick path keeps split) but the same *residual tensor* — so they are compared by residual equality, and the diagram path emits slightly fewer terms.
+This path is pedagogically clear and serves as an independent reference, but enumerates every algebraic term and dedups afterwards, so the work grows fast with rank (78× more terms projected than survive at CCSDT; ~10 min to generate CCSDTQ).
 
 The design and full validation are in `docs/CCGEN_DIAGRAM_REPRESENTATION.md` and `docs/CCGEN_GENERATION_AND_VALIDATION.md`; a teaching walkthrough of both engines is `docs/CCGEN_TEACHING_GUIDE.md`.
 
@@ -75,14 +75,11 @@ For Google Colab, see [COLAB.md](COLAB.md).
 ```python
 from ccgen import generate_cc_equations
 
-eqs = generate_cc_equations("ccsd")            # wick engine (default)
+eqs = generate_cc_equations("ccsd")                    # diagram engine (default)
 for manifold, terms in eqs.items():
     print(f"{manifold}: {len(terms)} terms")
-# energy: 3 terms
-# singles: 16 terms
-# doubles: 70 terms
 
-eqs_d = generate_cc_equations("ccsd", engine="diagram")   # same equations, diagram engine
+eqs_w = generate_cc_equations("ccsd", engine="wick")   # same equations, wick reference engine
 ```
 
 The `method` argument accepts any standard CC level string:
@@ -98,14 +95,14 @@ The `method` argument accepts any standard CC level string:
 ### Choosing an engine
 
 ```python
-# Default: the textbook BCH + Wick path.
-eqs = generate_cc_equations("ccsdt")                      # engine="wick"
+# Default: canonical-by-construction diagram path (~3 s at CCSDTQ).
+eqs = generate_cc_equations("ccsdtq")                  # engine="diagram"
 
-# Canonical-by-construction diagram path — much faster at high rank, residual-equal.
-eqs = generate_cc_equations("ccsdtq", engine="diagram")   # ~3 s vs ~600 s for wick
+# Textbook BCH + Wick path (opt-in reference; ~615 s at CCSDTQ).
+eqs = generate_cc_equations("ccsdt", engine="wick")
 ```
 
-The default is `wick` (the reference); `diagram` is opt-in and validated through CCSDTQ.
+The default is `diagram` (validated through CCSDTQ); `wick` remains available as an independent reference.
 
 ### Algebraic options
 
@@ -241,8 +238,14 @@ The PySCF/FCI gates live in `ccgen/tests/test_reference_vs_pyscf.py` and run und
 ccgen/
   __init__.py          Public API
   cli.py               `ccgen` console-script entry point
-  generate.py          Top-level driver + engine dispatch (wick / diagram),
+  configuration.py     Supported Planck emitter configuration validation (B6)
+  reproduction.py      Explicitly unsupported historical emit reproduction API
+  generate.py          Top-level driver + engine dispatch (diagram default / wick),
                        caching, parallel manifold generation
+  indices.py           Orbital index types and space conventions
+  sqops.py             Second-quantized creation/annihilation operators
+  tensors.py           Abstract tensor factors and symmetries
+  expr.py              Symbolic operator/product expressions
   hamiltonian.py       Normal-ordered Hamiltonian (F_N + V_N)
   cluster.py           Cluster operator builder + CC level parser
   algebra.py           Multiplication, commutator, BCH expansion     (wick engine)
@@ -250,7 +253,9 @@ ccgen/
   project.py           Projection onto manifolds + shared AlgebraTerm / manifold maps
   connectivity.py      Union-find connected-component analysis
   diagram.py           Diagram engine: Kállay–Surján enumeration, assembly,
-                       solve-free weight, AlgebraTerm orbit expansion  (diagram engine)
+                       solve-free weight, AlgebraTerm orbit expansion (default)
+  lagrangian.py        Λ (left-hand) CC equations and unrelaxed 1-RDM derivation
+  spin.py              Spin adaptation (spatial RCC and spin-blocked UCC)
   canonicalize.py      Antisymmetry normalization, dummy relabeling, term merging,
                        orbital-energy denominator collection
   tensor_ir.py         Backend-neutral contraction IR (basic + extended)
@@ -260,36 +265,34 @@ ccgen/
     pretty.py                  Human-readable formatter (with intermediates)
     einsum.py                  NumPy einsum emitter (opt_einsum integration)
     cpp_loops.py               C++: naive / tiled+OpenMP / BLAS-lowered
-    planck_tensor_cpp.py       Planck-native C++ emitter (Tensor2D/4D/6D)
+    planck_tensor_cpp.py       Planck-native C++ emitter (fixed-rank views, GEMM, OpenMP)
     planck_rccsd_warm_start.py Planck RCCSD warm-start emitter
+    shard.py                   Header + per-shard TU splitter for planck_cc_generated
   lowering/
     restricted_closed_shell.py Spin-orbital -> spatial-orbital IR
   optimization/
     intermediates.py, subexpression.py, permutation.py, symmetry.py
-    factorize.py                               (contraction-path factorizer + operator derivation; see note)
-    tau.py, dressing.py, dressed_equation.py   (retired exact-cover dressing route; see note)
+    factorize.py               Contraction-path factorizer + derived dressing
+    operator_identity.py       Symbolic transpose-equivalence + merge planning
+    tau.py, dressing.py, dressed_equation.py   (retired recognition-dressing route; see note)
   methods/
-    ccd.py, ccsd.py, ccsdt.py                  Convenience drivers
-  tests/                                       12 modules (see Testing)
+    ccd.py, ccsd.py, ccsd_t.py, ccsdt.py       Convenience and (T) drivers
+  tests/                                       53 test_*.py modules (see Testing)
 ```
 
-> `optimization/{tau,dressing,dressed_equation}.py` implement the term-algebra
-> dressed-intermediate route (recognizing `Wmnij`/`Wabef`/τ by index-binding +
-> exact cover over the flat term list). That route is **retired** — with the
-> diagram representation, dressed operators are identifiable subgraphs, so
-> recognition becomes topological. The code is kept as the record of the
-> abandoned route.
+> `optimization/{tau,dressing,dressed_equation}.py` implement the retired
+> recognition-dressing route, which did not compose with spin adaptation
+> (`docs/CCGEN_DRESSING_AND_SPIN_ADAPTATION.md`). It is rejected by production
+> entry points (`configuration.py`) and reachable only via
+> `ccgen.reproduction.print_historical_cpp_planck`.
 >
-> `optimization/factorize.py` is the topological realization: it re-associates
-> each residual contraction into the minimum-FLOP-exponent binary tree and
-> *derives* the dressed operators as the reused sub-contractions those trees
-> expose (`identify_tree`, `value_operators`, `recursion_summary`). Over the
-> diagram/canonical-Fock residuals it lowers the peak exponent on every
-> multi-factor `Tₙ·V` term, classifies each intermediate as CCSD-reuse or
-> newly-derived, and establishes a rank-locality structure (each rank reuses all
-> lower operators + adds only its own `V·Tₙ` family). Full statement, proofs, and
-> measured tables in `docs/CCGEN_HIGHER_OPERATOR_REUSE.md`; gated by
-> `ccgen/tests/test_factorize.py` (33 tests).
+> `optimization/factorize.py` and `optimization/operator_identity.py` implement
+> the production **derived dressing** route: they re-associate each adapted
+> residual term into a minimum-FLOP-exponent binary contraction tree, derive
+> `W_*` intermediates (`EMIT_FINGERPRINTS = ()`), factor builder bodies, and
+> symbolically merge transpose-equivalent operators (`merge_transposes`). Full
+> design and measurements in `docs/CCGEN_HIGHER_OPERATOR_REUSE.md` and
+> `docs/CCGEN_GENERATED_CC_COST.md`.
 
 ## Testing
 
@@ -299,26 +302,28 @@ python -m pytest ccgen/tests/ -v                          # fast suite (no pyscf
 tests/pyscf/.venv/bin/python -m pytest ccgen/tests/test_reference_vs_pyscf.py   # PySCF/FCI gates
 ```
 
-Twelve test modules. The core ones:
+53 `test_*.py` modules covering equation generation, spin adaptation, derived dressing, transpose merging, UCC, CCSD(T), Λ-CC/1-RDM, supported configuration enforcement, and PySCF/FCI validation. Key suites include:
 
 - **`test_regressions.py`** — equation stability, numerical CCSD-energy correctness, slot tracking, cross-rank reduction, and the `engine="wick"` vs `engine="diagram"` residual-equality gate.
-- **`test_optimizations.py`** — algebraic equivalence of each optimization pass.
+- **`test_optimizations.py`** — algebraic equivalence of optimization passes and fixed-rank view emission.
 - **`test_diagram.py`** — the diagram engine: enumeration, assembly, the solve-free weight, and the orbit expansion.
-- **`test_factorize.py`** — the contraction-path factorizer: cost model, tree exactness, operator derivation/reuse, savings ranking, and the rank-locality theorem gates (through CCSDTQ).
+- **`test_factorize.py`**, **`test_factorize_value_preservation.py`**, **`test_factorize_all_binary.py`**, **`test_operator_identity.py`** — derived dressing, all-binary emission, transpose-merge equivalence, and rank-locality gates (through CCSDTQ).
+- **`test_supported_configuration.py`** — B6 configuration validation and rejection of retired modes.
+- **`test_ucc_vs_pyscf.py`**, **`test_ccsd_t_vs_pyscf.py`**, **`test_lambda_equations.py`**, **`test_density_emit.py`** — UCC, perturbative (T), and Λ-CC / 1-RDM gates.
 - **`test_reference_vs_pyscf.py`** — the PySCF/FCI validation ladder above (pyscf venv).
 
 ## Integration with Planck
 
-The Planck emitter (`print_cpp_planck` / `emit/planck_tensor_cpp.py`) maps abstract tensors to Planck's `src/post_hf/cc/` types:
+The Planck emitter (`print_cpp_planck` / `emit/planck_tensor_cpp.py`) maps abstract tensors to Planck's `src/post_hf/cc/` types (binding amplitudes through `ConstFixedRankView<N>` and lowering large binary contractions to `cc_gemm_contract`):
 
 | Abstract tensor | Planck accessor |
 |----------------|----------------|
 | `F` (Fock blocks) | `reference.f_ov()`, `f_oo()`, … |
 | `V` (ERI blocks) | `mo_blocks.oovv()`, `ovov()`, … |
-| `T1`, `T2`, `T3` | `amplitudes.t1()`, `t2()`, `t3()` |
+| `T1`, `T2`, `T3`, … | `fixed_rank_view<2*rank>(amplitudes.tensor(rank).value())` |
 | `D` (denominators) | `denominators.d_ov()`, `d_oovv()`, … |
 
-Kernel generation is `generate_planck_cc_kernels.py`. The build includes its rank >= 4 output (and the rank-2/3 arbitrary-order companions with `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON`) through `src/post_hf/cc/generated_kernel_registry.cpp`.
+Kernel generation is driven by `generate_planck_cc_kernels.py` via CMake's `ccgen-planck-kernels` target. Emitted TUs are split by `emit/shard.py` into headers and per-shard `.cpp` files compiled into `planck_cc_generated`, linked into `hartree-fock` and `planck-mpi`, and registered in `src/post_hf/cc/generated_kernel_registry.cpp` (rank-2 RCCSD + Λ/density + `(T)` in every build; rank 3 behind `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON`; ranks ≥ 4 via `PLANCK_CC_MAXORDER`; UCC behind `-DPLANCK_CC_UCC=ON`).
 
 ## License
 

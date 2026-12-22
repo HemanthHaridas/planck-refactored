@@ -30,9 +30,10 @@ set would have to be re-derived, not relabeled. Five fix attempts each passed
 their own gate and made the energy worse, and on Be/STO-3G CCSDTQ the result
 stayed 52 % short.
 
-**Decision:** recognition stays retired. `-DPLANCK_CC_DRESSING=recognized`
-still generates and compiles, but its spin-adapted RCC kernels are wrong.
-`-DPLANCK_CC_DRESSING=derived` is the supported dressed path.
+**Decision:** recognition stays retired. Under B6 (`docs/CC_GENERATOR_MODES.md`),
+`PLANCK_CC_DRESSING` was removed and `--dressing recognized` / `dress_operators=True`
+fail before generation. `PLANCK_CC_DRESS_OPERATORS=ON` selects the supported
+derived-dressing route (`--dressing derived`).
 
 ## Where the logic lives
 
@@ -161,3 +162,8 @@ default and from a solver-representation mismatch (`CCGEN_SPIN_ADAPT_DEFAULT.md`
 `CCGEN_RANK3_KERNEL_AND_SOLVER.md`). The seven `expectedFailure` gates on this
 route stay as a tripwire: an unexpected pass would mean the composition was
 genuinely fixed.
+
+## Preserved engineering lessons (folded from retired `CCGEN_DRESSED_KERNEL_PIPELINE.md` and `CCGEN_DRESSING_COST.md`)
+
+- **Emitter hygiene:** Emitted intermediate builders must bind any sibling intermediate they reference in topological dependency order (zero forward references), use a single method-qualified symbol helper (`_builder_symbol(method, name)`) across definition and call sites so co-included or sharded arbitrary-rank methods never collide, and fail loudly (never via silent early-return precedence) when two flags materialize through the same channel.
+- **Scaling-defect profiling:** In the retired recognition matcher, recomputing the search-invariant `raw_multiset(terms)` inside `hypothesis_is_consistent` caused a 270 s quadratic blowup on rank-3 triples (7,461 rebuilds; hoisting it cut rank-3 dressing 293.7 → 9.1 s). Cumulative profile time pointed falsely at `_eri_canonical` (memoizing it bought only 6%); diffuse self-time with superlinear scaling was the tell for a redundant outer-loop rebuild. Regression gates for scaling defects should pin deterministic call counts (`test_dressing_scaling.py`), not flaky wall-clock thresholds.

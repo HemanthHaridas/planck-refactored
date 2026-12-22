@@ -37,11 +37,12 @@ g_\mathrm{DH}=g_\mathrm{KS}+\Delta g_\mathrm{PT2}.
 RKS geometry optimization and semi-numerical frequency workflows reuse this
 same analytic-gradient path. Frequencies are not analytic DH Hessians.
 
-A narrower UKS global-DH analytic-gradient path is also production-enabled.
-It is limited to conventional all-active UMP2 with stored T2, no solvent or
-range separation, and `grid_policy g4-3-v4` with
-`grid_radial_points 135` and no angular-grid override. UKS DH geometry
-optimization and frequencies remain explicitly rejected.
+A narrower UKS global-DH analytic-gradient path is also production-enabled,
+including geometry optimization and semi-numerical frequencies (see
+[UKS_DH_GEOMOPT_FREQ.md](UKS_DH_GEOMOPT_FREQ.md)). It is limited to
+conventional all-active unshifted UMP2 with stored T2, Cartesian basis, no
+solvent or range separation, and `grid_policy g4-3-v4` with
+`grid_radial_points 135` and no angular-grid override.
 
 ## 2. The convention that controls all factors
 
@@ -66,8 +67,19 @@ from the converged hybrid reference:
 t_{ij}^{ab}=\frac{(ia|jb)}{\epsilon_i+\epsilon_j-\epsilon_a-\epsilon_b}.
 ```
 
-The stored tilde amplitude is $\tilde t=c_\mathrm{PT2}t$. Its scale is
-introduced once and is carried through every PT2 density and multiplier.
+The sole PT2 scale is attached to the paper tilde amplitude:
+
+```math
+\widetilde t_{ij}^{ab}=
+\frac{2c_\mathrm{PT2}}{1+\delta_{ij}}
+\left(2t_{ij}^{ab}-t_{ij}^{ba}\right).
+```
+
+In production, tilde amplitudes are evaluated on demand from
+`DHPT2AmplitudeDensity::SourceView` over the canonical unscaled `RMP2Result`
+amplitudes rather than stored as a separate scaled tensor (`Materialized`
+storage exists only as a dense-reference/test adapter; see
+[DH_IMPLEMENTATION.md](DH_IMPLEMENTATION.md) §2 and §4).
 
 ## 3. Why a Z-vector is necessary
 
@@ -149,9 +161,11 @@ than a single “MP2 gradient” routine:
 | Driver result | `DHGradientDriverContract` |
 
 The implementation lives primarily in
-`src/dft/dh_pt2_gradient.{h,cpp}`. `src/dft/driver.cpp` binds its typed
+`src/dft/dh_pt2_gradient.{h,cpp}`. `src/dft/ks_evaluator.cpp` binds its typed
 contracts to Planck's AO derivative primitives, direct J/K builders, XC
-kernel callback, and converged RKS state.
+kernel callback, and converged KS state (and hosts
+`compute_analytic_udh_gradient` and `run_analytic_gradient_current_geometry`,
+which `src/dft/driver.cpp` dispatches to).
 
 The direct derivative interfaces are deliberate: h/S and ERI primitives are
 contracted as visited instead of retaining one dense AO derivative tensor per
@@ -180,17 +194,20 @@ H2O2, without DH debug flags.
 
 This document makes no claim of universal DH-gradient support. In particular:
 
-- the broad production contract is RKS global DH. The narrower UKS gradient
-  contract above does not extend to UKS geometry optimization or frequencies;
-  range-separated, SCS, frozen-core/active-space, and near-degenerate cases
-  need their own response and validation contracts;
+- the broad production contract is RKS global DH; UKS global-DH gradients,
+  geometry optimization, and frequencies are supported under the V4/135-radial
+  grid contract above (see [UKS_DH_GEOMOPT_FREQ.md](UKS_DH_GEOMOPT_FREQ.md)),
+  currently qualified on STO-3G/6-31G fixtures. Spherical, frozen-core, RI-DH,
+  range-separated, SCS, and near-degenerate cases need their own response and
+  validation contracts;
 - the XC-II implementation is LDA/GGA-like, not a general meta-GGA gradient;
 - solvated DH gradients are rejected because solvent response is absent; and
-- the performance work is still active: O7 retains whole-driver memory and
-  scratch-I/O scaling qualification, despite production streaming the compact
-  PT2 amplitude and direct MO-ERI tile paths.
+- remaining performance work is tracked as O8 (response throughput: paired
+  J/K, blocked XC action); O7 is closed.
 
 ## 9. Where to look next
 
 Use [DH_IMPLEMENTATION.md](DH_IMPLEMENTATION.md) for the typed implementation
-contracts, ownership rules, validation model, and open O7/O8 scalability work.
+contracts, ownership rules, validation model, and scalability status, and
+[UKS_DH_GEOMOPT_FREQ.md](UKS_DH_GEOMOPT_FREQ.md) for the UKS geometry
+optimization and frequency workflows.

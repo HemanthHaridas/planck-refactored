@@ -14,18 +14,16 @@ Quantum chemistry engine in C++23. Main binaries: `hartree-fock` (HF/post-HF) an
 ## Navigation
 
 ### Architecture
-- [[Overview]] — module layout, namespace, error handling
+- [[Overview]] — module layout, build system summary, namespace, error handling
 - [[Type System]] — `types.h` structs/enums reference
-- [[Build System]] — CMake, deps, compile flags
 - [[Data Flow]] — input → SCF → output pipeline
 
 ### Implementation
 - [[SCF and DIIS]] — RHF/UHF/ROHF loops, guesses, DIIS, stability analysis
 - [[CASSCF and SA-CASSCF]] — CASSCF/SA-CASSCF/RASSCF details
-- [[Coupled Cluster]] — RCCSD/UCCSD/RCCSDT/UCCSDT/RCCSDTQ + arbitrary-order
 - [[DFT]] — KS-DFT, TDDFT, PCM, libxc hybrids/range separation
 - [[Integral Engine]] — Obara-Saika / Rys / HGP ERI, shell pairs, dispatch
-- [[Gradients and GeomOpt]] — analytic gradients (RHF/UHF/RMP2/UMP2), L-BFGS, IC-BFGS
+- [[Gradients and GeomOpt]] — analytic gradients, L-BFGS, IC-BFGS, TS search, Hessians
 
 ### Gotchas
 - [[Coordinate Units]] — Angstrom vs Bohr pitfalls

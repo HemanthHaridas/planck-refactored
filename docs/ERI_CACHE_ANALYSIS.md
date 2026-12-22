@@ -1,6 +1,6 @@
 # ERI Engine Data Alignment and Cache Behaviour
 
-Companion to `docs/ERI_PERFORMANCE_SCOPE.md`, which established that the ~200x gap to libcint is genuine algorithmic work at near-peak IPC and that four candidate optimizations were each disproven by measurement.
+Answered 2026-09-04 (updated 2026-12-22 to fold in the surviving hardware-counter and `Lookup::boys_vec` findings after the pre-block-kernel `ERI_PERFORMANCE_SCOPE.md` was retired). Status lives in `vault/Status/`.
 
 This file answers a narrower architecture question:
 
@@ -8,13 +8,15 @@ This file answers a narrower architecture question:
 
 ## Short answer
 
-Alignment is fine and there are effectively no cache misses. The VRR's entire per-quartet working set fits in L1 with room to spare — 1.8 KB for a (dd|dd) quartet, 5.0 KB for (ff|ff), 10.8 KB for (gg|gg), against a 128 KB L1d. Measured cost per element is flat (~0.45-0.79 ns) across all of those sizes, which is the signature of pure L1 residency: a cache-bound loop's cost rises with working-set size, and this one does not. There is no cache optimization available here because there is no cache problem.
+Alignment is fine and there are effectively no cache misses in the per-component Obara-Saika VRR. The VRR's entire per-quartet working set fits in L1 with room to spare — 1.8 KB for a (dd|dd) quartet, 5.0 KB for (ff|ff), 10.8 KB for (gg|gg), against a 128 KB L1d. Measured cost per element is flat (~0.45-0.79 ns) across all of those sizes, which is the signature of pure L1 residency: a cache-bound loop's cost rises with working-set size, and this one does not. There is no cache optimization available here because there is no cache problem.
+
+Note: production `IntegralMethod::Auto` direct SCF now runs shell-quartet block kernels (`ClosedFormBlockKernel`, `HgpBlockKernel`, `RysBlockKernel`) rather than the scalar per-component OS path — see `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md` and `docs/ERI_KERNEL_VS_LIBCINT.md` for current Fock-build performance. The L1-residency and hardware-counter results below still govern the scalar OS VRR and explain why scalar micro-optimizations (strided pointers, alignment tweaks, naive NEON SIMD) could not close the gap and a block-kernel algorithm was required instead.
 
 ## Where the logic lives
 
 - `src/integrals/os.cpp` — `EriScratch` (`vrr`, `hrr`, `a0c0_accum` buffers)
 - `src/integrals/quartet_layout.h` (`configure`) — the row-major spatial layout with the Boys `m` axis innermost
-- `docs/ERI_PERFORMANCE_SCOPE.md` — the companion IPC/algorithmic-cost measurement this note follows up on
+- `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md` and `docs/ERI_KERNEL_VS_LIBCINT.md` — the shell-quartet block kernels that superseded the scalar OS direct-SCF bottleneck
 
 ## What invariants matter
 
@@ -47,7 +49,7 @@ Design rule:
 1. **Alignment** across representative buffer sizes (13, 169, 2197, 28561 elements): all three scratch buffers (`vrr`, `hrr`, `a0c0`) land on at least 128-byte boundaries at every size the engine actually uses.
 2. **Working-set size per quartet** against the 128 KB L1d: (ss|ss) 0.0 KB, (sp|sp) 0.1 KB, (pp|pp) 0.4 KB, (dd|dd) 6-31g* 1.8 KB, (ff|ff) cc-pVTZ 5.0 KB, (gg|gg) 10.8 KB — every quartet fits comfortably.
 3. **Per-element cost of the VRR A-VRR x-axis sweep**, flat at 0.45-0.79 ns/element from (sp|sp) through (gg|gg) — below even the L1 figure from an independent pointer-chase benchmark on the same machine (L1 1.7-2.4 ns/access, L2 7.2-15.1 ns/access, RAM 86.3 ns/access), because the VRR's accesses are contiguous and pipelined rather than dependent.
-4. **Cross-check against the earlier IPC measurement.** `docs/ERI_PERFORMANCE_SCOPE.md` measured median IPC 5.68 on P-cores (peak ~6-7) during the cc-pVTZ Fock build, with cache-miss-shaped PMU counters at ~0.01-0.08 per cycle — a memory-stalled loop would instead sit at IPC ~1-2 with high miss rates. The 808 loads/stores seen in the `_eri_vrr` disassembly are all L1 hits that pipeline cleanly. High load/store count does not imply memory-bound; both measurements agree on that conclusion from independent directions.
+4. **Cross-check against hardware IPC counters (folded from the retired `ERI_PERFORMANCE_SCOPE.md`).** `xctrace "CPU Counters"` on cc-pVTZ (IPC differenced across 30,256 Apple P-core intervals) measured median IPC **5.68** against a peak of ~6–7, with cache-miss-shaped PMU counters at ~0.01–0.08 per cycle — a memory-stalled loop would instead sit at IPC ~1–2 with high miss rates. The 808 loads/stores seen in the `_eri_vrr` disassembly are all L1 hits that pipeline cleanly. High load/store count does not imply memory-bound; both measurements agree on that conclusion from independent directions. On the scalar OS path, the one scalar seed optimization that survived measurement was `Lookup::boys_vec` (filling $F_0\dots F_{M_{\max}}$ in one call, ~4% on 6-31G\*); strided-pointer VRR rewrites, scalar-only `ShellPair` tuning, and per-component NEON SIMD were all disproven before Planck moved to shell-quartet block kernels (`docs/ERI_SHELL_QUARTET_FOCK_BUILD.md`).
 
 ## What was ruled out
 

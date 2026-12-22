@@ -1,11 +1,16 @@
-# Running `scale_bench.py` on a cluster
+# Running cluster benchmarks (`scale_bench.py` and Open Work item 7D)
 
 What to run, in what order, and what to bring back.
 
-The fixture answers four questions. **Q2 (memory) is already answered** — it was
-measured on a laptop, see below. The cluster is needed for **Q1** (strong scaling
-past one node's cores), **Q3** (where replicated diagonalization starts to bite),
-and **Q4** (the real ceiling).
+This runbook covers two cluster measurement tracks:
+
+1. **SCF scaling and memory (`scale_bench.py`, Q1–Q4):** strong scaling past
+   one node's cores (Q1), confirming the post-#151 DFT memory wall stays closed
+   (Q2), where replicated diagonalization starts to bite (Q3), and the
+   real system-size ceiling (Q4).
+2. **Frequency / Hessian scaling (Open Work item 7D, §5 below):** semi-numerical
+   vs analytic MPI scaling on 1–2 nodes, a 30–40-atom C1 molecule run both ways,
+   and analytic-Hessian peak memory (`docs/FREQUENCY_CLOSURE_SCOPE.md` §D).
 
 ---
 
@@ -82,8 +87,10 @@ Notes on the knobs:
   `--sizes 16` is 48 atoms.
 - **`--ranks`** should reach at least 16 to say anything about strong scaling.
   Two ranks proves distribution works; it does not prove it *scales*.
-- **DFT will die** somewhere in that ladder — see Q2 below. That is a result,
-  not a failure.
+- **Neither HF nor DFT should OOM on `nb^4`.** Post-#151, DFT's J and K
+  (including range-separated short-range K) use the same memory-direct,
+  MPI-distributed path as HF, and #156 added MPI grid rank-splitting. If DFT
+  dies where HF survives, treat that as a regression, not an expected ceiling.
 
 A SLURM wrapper, if useful:
 
@@ -99,97 +106,128 @@ tests/benchmarks/scale_bench.py --build-dir build \
 
 ---
 
-## 3. Memory (Q2) — already answered, but re-run to find the ceiling
+## 3. Memory (Q2) — verifying the post-#151 DFT memory wall stays closed
 
 ```bash
 tests/benchmarks/scale_bench.py --memory-only --basis 6-31g --out memory.json
 ```
 
 This is 1 rank, `max_cycles=1` (peak RSS is set by the first iteration — no point
-converging an SCF to measure a memory high-water mark), and a size ladder chosen
-so the `nb^4` tensor hurts.
+converging an SCF to measure a memory high-water mark), and a size ladder
+(`8,12,16` waters by default; override with `--sizes` on a cluster) where the
+old `nb^4` tensor would have hurt.
 
-**Measured on a laptop already:**
+**Historical pre-#151 baseline (laptop, before memory-direct DFT J/K):**
 
-| nb | `nb^4` tensor | HF (fused) | DFT | ratio |
+| nb | `nb^4` tensor | HF (fused) | DFT (pre-#151) | ratio |
 |---|---|---|---|---|
 | 52 | 58 MB | **9 MB** | 169 MB | 19x |
 | 104 | 936 MB | **12 MB** | 1198 MB | **98x** |
 
-HF stays flat at ~10 MB while `nb` doubles — the fused build never allocates the
-tensor. DFT tracks `nb^4` almost exactly and is 98x heavier on the *same* system.
+**Post-#151 expected behavior:** Neither HF nor DFT allocates the `nb^4` tensor
+(`docs/HPC_MPI.md`). In `--memory-only`, the `nb^4_MB` column is a pre-#151
+**counterfactual**, not a target to track. DFT still carries genuine `O(nb^2)`
+grid + AO-on-grid buffers that HF lacks, so the raw DFT/HF ratio is not 1x;
+instead, `scale_bench.py` fits the DFT peak-RSS exponent against `nb`:
 
-**What the cluster adds:** the ceiling. At `nb = 208` the tensor is 15 GB; at
-`nb = 416` it is 240 GB. Somewhere in there DFT dies and HF keeps going. **That
-crossover is the single most useful number** for scoping the DFT work — it is the
-size of system the fused J/K build unblocks.
+- **exponent ~ `nb^2` (≤ 3.0)** — memory wall is closed (grid + AO-on-grid buffers).
+- **exponent > 3.0 (`nb^4`) or DFT OOM where HF survives** — regression in the
+  memory-direct J/K path (`_compute_2e_j_direct` / `_compute_2e_k_uhf_direct`).
 
 ---
 
-## What to report
+## 4. What to report (Q1–Q4)
 
 Bring back **`scale.json`** and **`memory.json`**. Everything below is derivable
 from them, but the four headline numbers are what matter:
 
-### Q1 — does the MPI Fock build strong-scale?
+### Q1 — does the MPI Fock/grid build strong-scale?
 
-Report: **parallel efficiency at the highest rank count**, for HF, at the largest
-`nb` that ran.
+Both HF (fused loop + linear-index bra-stripe) and DFT (distributed J/K from
+#151 + grid rank-split from #156) are distributed. `scale_bench.py` evaluates
+strong scaling for **both** methods using the Karp–Flatt serial fraction
+`f = (1/S - 1/n) / (1 - 1/n)` rather than a raw efficiency threshold (a fixed
+4% serial cost gives 45% efficiency at 32 ranks by Amdahl's law alone, which is
+healthy, not an imbalance):
 
-- **> 70%** — Tier 1 holds, and it is done. Nothing further needed.
-- **< 70%** — the bra-stripe is load-imbalanced. The triangular quartet loop
-  hands rank 0 the long rows. The fix is known: flatten the triangle and stripe
-  the *linear* index, exactly as `_compute_2e` already does. Report the
-  efficiency-vs-rank curve so the severity is visible.
+- **`max(f) < 0.08`** (flat or falling with `nb`) — healthy Amdahl fixed cost
+  (replicated diag + 1e). Tier 1 holds for both HF and DFT.
+- **`max(f) > 0.15`** (or `f` rising monotonically with rank count) — genuine
+  load imbalance or communication overhead to investigate.
 
-Ignore DFT's Q1 number — see below.
+### Q2 — did the post-#151 DFT memory wall stay closed?
 
-### Q2 — the DFT memory ceiling
-
-Report: **the `nb` (and atom count) at which DFT dies while HF survives**, plus
-the HF/DFT RSS ratio at the largest size where both ran.
-
-That crossover sized the DFT fused-J/K work (landed in #151; see
-`docs/HPC_MPI.md` for the before/after).
+Report: **the fitted DFT RSS exponent vs `nb`**, the worst DFT/HF RSS ratio,
+and whether both HF and DFT survived the largest tested `nb` (`docs/HPC_MPI.md`).
+An exponent > 3.0 or a DFT OOM where HF survives is a bug.
 
 ### Q3 — where does replicated diagonalization bite?
 
-Report: the **non-scaling fraction for HF** at the largest `nb`, at max ranks.
+Report: the **non-scaling fraction for both HF and DFT** at the largest `nb`,
+at max ranks (alongside the Karp–Flatt `f` values from Q1).
 
 Diagonalization is `O(nb^3)` and is **not** distributed — every rank does all of
-it. As the Fock build distributes, diag's *share* grows. The HPC scope deferred
-ScaLAPACK "until nb forces it" without ever finding out where that is; this is
-where.
+it. Because both HF and DFT SCF Fock/grid builds are distributed (#151 + #156),
+the non-scaling residue is `diag + 1e + Allreduce` for both methods. To
+attribute the residue by phase, run `phase_bench.py`.
 
 - **< 30%** — replicated diag holds. ScaLAPACK stays deferred.
 - **> 30%** — distributed diag is the next tier, not a someday item.
-
-**Read HF's number only.** The fixture prints DFT's too, but for DFT the
-non-scaling residue is dominated by the *un-distributed J/K build*, not by diag —
-Amdahl gives one number for "everything that didn't scale" and cannot tell them
-apart. Reading DFT's residue as a diag verdict would send you off to build
-ScaLAPACK to fix a problem that is actually the missing fused J/K. The script
-says so in its own read-out. (Written before #151 distributed DFT J/K; see
-`docs/HPC_MPI.md`.)
 
 ### Q4 — the regression fixture to commit
 
 Report: **the largest system that runs in under ~60 s/iteration serially.**
 
 That becomes the first scale-proving case in `tests/regression_cases.json`. The
-HPC scope asked for a 30–50 atom fixture and never got one; everything in the
-suite today is <= 6 atoms (ethylene), which is why "it scales" has been a claim
-rather than a measurement.
+regression suite now includes medium molecules up to benzene (12 atoms), but it
+still lacks the 30–50 atom scale-proving fixture the HPC scope asked for.
 
 ---
 
-## Expected surprises
+## 5. Open Work item 7D — frequency / Hessian scaling and memory
 
-- **DFT shows ~50% efficiency at 2 ranks and a 1.00x speedup.** Not a bug, and
-  not a new finding — DFT's J/K build is not distributed *at all* (it still
-  contracts a dense `nb^4` tensor), so there is nothing to distribute. This is
-  the predicted symptom of the pre-#151 gap (`docs/HPC_MPI.md`), already reproduced
-  on a laptop. The fixture labels it `EXPECTED` rather than `WEAK`.
+`vault/Status/Open Work.md` (item 7D) and `docs/FREQUENCY_CLOSURE_SCOPE.md` §D
+require four cluster measurements to close item 7 ("cheaper frequencies"):
+
+1. **Semi-numerical MPI speedup (`hessian numerical`):**
+   - Run `planck-mpi` at **1, 2, 4, 8, and 16 ranks** on **1 node and 2 nodes**
+     (`OMP_NUM_THREADS=1` per rank, matching the clean scaling discipline above).
+   - Covers the fallback frequency path used by UHF, KS (RKS/UKS), PCM, and
+     correlated methods (`docs/FREQUENCY_COST.md`).
+2. **Analytic RHF Hessian MPI scaling (`hessian analytic` / `hessian auto`):**
+   - Run the same rank counts (**1, 2, 4, 8, 16 ranks**, 1 and 2 nodes) on RHF
+     frequencies (exact and, optionally, `scf_ri_jk`).
+   - Only the integral passes split across ranks; 1e terms, ECP terms, and
+     dense algebra are replicated, so this sweep locates the analytic MPI
+     ceiling.
+3. **30–40-atom C1 molecule, both methods, one node:**
+   - Run a 30–40-atom C1 geometry (no point-group reduction) with both
+     `hessian numerical` and `hessian analytic` on one node.
+   - Confirms the speedup trend behind making `hessian auto` default to
+     analytic (measured at 6.7× on 18-atom C1 cyclohexane / 6-31G).
+4. **Analytic Hessian peak memory (`O(N · nb²)`):**
+   - Measure per-rank peak RSS (using GNU `/usr/bin/time -v` as in
+     `scale_bench.py`) on the 30–40-atom C1 molecule, both without and with
+     `raman .true.`.
+   - The analytic path holds `3N` matrices each of `S^x`, `F^x`, and derivative
+     integrals, plus (with Raman) `3 × 3U` known densities and `9N`
+     dipole-derivative matrices. If this binds on the 30–40-atom run, the
+     remediation is processing response columns in blocks (at the cost of one
+     extra integral pass per block; CPHF already solves in blocks).
+
+Report for item 7D: wall time and per-rank peak RSS tables across rank counts
+and node counts for both `hessian numerical` and `hessian analytic`, plus the
+analytic/semi-numerical speedup and memory verdict on the 30–40-atom C1 case.
+
+---
+
+## 6. Expected surprises
+
+- **A 1.00x DFT speedup at 2 ranks (or ~50% efficiency) is a BUG, not expected
+  behavior.** Pre-#151, DFT did not distribute J/K and showed 1.00x at 2 ranks;
+  post-#151 (distributed J/K) and #156 (grid rank-split), DFT must scale with
+  ranks just like HF. If DFT shows 1.00x at 2 ranks, stop and investigate a
+  regression in the MPI path.
 - **Small systems report `too small to judge`.** Below ~50 ms per iteration the
   efficiency number is measuring process startup, not scaling. Deliberate.
 - **Every run exits non-zero under `--memory-only`.** `max_cycles=1` means the

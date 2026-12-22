@@ -14,20 +14,25 @@ each term verified?**
 
 ## Short answer
 
-`compute_analytic_xc_hessian_vector_product` (RKS) and
-`compute_analytic_xc_hessian_vector_product_polarized` (UKS) in
+`compute_analytic_xc_hessian_vector_product` (RKS),
+`compute_analytic_xc_hessian_vector_product_polarized` (UKS), and
+`prepare_uks_xc_kernel` / `UKSXCKernel::apply_batch` in
 `src/dft/analytic_hessian.{h,cpp}` contract libxc's second-derivative
-kernel (`v2rho2`, `v2rhosigma`, `v2sigma2`) against a trial response
-density `δρ`/`δ∇ρ` on the grid, once, and return `δV_xc` in the AO basis.
-LDA and GGA, unpolarized and polarized.
+kernel (`v2rho2`, `v2rhosigma`, `v2sigma2`, and for meta-GGAs `v2rhotau`,
+`v2sigmatau`, `v2tau2`) against a trial response density `δρ`/`δ∇ρ`/`δτ` on
+the grid, once, and return `δV_xc` in the AO basis. Covers LDA, GGA, and
+τ-dependent meta-GGA, unpolarized and polarized.
 
-The alternative — reusing the TDDFT finite-difference kernel builders
-(`build_{closed_shell,unrestricted}_xc_kernel_blocks`) as a SOSCF Hessian —
-is `O(n_occ·n_virt)` full-grid XC evaluations per Newton step. The analytic
-path is `O(1)` grid passes regardless of how many occ-virt directions the
-Krylov solver probes. It required wiring libxc's `xc_lda_fxc`/`xc_gga_fxc`
-through the wrapper, which previously only ever called the first-derivative
-`exc_vxc` family.
+The historical alternative — reusing TDDFT's former finite-difference kernel
+builders (`build_{closed_shell,unrestricted}_xc_kernel_blocks`, which moved to
+`src/dft/tddft.{h,cpp}` in A3) as a SOSCF Hessian — was `O(n_occ·n_virt)`
+full-grid XC evaluations per Newton step. The analytic path is `O(1)` grid
+passes regardless of how many occ-virt directions the Krylov solver probes,
+and `src/dft/tddft.cpp` now evaluates those TDDFT kernel blocks through the
+same analytic `f_xc` (`prepare_uks_xc_kernel` / `UKSXCKernel::apply_batch`)
+rather than finite differences of `V_xc`. It required wiring libxc's
+`xc_lda_fxc`/`xc_gga_fxc`/`xc_mgga_fxc` through the wrapper, which previously
+only ever called the first-derivative `exc_vxc` family.
 
 Every term was derived symbolically, verified point-by-point against the
 FD-kernel oracle (which shares no formula with the analytic path), and once
@@ -35,15 +40,18 @@ end-to-end against PySCF's own `nr_rks_fxc`.
 
 ## Where the logic lives
 
-- `src/dft/base/wrapper.h` — `evaluate_lda_fxc` / `evaluate_gga_fxc` on
-  `DFT::XC::Functional`, plus `v2rho2_components()` /
+- `src/dft/base/wrapper.h` — `evaluate_lda_fxc` / `evaluate_gga_fxc` /
+  `evaluate_mgga_fxc` on `DFT::XC::Functional`, plus `v2rho2_components()` /
   `v2rhosigma_components()` / `v2sigma2_components()` (the per-point
   component counts, which are NOT `spin_components()`/`sigma_components()`)
-- `src/dft/analytic_hessian.cpp` — the T1..T5 contraction, LDA/GGA and
-  unpolarized/polarized dispatch; the GGA branch is F3.3.3's `T1+T2+T3`
-  decomposition ported from the now-deleted whole-molecule probe. Also
-  `drop_correlation_if_combined` (invariant 3a) — zeroes the correlation
-  `fxc` arrays under `is_combined_exchange_correlation()`
+- `src/dft/analytic_hessian.cpp` — the T1..T5 contraction, LDA/GGA/meta-GGA
+  and unpolarized/polarized dispatch (`prepare_rks_xc_kernel`,
+  `prepare_uks_xc_kernel`, `UKSXCKernel::apply_batch`, including the
+  meta-GGA `v2rhotau`/`v2sigmatau`/`v2tau2` couplings and `V^τ` response);
+  the GGA branch is F3.3.3's `T1+T2+T3` decomposition ported from the
+  now-deleted whole-molecule probe. Also `drop_correlation_if_combined`
+  (invariant 3a) — zeroes the correlation `fxc` arrays under
+  `is_combined_exchange_correlation()`
 - `src/dft/response_packing.{h,cpp}` — `pack_hessian_vector_product_cphf_order`,
   the single translation from AO-basis `δV_xc` into the virtual-major
   `idx(a,i) = a·n_occ + i` layout `solve_augmented_hessian` consumes
@@ -52,8 +60,11 @@ end-to-end against PySCF's own `nr_rks_fxc`.
 - `src/dft/ks_matrix.cpp` — `assemble_xc_matrix` / `accumulate_local_potential`,
   the first-derivative contraction that was symbolically differentiated to
   get the GGA T1/T2/T3 structure
-- `src/dft/driver.cpp` — `build_{closed_shell,unrestricted}_xc_kernel_blocks`,
-  the FD-kernel oracle (verification only, not the production Hessian)
+- `src/dft/tddft.{h,cpp}` — `ResponseExcitationSpace` (`tddft.h`) and the
+  file-local `build_{closed_shell,unrestricted}_xc_kernel_blocks` (`tddft.cpp`),
+  moved out of `driver.cpp` in A3 and now powered by the analytic `f_xc`
+  (`prepare_uks_xc_kernel` / `UKSXCKernel::apply_batch`) rather than finite
+  differences of `V_xc`
 - ctests: `dft_fxc_selfcheck`, `dft_gga_hessian_selfcheck`,
   `dft_gga_polarized_fxc_ordering`, `dft_gga_polarized_hessian_selfcheck`,
   `dft_analytic_hessian_production`, `dft_analytic_hessian_polarized_production`,
@@ -70,6 +81,9 @@ Read from libxc's own `internal_counters_set_{lda,gga}`, not guessed:
 | `v2rho2` | 1 | 3 (independent `aa`/`ab`/`bb` pairs, not `nspin`) |
 | `v2rhosigma` | 1 | 6 (2 rho-channels × 3 sigma-channels) |
 | `v2sigma2` | 1 | 6 (independent sigma-sigma pairs) |
+| `v2rhotau` (meta-GGA) | 1 | 4 (`a_a`, `a_b`, `b_a`, `b_b`) |
+| `v2sigmatau` (meta-GGA) | 1 | 6 (`aa_a`, `aa_b`, `ab_a`, `ab_b`, `bb_a`, `bb_b`) |
+| `v2tau2` (meta-GGA) | 1 | 3 (`aa`, `ab`, `bb`) |
 
 Getting a count wrong silently corrupts every downstream read. Mutation-
 verified: an off-by-one polarized `v2rho2` count crashes on the size
@@ -134,9 +148,9 @@ PBE0, HSE06 — every named hybrid, and any input using one of those names),
 that entry already carries the whole XC, so adding a second
 `fxc[correlation_functional]` **double-counts a correlation `fxc`**. This
 is the exact case the KS-matrix build guards on
-(`src/dft/driver.cpp`, `if (exchange->is_combined_exchange_correlation())`
-— "configured correlation is ignored"); the analytic Hessian must apply
-the same guard.
+(`src/dft/xc_grid.cpp` and `src/dft/capabilities.cpp`,
+`is_combined_exchange_correlation()` — "configured correlation is ignored");
+the analytic Hessian must apply the same guard.
 
 `src/dft/analytic_hessian.cpp`'s `drop_correlation_if_combined` zeroes
 `v2rho2_c`, and for GGA also `v2rhosigma_c` / `v2sigma2_c` / `vsigma_c`
@@ -239,9 +253,12 @@ Design rule:
    oracle's, TDDFT's) is occupied-major. Verified on non-square fixtures
    (a transposition hides behind a square matrix's symmetry).
 
-4. **`ResponseExcitationSpace` and the FD-kernel builders were moved out of
-   `driver.cpp`'s anonymous namespace** (declared in `driver.h`) so they
-   are callable from verification code. Pure move, behavior-neutral.
+4. **`ResponseExcitationSpace` and the TDDFT XC-kernel builders were later
+   relocated in A3** to `src/dft/tddft.h` (for `ResponseExcitationSpace`) and
+   `src/dft/tddft.cpp`'s anonymous namespace (for
+   `build_{closed_shell,unrestricted}_xc_kernel_blocks`), and the TDDFT
+   builders now call `prepare_uks_xc_kernel` instead of finite-differencing
+   `V_xc`.
 
 5. **`correlation vwn5` never resolved** — mapped to `"lda_c_vwn_5"`, which
    is not a libxc name (VWN5 is `lda_c_vwn`, no suffix). Zero regression
@@ -250,12 +267,12 @@ Design rule:
 
 ## Validation strategy that should remain in place
 
-- The seven point-level ctests above are the permanent gate — fast,
-  always-run, zero production code path.
-- The consuming SOSCF-vs-DIIS regression cases (`docs/SOSCF_DFT.md`)
-  exercise the assembled `h_op` end to end.
-- The FD-kernel oracle stays in-tree as an independent correctness check
-  for future changes, even though it is not the production Hessian.
+- The point-level ctests above (along with the meta-GGA response gates in
+  `docs/META_GGA_SCOPE.md`) are the permanent gate — fast, always-run, zero
+  production code path, carrying their own independent FD checks against
+  first-derivative `exc_vxc`.
+- The consuming SOSCF-vs-DIIS and TDDFT regression cases (`docs/SOSCF_DFT.md`,
+  `docs/RS_TDDFT.md`) exercise the assembled operators end to end.
 
 ## What was measured but is not kept
 

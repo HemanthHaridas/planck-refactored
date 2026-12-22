@@ -99,14 +99,17 @@ The screened scaling is applied inside `hgp_vrr`:
 - Full-symmetry direct SCF dispatches through `src/scf/scf.cpp`
   (`full_symmetry_build_skeleton`, persisted when `nbasis_cart ≤ threshold`;
   above that, the fused direct build with signed-operation symmetry).
-- Analytic gradient dispatches through `compute_eri_deriv_dispatch`, now a
-  public entry in `HartreeFock::Gradient` (`src/gradient/gradient.{h,cpp}`) —
-  engine-agnostic for all kernels (Coulomb, LongRange, ShortRange).
-- MP2 / UMP2 analytic gradient (`src/post_hf/mp2_gradient.cpp`) now routes its
-  three derivative-ERI sites through the same
-  `HartreeFock::Gradient::compute_eri_deriv_dispatch`, so the MP2/UMP2 gradient
-  response intermediates honor the selected engine (HGP when `engine hgp`)
-  rather than always using OS. Cross-engine equality is gated by
+- Analytic gradient dispatches through the shared two-electron gradient loop
+  in `src/gradient/two_electron_gradient.h`, which uses the shell-quartet block
+  derivative chain (`auto_deriv_block_eri.h`) for `Auto` and
+  `HartreeFock::Gradient::compute_eri_deriv_dispatch` (`src/gradient/gradient.{h,cpp}`)
+  for per-component HGP/OS evaluation — engine-agnostic for all kernels
+  (Coulomb, LongRange, ShortRange).
+- MP2 / UMP2 analytic gradient (`src/post_hf/mp2_gradient.cpp`) routes its
+  two-electron derivative contraction through `src/gradient/two_electron_gradient.h`
+  (and `compute_eri_deriv_dispatch`), so the MP2/UMP2 gradient intermediates
+  honor the selected engine (Auto block chain, HGP, or OS) rather than always
+  using OS. Cross-engine equality is gated by
   `water_rmp2_gradient_engine_os_vs_hgp` (OS↔HGP RMP2 gradient identical to the
   8-decimal print precision); the UMP2 radical-cation input shares the same
   routing and matches to `0.000e+00` when compared manually.
@@ -184,9 +187,21 @@ order in which `(p,q)` pairs are visited. Gated by `planck-compute-2e` (golden
 checksum + 8-fold permutational symmetry + Rys/Auto-vs-OS cross-check) and
 `planck-hgp-engine-smoke` (OS↔HGP to 1e-12).
 
-The per-iteration `_compute_2e_fock{,_uhf}` Fock builds were left on the simpler
-`parallel for` over `p`: they run every SCF iteration, so the triangular
-imbalance amortizes across iterations (direct SCF profiled at ~1% idle).
+### Fused block Fock loop (`_compute_2e_fock{,_uhf,_batch}`)
+
+Direct SCF Fock builds (`_compute_2e_fock`, `_compute_2e_fock_uhf`, and
+batched multi-channel `_compute_2e_fock_batch` in `src/integrals/base.h`)
+route through the shared memory-direct fused loop in
+`src/integrals/fused_fock.h` (no `nb⁴` tensor allocated). Under `Auto`,
+`src/integrals/auto_block_eri.h` chains closed forms (`low_l_eri.h`, total L ≤ 3),
+the 2D Rys block kernel (`rys_block_eri.h`), and the HGP block kernel
+(`hgp_block_eri.h`) per shell-quartet class; OS, HGP, and Rys share the same
+loop and `fock_accumulate.h` accumulation modes (including `FockChannel`
+batching and `quartet_orbit.h` symmetry-orbit handling). Partial Fock matrices
+are binned by bra shell pair and summed in fixed bin order (and fixed rank
+order under MPI), making the result bitwise identical at any thread or rank
+count. Direct SCF builds incrementally (`G_prev + G[ΔP]`) with density-weighted
+block screening that switches off below DIIS error 1e-8.
 
 ### Parallel 4-index transforms
 
@@ -208,18 +223,18 @@ brute-force oracle, multi- and single-threaded).
 
 ## Key Files
 
-- `src/integrals/os.cpp` + `os.h` — Obara-Saika ERI
-- `src/integrals/rys.cpp` — Rys quadrature ERI. The 6D accumulator is a
-  thread-local `RysScratch` sized per quartet (`resize_for_quartet` + flat
-  `index()`/`at()`), reused across quartets — the same per-quartet scratch
-  model as HGP's `g_hgp_scratch`/OS's `_eri_scratch`, but minimal (spatial-only,
-  no Boys `m` axis, since Rys gets its angular dependence from quadrature
-  roots). Replaced a fixed `[2·MAX_L+1]^6 = 38.5 MB`/thread buffer; see
-  Completion. The small 1D VRR tables and 3D CD-HRR slice stay as fixed
-  `VRR_DIM` stack arrays.
-- `src/integrals/hgp.cpp` + `hgp.h` — HGP ERI (VRR-per-pair + HRR-outside)
-- `src/integrals/base.h` — engine-dispatch wrappers for `_compute_2e` /
-  `_compute_2e_fock` / `_compute_2e_fock_uhf`
-- `src/symmetry/{os,rys,hgp}_symm.cpp` — full-point-group skeleton + Fock
-  for each engine; SCF dispatches through `src/scf/scf.cpp`
-- `src/integrals/shellpair.cpp` + `shellpair.h` — shell pair data and construction
+- `src/integrals/os.{h,cpp}` — Obara-Saika ERI, 1e integrals (overlap, kinetic, nuclear attraction, external-charge/PCM, ESP), and 1e/2e derivatives
+- `src/integrals/rys.{h,cpp}`, `rys_detail.h` — Rys quadrature ERI with per-quartet thread-local `RysScratch`
+- `src/integrals/rys_roots.{h,cpp}` — Chebyshev-fit + asymptotic Rys roots and weights (`n ≤ 13`)
+- `src/integrals/hgp.{h,cpp}` — HGP ERI (VRR-per-pair + HRR-outside), native Coulomb/LongRange/ShortRange
+- `src/integrals/base.h` — engine-dispatch wrappers (`_compute_potential`, `_compute_2e`, `_compute_2e_fock{,_uhf,_batch}`)
+- `src/integrals/fused_fock.h`, `fock_accumulate.h`, `quartet_orbit.h`, `quartet_layout.h` — shared memory-direct fused Fock loop, `FockChannel` accumulation, symmetry-orbit helpers, and shared quartet scratch layout
+- `src/integrals/block_eri.h`, `low_l_eri.h`, `hgp_block_eri.h`, `rys_block_eri.h`, `auto_block_eri.h` — shell-quartet block ERI kernels and the `Auto` block-kernel chain
+- `src/integrals/hgp_deriv_block_eri.h`, `rys_deriv_block_eri.h`, `auto_deriv_block_eri.h` — shell-quartet first-derivative block kernels (used by `src/gradient/two_electron_gradient.h`)
+- `src/integrals/hgp_deriv2_block_eri.h` — shell-quartet second-derivative block kernel (used by `src/freq/analytic_hessian.cpp`)
+- `src/integrals/screening.{h,cpp}` — Schwarz screening bounds
+- `src/integrals/multipole.{h,cpp}` — dipole and quadrupole AO integrals and moments (`os_1d_moments`, `_compute_multipole_matrices`, `_compute_multipole_moments`)
+- `src/integrals/ecp.{h,cpp}` — libecpint v1.1.0 ECP integrals and nuclear gradients
+- `src/integrals/shellpair.{h,cpp}` — shell pair data and construction
+- `src/post_hf/ri/ri_eri.{h,cpp}`, `ri_block.h` — RI 2c/3c integrals and derivatives (on HGP block kernels), metric factorization, and RI-JK/RI-MP2 builders
+- `src/symmetry/{os,rys,hgp}_symm.cpp` — full-point-group skeleton + Fock for each engine; SCF dispatches through `src/scf/scf.cpp`

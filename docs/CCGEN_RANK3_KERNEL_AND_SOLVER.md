@@ -24,7 +24,7 @@ the kernel itself — the kernel was correct all along.
   convention), `restore_restricted_t3_structure` (the other half, `:~1977`),
   `choose_determinant_backstop` (backstop gate that hid all of this)
 - `src/post_hf/cc/generated_arbitrary_runtime.cpp`, `solver_arbitrary.cpp` — the correct harness
-- `tests/regression_cases.json` — `ch4_rccsdt_sto3g`, the gate that now covers it
+- `tests/regression_cases.json` — `ch4_rccsdt_generated_sto3g` and `lih_rccsdt_generated_sto3g` (the generated-path gates; `ch4_rccsdt_sto3g` is one of the four known routing failures)
 
 ## What invariants matter
 
@@ -81,15 +81,20 @@ Design rule:
 - A generated kernel with no caller reaching it in any regression case provides no coverage,
   regardless of how green the suite looks. Verify the actual code path (a routing/backend marker
   in the log output), not just the final energy.
-- `ch4_rccsdt_sto3g` (`nso=18 ndet=43758`, `no=5 ≠ nv=4`) is the only in-tree rank-3 case that
-  reaches the tensor path at all, and it was verified to *fail* on the old path (by both energy and
-  the `kernels=hand-optimized` marker) before being trusted to pass.
+- `choose_determinant_backstop` binds the **hand-written** path only; the generated route
+  (`rccsdt_backend optimized` / `rccgen.cpp`) never consults it, so both
+  `ch4_rccsdt_generated_sto3g` (`nso=18 ndet=43758`, `no=5 ≠ nv=4`) and
+  `lih_rccsdt_generated_sto3g` (`nso=12 ndet=495`) gate the generated rank-3 path directly.
+  (`ch4_rccsdt_sto3g` itself is one of the four known `{h2,lih,water,ch4}_rccsdt_sto3g` routing
+  failures tracked in `vault/Status/Completion.md`.)
 
 ### 3. Working constraints, learned the expensive way
 
-- **Use a system that clears the backstop.** LiH (`nso=12 ndet=495`) converges correctly via a
-  path that never calls the kernel — indistinguishable from a pass. CH4/STO-3G is the only in-tree
-  rank-3 system that is both backstop-clearing and non-square.
+- **Use a system that clears the backstop when testing the hand-written tensor path.** LiH
+  (`nso=12 ndet=495`) routes to the determinant backstop on the hand-written path, though it
+  exercises the generated route directly via `lih_rccsdt_generated_sto3g`. For cross-route
+  comparisons against the hand-written tensor solver, CH4/STO-3G (`nso=18 ndet=43758`,
+  `no=5 ≠ nv=4`) clears the backstop and is non-square.
 - **Never `no == nv`.** A square system lets a wrongly-ordered read stay in bounds and fail
   silently.
 - **Build with an explicit `CMAKE_BUILD_TYPE`.** The repo's `build/` has it empty, which drops
@@ -140,10 +145,10 @@ Measured on CH4/STO-3G (`no=5 nv=4`), against PySCF `rccsdt` = −39.8058445240:
 No combination of residual sources inside `tensor_backend` is correct, because the representation
 mismatch is structural rather than a missing or duplicated term.
 
-Two generated kernels remain emitted-but-uncalled in the same TU:
-`compute_ccsdt_{singles,doubles}_residual`. They were executed once, during this investigation, and
-produce a converged-but-wrong energy in this solver — consistent with the representation story, and
-untested anywhere else.
+The plain rank-3 TU that `tensor_backend.cpp` used to `#include` (together with its uncalled
+`compute_ccsdt_{singles,doubles}_residual` functions) was deleted on 2026-10-12 as unreachable;
+generated rank-3 kernels now enter exclusively through `ccsdt_arbitrary_planck_generated` via
+`generated_kernel_registry.cpp` and `planck_cc_generated`.
 
 **Eight hypotheses were ruled out, each killed by measurement, not inspection.** Five were formed
 by reading code and were all wrong; the direct comparisons (bitwise fingerprints, converged
@@ -169,20 +174,26 @@ actionable message instead of returning a wrong number.
 
 ## Validation strategy that should remain in place
 
-- `ch4_rccsdt_sto3g` — the only in-tree rank-3 case that clears the determinant backstop, pinned
-  to PySCF −39.8058445240
+- `ch4_rccsdt_generated_sto3g` (pinned to PySCF −39.8058445240) and `lih_rccsdt_generated_sto3g` —
+  the generated rank-3 gates (`ch4_rccsdt_sto3g` is one of the four known routing failures)
 - Verify the backend marker (`RCCSDT[OPT]` / `kernels=ccgen-generated` vs
   `kernels=hand-optimized`) in the log output, not just the final energy
 - Non-square (`no ≠ nv`) test systems for any future kernel/solver comparison
 - Compare total energies against PySCF, not correlation energy alone, given Planck's ~7.5e-08 RHF
   offset
 
-## Remaining architecture concern
+## Performance follow-up (resolved)
 
-The correct path is **~500× slower** than the hand-written one (0.19 s vs ~100 s on CH4),
-per-iteration rather than convergence — the arbitrary harness converges in *fewer* iterations
-(14 vs 24). Two figures that circulated are wrong and should not be cited: "~3.1×" compared two
-*generated* configurations and mislabelled one as the hand-written baseline; "~180×" predates the
-tensor-accessor fix and never recorded its dimensions.
+The initial routing fix left the generated path **~500× slower** than the hand-written one (0.19 s
+vs ~100 s on CH4/STO-3G, undressed and single-threaded), even though the arbitrary harness
+converged in fewer iterations (14 vs 24). Two figures that circulated then were wrong and should
+not be cited: "~3.1×" compared two *generated* configurations and mislabelled one as hand-written;
+"~180×" predated the tensor-accessor fix and never recorded its dimensions.
 
-Open, with a blocking profile step: `docs/CCGEN_GENERATED_CC_COST.md`.
+That gap has since been closed by eleven emitter and accessor fixes documented in
+`docs/CCGEN_GENERATED_CC_COST.md` (inlined accessors, derived dressing, per-kernel `ops` structs,
+transpose merging, OpenMP threading of residuals and builders, `EMIT_FINGERPRINTS = ()`, triples
+symmetry folding, factored builder bodies, and `ConstFixedRankView<N>`). On CH4/STO-3G the
+generated route now runs in **0.30 s (1 thread) / 0.28 s (4 threads)** against the hand-written
+**0.24 s**, and at 4 threads it beats the hand-written route wall-clock on **7 of 8** ladder rungs
+(every rung above CH4, by 1.5–4.2×).

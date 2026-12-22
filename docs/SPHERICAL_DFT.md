@@ -24,13 +24,15 @@ response back onto MO pairs needs no extra transform.
 
 **Supported:** RKS and UKS single points (double hybrids included), analytic
 gradients, geometry optimization, frequencies, TDDFT (Casida and TDA, RKS
-singlet/triplet and UKS), SOSCF, KS stability analysis and following, and
-checkpoint restart (same basis and cross-basis projection).
+singlet/triplet and UKS), SOSCF, KS stability analysis and following,
+checkpoint restart (same basis and cross-basis projection), C-PCM solvation
+(energies, gradients, geomopt, frequencies), RI-JK (pure, global, and
+range-separated hybrids), and def2/ECPs.
 
-**Refused by name:** PCM (HF refuses spherical PCM too), double-hybrid
-gradient workflows (the DH gradient code is Cartesian-only), and
-ImaginaryFollow (not implemented in `planck-dft` in any basis).
-`validate_functional_support` in `src/dft/capabilities.cpp` is the single gate.
+**Refused by name:** double-hybrid gradient workflows (the DH gradient code is
+Cartesian-only; Open Work item 8), and ImaginaryFollow (not implemented in
+`planck-dft` in any basis). `validate_functional_support` in
+`src/dft/capabilities.cpp` is the single gate.
 
 **Audit rule.** A site that sizes a grid or integral object stays Cartesian
 (`_shells.nbasis()`); a site that sizes an SCF object uses `working_nbasis()`,
@@ -71,9 +73,10 @@ and their dimension checks turn a missed lift into an error.
 ## Validation
 
 All references are PySCF 2.13.0 `cart=False` with Planck's own GBS files, its
-CODATA 2018 Bohr, and a matched unpruned 150 × 590 grid. At Planck's default
-`fine` grid both bases sit 1e-6 to 2e-5 Eh from PySCF, a floor set by the two
-codes' different pruned grids; matching the grids removes it.
+CODATA 2018 Bohr, and a matched unpruned 150 × 590 grid. Since the 2026-11-29
+default-grid switch (`docs/DFT_DEFAULT_GRID_SCOPE.md`), Planck's default
+`pyscf-nwchem-2.13@fine` grid matches PySCF's level-5 grid point-for-point,
+removing the earlier legacy pruned-grid floor.
 
 | workflow | system | Planck vs PySCF | script |
 |---|---|---|---|
@@ -174,10 +177,10 @@ Each fixed one shared mechanism instead of a DFT-side workaround.
 | SOSCF + stability | `7cf32683` | MO-lifted orbital-Hessian builders |
 | gradients | `a39f5ee5` | XC nuclear-gradient lift |
 | TDDFT | `10ed19ef` | lifted MOs, analytic f_xc kernel |
-| DH + restart | (this commit) | DH single points; shared restart projection |
+| DH + restart | `5ef9edd5` | DH single points; shared restart projection |
 
 ## Not done
 
-PCM in a spherical basis (both binaries); double-hybrid gradients in a
-spherical basis; RI-J/K for DFT. DFT with ECPs is unblocked for every
-supported workflow (`docs/DEF2_ECP.md` step 6).
+Double-hybrid gradients in a spherical basis (Open Work item 8, step 1).
+Spherical C-PCM, spherical RI-JK for DFT, and DFT with ECPs have all since
+landed and are gated (see `vault/Status/Completion.md`).

@@ -11,22 +11,22 @@ tags: [gradient, geomopt, lbfgs, hessian, frequency]
 
 ## Analytic Gradients
 
-`src/gradient/gradient.cpp` computes ∂E/∂R for RHF, UHF, RMP2, and UMP2.
+`src/gradient/gradient.cpp` and `src/gradient/two_electron_gradient.h` assemble ∂E/∂R across the supported references: RHF, UHF, ROHF, RI-JK, RMP2, UMP2, RI-MP2, single-state CASSCF (exact integrals), RKS, UKS (LDA, GGA, meta-GGA on `grid ultrafine`, VV10, global and range-separated hybrids, global RKS/UKS double hybrids), C-PCM, ECP, and D3/D4 dispersion.
 
 Components:
-- One-electron gradient: ∂H_core/∂R (kinetic + nuclear attraction derivatives)
-- Two-electron gradient: ∂ERI/∂R, dispatched per engine
+- One-electron gradient: ∂H_core/∂R (kinetic, nuclear attraction, and ECP derivatives)
+- Two-electron gradient: ∂ERI/∂R via the shared loop in `src/gradient/two_electron_gradient.h` (block derivative chain for `Auto`, per-component dispatch otherwise) or fitted 3c/2c derivatives under RI-JK / RI-MP2
 - Nuclear repulsion gradient: ∂V_nn/∂R
 - Orbital response (Pulay terms): couples density matrix response to basis function derivatives
+- Method/environment terms: XC grid + Becke-weight / τ / VV10 terms (`src/dft/dft_gradient.cpp`), C-PCM cavity + reaction-field terms (`Gradient::pcm_gradient`, `src/solvation/pcm.cpp`), and D3/D4 dispersion (`src/dft/dispersion.cpp`)
 
-For MP2: requires orbital response (Z-vector / coupled-perturbed HF) to handle the response of the HF orbitals to the nuclear displacement.
+For MP2, RI-MP2, and global double hybrids: requires orbital response (Z-vector / coupled-perturbed HF or KS) to handle the response of the reference orbitals to the nuclear displacement.
 
 ### Derivative-ERI engine dispatch
 
-`compute_eri_deriv_dispatch` in `src/gradient/gradient.cpp` selects the
-derivative engine off `calc._integral._engine` and is **engine-agnostic for
-every kernel** (Coulomb, LongRange, ShortRange):
+`HartreeFock::Gradient::compute_eri_deriv_dispatch` (declared in `src/gradient/gradient.h`, defined in `src/gradient/gradient.cpp`, and called by the shared two-electron loop in `src/gradient/two_electron_gradient.h`) selects the derivative engine off `calc._integral._engine` and is **engine-agnostic for every kernel** (Coulomb, LongRange, ShortRange):
 
+- `IntegralMethod::Auto` → shell-quartet block derivative chain (`auto_deriv_block_eri.h`, `hgp_deriv_block_eri.h`, `rys_deriv_block_eri.h`) in `two_electron_gradient.h`
 - `IntegralMethod::HeadGordonPople` → `HeadGordonPople::_compute_eri_deriv_elem`
 - everything else → `ObaraSaika::_compute_eri_deriv_elem`
 
@@ -37,11 +37,9 @@ always uses OS. They are cheap relative to the 2e term, so this is not a
 performance gap.
 
 The MP2 / UMP2 gradient code in `src/post_hf/mp2_gradient.cpp` routes its
-three derivative-ERI sites through `HartreeFock::Gradient::compute_eri_deriv_dispatch`
-(now a public entry in `gradient.h`), so the HGP engine is used for MP2/UMP2
-gradient response intermediates when selected, matching the rest of the
-gradient path. The dispatcher is engine-agnostic; the previous OS-only
-hardcoding is gone.
+two-electron derivative contraction through `two_electron_gradient.h` (and
+`HartreeFock::Gradient::compute_eri_deriv_dispatch`), so the selected engine
+is honored consistently across SCF and MP2/UMP2 gradients.
 
 ### Cross-engine validation
 
@@ -70,7 +68,7 @@ component tolerance on the gradient cases is 1e-7 Ha/Bohr (limited by the
 - Spin-summed energy-weighted density
 - Explicit AO pair-density contributions
 
-Wired into the gradient driver (`src/driver.cpp`) so `correlation ump2` with `calculation gradient` now produces the correlated nuclear gradient instead of exiting as unimplemented. Regression: `water_radical_cation_ump2_gradient_smoke`.
+Wired into the gradient driver (`src/hf_driver.cpp`) so `correlation ump2` with `calculation gradient` produces the correlated nuclear gradient (Cartesian and spherical). Regression: `water_radical_cation_ump2_gradient_smoke`.
 
 ## ROHF Analytic Gradient
 
@@ -100,10 +98,10 @@ gradient needs none — the same reason the RHF/UHF SCF gradients don't. (A
 Z-vector solve only re-enters for a future ROHF-*MP2* gradient, which would need
 a new three-block ROHF CPHF solver, not the RHF/UHF ones.)
 
-Wired into the driver (`src/driver.cpp`), the geomopt inner loop
+Wired into the driver (`src/hf_driver.cpp`), the geomopt inner loop
 (`src/opt/geomopt.cpp`), and the semi-numerical Hessian
 (`src/freq/hessian.cpp`), so `scf_type rohf` with `calculation
-gradient`/`geomopt`/`frequency`/`geomoptfreq`/`imaginaryfollow` runs in **both**
+gradient`/`geomopt`/`tsopt`/`frequency`/`geomoptfreq`/`imaginaryfollow` runs in **both**
 the Cartesian and the spherical basis. ROHF-MP2 gradients, ROHF stability, and
 ROHF PCM remain out of scope.
 
@@ -132,48 +130,40 @@ Hessian). In the spherical basis (6-31g*, d shell on O) by
 gradient ~7.8e-8 Ha/Bohr vs PySCF `cart=False` analytic, geomopt Δ ~1.3e-7 Eh,
 frequencies <0.1 cm⁻¹ per mode).
 
-## Spherical-basis gradients, geomopt, and frequencies (RHF / UHF)
+## Spherical-basis gradients, geomopt, and frequencies
 
-The Cartesian-basis derivative integral engine in `src/integrals/os.cpp` is reused unchanged for the spherical basis via a transform-at-the-skin pattern:
+The Cartesian-basis derivative integral engine in `src/integrals/` is reused unchanged for the spherical basis via a transform-at-the-skin pattern:
 
-1. SCF in spherical mode stores the density `P_sph` and energy-weighted density `W_sph` in the `(2L+1)`-per-shell basis.
+1. SCF (and MP2/CASSCF/KS) in spherical mode stores the density `P_sph` and energy-weighted density `W_sph` in the `(2L+1)`-per-shell basis.
 2. At the gradient entry point, each AO matrix is lifted back to the Cartesian basis with `M_cart = Cᵀ M_sph C`, where `C` is the block-diagonal `[n_sph × n_cart]` transform held on `Basis._cart_to_sph`. Helper: `BasisFunctions::lift_density_sph_to_cart` in `src/basis/spherical.{h,cpp}`. In Cartesian mode the lift is a no-op pass-through.
 3. The Cartesian derivative kernel then contracts `P_cart` / `W_cart` against the unchanged Cartesian shell-pair derivative blocks. The output is a real-space `natoms × 3` matrix, so nothing transforms back.
 
 The lift is exact: for any Cartesian operator `X_cart` emitted by the integral engine, `tr(M_sph · X_sph) = tr(M_cart · X_cart)`. This is the energy-invariance contract, pinned by the `planck-spherical-density-lift` unit test in `tests/spherical_density_lift.cpp` for L = 0…4.
 
-### Geomopt + freq inner-loop rebuild
+### Geomopt + freq inner-loop geometry transition
 
-The geometry-optimization (`src/opt/geomopt.cpp`) and semi-numerical Hessian (`src/freq/hessian.cpp`) inner loops each rebuild the basis from scratch at every displaced geometry. In the spherical basis this requires two non-obvious steps that the driver does once at startup:
+All geometry-moving workflows — optimization (`src/opt/geomopt.cpp`), the semi-numerical Hessian (`src/freq/hessian.cpp`), DFT displaced-geometry paths (`src/dft/prepared_system.cpp`), and the post-geomopt "Final Symmetry SCF" in `src/hf_driver.cpp` — transition geometries through one entry point: `HartreeFock::SCF::move_to_geometry` (`src/scf/working_state.{h,cpp}`). It drops the SAO basis, group operations, `_eri`, and published results; carries over a density only when its provenance (basis, size, electrons, multiplicity, reference) matches; and calls `HartreeFock::SCF::rebuild_basis_dependent_state` to:
 
-1. **`_cart_to_sph` row-renormalization** against the new `S_cart`. The transform directions depend only on `L` (geometry-independent), but the row scaling depends on the Cartesian overlap, which moves with geometry. A stale transform silently corrupts every spherical AO matrix element.
-2. **`_overlap = C·S·Cᵀ`**, **`_hcore = C·(T+V)·Cᵀ`** — store the spherical 1e matrices, not the Cartesian ones, so SCF sees the right working basis.
-
-Both steps are packaged in `HartreeFock::SCF::rebuild_basis_dependent_state` (`src/scf/working_state.{h,cpp}`), which the geomopt and freq inner loops call after each `read_gbs_basis`. In Cartesian mode the helper degrades to the original `build_shellpairs → _compute_1e → store as _overlap, _hcore` sequence, so the Cartesian regression set is byte-identical. The post-geomopt "Final Symmetry SCF" block in `src/driver.cpp` also calls the same helper for the same reason. Both inner loops were updated to use `working_nbasis()` instead of `nbasis()` for the `DataSCF::initialize` and `set_scf_mode_auto` calls — these were a latent bug in spherical mode where SCF state was being sized to the Cartesian count.
+1. **Row-renormalize `_cart_to_sph`** against the new `S_cart` (the row scaling depends on the Cartesian overlap, which moves with geometry).
+2. **Rebuild `_overlap = C·S·Cᵀ` and `_hcore = C·(T+V)·Cᵀ`** in the working basis (`working_nbasis()`), including ECP terms when present.
 
 Contract test: `planck-working-state-rebuild` (`tests/working_state_rebuild.cpp`) verifies `diag(_overlap) = 1` and idempotency for both Cartesian water/STO-3G and spherical water/6-31g* (the d-shell case that catches missing normalization).
 
-### Driver gate
+### Driver capability gate
 
-`src/driver.cpp` admits `Gradient`, `GeomOpt`, `Frequency`, `GeomOptFrequency`, and `ImaginaryFollow` for RHF, UHF, and ROHF in the spherical basis (ROHF via the build-then-lift W above). MP2/UMP2 gradients still need the response-machinery audit before the same lift adapter can be wired in, so they remain rejected in spherical mode for every gradient-consuming workflow; each rejection names the specific feature.
+Method/workflow/basis validation lives in `src/scf/capabilities.cpp` (for `hartree-fock`) and `src/dft/capabilities.cpp` (for `planck-dft`) and runs before the SCF. Spherical gradients, geomopt, `tsopt`, frequencies, and `geomoptfreq` are supported for RHF, UHF, ROHF, RMP2, UMP2, RI-MP2, single-state CASSCF (exact integrals), RKS, UKS, C-PCM, and ECPs (`docs/SPHERICAL_MP2_GRADIENTS.md`, `docs/SPHERICAL_DFT.md`, `docs/CASSCF_GRADIENTS_SCOPE.md`). Double-hybrid gradients remain Cartesian-only and are refused by name in spherical mode; frozen-core MP2 gradients and state-averaged/RASSCF/RI-CASSCF derivatives are also refused by name.
 
 ### Regression coverage
 
-Positive PySCF-gated cases (water/6-31g*, exercises the d-shell transform):
+Positive PySCF-gated spherical cases (water/6-31g*, exercises the d-shell transform):
 
 | ID | What it tests | PySCF tolerance |
 |---|---|---|
 | `water_rhf_spherical_gradient_631gd` | single-shot analytic gradient | `1e-7` Eh / Ha-Bohr |
 | `water_rhf_spherical_geomopt_631gd` | IC-BFGS to convergence, post-opt symmetry SCF | `1e-7` Eh, `≤5e-4` Ha/Bohr final force, point group `C2v` |
-| `water_rhf_spherical_freq_631gd` | semi-numerical Hessian, three vibrational frequencies | `1.0` cm⁻¹ per mode |
+| `water_rhf_spherical_freq_631gd` | analytic/semi-numerical Hessian, three vibrational frequencies | `1.0` cm⁻¹ per mode |
 | `water_rhf_spherical_geomoptfreq_631gd` | sequenced opt+freq at the converged geometry | `1e-7` Eh, `2.0` cm⁻¹ per mode |
-
-Negative boundary markers:
-
-| ID | Rejected by | Asserts |
-|---|---|---|
-| `water_rmp2_spherical_gradient_rejected` | driver spherical gate | `exit 1` + "MP2 analytic gradient is not yet supported" |
-| `water_rmp2_spherical_geomopt_rejected` | same, via gradient-needing-workflow propagation | same message |
+| `water_rmp2_spherical_freq_631gd` | spherical RMP2 frequencies via analytic MP2 gradient | PySCF-gated |
 
 ## Geometry Optimization
 
@@ -199,24 +189,41 @@ energy is stationary at the minimum, but properties such as the PCM solvation
 energy move linearly with the leftover geometry error (1.5e-6 Eh at 3e-4 on the
 water cation, 1.9e-8 at 1.5e-5).
 
-## Frequencies (Vibrational Analysis)
+### Transition-State Optimization (`calculation tsopt`, #255)
 
-`src/freq/hessian.cpp` — semi-numerical Hessian:
-1. Displace each atom in ±x, ±y, ±z by δ = 0.001 bohr
-2. Compute analytic gradient at each displaced geometry
+`HartreeFock::Opt::run_tsopt` in `src/opt/geomopt.cpp` implements Partitioned Rational Function Optimization (P-RFO) with Bofill Hessian updates from a starting Hessian, followed by a frequency check that requires exactly one imaginary mode. Wired into both `src/hf_driver.cpp` and `src/dft/driver.cpp` for every method with an analytic gradient; PCM and constraints are refused by name. PySCF + geomeTRIC gated on HCN ⇌ HNC and the C1 vinyl-alcohol 1,3-H shift (HF and B3LYP); see `docs/IRC_SCOPE.md`.
+
+## Frequencies (Vibrational Analysis, IR, and Raman)
+
+### Analytic RHF and RI-JK Hessian (`src/freq/analytic_hessian.{h,cpp}`)
+
+The default for closed-shell RHF and RHF RI-JK frequency runs (`hessian auto`):
+- Explicit 1e and ERI second derivatives (ERI via `HgpDeriv2BlockKernel`, or fitted 3c/2c second derivatives under RI-JK), derivative Fock matrices, and a 3N block CPHF solve.
+- Supports Cartesian and spherical bases, ECPs, point-group symmetry (solving response only for symmetry-unique atoms), and MPI.
+- Computes IR intensities and both static and dynamic (laser-wavelength) Raman activities from analytic dipole and polarizability derivatives (`docs/ANALYTIC_HESSIAN.md`, `docs/RI_JK_HESSIAN.md`, `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`, `docs/ANALYTIC_DYNAMIC_RAMAN.md`).
+
+### Semi-numerical Hessian (`src/freq/hessian.cpp`)
+
+Used for UHF, ROHF, KS, correlated methods, and PCM (or when `hessian seminumerical` is requested):
+1. Displace only symmetry-unique atoms in ±x, ±y, ±z (reconstructing symmetry-equivalent columns from point-group operations; split across MPI ranks)
+2. Warm-start each displaced SCF via `SCF::move_to_geometry` and compute the analytic gradient (plus dipole/polarizability for IR and Raman)
 3. Finite-difference second derivative: H_ij = (g_+(δ) - g_-(δ)) / 2δ
-4. Diagonalize mass-weighted Hessian → normal modes + frequencies
+4. Diagonalize mass-weighted Hessian → normal modes, frequencies, IR intensities, and Raman activities
 5. Imaginary frequencies flagged (negative eigenvalues)
 
 ## ImaginaryFollow
 
-`CalculationType::ImaginaryFollow` in `src/driver.cpp` follows the lowest imaginary frequency mode downhill using the semi-numerical Hessian eigenvector. The HF/post-HF driver supports this workflow; the DFT driver currently reports imaginary-mode following as unimplemented.
+`CalculationType::ImaginaryFollow` in `src/hf_driver.cpp` follows the lowest imaginary frequency mode downhill using the Hessian eigenvector (works with `hessian auto`). Supported for HF, MP2, and single-state CASSCF (not under PCM); the DFT driver refuses imaginary-mode following by name.
 
 ## Key Files
 
-- `src/gradient/gradient.cpp` — analytic gradient (RHF/UHF/RMP2/UMP2)
-- `src/post_hf/mp2_gradient.cpp` + `mp2_gradient.h` — UMP2 gradient intermediates
-- `src/post_hf/rhf_response.cpp` + `rhf_response.h` — RHF Z-vector / CPHF machinery shared with RMP2 gradient
-- `src/post_hf/uhf_response.cpp` + `uhf_response.h` — UHF response machinery used by UMP2 gradients
-- `src/opt/geomopt.cpp` + `opt/intcoords.cpp` — L-BFGS and IC-BFGS optimizers
-- `src/freq/hessian.cpp` — semi-numerical Hessian and vibrational analysis
+- `src/gradient/gradient.{h,cpp}` — one-electron, PCM, and reference analytic gradients + `compute_eri_deriv_dispatch`
+- `src/gradient/two_electron_gradient.h` — shared two-electron gradient loop (block derivative chain + fixed-bin reduction)
+- `src/post_hf/mp2_gradient.{h,cpp}` — RMP2, UMP2, and RI-MP2 relaxed densities and gradient intermediates
+- `src/post_hf/rhf_response.{h,cpp}`, `src/post_hf/uhf_response.{h,cpp}` — RHF/UHF Z-vector / CPHF machinery
+- `src/scf/working_state.{h,cpp}` — `SCF::move_to_geometry` and `SCF::rebuild_basis_dependent_state`
+- `src/scf/capabilities.cpp`, `src/dft/capabilities.cpp` — pre-SCF capability validation
+- `src/hf_driver.cpp`, `src/dft/driver.cpp`, `src/dft/ks_evaluator.cpp` — workflow drivers and gradient runners
+- `src/opt/geomopt.{h,cpp}`, `src/opt/intcoords.{h,cpp}` — L-BFGS, IC-BFGS, and P-RFO (`run_tsopt`) optimizers
+- `src/freq/analytic_hessian.{h,cpp}` — analytic RHF / RI-JK Hessian and analytic IR/Raman property derivatives
+- `src/freq/hessian.{h,cpp}` — semi-numerical Hessian, vibrational analysis, IR, and Raman
