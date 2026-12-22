@@ -1,8 +1,8 @@
 # What does `hartree-fock` counterpoise need to run correlated methods?
 
-Scope, 2026-12-19. Step 1 is on `bsse/one-single-point`, on top of #253, and passed its full
-gate on 2026-12-21 ([below](#1-one-single-point-implemented)), and is #254. Steps 2 and 3 are
-implemented on `bsse/frozen-and-report`, on top of it; their full gate is still to run. Design rules
+Scope, 2026-12-19. Step 1 passed its full gate on 2026-12-21
+([below](#1-one-single-point-implemented)) and is merged (#254). Steps 2 and 3 are on
+`bsse/frozen-and-report` and passed their full gate on 2026-12-22 ([below](#gates-for-steps-2-and-3)). Design rules
 for ghosts are in [BSSE_PLAN.md](BSSE_PLAN.md); the KS side is done ([DFT_COUNTERPOISE.md](DFT_COUNTERPOISE.md)). This document expires when
 the steps land: rewrite it then as the answer to its question.
 
@@ -139,8 +139,16 @@ part, and the correlation part of BSSE and both interactions.
 - The same for a double hybrid in `planck-dft`: `water_dimer_rks_b2plyp_fc_cp_631gd`, B2PLYP with
   frozen core against PySCF's KS energy plus 0.27 × frozen-core MP2 on the same ghost grids
   (`tests/pyscf/cp_dft_references.py`), to 1e-9 Eh.
-- All 18 counterpoise cases pass, including every step-1 case unchanged. Still to run: the full
-  gate (CTest, `core` at one and four threads, MPI smoke, the log comparison against #254).
+- All 18 counterpoise cases pass, including every step-1 case unchanged.
+- The full gate (2026-12-22, `9ca760be`): the build and ownership test, both capability tests
+  (546 and 3,696 combinations), strict Python, the 62 refusal and counterpoise cases, CTest,
+  349 of 349 core cases at four threads and at one, and 27 of 27 MPI smoke cases pass. The HF log
+  comparison against #254 (`f24f1450`, built with `build/`'s `PLANCK_CC_*` options) differs only
+  where intended: the correlated counterpoise cases (MP2, UMP2, CCSD(T), FCI) gain the
+  "Counterpoise Parts" block with no other line changed, every counterpoise case now writes its
+  results JSON, the frozen-core refusal names the `frozen` line, the mismatch input (a parse
+  error on #254) gets its own refusal, and the two frozen-core cases are new.
+  `dihydrogen_rmp2_ccpvdz` differs at roundoff, as between two runs of one binary.
 
 ## Cost
 
