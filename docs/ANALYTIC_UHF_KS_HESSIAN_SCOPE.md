@@ -94,7 +94,8 @@ An analytic KS Hessian can:
   have no external reference: they are gated only against energy or gradient finite differences.
 
 (a) is the one that can be proven element by element and is what the RHF route did; (b) can follow
-as an option if a frequency on a coarse grid needs it. **The choice is the user's.**
+as an option if a frequency on a coarse grid needs it. **Decided 2026-12-22: (a)**, on the
+measurement below.
 
 **Measured, 2026-12-22.** B3LYP / Cartesian 6-31G\*, at Planck's own `geomoptfreq` geometries
 (`geomopt_grad_tol 1.5e-5`), PySCF 2.15.0 on the same grid. A is PySCF's analytic Hessian (no weight
