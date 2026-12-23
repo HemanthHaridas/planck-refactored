@@ -252,7 +252,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   the integral passes split over MPI ranks (frequencies equal to serial at
   atol 0). 6.7× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G,
   6.3× at equal ranks (2 × 4 threads), so it is the default (`hessian auto`;
-  ROHF, KS, correlated and PCM fall back to the semi-numerical
+  ROHF, UKS, KS Raman, correlated and PCM fall back to the semi-numerical
   Hessian). IR intensities and Raman activities from analytic dipole and
   polarizability derivatives (2n+1, no second-order solve;
   `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`): equal to the semi-numerical
@@ -269,6 +269,18 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   five-point dipole derivatives. Symmetry-unique columns and the spherical
   basis included; `hessian auto` takes it. UHF Raman and UHF with RI-JK are
   refused by name. The RHF Hessian, IR and Raman are bitwise unchanged.
+- **Analytic RKS Hessian** (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md` steps
+  2.1–2.5, 2026-12-23): LDA, GGA and global hybrids on the RHF route, with
+  the XC second derivatives at fixed density (AO third derivatives for GGA),
+  the XC derivative Fock V_xc^x, f_xc in the CPKS and in the assembly, and IR
+  from the KS field response. Grid-weight derivatives are left out, as in
+  PySCF: on the default grid that costs ≤ 0.1 cm⁻¹, so the Hessian is
+  admitted only on `fine` or `ultrafine` with the default policy. Every
+  element equals PySCF `hessian.RKS` on the same grid to ≤ 7.2e-10
+  Ha/Bohr² (SVWN, PBE, B3LYP, Cartesian and spherical); IR to ≤ 7e-6
+  km/mol. `hessian auto` takes it for frequencies and the TS starting
+  Hessian. Refused before the SCF: coarser grids, UKS, meta-GGA, VV10,
+  range-separated, double hybrids, PCM, RI-JK, dispersion and Raman.
 - **Analytic Raman at a laser wavelength** (`docs/ANALYTIC_DYNAMIC_RAMAN.md`):
   ∂α(ω)/∂x as the derivative of the response Lagrangian of α(ω) along U^x,
   one formula for ω ≥ 0 that replaced the static V_vo derivation (equal at

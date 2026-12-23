@@ -1,4 +1,4 @@
-"""Analytic RHF and UHF Hessian references (docs/ANALYTIC_HESSIAN.md step 9,
+"""Analytic RHF, UHF and RKS Hessian references (docs/ANALYTIC_HESSIAN.md step 9,
 docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 1.4).
 
 PySCF's hessian.RHF, or hessian.UHF for scf_type uhf, on a Planck input, through input_utils (Planck's GBS
@@ -21,18 +21,26 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from pyscf import scf
+from pyscf import dft, scf
 from pyscf.gto.basis import parse_gaussian
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from input_utils import build_molecule, parse_bool, parse_input_file, planck_basis_file  # noqa: E402
+from input_utils import build_molecule, grid_level, parse_bool, parse_input_file, planck_basis_file, pyscf_xc  # noqa: E402
 
 
 def pyscf_hessian(input_path: Path) -> np.ndarray:
     spec = parse_input_file(input_path)
     mol = build_molecule(spec)
     uhf = spec["scf"].get("scf_type", "rhf").lower() == "uhf"
-    mf = scf.UHF(mol) if uhf else scf.RHF(mol)
+    if "dft" in spec:
+        # RKS on Planck's default grid policy (PySCF's level grid, point for
+        # point); PySCF's KS Hessian has no grid response, as Planck's
+        # (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 2.2).
+        mf = (dft.UKS if uhf else dft.RKS)(mol)
+        mf.xc = pyscf_xc(spec["dft"])[0]
+        mf.grids.level = grid_level(spec["dft"].get("grid", spec["dft"].get("grid_level")))
+    else:
+        mf = scf.UHF(mol) if uhf else scf.RHF(mol)
     if parse_bool(spec["scf"].get("scf_ri_jk", ".false.")):
         aux = str(planck_basis_file(spec["scf"]["mp2_ri_basis"]))
         mf = mf.density_fit(auxbasis={e: parse_gaussian.load(aux, e) for e in set(mol.elements)})

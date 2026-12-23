@@ -358,6 +358,126 @@ namespace DFT
         }
     };
 
+    // Third derivatives of every AO on the grid (the GGA nuclear Hessian,
+    // docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 2.3). d[c] holds component c of
+    // kThirdDerivativeAxes, [npoints x nbasis].
+    inline constexpr int kThirdDerivativeAxes[10][3] = {
+        {0, 0, 0}, {0, 0, 1}, {0, 0, 2}, {0, 1, 1}, {0, 1, 2}, {0, 2, 2}, {1, 1, 1}, {1, 1, 2}, {1, 2, 2}, {2, 2, 2}};
+    struct AOGridThird
+    {
+        std::array<Eigen::MatrixXd, 10> d;
+        // Component index of ∂_a ∂_b ∂_c, any order.
+        [[nodiscard]] static int index(int a, int b, int c) noexcept
+        {
+            int n[3] = {0, 0, 0};
+            ++n[a];
+            ++n[b];
+            ++n[c];
+            for (int i = 0; i < 10; ++i)
+            {
+                int m[3] = {0, 0, 0};
+                for (int k = 0; k < 3; ++k)
+                    ++m[kThirdDerivativeAxes[i][k]];
+                if (m[0] == n[0] && m[1] == n[1] && m[2] == n[2])
+                    return i;
+            }
+            return -1;
+        }
+        [[nodiscard]] const Eigen::MatrixXd &at(int a, int b, int c) const { return d[static_cast<std::size_t>(index(a, b, c))]; }
+    };
+
+    namespace detail
+    {
+        // D^k of g_l(t) = t^l e^{-α t²} for k = 0..3, from g_l' = l g_{l-1} − 2α g_{l+1}:
+        // a Cartesian Gaussian factors into three such functions, so every
+        // mixed derivative is a product of 1-D ones.
+        inline std::array<double, 4> gaussian_1d_derivatives(double t, int l, double alpha)
+        {
+            const double e = std::exp(-alpha * t * t);
+            // g[j] = t^(l-3+j) e for j = 0..6 (zero below t^0).
+            std::array<double, 7> g{};
+            for (int j = 0; j < 7; ++j)
+            {
+                const int pw = l - 3 + j;
+                g[static_cast<std::size_t>(j)] = pw < 0 ? 0.0 : ao_integer_power(t, pw) * e;
+            }
+            std::array<double, 4> out{};
+            out[0] = g[3];
+            for (int k = 1; k <= 3; ++k)
+            {
+                std::array<double, 7> next{};
+                for (int j = 0; j < 7; ++j)
+                {
+                    const int pw = l - 3 + j;
+                    const double lower = (j > 0 && pw > 0) ? pw * g[static_cast<std::size_t>(j - 1)] : 0.0;
+                    const double upper = j < 6 ? g[static_cast<std::size_t>(j + 1)] : 0.0;
+                    next[static_cast<std::size_t>(j)] = pw < 0 ? 0.0 : lower - 2.0 * alpha * upper;
+                }
+                g = next;
+                out[static_cast<std::size_t>(k)] = g[3];
+            }
+            return out;
+        }
+    } // namespace detail
+
+    // cols != nullptr: only those AOs, column j = AO (*cols)[j].
+    // ponytail: dense [npoints x nbasis] × 10; evaluate per point block if a
+    // large molecule needs the memory.
+    inline std::expected<AOGridThird, std::string>
+    evaluate_ao_third_derivatives_on_grid(
+        const HartreeFock::Basis &basis,
+        const MolecularGrid &molecular_grid,
+        const std::vector<int> *cols = nullptr)
+    {
+        if (molecular_grid.points.cols() != 4)
+            return std::unexpected("AO third-derivative evaluation requires molecular grid points with 4 columns");
+        const Eigen::Index npoints = molecular_grid.points.rows();
+        const Eigen::Index nbasis = cols ? static_cast<Eigen::Index>(cols->size())
+                                         : static_cast<Eigen::Index>(basis.nbasis());
+        AOGridThird T;
+        for (auto &m : T.d)
+            m = Eigen::MatrixXd::Zero(npoints, nbasis);
+        for (const auto &bf : basis._basis_functions)
+            if (bf._shell == nullptr)
+                return std::unexpected("AO third-derivative evaluation encountered a basis function with a null shell");
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel())
+#endif
+        for (Eigen::Index j = 0; j < nbasis; ++j)
+        {
+            const auto &bf = basis._basis_functions[static_cast<std::size_t>(cols ? (*cols)[static_cast<std::size_t>(j)] : j)];
+            const Eigen::Vector3d c = bf.center();
+            const int l[3] = {bf._cartesian.x(), bf._cartesian.y(), bf._cartesian.z()};
+            const auto ex = bf.exponents();
+            const auto co = bf.coefficients();
+            const auto no = bf.normalizations();
+            for (Eigen::Index p = 0; p < npoints; ++p)
+            {
+                const double r[3] = {molecular_grid.points(p, 0) - c.x(), molecular_grid.points(p, 1) - c.y(),
+                                     molecular_grid.points(p, 2) - c.z()};
+                double acc[10] = {};
+                for (std::size_t k = 0; k < ex.size(); ++k)
+                {
+                    const double pref = bf._component_norm * co[k] * no[k];
+                    std::array<double, 4> D[3];
+                    for (int a = 0; a < 3; ++a)
+                        D[a] = detail::gaussian_1d_derivatives(r[a], l[a], ex[k]);
+                    for (int i = 0; i < 10; ++i)
+                    {
+                        int n[3] = {0, 0, 0};
+                        for (int a = 0; a < 3; ++a)
+                            ++n[kThirdDerivativeAxes[i][a]];
+                        acc[i] += pref * D[0][static_cast<std::size_t>(n[0])] * D[1][static_cast<std::size_t>(n[1])] *
+                                  D[2][static_cast<std::size_t>(n[2])];
+                    }
+                }
+                for (int i = 0; i < 10; ++i)
+                    T.d[static_cast<std::size_t>(i)](p, j) = acc[i];
+            }
+        }
+        return T;
+    }
+
     // cols != nullptr: only those AOs, column j = AO (*cols)[j].
     inline std::expected<AOGridHessian, std::string>
     evaluate_ao_hessian_on_grid(

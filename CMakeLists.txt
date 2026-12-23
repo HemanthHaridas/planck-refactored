@@ -1464,6 +1464,16 @@ if(BUILD_TESTING)
         add_test(NAME planck-dft-xc-gradient-threads COMMAND planck-dft-xc-gradient-threads)
     endif()
 
+    # The XC terms of the analytic RKS Hessian vs FD with the basis moved and
+    # the grid held (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 2.1).
+    add_executable(planck-ks-hessian-terms
+        ${CMAKE_SOURCE_DIR}/tests/ks_hessian_terms.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-ks-hessian-terms openmp dft_core)
+    target_link_libraries(planck-ks-hessian-terms planck_eigen planck_lookup)
+    add_test(NAME planck-ks-hessian-terms COMMAND planck-ks-hessian-terms)
+
     # U8b detached complete polarized GGA XC-II and Hessian-bearing oracles.
     add_executable(planck-udh-xc-ii-gga
         ${CMAKE_SOURCE_DIR}/tests/udh_xc_ii_gga.cpp

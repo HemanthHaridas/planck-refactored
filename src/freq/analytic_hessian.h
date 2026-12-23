@@ -4,6 +4,7 @@
 // Analytic RHF Hessian (docs/ANALYTIC_HESSIAN.md, part B).
 
 #include <expected>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,6 +17,21 @@ namespace HartreeFock::Freq
 {
     // The orbital response to every nuclear coordinate x = 3·atom + dir
     // (step 8), with the first-derivative matrices it is built from.
+    // What a closed-shell KS reference adds to the RHF Hessian (docs/
+    // ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 2.2), supplied by the DFT layer so
+    // this library needs no grid: the explicit XC Hessian and the XC
+    // derivative Fock V_xc^x (working basis) at fixed density, the exact
+    // exchange fraction c, and f_xc, which maps symmetric AO density
+    // perturbations (working basis) to their δV_xc in one grid pass. Every
+    // two-electron response build is then J − ½cK + f_xc.
+    struct KSHessianTerms
+    {
+        double exact_exchange = 1.0;
+        Eigen::MatrixXd xc_hessian;
+        std::vector<Eigen::MatrixXd> xc_fock;
+        std::function<std::expected<std::vector<Eigen::MatrixXd>, std::string>(const std::vector<Eigen::MatrixXd> &)> fxc;
+    };
+
     struct NuclearResponse
     {
         // Working AO basis (spherical or Cartesian), one per coordinate.
@@ -59,7 +75,8 @@ namespace HartreeFock::Freq
     std::expected<NuclearResponse, std::string> solve_nuclear_response(
         const HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        std::vector<std::size_t> columns = {});
+        std::vector<std::size_t> columns = {},
+        const KSHessianTerms *ks = nullptr);
 
     // The nuclear repulsion Hessian, 3N × 3N, Ha/Bohr², on _standard.
     Eigen::MatrixXd nuclear_repulsion_hessian(const HartreeFock::Molecule &mol);
@@ -85,10 +102,12 @@ namespace HartreeFock::Freq
         double dipole_interchange = 0.0;
         double alpha_asymmetry = 0.0; // max |∂α_ab/∂x − ∂α_ba/∂x|, a check
     };
+    // ks non-null: the closed-shell KS Hessian (RKS), without IR yet (step 2.4).
     std::expected<Eigen::MatrixXd, std::string> analytic_rhf_hessian(
         const HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        AnalyticHessianExtras *extras = nullptr);
+        AnalyticHessianExtras *extras = nullptr,
+        const KSHessianTerms *ks = nullptr);
 }
 
 #include "freq/hessian.h"
