@@ -366,21 +366,6 @@ namespace DFT::Driver
         HartreeFock::Logger::blank();
     }
 
-    void store_frequency_result(
-        HartreeFock::Calculator &calculator,
-        const HartreeFock::Freq::HessianResult &freq_result)
-    {
-        calculator._results.hessian = freq_result.hessian;
-        calculator._results.frequencies = freq_result.frequencies;
-        calculator._results.normal_modes = freq_result.normal_modes;
-        calculator._results.vibrational_symmetry = freq_result.mode_symmetry;
-        calculator._results.zpe = freq_result.zpe;
-        calculator._results.ir_intensities = freq_result.ir_intensities;
-        calculator._results.raman_activities = freq_result.raman_activities;
-        calculator._results.depolarization_ratios = freq_result.depolarization;
-        calculator._results.raman_cross_sections = freq_result.raman_cross_sections;
-    }
-
     void print_frequency_report(
         const HartreeFock::Calculator &calculator,
         const HartreeFock::Freq::HessianResult &freq_result)

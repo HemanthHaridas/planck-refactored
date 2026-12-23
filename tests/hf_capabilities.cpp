@@ -66,8 +66,8 @@ namespace
 int main()
 {
     const std::pair<SCFType, char> references[] = {{SCFType::RHF, 'R'}, {SCFType::UHF, 'U'}, {SCFType::ROHF, 'O'}};
-    // Every workflow, through the last enumerator (TransitionState follows LinearResponse).
-    for (int c = 0; c <= static_cast<int>(CalculationType::TransitionState); ++c)
+    // Every workflow, through the last enumerator (TsIrc).
+    for (int c = 0; c <= static_cast<int>(CalculationType::TsIrc); ++c)
         for (const auto &[reference, letter] : references)
             for (int m = 0; m <= static_cast<int>(PostHF::FCIQMC); ++m)
                 for (const bool follow : {false, true})

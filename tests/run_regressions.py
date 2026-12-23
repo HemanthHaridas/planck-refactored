@@ -18,6 +18,11 @@ from typing import Any
 
 METRIC_PATTERNS: dict[str, re.Pattern[str]] = {
     "rhf_total_energy": re.compile(r"^\s*Total Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
+    # The reaction path (docs/IRC_SCOPE.md step 2): the TS energy it starts from
+    # and each direction's minimized endpoint, from the IRC report.
+    "irc_ts_energy": re.compile(r"GS2 from the TS, E = ([-+0-9Ee\.]+) Eh"),
+    "irc_forward_minimum_energy": re.compile(r"IRC Minimum :\s+forward\s+E = ([-+0-9Ee\.]+)"),
+    "irc_backward_minimum_energy": re.compile(r"IRC Minimum :\s+backward\s+E = ([-+0-9Ee\.]+)"),
     "mp2_corr_energy": re.compile(r"^\s*Correlation Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
     "mp2_total_energy": re.compile(r"^\s*Total MP2 Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),
     "rccsd_total_energy": re.compile(r"^\s*Total RCCSD Energy\s+([-+0-9Ee\.]+)", re.MULTILINE),

@@ -39,15 +39,12 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
   baseline must be configured with `build/`'s `PLANCK_CC_*` options. With the defaults, RCCSDT
   routes differently and eleven CC cases differ for that reason alone. Build it in its own
   worktree (`git worktree add --detach ../<dir> <commit>`) so `build/` stays at HEAD.
-- **Merged 2026-12-23:** #257 (the analytic UHF Hessian) and #259 (the vault record of #258).
-- **#260, the analytic RKS Hessian** (`hessian/rks`, [answer](ANALYTIC_UHF_KS_HESSIAN_SCOPE.md)):
-  open. LDA, GGA and global hybrids, IR, refusals before the SCF, the grid rule, and
-  `hessian auto`. `devel` is merged in (it conflicted only in `vault/Status/Open Work.md`), and
-  CI is rerunning on the new head.
-- **`hessian/uks`** (pushed, no PR): the analytic UKS Hessian, on top of #260. One XC-terms
-  function and one response builder now serve RKS and UKS. After #260 merges, open its PR against
-  `devel`; a PR based on `hessian/rks` would be closed when that branch is deleted. Its worktree
-  is `../planck-cp-base`.
+- **Merged 2026-12-23:** #257 (the analytic UHF Hessian), #259 (the vault record of #258), #260
+  (the analytic RKS Hessian) and #261 (the analytic UKS Hessian;
+  [answer](ANALYTIC_UHF_KS_HESSIAN_SCOPE.md)).
+- **`irc/gs2`, the IRC** ([answer](IRC_SCOPE.md) step 2): `calculation irc` and `tsirc` in both
+  binaries, gated against PySCF + geomeTRIC 1.1. It closes Open Work item 14. Its worktree is
+  `../planck-cp-base`.
 - **Not applied yet:** the 18 answers still named `_SCOPE`, `_HANDOFF` or `_PLAN` renamed, with their
   228 references. A rehearsal in a copy left no old name outside `vault/Status/History`, changed only
   comments and help text in code, and passed strict Python. After applying it: build and smoke.

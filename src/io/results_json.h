@@ -91,6 +91,28 @@ namespace HartreeFock::IO
                     out << ",\n  \"raman_cross_sections_1e-30_cm2_sr\": " << vec(calc._results.raman_cross_sections);
             }
         }
+        // The reaction path (docs/IRC_SCOPE.md step 2): every point with its
+        // direction (+1 forward, −1 backward, 0 the TS), signed mass-weighted
+        // arc length (amu^½·Bohr), energy and geometry (Bohr); and each
+        // direction's minimum (point = its IC-BFGS steps).
+        if (!calc._results.irc.empty())
+        {
+            const auto points = [&](const auto &list)
+            {
+                std::string s = "[";
+                for (std::size_t i = 0; i < list.size(); ++i)
+                {
+                    const auto &p = list[i];
+                    s += std::format("{}\n    {{\"direction\": {}, \"point\": {}, \"arc\": {}, \"energy\": {}, "
+                                     "\"grad_max\": {}, \"coordinates_bohr\": {}}}",
+                                     i ? "," : "", p.direction, p.point, num(p.arc), num(p.energy),
+                                     num(p.grad_max), mat_rows(p.coords));
+                }
+                return s + "\n  ]";
+            };
+            out << ",\n  \"irc\": " << points(calc._results.irc);
+            out << ",\n  \"irc_endpoints\": " << points(calc._results.irc_endpoints);
+        }
         // Multipole moments (au), only when the multipole report ran. Dipole is
         // a length-3 vector; quadrupole the traceless 3×3 Cartesian tensor.
         if (calc._results.have_multipole)

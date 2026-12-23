@@ -490,6 +490,7 @@ function(_planck_opt_freq_library out policy)
             ${SRC_DIR}/freq/hessian.cpp
             ${SRC_DIR}/opt/geomopt.cpp
             ${SRC_DIR}/opt/intcoords.cpp
+            ${SRC_DIR}/opt/irc.cpp
         PUBLIC ${scf} ${mp2} ${polarizability} ${operators} ${gradient} ${solvation}
             ${integrals} ${ri} ${ecp} ${basis} planck_symmetry)
     set(${out} planck_opt_freq_${policy} PARENT_SCOPE)

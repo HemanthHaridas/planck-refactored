@@ -111,6 +111,10 @@ namespace HartreeFock
         // Mass-weight H, project out translations and rotations (Eckart conditions),
         // diagonalise, and convert eigenvalues to cm⁻¹.
         // Fills result.frequencies, result.normal_modes, result.zpe, result.n_imaginary.
+        // Publishes a frequency run on calc._results: the Hessian, frequencies,
+        // modes, symmetry labels, ZPE, and IR/Raman when present.
+        void store_hessian_result(HartreeFock::Calculator &calc, const HessianResult &result);
+
         void vibrational_analysis(HessianResult &result,
                                   const HartreeFock::Calculator &calc);
 

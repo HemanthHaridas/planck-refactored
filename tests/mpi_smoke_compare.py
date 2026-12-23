@@ -47,6 +47,11 @@ ZPE_RE = re.compile(r"Zero-point energy :\s+([-+0-9Ee\.]+)")
 # frequency column, so the property columns are gated with the Hessian.
 SPECTRUM_RE = re.compile(r"Spectrum Mode\s+\d+\s*:\s+\S+((?:\s+[-+0-9Ee\.]+)+)")
 
+# The reaction path (src/opt/irc.cpp): every row of the IRC Path table (s and E)
+# and each direction's minimum, so the whole path is gated, not just the TS.
+IRC_ROW_RE = re.compile(r"^\[INF\]\s+(?:forward|backward|TS)\s+\d+\s+([-+0-9.]+)\s+([-+0-9.]+)\s", re.MULTILINE)
+IRC_MIN_RE = re.compile(r"IRC Minimum :\s+\S+\s+E = ([-+0-9Ee\.]+)")
+
 # Counterpoise prints a report in place of a single total: E(AB), the four
 # monomer energies, BSSE and both interactions (src/bsse/counterpoise.cpp).
 CP_DIMER_RE = re.compile(r"E\(AB\)\s+dimer basis\s*:\s+([-+0-9Ee\.]+) Eh")
@@ -73,6 +78,9 @@ def parse_extra(output: str) -> list[float]:
     values.extend(float(v) for v in ZPE_RE.findall(output))
     for row in SPECTRUM_RE.findall(output):
         values.extend(float(v) for v in row.split())
+    for row in IRC_ROW_RE.findall(output):
+        values.extend(float(v) for v in row)
+    values.extend(float(v) for v in IRC_MIN_RE.findall(output))
     return values
 
 

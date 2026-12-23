@@ -8913,6 +8913,148 @@ with a gradient of \(1.9\times10^{-6}\) Ha/Bohr on PySCF's own surface. The
 \(4\times10^{-9}\) is the difference between two geometries that both
 satisfy the convergence criterion, not between the two programs' energies.
 
+### The Reaction Path: Intrinsic Reaction Coordinate (GS2)
+
+A transition state says how high the barrier is, but not which minima it
+joins. The **intrinsic reaction coordinate** (IRC, Fukui 1970) answers that: it
+is the path of steepest descent from the saddle down to the minimum on each
+side. `calculation irc` follows it from the input geometry; `calculation
+tsirc` first runs `tsopt` and then follows it from the result, reusing the
+TS frequency run's Hessian.
+
+**Why mass-weighted coordinates.** "Steepest" depends on the metric. In plain
+Cartesians a light hydrogen and a heavy carbon count the same, and the path
+changes if you change units or coordinates. In **mass-weighted Cartesians**,
+\(\mathbf x = \mathbf M^{1/2}\mathbf R\) (amu\(^{1/2}\)·Bohr), the
+steepest-descent path is the one a classical system follows when it starts at
+rest and its kinetic energy is drained at every instant. That makes the IRC a
+property of the surface, not of the coordinates. The gradient and Hessian
+transform as \(\mathbf g_x = \mathbf M^{-1/2}\mathbf g_R\) and \(\mathbf H_x =
+\mathbf M^{-1/2}\mathbf H_R\mathbf M^{-1/2}\). The same mass-weighted Hessian
+gives the frequencies. Translations and rotations (mass-weighted, about the
+centre of mass) are projected out of every step
+(`Opt::internal_displacement_basis` with masses).
+
+**The first step.** At the saddle the gradient is zero, so it gives no
+direction. The path leaves along the **imaginary mode** \(\mathbf v\), the
+eigenvector of \(\mathbf H_x\) with the negative eigenvalue. The sign of an
+eigenvector is arbitrary, so "forward" needs a rule. Planck's rule is that
+forward is the direction in which \(\mathbf v\)'s largest-magnitude component
+is positive, and the log names that component. The rule is fixed for a given
+geometry in a given frame, so the same input always names the same direction
+forward. It is not invariant under rotation: started from the same HCN TS in
+geomeTRIC's orientation, Planck's forward goes to HNC; from its own `tsirc`
+run, forward goes to HCN. `Opt::saddle_mode` checks that
+there is exactly one imaginary frequency and applies the rule. The same
+function is `tsopt`'s final check.
+
+**Every later point (Gonzalez–Schlegel, GS2).** Taking small steps along
+\(-\mathbf g\) (Euler's method) drifts off a curved path: every step leaves
+the path along its tangent. GS2 makes each point lie on the path to second
+order. From the current point \(\mathbf x_k\), with step length \(s\):
+
+1. The **pivot** is half a step downhill: \(\mathbf x^* = \mathbf x_k +
+   \tfrac{s}{2}\,\mathbf u\), with \(\mathbf u = -\hat{\mathbf g}_k\) (or
+   \(\pm\mathbf v\) for the first point).
+2. The next point is the **energy minimum on the hypersphere**
+   \(|\mathbf x - \mathbf x^*| = s/2\) around the pivot.
+
+At that minimum the gradient points through the pivot, so both the gradient
+at \(\mathbf x_k\) and the gradient at \(\mathbf x_{k+1}\) are tangent to the
+circle arc between them. That arc is GS2's model of the path.
+
+**The minimization on the sphere.** Write the point as \(\mathbf y = \mathbf
+x - \mathbf x^*\), and let \(\mathbf p\) be the current trial point, with
+gradient \(\mathbf g\) and model Hessian \(\mathbf H\). Minimize the quadratic
+model \(\mathbf g^{\mathsf T}(\mathbf y - \mathbf p) + \tfrac12(\mathbf y -
+\mathbf p)^{\mathsf T}\mathbf H(\mathbf y - \mathbf p)\) subject to
+\(|\mathbf y| = r = s/2\). With a Lagrange multiplier \(\lambda\),
+stationarity is
+
+\[
+\mathbf g + \mathbf H(\mathbf y - \mathbf p) = \lambda\,\mathbf y
+\quad\Longrightarrow\quad
+\mathbf y(\lambda) = (\mathbf H - \lambda\mathbf 1)^{-1}(\mathbf H\mathbf p - \mathbf g).
+\]
+
+A constrained *minimum* needs \(\mathbf H - \lambda\mathbf 1\) positive
+definite, so \(\lambda\) lies below \(\mathbf H\)'s lowest eigenvalue
+\(b_0\). In the eigenbasis, with \(c_i\) the components of \(\mathbf H\mathbf
+p - \mathbf g\),
+
+\[
+|\mathbf y(\lambda)|^2 = \sum_i \frac{c_i^2}{(b_i - \lambda)^2}.
+\]
+
+This rises monotonically from 0 (at \(\lambda \to -\infty\)) to infinity (at
+\(\lambda \to b_0\)), so \(|\mathbf y| = r\) has exactly one root there, and
+bisection finds it. If \(c_0 = 0\) (the "hard case"), \(\lambda = b_0\) and
+the missing length goes along the lowest eigenvector. The new point is
+evaluated, the Hessian is updated with Bofill's formula, and the solve
+repeats. (The curvature along the path turns from negative at the saddle to
+positive near the minimum, so BFGS cannot be used here either.) It stops when
+the gradient is parallel to \(\mathbf y\): \(|\sin\theta| \le 10^{-3}\). On
+HCN this takes two or three gradients per point.
+
+**When to stop.** A direction ends when the largest gradient component falls
+below `geomopt_grad_tol`, when the energy rises, or after `irc_max_points`.
+It also ends when the path **turns back**. Near the minimum, the lowest point
+on the next sphere is the current point itself, which lies on that sphere
+too. Planck stops when the new point is within half a radius of the last one:
+the minimum is then within one step. The last point is then minimized by the
+optimizer that `opt_coords` selects, as in a geometry optimization. The HCN
+minimum is linear, where redundant internal coordinates have a singular bend:
+the IC optimizer's line search failed there, while Cartesian L-BFGS (the
+default) converges in six steps.
+
+**Arc length.** The path is reported as \(E(s)\), with \(s\) the arc length
+from the TS: the sum of \(|\mathbf x_{k+1} - \mathbf x_k|\) in mass-weighted
+Cartesians, negative backward. It is computed from the geometries, not by
+counting steps.
+
+**Worked example: HCN ⇌ HNC, RHF/6-31G\*** (`calculation tsirc`, step 0.1
+amu\(^{1/2}\)·Bohr). The TS is the bridged structure of the P-RFO example
+above.
+
+| | Planck | PySCF + geomeTRIC 1.1, same step |
+|---|---|---|
+| \(E_{\text{TS}}\) / Eh | \(-92.7919534188\) | equal |
+| forward minimum (HCN) / Eh | \(-92.8751974914\) | within \(3\times10^{-11}\), RMSD \(3\times10^{-6}\) Å |
+| backward minimum (HNC) / Eh | \(-92.8553280823\) | within \(1.4\times10^{-9}\), RMSD \(8\times10^{-5}\) Å |
+| path length, HCN side / HNC side | 3.20 / 4.29 | 3.25 / 4.32 |
+| \(E(s)\) at common arc lengths | — | within \(3.0\times10^{-5}\) Eh |
+
+![The HCN ⇌ HNC reaction path from Planck's tsirc run: the energy relative to the TS against the mass-weighted arc length s, with the HNC minimum, the bridged TS and the HCN minimum drawn above their positions on the path.](irc_hcn_profile.svg)
+
+The profile above is Planck's path. The hydrogen leaves carbon on the right
+(HCN, 52.2 kcal/mol below the TS) and nitrogen on the left (HNC, 39.8 kcal/mol
+below). At the TS it bridges the C–N bond, and the dashed line marks the long,
+partial H–N contact. The curve is not symmetric about \(s = 0\): the HCN side
+falls more steeply and ends sooner, because the hydrogen's path to carbon is
+shorter in mass-weighted space (2.99 against 3.96 amu\(^{1/2}\)·Bohr in a
+straight line). The structures are drawn in one frame: each is aligned onto
+the TS and projected onto the TS plane. To regenerate it, run
+`tests/inputs/regression/geometry/hcn_hnc_tsirc_631gd.hfinp` with `--json`,
+then `scripts/plot_irc_profile.py` on the result.
+
+The straight-line mass-weighted distances from the TS to the two minima are
+2.99 and 3.96, so both paths curve a little. Halving Planck's step changes
+\(E(s)\) by at most \(2.8\times10^{-6}\) Eh and the path lengths by
+\(4\times10^{-4}\): at step 0.1 the path is converged well below its
+difference from geomeTRIC. That difference is geomeTRIC's own step error. At
+half its step, geomeTRIC moves toward Planck's path: \(E(s)\) within
+\(1.2\times10^{-5}\) Eh, path lengths 3.225 and 4.30.
+
+Two traps came up in building this comparison:
+- The two programs choose "forward" by different sign conventions, so
+  directions are matched by the minimum each one reaches, never by name.
+- geomeTRIC returns the IRC as one trajectory, minimum → TS → minimum, so it
+  must be split at the TS frame.
+
+\(E(s)\) is not compared point by point. Two programs, or one program at two
+step lengths, place their discrete points differently, so the reference is
+interpolated at Planck's \(s\) values.
+
 ---
 
 ## 21. Vibrational Analysis

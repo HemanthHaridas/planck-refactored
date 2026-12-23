@@ -37,6 +37,7 @@ CALLS = {
     **mp2.CALLS,
     "src/opt/intcoords.cpp": (),
     "src/opt/geomopt.cpp": ("intcoords", "scf", "mp2_gradient", "gradient", "pcm", "spherical"),
+    "src/opt/irc.cpp": ("geomopt", "hessian"),
     "src/freq/hessian.cpp": ("geomopt", "os", "polarizability", "vibrational_symmetry"),
     "src/freq/analytic_hessian.cpp": ("hessian", "gradient", "ri_eri", "orbital_hessian", "ecp", "spherical"),
 }
