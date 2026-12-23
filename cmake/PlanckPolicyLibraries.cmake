@@ -551,9 +551,11 @@ endfunction()
 # with its response, Z-vector and orbital terms. The KS potential slices the
 # grid and reduces under USE_MPI, and the rest call the engines and RI, so mpi
 # is distinct. The gradient library brings libecpint (the one-electron
-# derivatives).
+# derivatives). The DH PT2 gradient reads the canonical T2 tiles and embeds them
+# for frozen-core PT2 (planck_mp2_t2_storage).
 function(_planck_dft_core_library out policy)
     _planck_resolve_policy(policy ${policy} TRUE)
+    _planck_mp2_t2_storage_library()
     _planck_dft_xc_library(xc ${policy})
     _planck_integrals_library(integrals ${policy})
     _planck_ri_eri_library(ri ${policy})
@@ -571,7 +573,7 @@ function(_planck_dft_core_library out policy)
             ${SRC_DIR}/dft/udh_overlap_density.cpp
             ${SRC_DIR}/dft/udh_pt2_orbital.cpp
             ${SRC_DIR}/dft/udh_zvector.cpp
-        PUBLIC ${xc} planck_dft_support ${gradient} ${transforms} ${integrals} ${ri} ${basis})
+        PUBLIC ${xc} planck_dft_support planck_mp2_t2_storage ${gradient} ${transforms} ${integrals} ${ri} ${basis})
     set(${out} planck_dft_core_${policy} PARENT_SCOPE)
 endfunction()
 

@@ -1,5 +1,6 @@
 #include "udh_two_particle_density.h"
 #include <algorithm>
+#include <optional>
 #include <cmath>
 #include <limits>
 
@@ -27,19 +28,38 @@ namespace DFT::Gradient
         }
     }
 
+    namespace
+    {
+        // Bound spin matrix allocations before U1 constructs Dprime. Empty
+        // amplitudes with a huge occupied/virtual extent are not a loophole.
+        std::optional<std::string> u7_extent_error(const UDHPT2Amplitudes &t,const Eigen::Ref<const M> &s,double ax)
+        {
+            if(s.rows()<=0 || s.rows()>std::numeric_limits<int>::max() || !std::isfinite(ax) || ax<0)
+                return "UDH U7: invalid AO extent or exact-exchange coefficient.";
+            for(auto [o,v]:{std::pair{t.nocc_alpha,t.nvirt_alpha},std::pair{t.nocc_beta,t.nvirt_beta}})
+                if(o<0 || v<0 || static_cast<long long>(o)+v>s.rows())
+                    return "UDH U7: spin extent exceeds the AO frame.";
+            return std::nullopt;
+        }
+    }
+
     std::expected<UDHTwoParticleDensity,std::string> build_udh_two_particle_density(
         const UDHPT2Amplitudes &t,double c,const UDHRelaxedDifferenceDensity &d,
         const UDHOrbitalMatrices &coeff,const Eigen::Ref<const M> &s,double ax)
     {
-        if(s.rows()<=0 || s.rows()>std::numeric_limits<int>::max() || !std::isfinite(ax) || ax<0)
-            return std::unexpected("UDH U7: invalid AO extent or exact-exchange coefficient.");
-        // Bound spin matrix allocations before U1 constructs Dprime. Empty
-        // amplitudes with a huge occupied/virtual extent are not a loophole.
-        for(auto [o,v]:{std::pair{t.nocc_alpha,t.nvirt_alpha},std::pair{t.nocc_beta,t.nvirt_beta}})
-            if(o<0 || v<0 || static_cast<long long>(o)+v>s.rows())
-                return std::unexpected("UDH U7: spin extent exceeds the AO frame.");
+        if(auto e=u7_extent_error(t,s,ax)) return std::unexpected(*e);
         auto dp=build_udh_pt2_dprime(t,c);
         if(!dp) return std::unexpected("UDH U7: "+dp.error());
+        return build_udh_two_particle_density(t,c,*dp,d,coeff,s,ax);
+    }
+
+    std::expected<UDHTwoParticleDensity,std::string> build_udh_two_particle_density(
+        const UDHPT2Amplitudes &t,double c,const UDHPT2DPrime &dprime,const UDHRelaxedDifferenceDensity &d,
+        const UDHOrbitalMatrices &coeff,const Eigen::Ref<const M> &s,double ax)
+    {
+        if(auto e=u7_extent_error(t,s,ax)) return std::unexpected(*e);
+        if(!std::isfinite(c)) return std::unexpected("UDH U7: invalid PT2 scale.");
+        const UDHPT2DPrime *dp=&dprime;
         auto ao=transform_udh_relaxed_density_to_ao(d,coeff,s);
         if(!ao) return std::unexpected("UDH U7: "+ao.error());
         const int oa=t.nocc_alpha,ob=t.nocc_beta,va=t.nvirt_alpha,vb=t.nvirt_beta;

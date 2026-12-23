@@ -42,11 +42,17 @@ namespace
             <= tolerance;
     }
 
+    // fi, fj: frame orbitals of electron 1's and electron 2's spin that are
+    // frozen (empty: none). An amplitude with a frozen index must be zero;
+    // only the others carry the canonical residual.
     std::expected<double, std::string> channel(
         const std::vector<double> &t, const std::vector<double> &g,
         const Eigen::VectorXd &ei, const Eigen::VectorXd &ej,
-        int oi, int oj, int va, int vb, bool same_spin)
+        int oi, int oj, int va, int vb, bool same_spin,
+        const std::vector<bool> &fi = {}, const std::vector<bool> &fj = {})
     {
+        const auto frozen=[](const std::vector<bool> &f,int p)
+        { return !f.empty() && f[static_cast<std::size_t>(p)]; };
         const auto n = extent(oi,oj,va,vb);
         if (!n) return std::unexpected(n.error());
         if (t.size()!=*n || g.size()!=*n)
@@ -59,6 +65,11 @@ namespace
                 double numerator = g[k];
                 if (!std::isfinite(t[k]) || !std::isfinite(g[k]))
                     return std::unexpected("nonfinite amplitude or integral");
+                if (frozen(fi,i) || frozen(fj,j) || frozen(fi,oi+a) || frozen(fj,oj+b))
+                {
+                    if (t[k]!=0.0) return std::unexpected("nonzero amplitude on a frozen orbital");
+                    continue;
+                }
                 if (same_spin)
                 {
                     const auto swap_a = index(i,j,b,a,oj,va,vb);
@@ -169,14 +180,26 @@ namespace DFT::Gradient
             !spin_space(r.noccb,r.nvirb,r.mo_coeff_beta,r.mo_energy_beta,r.mo_occ_beta,
                         r.active_mo_beta,overlap_ao) || (r.nocca==0 && r.noccb==0))
             return error("invalid all-active spin space, occupation or C^T S C normalization");
+        const auto mask=[](const std::vector<int> &fz,int n)
+        {
+            std::vector<bool> m;
+            if (fz.empty()) return m;
+            m.assign(static_cast<std::size_t>(n),false);
+            for (const int p:fz) if (p>=0 && p<n) m[static_cast<std::size_t>(p)]=true;
+            return m;
+        };
+        for (const auto *fz:{&scope.frozen.alpha,&scope.frozen.beta})
+            for (const int p:*fz)
+                if (p<0 || p>=r.nocca+r.nvira) return error("frozen orbital outside the frame");
+        const auto fa=mask(scope.frozen.alpha,r.nocca+r.nvira), fb=mask(scope.frozen.beta,r.noccb+r.nvirb);
         const auto aa=channel(r.t2_aa,g.aa,r.mo_energy_alpha,r.mo_energy_alpha,
-                              r.nocca,r.nocca,r.nvira,r.nvira,true);
+                              r.nocca,r.nocca,r.nvira,r.nvira,true,fa,fa);
         if (!aa) return error("aa: "+aa.error());
         const auto ab=channel(r.t2_ab,g.ab,r.mo_energy_alpha,r.mo_energy_beta,
-                              r.nocca,r.noccb,r.nvira,r.nvirb,false);
+                              r.nocca,r.noccb,r.nvira,r.nvirb,false,fa,fb);
         if (!ab) return error("ab: "+ab.error());
         const auto bb=channel(r.t2_bb,g.bb,r.mo_energy_beta,r.mo_energy_beta,
-                              r.noccb,r.noccb,r.nvirb,r.nvirb,true);
+                              r.noccb,r.noccb,r.nvirb,r.nvirb,true,fb,fb);
         if (!bb) return error("bb: "+bb.error());
         UDHPT2EnergyContract out;
         out.nocc_alpha=r.nocca; out.nocc_beta=r.noccb;

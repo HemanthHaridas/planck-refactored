@@ -8910,6 +8910,107 @@
    ]
   },
   {
+   "id": "ch3_radical_uks_b2plyp_frozen_core_v4_gradient_631g",
+   "input": "tests/inputs/regression/dft/ch3_radical_uks_b2plyp_frozen_core_v4_gradient_631g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "Frozen-core UKS double-hybrid analytic gradient (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2): B2PLYP, C1 CH3 radical / Cartesian 6-31G, C 1s frozen (mp2_frozen 1), V4 grid (135 radial). The UMP2 amplitudes are embedded in the full KS frame per spin and the relaxed density gains the frozen-active blocks per spin. Pinned to Planck's analytic gradient after a fourth-order energy FD (tests/dft_gradient_fd.py, delta 1e-3 and 2e-3 Bohr) passed: worst 8.2e-10 Ha/Bohr; without the frozen-active blocks the Cartesian case misses by 5.8e-6. PySCF is not a valid double-hybrid gradient reference.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.74309401552151,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.026131588931,
+       -0.025026218113,
+       -0.039484129692
+      ],
+      [
+       -0.027089130801,
+       0.014129810767,
+       0.009051405454
+      ],
+      [
+       0.007826271478,
+       -0.002361498711,
+       0.016619714143
+      ],
+      [
+       -0.006868729608,
+       0.013257906057,
+       0.013813010095
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "ch3_radical_uks_b2plyp_frozen_core_v4_gradient_spherical_631gd",
+   "input": "tests/inputs/regression/dft/ch3_radical_uks_b2plyp_frozen_core_v4_gradient_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "spherical"
+   ],
+   "_note": "Frozen-core UKS double-hybrid analytic gradient (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2): B2PLYP, C1 CH3 radical / spherical 6-31G*, C 1s frozen (mp2_frozen 1), V4 grid (135 radial). The UMP2 amplitudes are embedded in the full KS frame per spin and the relaxed density gains the frozen-active blocks per spin. Pinned to Planck's analytic gradient after a fourth-order energy FD (tests/dft_gradient_fd.py, delta 1e-3 and 2e-3 Bohr) passed: worst 8.1e-10 Ha/Bohr; without the frozen-active blocks the Cartesian case misses by 5.8e-6. PySCF is not a valid double-hybrid gradient reference.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.76361463216145,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.027209499644,
+       -0.024369067011,
+       -0.03788462496
+      ],
+      [
+       -0.025835299498,
+       0.013251397153,
+       0.00795168787
+      ],
+      [
+       0.006366985875,
+       -0.000478486121,
+       0.015715499176
+      ],
+      [
+       -0.007741186021,
+       0.011596155979,
+       0.014217437913
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
    "id": "water_rks_b2plyp_ri_gradient_rejected_sto3g",
    "input": "tests/inputs/regression/dft/water_rks_b2plyp_ri_gradient_rejected_sto3g.hfinp",
    "executable": "planck-dft",

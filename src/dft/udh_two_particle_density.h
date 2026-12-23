@@ -22,6 +22,15 @@ namespace DFT::Gradient
     build_udh_two_particle_density(const UDHPT2Amplitudes &amplitudes,double c_pt2,
         const UDHRelaxedDifferenceDensity &relaxed,const UDHOrbitalMatrices &mo_coeff,
         const Eigen::Ref<const Eigen::MatrixXd> &overlap_ao,double exact_exchange);
+    // The same, checked against the D' the RHS used (`dprime`) instead of one
+    // rebuilt from T and c: with frozen orbitals that D' carries the
+    // frozen-active blocks (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2).
+    // The overload above passes build_udh_pt2_dprime(T, c).
+    [[nodiscard]] std::expected<UDHTwoParticleDensity,std::string>
+    build_udh_two_particle_density(const UDHPT2Amplitudes &amplitudes,double c_pt2,
+        const UDHPT2DPrime &dprime,const UDHRelaxedDifferenceDensity &relaxed,
+        const UDHOrbitalMatrices &mo_coeff,const Eigen::Ref<const Eigen::MatrixXd> &overlap_ao,
+        double exact_exchange);
 
     // Eq. 34: D P - a_x sum_sigma D_sigma(mu,kappa) P_sigma(nu,tau).
     // Eq. 35: four-coefficient (ia|jb) backtransform, weights c,2c,c, unscaled
