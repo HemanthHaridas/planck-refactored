@@ -70,8 +70,10 @@ Without these the product is broken or misleading.
    ways, and the analytic path's memory. Runbook:
    `tests/benchmarks/CLUSTER_RUNBOOK.md`.
 8. **Double-hybrid gradient extensions,** in order: spherical, frozen-core
-   PT2, then RI-DH (O9). Frozen-core PT2 waits on frozen-core MP2 gradients
-   (§2). Both RKS and UKS DH gradients refuse `mp2_frozen` today. Scope:
+   PT2, then RI-DH (O9). Frozen-core PT2 can now reuse the frozen-core MP2
+   gradient's frozen–active blocks (`relaxed_dm1`,
+   `docs/FROZEN_CORE_MP2_GRADIENT.md`). Both RKS and UKS DH gradients refuse
+   `mp2_frozen` today. Scope:
    `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 12. **Analytic Hessians beyond RHF: what is left after UHF, RKS and UKS.**
     The UHF (#257), RKS (#260) and UKS (`hessian/uks`) Hessians run under
@@ -156,7 +158,7 @@ close in, following their dependency chains (re-derived 2026-12-23).
 
 - ROHF orbital Hessian (item 6) → ROMP2 gradient, the ROHF analytic Hessian
   (item 12), and ROHF stability, SOSCF and polarizability.
-- Frozen-core MP2 gradient (§2) → frozen-core DH PT2 (item 8) and a
+- Frozen-core MP2 gradient (done) → frozen-core DH PT2 (item 8) and a
   frozen-core ROMP2 gradient.
 - B1, the CC references (§3) → ROHF-CCSD (item 6). A semicanonical reference
   with f_ov ≠ 0 is a third kind of reference. Add it to explicit RCC/UCC
@@ -172,14 +174,13 @@ close in, following their dependency chains (re-derived 2026-12-23).
 |---|---|---|---|
 | 1 | 14. The IRC | nothing | GS2 IRC reusing the Bofill update → `tsirc` at one Hessian → PySCF + geomeTRIC gates |
 | 2 | 12. Hessians: dispersion, range-separated | nothing | D3/D4 second derivatives → range-separated exchange (RKS, UKS) → the KS MPI, symmetry and ECP gates → measure the KS speedup |
-| 3 | Frozen-core MP2 gradient (§2) | nothing | frozen–active relaxation block in `build_rmp2_lagrangian` and the UMP2 builder; PySCF `MP2(frozen=…).Gradients()` gate (PySCF ≥ 2.15) |
-| 4 | 8. DH gradient extensions | step 2 on order 3 | spherical (startable now) → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
-| 5 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies → the ROHF analytic Hessian, ROHF stability, SOSCF and polarizability |
-| 6 | B1, the CC references (§3) | nothing | explicit RCC/UCC reference types, results unchanged |
-| 7 | 6. ROHF correlation, CC side | order 6; the determinant-space check is free now | does `solve_determinant_cc` accept f_ov ≠ 0? (decides the size) → ccgen with `canonical_fock=False` → tensor ROHF-CCSD → ROHF-(T) |
-| 8 | CASSCF gradients, steps 3–5 (§2) | step 4 waits on a decision | state-averaged (the CI-relaxed SA Hessian in the shared GMRES; PySCF `sacasscf` gates) → RASSCF (**decide**: optimize the RAS1/2/3 rotations, or add their response) → RI-CASSCF |
-| 9 | 12. Hessians: KS Raman, UHF Raman, RI-JK | nothing | each on the RHF property and fitted routes |
-| 10 | 13. The tight grid (V5 + 4a) | anthracene runs need ≥ 12 GB; step 5 waits on order 4 | V5 design (startable now) + anthracene runs → qualify → orientation audit → choose V5 or name `@ultrafine` → re-qualify the UKS DH gradient → DH auto-select |
+| 3 | 8. DH gradient extensions | nothing (the frozen-core MP2 gradient is in) | spherical (startable now) → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
+| 4 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies → the ROHF analytic Hessian, ROHF stability, SOSCF and polarizability |
+| 5 | B1, the CC references (§3) | nothing | explicit RCC/UCC reference types, results unchanged |
+| 6 | 6. ROHF correlation, CC side | order 5; the determinant-space check is free now | does `solve_determinant_cc` accept f_ov ≠ 0? (decides the size) → ccgen with `canonical_fock=False` → tensor ROHF-CCSD → ROHF-(T) |
+| 7 | CASSCF gradients, steps 3–5 (§2) | step 4 waits on a decision | state-averaged (the CI-relaxed SA Hessian in the shared GMRES; PySCF `sacasscf` gates) → RASSCF (**decide**: optimize the RAS1/2/3 rotations, or add their response) → RI-CASSCF |
+| 8 | 12. Hessians: KS Raman, UHF Raman, RI-JK | nothing | each on the RHF property and fitted routes |
+| 9 | 13. The tight grid (V5 + 4a) | anthracene runs need ≥ 12 GB; step 5 waits on order 3 | V5 design (startable now) + anthracene runs → qualify → orientation audit → choose V5 or name `@ultrafine` → re-qualify the UKS DH gradient → DH auto-select |
 
 **Blocked on hardware** (run whenever the machine exists, alongside the code
 above):
@@ -199,7 +200,7 @@ above):
 - a smooth wPBEh variant (§1);
 - `mp2_level_shift` wired in or deleted (§1);
 - refusing `ccN` and migrating the seven inputs (§2);
-- the RASSCF gradient route (order 8);
+- the RASSCF gradient route (order 7);
 - the libxc bump to 7.1.2 (§3).
 
 Why this order:
@@ -209,9 +210,6 @@ Why this order:
 - **Item 12's dispersion and range-separated parts next.** Frequencies are
   routine, and many routine KS runs use D3/D4 or ωB97X-type exchange.
   Those runs still take the semi-numerical Hessian.
-- **The frozen-core MP2 gradient is small,** PySCF can gate it, and it
-  unblocks item 8 step 2 and a frozen-core ROMP2 gradient. Production DH and
-  MP2 geometries are frozen-core.
 - **Item 8 before item 6.** Its spherical step is startable now and feeds item
   13's last step. Item 6's MP2 side can run in parallel. Its CC side waits on
   B1, because adding the f_ov reference before the RCC/UCC split would mean a
@@ -328,10 +326,7 @@ Why this order:
 - **CASSCF gradients** (`docs/CASSCF_GRADIENTS_SCOPE.md`): the
   state-specific gradient, optimizations and frequencies are merged (#250,
   #251). State-averaged, RASSCF and RI-CASSCF gradients follow (closing order
-  8).
-- **Frozen-core MP2 gradients** are refused by name: the builders lack the
-  frozen–active relaxation blocks (PySCF `grad/mp2.py` L124–132). Item 8's
-  frozen-core PT2 waits on this.
+  7).
 - **BSSE:** N-body counterpoise, counterpoise gradients and geomopt, and
   counterpoise under PCM (refused today).
 

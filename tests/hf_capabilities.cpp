@@ -119,10 +119,11 @@ int main()
     calculator._correlation = PostHF::RASSCF;
     refuses("RASSCF runs single points only");
 
-    // Frozen-core MP2 has energies but no gradient; `mp2_frozen 0` freezes nothing.
+    // Frozen-core MP2 has energies and gradients (docs/FROZEN_CORE_MP2_GRADIENT.md),
+    // as a count or an orbital list; `mp2_frozen 0` freezes nothing.
     calculator._correlation = PostHF::RMP2;
     for (const auto &[frozen, gradient_ok] : {std::pair{std::vector<int>{}, true}, {std::vector<int>{0}, true},
-                                              {std::vector<int>{1}, false}, {std::vector<int>{0, 1}, false}})
+                                              {std::vector<int>{1}, true}, {std::vector<int>{0, 1}, true}})
     {
         calculator._mp2.frozen = frozen;
         calculator._calculation = CalculationType::Gradient;

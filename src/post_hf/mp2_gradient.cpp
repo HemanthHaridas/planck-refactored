@@ -72,13 +72,61 @@ namespace
 
     using RowMajorMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
-    // True when the MP2 result correlates only part of the SCF orbitals
-    // (mp2_frozen). The gradient builders treat the result's orbitals as the
-    // whole space, so they would drop the frozen orbitals' response terms
-    // silently. Compared against the SCF MO count, which is right in either basis.
-    bool has_frozen_orbitals(std::size_t n_active, const Eigen::MatrixXd &scf_mo_coefficients)
+    // One spin's full SCF orbital space and where the MP2 active orbitals sit
+    // in it (mp2_frozen). T2 and the pair density live on the active orbitals;
+    // the response (orbital Lagrangian, relaxed density, Z-vector, energy-
+    // weighted density) runs over all of them, as PySCF's grad/mp2.py and
+    // grad/ump2.py do. With nothing frozen the active indices are 0..nmo-1.
+    struct OrbitalSpace
     {
-        return n_active != 0 && n_active != static_cast<std::size_t>(scf_mo_coefficients.cols());
+        Eigen::MatrixXd C;
+        Eigen::VectorXd eps;
+        int nocc = 0, nvirt = 0;
+        std::vector<int> occ_active, vir_active, occ_frozen, vir_frozen; // full indices
+    };
+
+    OrbitalSpace orbital_space(const Eigen::MatrixXd &C_full, const Eigen::VectorXd &eps_full, int nocc_full,
+                               const std::vector<int> &active_mo)
+    {
+        OrbitalSpace out{C_full, eps_full, nocc_full, static_cast<int>(C_full.cols()) - nocc_full, {}, {}, {}, {}};
+        std::vector<bool> active(static_cast<std::size_t>(C_full.cols()), active_mo.empty());
+        for (const int p : active_mo)
+            active[static_cast<std::size_t>(p)] = true;
+        for (int p = 0; p < static_cast<int>(C_full.cols()); ++p)
+            (p < nocc_full ? (active[static_cast<std::size_t>(p)] ? out.occ_active : out.occ_frozen)
+                           : (active[static_cast<std::size_t>(p)] ? out.vir_active : out.vir_frozen))
+                .push_back(p);
+        return out;
+    }
+
+    // The correlation density over the full space: the active occupied and
+    // virtual blocks (doo_sym, dvv_sym over the active orbitals), and the
+    // frozen-active blocks the energy depends on through the orbital
+    // Lagrangian, D_fi = I_fi / (e_f - e_i), occupied and virtual alike
+    // (PySCF grad/mp2.py dco, dfv). Canonical orbitals make that block of the
+    // orbital Hessian diagonal, so no solve is needed. `imat` is the full-space
+    // Lagrangian in the convention its builder uses (already sign-flipped).
+    Eigen::MatrixXd relaxed_dm1(const OrbitalSpace &sp, const Eigen::MatrixXd &doo_sym, const Eigen::MatrixXd &dvv_sym,
+                                const Eigen::MatrixXd &imat)
+    {
+        const Eigen::Index nmo = sp.C.cols();
+        Eigen::MatrixXd D = Eigen::MatrixXd::Zero(nmo, nmo);
+        const auto &oa = sp.occ_active, &va = sp.vir_active;
+        for (std::size_t i = 0; i < oa.size(); ++i)
+            for (std::size_t j = 0; j < oa.size(); ++j)
+                D(oa[i], oa[j]) = doo_sym(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+        for (std::size_t a = 0; a < va.size(); ++a)
+            for (std::size_t b = 0; b < va.size(); ++b)
+                D(va[a], va[b]) = dvv_sym(static_cast<Eigen::Index>(a), static_cast<Eigen::Index>(b));
+        const auto frozen_block = [&](const std::vector<int> &frozen, const std::vector<int> &act)
+        {
+            for (const int f : frozen)
+                for (const int p : act)
+                    D(f, p) = D(p, f) = imat(f, p) / (sp.eps(f) - sp.eps(p));
+        };
+        frozen_block(sp.occ_frozen, sp.occ_active);
+        frozen_block(sp.vir_frozen, sp.vir_active);
+        return D;
     }
 
     // T2 -> AO half density, the first of the two back-transforms the MP2
@@ -377,18 +425,20 @@ namespace HartreeFock::Correlation
     {
         if (result.t2.empty())
             return std::unexpected("build_rmp2_lagrangian: T2 amplitudes are required.");
-        if (has_frozen_orbitals(result.active_mo.size(), calculator._info._scf.alpha.mo_coefficients))
-            return std::unexpected("build_rmp2_lagrangian: frozen-orbital gradients are not implemented.");
 
         // The orbital half lives in the working basis (spherical or Cartesian):
         // MO coefficients, the AO ERI tensor (ensure_eri) and _overlap all do.
+        // It runs over the full SCF orbital space; T2 lives on the active part.
         const int nao = static_cast<int>(calculator.working_nbasis());
-        const int nocc = result.n_occ;
-        const int nvirt = result.n_virt;
-        const int nmo = nocc + nvirt;
+        const auto &mol = calculator._molecule;
+        const OrbitalSpace space = orbital_space(calculator._info._scf.alpha.mo_coefficients,
+                                                 calculator._info._scf.alpha.mo_energies,
+                                                 (mol.total_nuclear_charge() - mol.charge) / 2, result.active_mo);
+        const int nocc = space.nocc;
+        const int nvirt = space.nvirt;
 
-        const Eigen::MatrixXd C_occ = result.mo_coeff.leftCols(nocc);
-        const Eigen::MatrixXd C_virt = result.mo_coeff.middleCols(nocc, nvirt);
+        const Eigen::MatrixXd C_occ = space.C.leftCols(nocc);
+        const Eigen::MatrixXd C_virt = space.C.middleCols(nocc, nvirt);
 
         auto gamma_res = rmp2_gamma1_intermediates(result);
         if (!gamma_res)
@@ -398,13 +448,10 @@ namespace HartreeFock::Correlation
         RMP2Lagrangian out;
         out.n_occ = nocc;
         out.n_virt = nvirt;
+        out.mo_coeff = space.C;
+        out.mo_energy = space.eps;
         out.doo = doo;
         out.dvv = dvv;
-
-        out.dm1_corr_mo = Eigen::MatrixXd::Zero(nmo, nmo);
-        out.dm1_corr_mo.topLeftCorner(nocc, nocc) = doo + doo.transpose();
-        out.dm1_corr_mo.bottomRightCorner(nvirt, nvirt) = dvv + dvv.transpose();
-        out.dm1_corr_ao = result.mo_coeff * out.dm1_corr_mo * result.mo_coeff.transpose();
 
         // Plain nao^4 ERI (skipped entirely under RI). Feeds only the
         // Lagrangian imat below.
@@ -446,7 +493,12 @@ namespace HartreeFock::Correlation
 
         imat_ao = -imat_ao;
         out.imat_ao = imat_ao;
-        out.imat_mo = result.mo_coeff.transpose() * imat_ao * calculator._overlap * result.mo_coeff;
+        out.imat_mo = space.C.transpose() * imat_ao * calculator._overlap * space.C;
+
+        // The correlation density over the full space, frozen-active blocks
+        // from the Lagrangian (none without mp2_frozen).
+        out.dm1_corr_mo = relaxed_dm1(space, doo + doo.transpose(), dvv + dvv.transpose(), out.imat_mo);
+        out.dm1_corr_ao = space.C * out.dm1_corr_mo * space.C.transpose();
 
         // veff_corr_ao = 2 * mean-field-response[dm1_corr_ao]. HF (J - 1/2 K)
         // for RMP2; the KS response (J - 1/2 c_x K + V_xc response) for a
@@ -487,8 +539,11 @@ namespace HartreeFock::Correlation
                 "expected {}x{}, got {}x{}.",
                 nvirt, nocc, z.rows(), z.cols()));
 
-        const Eigen::MatrixXd C_occ = result.mo_coeff.leftCols(nocc);
-        const Eigen::VectorXd eps_occ = result.mo_energy.head(nocc);
+        const Eigen::MatrixXd &C = lag.mo_coeff;
+        const Eigen::VectorXd &eps = lag.mo_energy;
+        const Eigen::MatrixXd C_occ = C.leftCols(nocc);
+        const Eigen::VectorXd eps_occ = eps.head(nocc);
+        (void)result; // the orbitals come from the Lagrangian (the full space)
 
         // Verbatim from build_rmp2_gradient_intermediates (was lines 558-590,
         // 677), on whatever orbitals `result` carries.
@@ -500,12 +555,12 @@ namespace HartreeFock::Correlation
         out.P_mo = Eigen::MatrixXd::Zero(nmo, nmo);
         out.P_mo.topLeftCorner(nocc, nocc) = 2.0 * Eigen::MatrixXd::Identity(nocc, nocc);
         out.P_mo += corr_relaxed_mo;
-        out.P_ao = result.mo_coeff * out.P_mo * result.mo_coeff.transpose();
+        out.P_ao = C * out.P_mo * C.transpose();
 
         Eigen::MatrixXd zeta_weights = Eigen::MatrixXd::Zero(nmo, nmo);
         for (int p = 0; p < nmo; ++p)
             for (int q = 0; q < nmo; ++q)
-                zeta_weights(p, q) = 0.5 * (result.mo_energy(p) + result.mo_energy(q));
+                zeta_weights(p, q) = 0.5 * (eps(p) + eps(q));
         for (int a = 0; a < nvirt; ++a)
             for (int i = 0; i < nocc; ++i)
             {
@@ -515,11 +570,11 @@ namespace HartreeFock::Correlation
 
         const Eigen::MatrixXd W_ref = 2.0 * C_occ * eps_occ.asDiagonal() * C_occ.transpose();
         out.zeta_ao =
-            W_ref + result.mo_coeff * zeta_weights.cwiseProduct(corr_relaxed_mo) * result.mo_coeff.transpose();
+            W_ref + C * zeta_weights.cwiseProduct(corr_relaxed_mo) * C.transpose();
 
         Eigen::MatrixXd imat_mo_sym = lag.imat_mo;
         imat_mo_sym.bottomLeftCorner(nvirt, nocc) = imat_mo_sym.topRightCorner(nocc, nvirt).transpose();
-        out.imat_ao = result.mo_coeff * imat_mo_sym * result.mo_coeff.transpose();
+        out.imat_ao = C * imat_mo_sym * C.transpose();
 
         const Eigen::MatrixXd hf_dm1 = 2.0 * C_occ * C_occ.transpose();
         out.dm1_corr_relaxed_ao = out.P_ao - hf_dm1;
@@ -557,23 +612,13 @@ namespace HartreeFock::Correlation
     {
         if (result.t2.empty())
             return std::unexpected("build_rmp2_gradient_intermediates: T2 amplitudes are required.");
-        if (has_frozen_orbitals(result.active_mo.size(), calculator._info._scf.alpha.mo_coefficients))
-            return std::unexpected("build_rmp2_gradient_intermediates: frozen-orbital gradients are not implemented.");
         if ((presolved.lagrangian == nullptr) != (presolved.z == nullptr))
             return std::unexpected(
                 "build_rmp2_gradient_intermediates: RMP2PreSolved needs both lagrangian and z, or neither.");
 
         // nao: the working basis, where the Lagrangian and densities live.
         // nao_cart: the Cartesian basis the derivative kernels contract over.
-        const int nao = static_cast<int>(calculator.working_nbasis());
         const int nao_cart = static_cast<int>(calculator._shells.nbasis());
-        const int nocc = result.n_occ;
-        const int nvirt = result.n_virt;
-        const int nmo = nocc + nvirt;
-
-        const Eigen::MatrixXd C_occ = result.mo_coeff.leftCols(nocc);
-        const Eigen::MatrixXd C_virt = result.mo_coeff.middleCols(nocc, nvirt);
-        const Eigen::VectorXd eps_occ = result.mo_energy.head(nocc);
 
         // Orbital-basis half: gamma^1, unrelaxed correlation density + veff, the
         // orbital Lagrangian imat (already -1 flipped), and the Z-vector RHS.
@@ -589,6 +634,11 @@ namespace HartreeFock::Correlation
         }
         const RMP2Lagrangian &lag =
             presolved.lagrangian ? *presolved.lagrangian : lag_local;
+        // The full orbital space the response runs over (the active one
+        // without mp2_frozen).
+        const int nocc = lag.n_occ;
+        const int nvirt = lag.n_virt;
+        const Eigen::MatrixXd C_occ = lag.mo_coeff.leftCols(nocc);
         const Eigen::MatrixXd &doo = lag.doo;
         const Eigen::MatrixXd &dvv = lag.dvv;
         const Eigen::MatrixXd &dm1_corr_mo = lag.dm1_corr_mo;
@@ -669,7 +719,7 @@ namespace HartreeFock::Correlation
         if (presolved.z == nullptr)
         {
             const Eigen::MatrixXd &Xvo = lag.Xvo;
-            auto z_res = solve_rhf_cphf(calculator, shell_pairs, result.mo_coeff, result.mo_energy, Xvo);
+            auto z_res = solve_rhf_cphf(calculator, shell_pairs, lag.mo_coeff, lag.mo_energy, Xvo);
             if (!z_res)
                 return std::unexpected(z_res.error());
             z_local = std::move(*z_res);
@@ -828,11 +878,6 @@ namespace HartreeFock::Correlation
     {
         if (result.t2_aa.empty() || result.t2_ab.empty() || result.t2_bb.empty())
             return std::unexpected("build_ump2_gradient_intermediates: T2 amplitudes are required.");
-        // Without this, mp2_frozen produced a gradient 4.5e-2 Ha/Bohr off the
-        // energy FD with no warning (water cation STO-3G, O z).
-        if (has_frozen_orbitals(result.active_mo_alpha.size(), calculator._info._scf.alpha.mo_coefficients) ||
-            has_frozen_orbitals(result.active_mo_beta.size(), calculator._info._scf.beta.mo_coefficients))
-            return std::unexpected("build_ump2_gradient_intermediates: frozen-orbital gradients are not implemented.");
 
         auto gamma_res = ump2_gamma1_intermediates(result);
         if (!gamma_res)
@@ -845,15 +890,24 @@ namespace HartreeFock::Correlation
         // Cartesian basis the derivative kernels contract over.
         const int nao = static_cast<int>(calculator.working_nbasis());
         const int nao_cart = static_cast<int>(calculator._shells.nbasis());
-        const int nocca = result.nocca;
-        const int noccb = result.noccb;
-        const int nvira = result.nvira;
-        const int nvirb = result.nvirb;
+        // The response runs over each spin's full SCF orbital space; T2 and the
+        // pair densities live on the active orbitals inside it (mp2_frozen).
+        const auto &mol = calculator._molecule;
+        const int nelec = mol.total_nuclear_charge() - mol.charge, mult = static_cast<int>(mol.multiplicity);
+        const OrbitalSpace sa = orbital_space(calculator._info._scf.alpha.mo_coefficients,
+                                              calculator._info._scf.alpha.mo_energies, (nelec + mult - 1) / 2,
+                                              result.active_mo_alpha);
+        const OrbitalSpace sb = orbital_space(calculator._info._scf.beta.mo_coefficients,
+                                              calculator._info._scf.beta.mo_energies, (nelec - mult + 1) / 2,
+                                              result.active_mo_beta);
+        const Eigen::MatrixXd &Ca = sa.C, &Cb = sb.C;
+        const Eigen::VectorXd &ea = sa.eps, &eb = sb.eps;
+        const int nocca = sa.nocc, noccb = sb.nocc, nvira = sa.nvirt, nvirb = sb.nvirt;
 
-        const Eigen::MatrixXd Ca_occ = result.mo_coeff_alpha.leftCols(nocca);
-        const Eigen::MatrixXd Ca_virt = result.mo_coeff_alpha.middleCols(nocca, nvira);
-        const Eigen::MatrixXd Cb_occ = result.mo_coeff_beta.leftCols(noccb);
-        const Eigen::MatrixXd Cb_virt = result.mo_coeff_beta.middleCols(noccb, nvirb);
+        const Eigen::MatrixXd Ca_occ = Ca.leftCols(nocca);
+        const Eigen::MatrixXd Ca_virt = Ca.middleCols(nocca, nvira);
+        const Eigen::MatrixXd Cb_occ = Cb.leftCols(noccb);
+        const Eigen::MatrixXd Cb_virt = Cb.middleCols(noccb, nvirb);
 
         const Eigen::MatrixXd hf_dm1a = calculator._info._scf.alpha.density;
         const Eigen::MatrixXd hf_dm1b = calculator._info._scf.beta.density;
@@ -932,18 +986,15 @@ namespace HartreeFock::Correlation
         }
         const auto &bfs = calculator._shells._basis_functions;
 
-        Imata = -result.mo_coeff_alpha.transpose() * Imata * calculator._overlap * result.mo_coeff_alpha;
-        Imatb = -result.mo_coeff_beta.transpose() * Imatb * calculator._overlap * result.mo_coeff_beta;
+        Imata = -Ca.transpose() * Imata * calculator._overlap * Ca;
+        Imatb = -Cb.transpose() * Imatb * calculator._overlap * Cb;
 
-        Eigen::MatrixXd dm1a_mo = Eigen::MatrixXd::Zero(result.mo_coeff_alpha.cols(), result.mo_coeff_alpha.cols());
-        Eigen::MatrixXd dm1b_mo = Eigen::MatrixXd::Zero(result.mo_coeff_beta.cols(), result.mo_coeff_beta.cols());
-        dm1a_mo.topLeftCorner(nocca, nocca) = 0.5 * (dooa + dooa.transpose());
-        dm1a_mo.bottomRightCorner(nvira, nvira) = 0.5 * (dvva + dvva.transpose());
-        dm1b_mo.topLeftCorner(noccb, noccb) = 0.5 * (doob + doob.transpose());
-        dm1b_mo.bottomRightCorner(nvirb, nvirb) = 0.5 * (dvvb + dvvb.transpose());
+        // Per spin over the full space, frozen-active blocks from the Lagrangian.
+        Eigen::MatrixXd dm1a_mo = relaxed_dm1(sa, 0.5 * (dooa + dooa.transpose()), 0.5 * (dvva + dvva.transpose()), Imata);
+        Eigen::MatrixXd dm1b_mo = relaxed_dm1(sb, 0.5 * (doob + doob.transpose()), 0.5 * (dvvb + dvvb.transpose()), Imatb);
 
-        const Eigen::MatrixXd dm1a_ao_seed = result.mo_coeff_alpha * dm1a_mo * result.mo_coeff_alpha.transpose();
-        const Eigen::MatrixXd dm1b_ao_seed = result.mo_coeff_beta * dm1b_mo * result.mo_coeff_beta.transpose();
+        const Eigen::MatrixXd dm1a_ao_seed = Ca * dm1a_mo * Ca.transpose();
+        const Eigen::MatrixXd dm1b_ao_seed = Cb * dm1b_mo * Cb.transpose();
         auto veff_seed = build_veff_from_spin_densities(calculator, shell_pairs, dm1a_ao_seed, dm1b_ao_seed);
         if (!veff_seed)
             return std::unexpected("UMP2 gradient: " + veff_seed.error());
@@ -958,10 +1009,10 @@ namespace HartreeFock::Correlation
         auto resp = solve_uhf_cphf(
             calculator,
             shell_pairs,
-            result.mo_coeff_alpha,
-            result.mo_coeff_beta,
-            result.mo_energy_alpha,
-            result.mo_energy_beta,
+            Ca,
+            Cb,
+            ea,
+            eb,
             nocca,
             noccb,
             Xvo,
@@ -975,39 +1026,37 @@ namespace HartreeFock::Correlation
 
         Imata.bottomLeftCorner(nvira, nocca) = Imata.topRightCorner(nocca, nvira).transpose();
         Imatb.bottomLeftCorner(nvirb, noccb) = Imatb.topRightCorner(noccb, nvirb).transpose();
-        const Eigen::MatrixXd im1_ao =
-            result.mo_coeff_alpha * Imata * result.mo_coeff_alpha.transpose() +
-            result.mo_coeff_beta * Imatb * result.mo_coeff_beta.transpose();
+        const Eigen::MatrixXd im1_ao = Ca * Imata * Ca.transpose() + Cb * Imatb * Cb.transpose();
 
-        Eigen::MatrixXd zeta_a_weights = Eigen::MatrixXd::Zero(result.mo_coeff_alpha.cols(), result.mo_coeff_alpha.cols());
+        Eigen::MatrixXd zeta_a_weights = Eigen::MatrixXd::Zero(Ca.cols(), Ca.cols());
         for (int p = 0; p < zeta_a_weights.rows(); ++p)
             for (int q = 0; q < zeta_a_weights.cols(); ++q)
-                zeta_a_weights(p, q) = 0.5 * (result.mo_energy_alpha(p) + result.mo_energy_alpha(q));
+                zeta_a_weights(p, q) = 0.5 * (ea(p) + ea(q));
         for (int a = 0; a < nvira; ++a)
             for (int i = 0; i < nocca; ++i)
             {
-                zeta_a_weights(nocca + a, i) = result.mo_energy_alpha(i);
-                zeta_a_weights(i, nocca + a) = result.mo_energy_alpha(i);
+                zeta_a_weights(nocca + a, i) = ea(i);
+                zeta_a_weights(i, nocca + a) = ea(i);
             }
-        Eigen::MatrixXd zeta_b_weights = Eigen::MatrixXd::Zero(result.mo_coeff_beta.cols(), result.mo_coeff_beta.cols());
+        Eigen::MatrixXd zeta_b_weights = Eigen::MatrixXd::Zero(Cb.cols(), Cb.cols());
         for (int p = 0; p < zeta_b_weights.rows(); ++p)
             for (int q = 0; q < zeta_b_weights.cols(); ++q)
-                zeta_b_weights(p, q) = 0.5 * (result.mo_energy_beta(p) + result.mo_energy_beta(q));
+                zeta_b_weights(p, q) = 0.5 * (eb(p) + eb(q));
         for (int a = 0; a < nvirb; ++a)
             for (int i = 0; i < noccb; ++i)
             {
-                zeta_b_weights(noccb + a, i) = result.mo_energy_beta(i);
-                zeta_b_weights(i, noccb + a) = result.mo_energy_beta(i);
+                zeta_b_weights(noccb + a, i) = eb(i);
+                zeta_b_weights(i, noccb + a) = eb(i);
             }
 
-        Eigen::MatrixXd Pa_corr = result.mo_coeff_alpha * dm1a_mo * result.mo_coeff_alpha.transpose();
-        Eigen::MatrixXd Pb_corr = result.mo_coeff_beta * dm1b_mo * result.mo_coeff_beta.transpose();
+        Eigen::MatrixXd Pa_corr = Ca * dm1a_mo * Ca.transpose();
+        Eigen::MatrixXd Pb_corr = Cb * dm1b_mo * Cb.transpose();
         const Eigen::MatrixXd zeta_a =
-            result.mo_coeff_alpha * zeta_a_weights.cwiseProduct(dm1a_mo) * result.mo_coeff_alpha.transpose() +
-            Ca_occ * result.mo_energy_alpha.head(nocca).asDiagonal() * Ca_occ.transpose();
+            Ca * zeta_a_weights.cwiseProduct(dm1a_mo) * Ca.transpose() +
+            Ca_occ * ea.head(nocca).asDiagonal() * Ca_occ.transpose();
         const Eigen::MatrixXd zeta_b =
-            result.mo_coeff_beta * zeta_b_weights.cwiseProduct(dm1b_mo) * result.mo_coeff_beta.transpose() +
-            Cb_occ * result.mo_energy_beta.head(noccb).asDiagonal() * Cb_occ.transpose();
+            Cb * zeta_b_weights.cwiseProduct(dm1b_mo) * Cb.transpose() +
+            Cb_occ * eb.head(noccb).asDiagonal() * Cb_occ.transpose();
         const Eigen::MatrixXd zeta = zeta_a + zeta_b;
 
         auto veff_s1 = build_veff_from_spin_densities(

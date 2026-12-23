@@ -5,9 +5,9 @@ working basis. Every quantity the Cartesian derivative kernels contract is
 lifted to Cartesian once, at the skin. The one geometry routine that runs
 SCF → MP2 → gradient serves geometry optimization and the Hessian. Spherical
 and Cartesian RMP2/UMP2 now run `gradient`, `geomopt`, `frequency`,
-`geomoptfreq` and `imaginaryfollow`, all gated against PySCF. Refused by
-name: frozen-core MP2 gradients (every basis) and spherical RI-MP2
-gradients. RI-MP2 frequencies were added on 2026-11-16
+`geomoptfreq` and `imaginaryfollow`, all gated against PySCF. Frozen-core
+gradients were refused here and landed on 2026-12-23
+([FROZEN_CORE_MP2_GRADIENT.md](FROZEN_CORE_MP2_GRADIENT.md)). RI-MP2 frequencies were added on 2026-11-16
 (`docs/RI_JK_ROUTINE.md` step 8). Status lives in `vault/Status/`.
 
 ## The design: Lagrangian in the working basis, lifted at the skin
@@ -91,10 +91,11 @@ FD of the frozen-core UMP2 energy (O z, h = 0.001 Å):
 | all-electron | −0.12006018 | −0.12006025 |
 | `mp2_frozen 1` | −0.16473947 | −0.12010349 |
 
-An error of 4.5e-2 Ha/Bohr, printed with no warning. All three builders now
-call `has_frozen_orbitals` and refuse. Gates:
-`water_rmp2_frozen_gradient_rejected`,
-`water_radical_cation_ump2_frozen_gradient_rejected`.
+An error of 4.5e-2 Ha/Bohr, printed with no warning. All three builders then
+refused frozen orbitals by name. On 2026-12-23 the refusal gave way to the
+gradient itself, which the response runs over the full orbital space for
+([FROZEN_CORE_MP2_GRADIENT.md](FROZEN_CORE_MP2_GRADIENT.md)); the two refusal
+cases were replaced by C1 frozen-core gates against PySCF.
 
 ### What frozen-core MP2 gradients would need
 

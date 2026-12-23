@@ -25,7 +25,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Integrals | OS, HGP, Rys and Auto engines, direct and conventional; full point-group ERI reduction; ECPs through libecpint; deterministic at any thread count |
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
-| MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical; ROMP2 energies; no frozen-core gradients |
+| MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical, frozen core included; ROMP2 energies |
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF energies from RHF or ROHF; gradients for single-state CASSCF only; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, single-state CASSCF, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
@@ -167,8 +167,15 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - RMP2 and UMP2 energies, conventional and direct, Cartesian and spherical,
   frozen core.
 - Analytic RMP2 and UMP2 gradients, geomopt and frequencies, Cartesian and
-  spherical (`docs/SPHERICAL_MP2_GRADIENTS.md`). Frozen-core gradients
-  are refused by name.
+  spherical (`docs/SPHERICAL_MP2_GRADIENTS.md`).
+- **Frozen-core MP2 gradients** (`docs/FROZEN_CORE_MP2_GRADIENT.md`,
+  2026-12-23): RMP2, UMP2 and RI-MP2 with `mp2_frozen` (a core count, or an
+  orbital list with virtuals), Cartesian and spherical, so geomopt and
+  frequencies too. The frozen–active blocks of the relaxed density,
+  D_fi = I_fi / (ε_f − ε_i), as PySCF's grad/mp2.py. Equal to PySCF 2.15
+  `MP2(frozen=…).Gradients()` to ≤ 3.4e-9 Ha/Bohr; RI-MP2 to five-point FD
+  of its own energy within 3e-8. Without the blocks, 3–6e-5 off. The
+  all-electron gradients are bitwise unchanged.
 - **ROMP2** (semicanonical ROHF-MP2, Knowles et al. 1991;
   `docs/ROHF_CORRELATION_SCOPE.md`): either MP2 keyword on an ROHF
   reference. UMP2 doubles on the semicanonical orbitals plus the singles

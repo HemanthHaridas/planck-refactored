@@ -33,11 +33,15 @@ namespace HartreeFock::Correlation
     // so it is shared between build_rmp2_gradient_intermediates (which then
     // does solve_rhf_cphf + the derivative sweeps) and the double-hybrid
     // gradient path (which solves Xvo against the KS orbital Hessian instead).
-    // Everything is in whatever orbital basis `result` carries.
+    // It runs over the full SCF orbital space (mo_coeff, mo_energy); with
+    // mp2_frozen, T2 and doo/dvv cover only the active orbitals inside it, and
+    // dm1_corr_mo carries the frozen-active blocks too.
     struct RMP2Lagrangian
     {
-        int n_occ = 0;
-        int n_virt = 0;
+        int n_occ = 0;                // full space
+        int n_virt = 0;               // full space
+        Eigen::MatrixXd mo_coeff;     // the full SCF orbitals, working basis
+        Eigen::VectorXd mo_energy;
 
         Eigen::MatrixXd doo;          // gamma^1 occ-occ block (depletion sign)
         Eigen::MatrixXd dvv;          // gamma^1 virt-virt block

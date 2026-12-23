@@ -3360,6 +3360,12 @@
     }
    ]
   },
+  {"id": "water_rmp2_frozen_core_gradient_631g", "input": "tests/inputs/regression/post_hf/water_rmp2_frozen_core_gradient_631g.hfinp", "tags": ["core", "extended"], "_pyscf_reference": "PySCF 2.15.0 analytic MP2(frozen=1).Gradients() (tests/pyscf/frozen_mp2_gradient_references.py; Planck's GBS, CODATA 2018 Bohr), every component, Ha/Bohr. Planck within 6.1e-10. docs/FROZEN_CORE_MP2_GRADIENT.md.", "expected_exit_code": 0, "json_checks": [{"matrix": "gradient", "expected": [[0.0026089151, -0.0064275327, 0.0004408347], [-0.0181221986, 0.0121091331, -0.001295519], [0.0155132835, -0.0056816004, 0.0008546842]], "atol": 1e-08}]},
+  {"id": "water_cation_ump2_frozen_core_gradient_631g", "input": "tests/inputs/regression/post_hf/water_cation_ump2_frozen_core_gradient_631g.hfinp", "tags": ["core", "extended"], "_pyscf_reference": "PySCF 2.15.0 analytic UMP2(frozen=1).Gradients() (tests/pyscf/frozen_mp2_gradient_references.py; Planck's GBS, CODATA 2018 Bohr), every component, Ha/Bohr. Planck within 3.4e-9 (PySCF's own CPHF stopped at residual 4.5e-9). docs/FROZEN_CORE_MP2_GRADIENT.md.", "expected_exit_code": 0, "json_checks": [{"matrix": "gradient", "expected": [[0.0153119294, 0.0117527217, -9.89874e-05], [-0.0520330515, 0.0222236546, -0.0030386441], [0.0367211221, -0.0339763763, 0.0031376315]], "atol": 1e-08}]},
+  {"id": "water_rmp2_frozen_core_spherical_gradient_631gd", "input": "tests/inputs/regression/post_hf/water_rmp2_frozen_core_spherical_gradient_631gd.hfinp", "tags": ["core", "extended"], "_pyscf_reference": "PySCF 2.15.0 analytic MP2(frozen=1, cart=False).Gradients() (tests/pyscf/frozen_mp2_gradient_references.py; Planck's GBS, CODATA 2018 Bohr), every component, Ha/Bohr. Planck within 2.6e-9. docs/FROZEN_CORE_MP2_GRADIENT.md.", "expected_exit_code": 0, "json_checks": [{"matrix": "gradient", "expected": [[0.0040576666, -0.0043832561, 0.0003808515], [-0.0075389068, 0.0031652914, -0.0004372939], [0.0034812403, 0.0012179647, 5.64424e-05]], "atol": 1e-08}]},
+  {"id": "water_rmp2_frozen_core_virtual_gradient_631g", "input": "tests/inputs/regression/post_hf/water_rmp2_frozen_core_virtual_gradient_631g.hfinp", "tags": ["core", "extended"], "_pyscf_reference": "PySCF 2.15.0 analytic MP2(frozen=[0, 12]).Gradients() (tests/pyscf/frozen_mp2_gradient_references.py; Planck's GBS, CODATA 2018 Bohr), every component, Ha/Bohr. Planck within 2.3e-10. docs/FROZEN_CORE_MP2_GRADIENT.md.", "expected_exit_code": 0, "json_checks": [{"matrix": "gradient", "expected": [[0.0100796327, 0.0042094217, 0.0001263462], [-0.0168427305, 0.0032310131, -0.0007684401], [0.0067630979, -0.0074404348, 0.0006420939]], "atol": 1e-08}]},
+  {"id": "water_ri_rmp2_frozen_core_gradient_631g_fd", "input": "tests/inputs/regression/post_hf/water_ri_rmp2_frozen_core_gradient_631g.hfinp", "executable": "tests/rmp2_gradient_fd.py", "args": ["--points", "5", "--delta", "2e-3", "--atol", "1e-7"], "tags": ["extended", "ri"], "_note": "Frozen-core RI-RMP2 gradient vs five-point FD of its own energy (docs/FROZEN_CORE_MP2_GRADIENT.md): 2-3e-8, the 10-decimal energy's rounding floor at h = 2e-3. The three-point default is 3.5e-7 off even on the dense cases that match PySCF to 1e-9.", "expected_exit_code": 0, "contains": ["PASS"]},
+  {"id": "water_cation_ri_ump2_frozen_core_gradient_631g_fd", "input": "tests/inputs/regression/post_hf/water_cation_ri_ump2_frozen_core_gradient_631g.hfinp", "executable": "tests/rmp2_gradient_fd.py", "args": ["--points", "5", "--delta", "2e-3", "--atol", "1e-7"], "tags": ["extended", "ri"], "_note": "Frozen-core RI-UMP2 gradient vs five-point FD of its own energy (docs/FROZEN_CORE_MP2_GRADIENT.md): 2-3e-8, the 10-decimal energy's rounding floor at h = 2e-3. The three-point default is 3.5e-7 off even on the dense cases that match PySCF to 1e-9.", "expected_exit_code": 0, "contains": ["PASS"]},
   {
    "id": "h2_rmp2_gradient_fd",
    "input": "tests/inputs/regression/post_hf/h2_rmp2_gradient.hfinp",
@@ -3644,30 +3650,6 @@
      "expected": 4868.83,
      "atol": 0.05
     }
-   ]
-  },
-  {
-   "id": "water_rmp2_frozen_gradient_rejected",
-   "input": "tests/inputs/regression/post_hf/water_rmp2_frozen_gradient_rejected.hfinp",
-   "tags": [
-    "extended"
-   ],
-   "_note": "Boundary marker: the MP2 gradient builders have no frozen-core terms (docs/SPHERICAL_MP2_GRADIENTS.md), so mp2_frozen + gradient is refused by name.",
-   "expected_exit_code": 1,
-   "contains": [
-    "frozen-orbital gradients are not implemented"
-   ]
-  },
-  {
-   "id": "water_radical_cation_ump2_frozen_gradient_rejected",
-   "input": "tests/inputs/regression/open_shell/water_radical_cation_ump2_frozen_gradient_rejected.hfinp",
-   "tags": [
-    "extended"
-   ],
-   "_note": "Boundary marker, UMP2: before 2026-11-11 this ran and printed a gradient 4.5e-2 Ha/Bohr off the frozen-core energy FD (O z analytic -0.1647 vs FD -0.1201) with no warning. Now refused by name, as RMP2 always was.",
-   "expected_exit_code": 1,
-   "contains": [
-    "frozen-orbital gradients are not implemented"
    ]
   },
   {
