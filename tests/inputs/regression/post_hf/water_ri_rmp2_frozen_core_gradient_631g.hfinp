@@ -1,0 +1,37 @@
+# Frozen-core RI-MP2 gradient (mp2_frozen 1), C1 water, Cartesian 6-31G, cc-pVDZ-RIFIT.
+# Reference: five-point finite differences of Planck's own RI-MP2 energy
+# (tests/rmp2_gradient_fd.py), as the RI-MP2 gradients are gated.
+%begin_control
+    basis       6-31g
+    calculation gradient
+    verbosity   normal
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type        rhf
+    correlation     rmp2
+    guess           sad
+    max_cycles      200
+    tol_energy      1.0e-11
+    tol_density     1.0e-11
+    save_checkpoint .false.
+    mp2_frozen      1
+    mp2_use_ri      .true.
+    mp2_ri_basis    cc-pVDZ-RIFIT
+
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+3
+0 1
+O  0.000000  0.000000  0.000000
+H  0.960000  0.070000  0.030000
+H -0.270000  0.930000 -0.060000
+%end_coords

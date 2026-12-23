@@ -381,11 +381,5 @@ std::expected<void, std::string> HartreeFock::SCF::validate_method_support(
                                "irrep counts cannot be used with " +
                                map_enum(calculator._calculation) + ".");
 
-    // One entry is a count, so `mp2_frozen 0` freezes nothing (resolve_*_dims).
-    const auto &frozen = calculator._mp2.frozen;
-    const bool freezes_orbitals = frozen.size() > 1 || (frozen.size() == 1 && frozen[0] != 0);
-    if (calculator._calculation != HartreeFock::CalculationType::SinglePoint &&
-        calculator._correlation != PostHF::None && freezes_orbitals)
-        return std::unexpected("mp2_frozen: frozen-orbital gradients are not implemented.");
     return {};
 }

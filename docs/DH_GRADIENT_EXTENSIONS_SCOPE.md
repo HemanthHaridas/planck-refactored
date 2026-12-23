@@ -40,10 +40,10 @@ part of the feature.
 The feature: frozen core adds the core–active orbital-rotation block to the
 Lagrangian and Z-vector (the standard frozen-core MP2 gradient term, a
 Fock-weighted coupling between frozen and active occupied orbitals). The MP2
-gradient refuses frozen core too
-(`build_rmp2_lagrangian: frozen-orbital gradients are not implemented`), so
-build it once in the MP2 gradient, gate it against PySCF
-`mp.MP2(frozen=…).Gradients()`, then reuse the block in the DH Lagrangian.
+gradient has it since 2026-12-23 (`relaxed_dm1` in `src/post_hf/mp2_gradient.cpp`,
+gated against PySCF `mp.MP2(frozen=…).Gradients()`;
+[FROZEN_CORE_MP2_GRADIENT.md](FROZEN_CORE_MP2_GRADIENT.md)). What is left is
+reusing the block in the DH Lagrangian and lifting the DH refusal.
 
 ## 3. RI-DH (O9)
 

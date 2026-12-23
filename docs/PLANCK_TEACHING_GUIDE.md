@@ -5491,43 +5491,77 @@ The back-transform is linear in each coefficient matrix, so rebuilding with
 original build. In Cartesian mode every lift is the identity, and the code
 reuses the one buffer.
 
-### Why Frozen-Core MP2 Gradients Are Refused
+### Frozen-Core MP2 Gradients
 
-Planck refuses an MP2 gradient whenever `mp2_frozen` is set. This is missing
-physics, not caution. With frozen orbitals the correlation energy is no longer
-invariant to rotations between the frozen and the active occupied orbitals,
-or between frozen and active virtuals. The split is fixed by the canonical
-orbital energies, so the gradient must carry the response of that split. The
-relaxed density gains two blocks that the all-electron gradient never has
-(PySCF `grad/mp2.py`):
+A frozen core is a routine saving: the core electrons' correlation barely
+changes with the geometry, so `mp2_frozen` leaves them out. Its gradient is
+not the all-electron one with orbitals deleted, though. With frozen orbitals
+the correlation energy is no longer invariant to rotations between the frozen
+and the active occupied orbitals, or between frozen and active virtuals. The
+canonical orbital energies fix the split, so the gradient must carry the
+response of that split.
+
+**The two extra blocks.** Make the Lagrangian stationary with respect to a
+rotation between a frozen orbital \(F\) and an active one \(A\) of the same
+kind (both occupied, or both virtual). Such a rotation leaves the HF energy
+unchanged; it is a rotation within the occupied (or virtual) space. In
+canonical orbitals its only first-order effect on the reference is the Fock
+difference \(\varepsilon_F - \varepsilon_A\). So that block of the orbital
+Hessian is diagonal, and the condition is solved by division, not by a linear
+solve (PySCF `grad/mp2.py`, `dco` and `dfv`):
 
 \[
 D_{FA} = \frac{I_{FA}}{\varepsilon_F - \varepsilon_A}, \qquad
 D_{V_F V_A} = \frac{I_{V_F V_A}}{\varepsilon_{V_F} - \varepsilon_{V_A}},
 \]
 
-with \(\mathbf I\) the orbital Lagrangian. The Z-vector, \(\mathbf W\) and
-\(\zeta\) must also run over the full orbital space. Planck's MP2 results
-carry only the active orbitals, so none of this can be assembled.
+with \(\mathbf I\) the orbital Lagrangian over all orbitals. The blocks join
+the relaxed density before its mean-field response is built. So they feed the
+Z-vector right-hand side for the occupied–virtual rotations, and through it
+everything after.
 
-For a while the UMP2 builder had no refusal at all. With `mp2_frozen 1` on the
-water cation it printed a gradient 0.045 Ha/Bohr off the energy finite
-difference, with no warning. It finished at all because the HF densities it
-reads include the frozen core, so the result was wrong rather than obviously
-broken. All three builders now share one check, `has_frozen_orbitals`. It
-compares the active count with the SCF's MO count, which is correct in either
-basis.
+**Two orbital spaces.** The amplitudes \(T_{ij}^{ab}\), and so the pair
+density and the active occupied–occupied and virtual–virtual blocks, live on
+the active orbitals only. Everything about the response lives on all of them:
+the Lagrangian \(\mathbf I\), the relaxed density with the blocks above, the
+Z-vector, \(\mathbf W\), \(\zeta\), and the HF density inside the gradient. In
+`src/post_hf/mp2_gradient.cpp`, `OrbitalSpace` holds one spin's full SCF
+orbitals and where the active and frozen ones sit in them. `relaxed_dm1`
+places the active blocks and fills the frozen–active ones. RMP2 and UMP2 (per
+spin) both use the pair, and RI-MP2 goes through the same builders. With
+nothing frozen the active indices are \(0 \ldots n_{mo}-1\), every placement is
+the old corner assignment, and ten all-electron gradient cases came out
+bitwise identical.
 
-The double-hybrid gradient (later in this section) inherits the same limit.
-Its PT2 part is an MP2 Lagrangian, so it also has no frozen–active blocks. Its
-gradient is also built on conventional integrals only, so it does not
-differentiate a density-fitted energy either. The UKS branch refused both from
-the start. The RKS branch checked only for solvent, so `mp2_frozen 1` ran and
-printed a gradient 6.2e-5 Ha/Bohr off its own energy finite difference. The
-all-electron control was off by 5.6e-8. `mp2_use_ri` was off by 4.8e-7. Both
-branches now call one `validate_dh_gradient_pt2_options`, which names the
-option it refuses. The lesson is the one above: when two code paths compute
-the same physics, give them one guard. Two copies drift apart.
+**Checks.** Against PySCF 2.15's analytic `MP2(frozen=…).Gradients()` on C1
+water (6-31G, a frozen O 1s): 6.1e-10 Ha/Bohr for RMP2 and 3.4e-9 for UMP2 on
+the cation. In spherical 6-31G\*: 2.6e-9. With a frozen virtual as well
+(`mp2_frozen 0 12`): 2.3e-10. Drop the two blocks and the gradients are
+3–6e-5 off. RI-MP2 is checked against finite differences of its own energy.
+That check first missed by 3.5e-7, but so did the dense cases that matched
+PySCF to 1e-9: the three-point stencil's own \(O(h^2)\) error. The five-point
+stencil at \(h = 2\times10^{-3}\) Bohr brings all four to 2–4e-8, the
+rounding floor of a 10-decimal energy at that step. When a reference
+disagrees with a code that matches a second reference, test the first
+reference.
+
+**History.** Planck refused these gradients until 2026-12-23. For a while the
+UMP2 builder did not refuse at all. With `mp2_frozen 1` on the water cation it
+printed a gradient 0.045 Ha/Bohr off the energy finite difference, with no
+warning. It finished because the HF densities it reads include the frozen
+core, so the result was wrong rather than obviously broken.
+
+The double-hybrid gradient (later in this section) still refuses
+`mp2_frozen`. Its PT2 part is an MP2 Lagrangian, which can now take the same
+blocks; that is Open Work item 8. It is also built on conventional integrals
+only, so it does not differentiate a density-fitted energy either. The UKS
+branch refused both from the start. The RKS branch checked only for solvent,
+so `mp2_frozen 1` ran and printed a gradient 6.2e-5 Ha/Bohr off its own energy
+finite difference. The all-electron control was off by 5.6e-8. `mp2_use_ri`
+was off by 4.8e-7. Both branches now call one
+`validate_dh_gradient_pt2_options`, which names the option it refuses. The
+lesson: when two code paths compute the same physics, give them one guard. Two
+copies drift apart.
 
 ### Checking an Analytic Gradient Against the Right Reference
 
@@ -12016,6 +12050,7 @@ driver.cpp
 | Analytic UHF gradient | Complete |
 | Analytic ROHF gradient | Complete (Cartesian and spherical; `W = P^α F^α P^α + P^β F^β P^β`, no Z-vector — SCF is variational) |
 | Analytic RMP2 gradient (Z-vector) | Complete |
+| Frozen-core MP2 gradients (RMP2, UMP2, RI-MP2) | Complete, Cartesian and spherical, with frozen virtuals too (`mp2_frozen` as a count or an orbital list): the frozen–active blocks of the relaxed density, and the response over the full orbital space. PySCF-gated to \(\le 3.4\times10^{-9}\) Ha/Bohr; RI-MP2 within 3\(\times10^{-8}\) of five-point FD. The double-hybrid gradients still refuse `mp2_frozen` |
 | Analytic UMP2 gradient | Complete |
 | RHF/UHF wavefunction stability analysis | Complete (RHF real/complex singlet and external triplet; UHF internal real \(\mathbf A + \mathbf B\) plus diagonal-approximation GHF external; optional `stability_follow` with an adaptive step) |
 | FCI (full MO space, RHF/ROHF references) | Complete (dense at or below 500 determinants, otherwise Davidson with a threaded, thread-count-invariant sigma build) |
