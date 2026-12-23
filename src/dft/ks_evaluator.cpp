@@ -622,8 +622,8 @@ namespace DFT::Driver
     std::optional<std::string> analytic_ks_hessian_refusal(
         const HartreeFock::Calculator &calc, const InitializedFunctionals &f)
     {
-        if (calc._scf._scf != HartreeFock::SCFType::RHF)
-            return "the analytic KS Hessian is RKS only (UKS is its step 3)";
+        if (calc._scf._scf != HartreeFock::SCFType::RHF && calc._scf._scf != HartreeFock::SCFType::UHF)
+            return "the analytic KS Hessian is RKS and UKS only";
         if (f.has_double_hybrid_pt2)
             return "double hybrids need second-order response";
         if (f.has_meta_gga || f.has_vv10)
@@ -675,9 +675,19 @@ namespace DFT::Driver
         const auto &grid = prepared->molecular_grid;
         const AOGridEvaluation &ao = prepared->dense_ao();
         const auto fail = [](const std::string &e) { return std::unexpected("analytic KS Hessian: " + e); };
-        auto P_cart = HartreeFock::BasisFunctions::to_cartesian(shells, calculator._info._scf.alpha.density);
-        if (!P_cart)
-            return fail(P_cart.error());
+        // RKS: the total density with unpolarized functionals; UKS: α and β
+        // with polarized ones (steps 2.2 and 3.2).
+        const bool uks = calculator._info._scf.is_uhf;
+        std::vector<Eigen::MatrixXd> P_cart;
+        for (const auto *ch : {&calculator._info._scf.alpha, &calculator._info._scf.beta})
+        {
+            if (!uks && ch == &calculator._info._scf.beta)
+                break;
+            auto Pc = HartreeFock::BasisFunctions::to_cartesian(shells, ch->density);
+            if (!Pc)
+                return fail(Pc.error());
+            P_cart.push_back(std::move(*Pc));
+        }
         auto aoh = evaluate_ao_hessian_on_grid(shells, grid);
         if (!aoh)
             return fail(aoh.error());
@@ -689,20 +699,33 @@ namespace DFT::Driver
             for (const int mu : (*atoms_bf)[a])
                 ao_atom[static_cast<std::size_t>(mu)] = static_cast<int>(a);
         std::optional<AOGridThird> ao3;
-        if (functionals.exchange.is_gga_like())
+        if (functionals.exchange.is_gga_like() || functionals.correlation.is_gga_like())
         {
             auto t = evaluate_ao_third_derivatives_on_grid(shells, grid);
             if (!t)
                 return fail(t.error());
             ao3 = std::move(*t);
         }
-        auto xc = rks_xc_nuclear_terms(grid, ao, *aoh, ao3 ? &*ao3 : nullptr, ao_atom, mol.natoms, *P_cart,
-                                       functionals.exchange, functionals.correlation);
+        auto xc = ks_xc_nuclear_terms(grid, ao, *aoh, ao3 ? &*ao3 : nullptr, ao_atom, mol.natoms, P_cart,
+                                      functionals.exchange, functionals.correlation);
         if (!xc)
             return fail(xc.error());
-        auto kernel = prepare_rks_xc_kernel(grid, ao, *P_cart, functionals.exchange, functionals.correlation);
-        if (!kernel)
-            return fail(kernel.error());
+        std::optional<RKSXCKernel> rks_kernel;
+        std::optional<UKSXCKernel> uks_kernel;
+        if (uks)
+        {
+            auto k = prepare_uks_xc_kernel(grid, ao, P_cart[0], P_cart[1], functionals.exchange, functionals.correlation);
+            if (!k)
+                return fail(k.error());
+            uks_kernel = std::move(*k);
+        }
+        else
+        {
+            auto k = prepare_rks_xc_kernel(grid, ao, P_cart[0], functionals.exchange, functionals.correlation);
+            if (!k)
+                return fail(k.error());
+            rks_kernel = std::move(*k);
+        }
 
         HartreeFock::Freq::KSHessianTerms ks;
         ks.exact_exchange = functionals.implemented_exact_exchange_coefficient;
@@ -714,21 +737,48 @@ namespace DFT::Driver
                 return fail(W.error());
             ks.xc_fock.push_back(std::move(*W));
         }
-        // ponytail: one grid pass per density (RKSXCKernel has no batch);
-        // UKSXCKernel::apply_batch shows the shape if the response needs it.
+        // RKS: one total density per perturbation; UKS: (α, β) pairs at 2m, 2m + 1,
+        // all of them in one grid pass. ponytail: RKS is one grid pass per density
+        // (RKSXCKernel has no batch); UKSXCKernel::apply_batch shows the shape.
         ks.fxc = [&](const std::vector<Eigen::MatrixXd> &D) -> std::expected<std::vector<Eigen::MatrixXd>, std::string>
         {
-            std::vector<Eigen::MatrixXd> out;
-            out.reserve(D.size());
+            std::vector<Eigen::MatrixXd> Dc, out;
             for (const auto &d : D)
             {
                 auto dc = HartreeFock::BasisFunctions::to_cartesian(shells, d);
                 if (!dc)
                     return std::unexpected(dc.error());
-                auto v = kernel->apply(*dc);
+                Dc.push_back(std::move(*dc));
+            }
+            std::vector<Eigen::MatrixXd> V;
+            if (uks)
+            {
+                std::vector<Eigen::MatrixXd> Da, Db;
+                for (std::size_t m = 0; m + 1 < Dc.size(); m += 2)
+                {
+                    Da.push_back(std::move(Dc[m]));
+                    Db.push_back(std::move(Dc[m + 1]));
+                }
+                auto v = uks_kernel->apply_batch(Da, Db);
                 if (!v)
                     return std::unexpected(v.error());
-                auto w = HartreeFock::BasisFunctions::to_working(shells, *v);
+                for (auto &[va, vb] : *v)
+                {
+                    V.push_back(std::move(va));
+                    V.push_back(std::move(vb));
+                }
+            }
+            else
+                for (const auto &d : Dc)
+                {
+                    auto v = rks_kernel->apply(d);
+                    if (!v)
+                        return std::unexpected(v.error());
+                    V.push_back(std::move(*v));
+                }
+            for (const auto &v : V)
+            {
+                auto w = HartreeFock::BasisFunctions::to_working(shells, v);
                 if (!w)
                     return std::unexpected(w.error());
                 out.push_back(std::move(*w));

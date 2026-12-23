@@ -182,8 +182,51 @@ The RKS sub-steps, each gated before the next:
    their pins. `water_rks_pbe_analytic_hessian_631g` now runs under `hessian auto`. Cases:
    `water_rks_svwn_coarse_analytic_hessian_rejected` (refused, no SCF run),
    `water_rks_svwn_coarse_hessian_auto_seminumerical`, and the D3 refusal, which is now checked to
-   stop before the SCF. RKS Raman, UKS, range-separated, meta-GGA, VV10, double hybrids, PCM, RI-JK
-   and dispersion stay semi-numerical under `auto`.
+   stop before the SCF. RKS Raman, range-separated, meta-GGA, VV10, double hybrids, PCM, RI-JK
+   and dispersion stay semi-numerical under `auto` (UKS until step 3).
+
+The UKS step, as RKS per spin, done 2026-12-23:
+
+1. **3.1 Polarized XC terms.** One function, `DFT::ks_xc_nuclear_terms`
+   (`src/dft/analytic_hessian.cpp`), replaces the RKS one. It takes one density (RKS, unpolarized
+   functionals) or two (UKS, polarized), and per point builds:
+   - the first derivatives a_s = w v_ρs;
+   - M_st = w ∂²(Σ_c v_σc σ_c)/∂∇ρ_s∂∇ρ_t, with b_s = w ∂E/∂∇ρ_s = Σ_t M_st ∇ρ_t;
+   - the kernel F over the variables (ρ_s, σ_c), in libxc's polarized order.
+
+   The ρ^{xy} and AO-motion terms are the RKS ones per channel with (a_s, b_s, P_s). The
+   second-order terms are Σ_ij Q_iᵀ F_ij Q_j + Σ_st ∇ρ_s^xᵀ M_st ∇ρ_t^y, and W = F Q is also the
+   density response of V_xc^x. RKS is ns = 1, so its pins hold.
+   `planck-ks-hessian-terms` (random Pα, Pβ of different rank, C1 water / 6-31G) compares the
+   explicit term against FD of the fixed-grid gradient Σ_s [v_ρs ρ_s^x + ∂E/∂∇ρ_s·∇ρ_s^x]
+   (SVWN 6.8e-11, PBE 4.3e-8 relative) and V_xc^x per spin against FD of `assemble_xc_matrix`
+   (9.6e-12, 7.3e-9). The PBE errors grow 15.5× and 16× when h doubles, which is h⁴. Without
+   the σ_αβ weight in M, both PBE checks fail (5.0, 0.36).
+2. **3.2 UKS response, assembly and driver.** In `src/freq/analytic_hessian.cpp`, one `response`
+   builds every response for RHF, UHF, RKS and UKS: J − ½cK[D], or per spin J[Dα + Dβ] − cK[Dσ],
+   plus f_xc. It serves the oo block, the CPKS action (`ks_orbital_hessian` on `SpinBlocks`),
+   G(dP) in the assembly and the field Fock. Without KS terms it builds the HF paths' channels
+   in their order. The RHF Hessians equal a pre-change binary bitwise. The UHF HF path is
+   unchanged by construction, and its three pins hold. The UHF derivative Fock and ERI Hessian
+   take c, and F^x gains V_xc^x per spin. `compute_analytic_ks_hessian` passes α and β with
+   `UKSXCKernel::apply_batch`, all perturbations in one grid pass. Every element equals PySCF
+   `hessian.UKS` on the same grid. The three C1 water-cation cases:
+   - `h2o_cation_uks_svwn_analytic_hessian_631gd`: 2.7e-10;
+   - `h2o_cation_uks_pbe_analytic_hessian_631gd` (under `hessian auto`): 2.6e-10;
+   - `h2o_cation_uks_b3lyp_analytic_hessian_spherical_631gd`: 1.7e-9 Ha/Bohr².
+
+   The two failure checks: without f_xc in the UKS responses, PBE is off by 6.1e-2; with c = 1 in
+   F^x, B3LYP is off by 1.56. An OH/SVWN fixture was dropped: its degenerate π pair kept PySCF's
+   SCF from converging at 1e-13.
+3. **3.3 IR.** It needed no new code: the field responses run on the same UKS operator. The field
+   and nuclear routes to ∂μ/∂x agree to 0.7–1.5e-10 a.u. The intensities equal PySCF's analytic
+   UKS Hessian with five-point dipole derivatives on the fixed grid to ≤ 1.6e-6 km/mol, pinned at
+   1e-3. `analytic_hessian_references.py --ir` builds that reference and reproduces the RKS
+   pins to 1e-6.
+4. **3.4 Refusals and `hessian auto`.** `analytic_ks_hessian_refusal` admits UKS with the RKS
+   rules. No existing UKS frequency case switched under `auto`: all of them use PCM, Raman, a
+   double hybrid or a meta-GGA. Not covered: UKS with symmetry on (no RKS case covers it either)
+   and KS Raman.
 
 ## Decision before step 2: grid-weight derivatives
 

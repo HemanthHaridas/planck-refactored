@@ -88,18 +88,15 @@ Without these the product is broken or misleading.
 12. **Analytic UHF and KS Hessians.** Scope:
     `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`. UHF is done, with IR (steps
     1.1–1.6, 2026-12-22), and RKS for LDA, GGA and global hybrids, with IR
-    and `hessian auto` (steps 2.1–2.5, 2026-12-23); ROHF and UKS frequencies still run on the
+    and `hessian auto` (steps 2.1–2.5, 2026-12-23), and UKS likewise (step 3,
+    2026-12-23); ROHF frequencies still run on the
     semi-numerical Hessian, the workaround. KS runs are most routine
     frequency runs, and the RHF analytic Hessian was 4–12× faster at equal
     accuracy. Left, in order:
     - **UHF Raman, and UHF with RI-JK** (both refused by name today; the
       fitted ERI Hessian twin is RHF only).
-    - **UKS**, as RKS per spin: the polarized XC second derivatives and
-      V_xc^x on the RKS terms, f_xc through `UKSXCKernel::apply_batch`, on
-      the same grid rule (no grid-weight derivatives; `fine` or finer).
-      Reference: PySCF `hessian.UKS` on the same grid.
     - **KS Raman** (refused by name today).
-    - Range-separated exchange, IR and Raman follow each of these.
+    - **Range-separated exchange** for RKS and UKS (refused by name today).
     - ROHF needs item 6's ROHF orbital Hessian first.
 13. **The tight grid: a τ-aware pruning rule ("V5") and the tight preset,
     with 4a folded in.** Scopes: `docs/META_GGA_SCOPE.md` step 5 and
@@ -179,7 +176,7 @@ moved; the work went to A3, B1/B2, CASSCF gradients and counterpoise.
 |---|---|---|---|
 | 1 | Done: counterpoise steps 2 and 3 | merged 2026-12-22 (#256) | — |
 | 1b | 14. IRC and TS optimization | step 1 merged (#255); its B3LYP TS case once got a NaN Hessian at the final frequency check on Linux CI and passed the next run (intermittent, never on macOS): CI uploads a failing case's full log | step 0 (`tsopt`/`irc`/`tsirc`, the shared saddle check, the mode sign rule) → step 1 (P-RFO `tsopt` with Bofill updates, both binaries) → step 2 (GS2 IRC reusing the Bofill update; `tsirc` at one Hessian) |
-| 2 | 12. Analytic UHF and KS Hessians | nothing (ROHF waits on order 5) | scope → UHF (done) → RKS (done) → UKS, each with IR and Raman (the RHF property route carries over) → range-separated exchange |
+| 2 | 12. Analytic UHF and KS Hessians | nothing (ROHF waits on order 5) | scope → UHF (done) → RKS (done) → UKS (done), each with IR and Raman (the RHF property route carries over) → range-separated exchange |
 | 3 | Frozen-core MP2 gradient (§2) | nothing | frozen–active relaxation block in `build_rmp2_lagrangian` and the UMP2 builder, PySCF `MP2(frozen=…).Gradients()` gate (PySCF ≥ 2.15) |
 | 4 | 8. DH gradient extensions | step 2 on order 3 | spherical (startable now) → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
 | 5 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient; the second derivative) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies. Then: ROHF analytic Hessian (item 12), ROHF stability, SOSCF and polarizability |

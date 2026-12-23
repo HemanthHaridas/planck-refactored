@@ -672,73 +672,151 @@ namespace DFT
         return kernel->apply(trial_alpha_density, trial_beta_density);
     }
 
-    std::expected<RKSXCNuclearTerms, std::string> rks_xc_nuclear_terms(
+    std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms(
         const MolecularGrid &grid, const AOGridEvaluation &ao, const AOGridHessian &aoh, const AOGridThird *ao3,
-        const std::vector<int> &ao_atom, std::size_t natoms, const Eigen::Ref<const Eigen::MatrixXd> &P,
+        const std::vector<int> &ao_atom, std::size_t natoms, const std::vector<Eigen::MatrixXd> &P,
         const XC::Functional &x, const XC::Functional &c)
     {
         const Eigen::Index n = ao.npoints(), nb = ao.nbasis();
         const Eigen::Index ncoord = static_cast<Eigen::Index>(3 * natoms);
-        const bool gga = x.is_gga_like();
-        if (gga != c.is_gga_like() || (!gga && !x.is_lda_like()) || x.is_meta_gga_like() || c.is_meta_gga_like())
-            return std::unexpected("RKS XC Hessian terms: LDA or GGA only");
-        if (x.spin() != XC::Spin::Unpolarized || c.spin() != XC::Spin::Unpolarized || grid.points.rows() != n ||
-            P.rows() != nb || P.cols() != nb || static_cast<Eigen::Index>(ao_atom.size()) != nb || aoh.npoints() != n ||
-            aoh.nbasis() != nb || n > std::numeric_limits<int>::max() ||
-            (gga && (!ao3 || ao3->d[0].rows() != n || ao3->d[0].cols() != nb)))
-            return std::unexpected("RKS XC Hessian terms: inconsistent grid, AO, density or functional arguments");
+        const int ns = static_cast<int>(P.size());
+        const auto fail = [](const std::string &e) { return std::unexpected("KS XC Hessian terms: " + e); };
+        if (ns != 1 && ns != 2)
+            return fail("one density (RKS) or two (UKS)");
+        const XC::Spin spin = ns == 2 ? XC::Spin::Polarized : XC::Spin::Unpolarized;
+        // A combined XC entry carries its correlation in the exchange slot.
+        std::vector<const XC::Functional *> parts{&x};
+        if (!x.is_combined_exchange_correlation())
+            parts.push_back(&c);
+        bool gga = false;
+        for (const auto *f : parts)
+        {
+            if (f->is_meta_gga_like() || (!f->is_gga_like() && !f->is_lda_like()))
+                return fail("LDA or GGA only");
+            if (f->spin() != spin)
+                return fail(ns == 2 ? "UKS needs polarized functionals" : "RKS needs unpolarized functionals");
+            gga = gga || f->is_gga_like();
+        }
+        bool dims = grid.points.rows() == n && static_cast<Eigen::Index>(ao_atom.size()) == nb && aoh.npoints() == n &&
+                    aoh.nbasis() == nb && n <= std::numeric_limits<int>::max() &&
+                    (!gga || (ao3 && ao3->d[0].rows() == n && ao3->d[0].cols() == nb));
+        for (const auto &Ps : P)
+            dims = dims && Ps.rows() == nb && Ps.cols() == nb;
+        if (!dims)
+            return fail("inconsistent grid, AO or density arguments");
 
         const Eigen::MatrixXd *G[3] = {&ao.grad_x, &ao.grad_y, &ao.grad_z};
         const Eigen::MatrixXd *H2[3][3] = {{&aoh.h_xx, &aoh.h_xy, &aoh.h_xz},
                                            {&aoh.h_xy, &aoh.h_yy, &aoh.h_yz},
                                            {&aoh.h_xz, &aoh.h_yz, &aoh.h_zz}};
-        // Ground density, its gradient (GGA), and the XC derivatives, weighted:
-        // u = w v_ρ, g_k = 2 w v_σ ∂_k ρ, and the second derivatives wrr, wrs, wss.
-        const Eigen::MatrixXd phiP = ao.values * P;
-        const Eigen::VectorXd rho = ao.values.cwiseProduct(phiP).rowwise().sum();
-        std::array<Eigen::MatrixXd, 3> gP; // (∂_k φ) P
-        Eigen::MatrixXd grad_rho = Eigen::MatrixXd::Zero(n, 3);
-        if (gga)
-            for (int k = 0; k < 3; ++k)
-            {
-                gP[static_cast<std::size_t>(k)] = (*G[k]) * P;
-                grad_rho.col(k) = 2.0 * G[k]->cwiseProduct(phiP).rowwise().sum();
-            }
-        const int ni = static_cast<int>(n);
-        std::vector<double> rv(rho.data(), rho.data() + n), sv, exc, vx, vc, sx, sc, rrx, rrc, rsx, rsc, ssx, ssc;
-        if (gga)
+        const auto rowsum = [](const Eigen::MatrixXd &A, const Eigen::MatrixXd &B) -> Eigen::VectorXd
+        { return A.cwiseProduct(B).rowwise().sum(); };
+
+        // Per channel s: φP_s, (∂_k φ) P_s and ∇ρ_s.
+        std::vector<Eigen::MatrixXd> phiP(ns), grad(ns, Eigen::MatrixXd::Zero(n, 3));
+        std::vector<std::array<Eigen::MatrixXd, 3>> gP(ns);
+        std::vector<double> rv(static_cast<std::size_t>(ns * n));
+        for (int s = 0; s < ns; ++s)
         {
-            sv.resize(static_cast<std::size_t>(n));
+            phiP[s] = ao.values * P[s];
+            const Eigen::VectorXd rho = rowsum(ao.values, phiP[s]);
             for (Eigen::Index p = 0; p < n; ++p)
-                sv[static_cast<std::size_t>(p)] = grad_rho.row(p).squaredNorm();
-            for (auto r : {x.evaluate_gga_exc_vxc(rv, sv, ni, exc, vx, sx), c.evaluate_gga_exc_vxc(rv, sv, ni, exc, vc, sc),
-                           x.evaluate_gga_fxc(rv, sv, ni, rrx, rsx, ssx), c.evaluate_gga_fxc(rv, sv, ni, rrc, rsc, ssc)})
-                if (!r)
-                    return std::unexpected("RKS XC Hessian terms: " + r.error());
-            drop_correlation_if_combined(x, vc, sc, rrc, rsc, ssc);
+                rv[static_cast<std::size_t>(ns * p + s)] = rho(p);
+            if (gga)
+                for (int k = 0; k < 3; ++k)
+                {
+                    gP[s][static_cast<std::size_t>(k)] = (*G[k]) * P[s];
+                    grad[s].col(k) = 2.0 * rowsum(*G[k], phiP[s]);
+                }
         }
-        else
+        // The σ variables in libxc's order: RKS σ = ∇ρ·∇ρ; UKS σ_αα, σ_αβ, σ_ββ.
+        // pair[c] are the two channels of σ_c, and σ of channels (s, t) is s + t.
+        const int nsig = gga ? (ns == 1 ? 1 : 3) : 0, nrr = ns == 1 ? 1 : 3, nss = nsig * (nsig + 1) / 2;
+        const std::array<std::array<int, 2>, 3> pair = {{{0, 0}, {0, 1}, {1, 1}}};
+        std::vector<double> sv(static_cast<std::size_t>(nsig * n));
+        for (int cs = 0; cs < nsig; ++cs)
+            for (Eigen::Index p = 0; p < n; ++p)
+                sv[static_cast<std::size_t>(nsig * p + cs)] =
+                    grad[pair[cs][0]].row(p).dot(grad[pair[cs][1]].row(p));
+
+        // Every part's derivatives, summed: v_ρ, v_σ, f_ρρ, f_ρσ, f_σσ.
+        const std::size_t un = static_cast<std::size_t>(n);
+        std::vector<double> vr(ns * un, 0.0), vs(nsig * un, 0.0), rr(nrr * un, 0.0), rs(ns * nsig * un, 0.0),
+            ss(nss * un, 0.0);
+        const auto add = [](std::vector<double> &into, const std::vector<double> &from)
         {
-            for (auto r : {x.evaluate_lda_exc_vxc(rv, ni, exc, vx), c.evaluate_lda_exc_vxc(rv, ni, exc, vc),
-                           x.evaluate_lda_fxc(rv, ni, rrx), c.evaluate_lda_fxc(rv, ni, rrc)})
-                if (!r)
-                    return std::unexpected("RKS XC Hessian terms: " + r.error());
-            drop_correlation_if_combined(x, vc, rrc);
-        }
-        const auto at = [](const std::vector<double> &v, Eigen::Index p) { return v.empty() ? 0.0 : v[static_cast<std::size_t>(p)]; };
-        Eigen::VectorXd u(n), wvs(n), wrr(n), wrs(n), wss(n);
-        for (Eigen::Index p = 0; p < n; ++p)
+            if (from.size() != into.size())
+                return false;
+            for (std::size_t k = 0; k < into.size(); ++k)
+                into[k] += from[k];
+            return true;
+        };
+        const int ni = static_cast<int>(n);
+        for (const auto *f : parts)
         {
-            const double w = grid.points(p, 3);
-            u(p) = w * (at(vx, p) + at(vc, p));
-            wvs(p) = w * (at(sx, p) + at(sc, p));
-            wrr(p) = w * (at(rrx, p) + at(rrc, p));
-            wrs(p) = w * (at(rsx, p) + at(rsc, p));
-            wss(p) = w * (at(ssx, p) + at(ssc, p));
+            std::vector<double> exc, v1, v2, f1, f2, f3;
+            bool ok;
+            if (f->is_gga_like())
+            {
+                for (auto r : {f->evaluate_gga_exc_vxc(rv, sv, ni, exc, v1, v2), f->evaluate_gga_fxc(rv, sv, ni, f1, f2, f3)})
+                    if (!r)
+                        return fail(r.error());
+                ok = add(vr, v1) && add(vs, v2) && add(rr, f1) && add(rs, f2) && add(ss, f3);
+            }
+            else
+            {
+                for (auto r : {f->evaluate_lda_exc_vxc(rv, ni, exc, v1), f->evaluate_lda_fxc(rv, ni, f1)})
+                    if (!r)
+                        return fail(r.error());
+                ok = add(vr, v1) && add(rr, f1);
+            }
+            if (!ok)
+                return fail("unexpected libxc output size from " + f->name());
         }
-        Eigen::MatrixXd g(n, 3); // 2 w v_σ ∇ρ
-        for (int k = 0; k < 3; ++k)
-            g.col(k) = 2.0 * wvs.cwiseProduct(grad_rho.col(k));
+
+        // Weighted: a_s = w v_ρs; M_st = w ∂²(Σ_c v_σc σ_c)/∂∇ρ_s∂∇ρ_t, so that
+        // b_s = w ∂E/∂∇ρ_s = Σ_t M_st ∇ρ_t; and the kernel F over the variables
+        // (ρ_0 … ρ_{ns−1}, σ_0 … σ_{nsig−1}).
+        const auto weighted = [&](const std::vector<double> &v, int stride, int k)
+        {
+            Eigen::VectorXd out(n);
+            for (Eigen::Index p = 0; p < n; ++p)
+                out(p) = grid.points(p, 3) * v[static_cast<std::size_t>(stride * p + k)];
+            return out;
+        };
+        const auto sig = [ns](int s, int t) { return ns == 1 ? 0 : s + t; };
+        std::vector<Eigen::VectorXd> a(ns);
+        std::vector<std::vector<Eigen::VectorXd>> Mst(ns, std::vector<Eigen::VectorXd>(ns));
+        for (int s = 0; s < ns; ++s)
+        {
+            a[s] = weighted(vr, ns, s);
+            if (gga)
+                for (int t = 0; t < ns; ++t)
+                    Mst[s][t] = (s == t ? 2.0 : 1.0) * weighted(vs, nsig, sig(s, t));
+        }
+        const int nvar = ns + nsig;
+        std::vector<std::vector<Eigen::VectorXd>> F(nvar, std::vector<Eigen::VectorXd>(nvar));
+        for (int i = 0; i < nvar; ++i)
+            for (int j = 0; j < nvar; ++j)
+            {
+                if (i < ns && j < ns)
+                    F[i][j] = weighted(rr, nrr, ns == 1 ? 0 : i + j);
+                else if (i < ns || j < ns)
+                {
+                    const int r = std::min(i, j), cs = std::max(i, j) - ns;
+                    F[i][j] = weighted(rs, ns * nsig, r * nsig + cs);
+                }
+                else
+                {
+                    const int c1 = std::min(i, j) - ns, c2 = std::max(i, j) - ns;
+                    F[i][j] = weighted(ss, nss, c1 * nsig - c1 * (c1 - 1) / 2 + (c2 - c1));
+                }
+            }
+        std::vector<Eigen::MatrixXd> b(ns, Eigen::MatrixXd::Zero(n, 3));
+        if (gga)
+            for (int s = 0; s < ns; ++s)
+                for (int t = 0; t < ns; ++t)
+                    b[s] += Mst[s][t].asDiagonal() * grad[t];
 
         std::vector<std::vector<Eigen::Index>> cols(natoms);
         for (Eigen::Index mu = 0; mu < nb; ++mu)
@@ -750,128 +828,149 @@ namespace DFT
                 out.col(mu) = M.col(mu);
             return out;
         };
-        const auto rowsum = [](const Eigen::MatrixXd &A, const Eigen::MatrixXd &B) -> Eigen::VectorXd
-        { return A.cwiseProduct(B).rowwise().sum(); };
 
-        // Per coordinate x = (A, q): ρ^x = −2 Σ_{μ∈A} ∂_q φ_μ (φP)_μ and, GGA,
-        // ∇_k ρ^x = −2 Σ_{μ∈A} [∂_k∂_q φ_μ (φP)_μ + ∂_q φ_μ (∂_k φ P)_μ], σ^x = 2 ∇ρ·∇ρ^x.
-        Eigen::MatrixXd R(n, ncoord), S = Eigen::MatrixXd::Zero(n, ncoord);
-        std::array<Eigen::MatrixXd, 3> GR;
-        for (auto &m : GR)
-            m = Eigen::MatrixXd::Zero(n, ncoord);
-        for (std::size_t A = 0; A < natoms; ++A)
-            for (int q = 0; q < 3; ++q)
-            {
-                const Eigen::Index xi = static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(q));
-                const Eigen::MatrixXd Gq = masked(*G[q], A);
-                R.col(xi) = -2.0 * rowsum(Gq, phiP);
-                if (!gga)
-                    continue;
-                for (int k = 0; k < 3; ++k)
-                {
-                    GR[static_cast<std::size_t>(k)].col(xi) =
-                        -2.0 * (rowsum(masked(*H2[k][q], A), phiP) + rowsum(Gq, gP[static_cast<std::size_t>(k)]));
-                    S.col(xi) += 2.0 * grad_rho.col(k).cwiseProduct(GR[static_cast<std::size_t>(k)].col(xi));
-                }
-            }
-
-        // Second-derivative terms: ∫ w [f_ρρ ρ^x ρ^y + f_ρσ(ρ^x σ^y + σ^x ρ^y) + f_σσ σ^x σ^y]
-        // + ∫ 2 w v_σ ∇ρ^x·∇ρ^y.
-        RKSXCNuclearTerms out;
-        out.hessian = R.transpose() * wrr.asDiagonal() * R;
-        if (gga)
+        // Per coordinate x = (A, q) and channel s: ρ_s^x = −2 Σ_{μ∈A} ∂_q φ_μ (φP_s)_μ
+        // and, GGA, ∇_k ρ_s^x = −2 Σ_{μ∈A} [∂_k∂_q φ_μ (φP_s)_μ + ∂_q φ_μ (∂_k φ P_s)_μ];
+        // σ_c^x = ∇ρ_s·∇ρ_t^x + ∇ρ_t·∇ρ_s^x for σ_c of channels (s, t).
+        std::vector<Eigen::MatrixXd> Q(nvar, Eigen::MatrixXd::Zero(n, ncoord));
+        std::vector<std::array<Eigen::MatrixXd, 3>> GR(ns);
+        for (int s = 0; s < ns; ++s)
         {
-            const Eigen::MatrixXd RS = R.transpose() * wrs.asDiagonal() * S;
-            out.hessian += RS + RS.transpose() + S.transpose() * wss.asDiagonal() * S;
-            for (int k = 0; k < 3; ++k)
-                out.hessian += GR[static_cast<std::size_t>(k)].transpose() * (2.0 * wvs).asDiagonal() *
-                               GR[static_cast<std::size_t>(k)];
-        }
-
-        // ∫ [u ρ^{xy} + g·∇ρ^{xy}], x = (A, p), y = (B, q):
-        //   one atom, A = B:  2 Σ_{μ∈A} [(u ∂_p∂_q φ + g·∇∂_p∂_q φ)_μ (φP)_μ + ∂_p∂_q φ_μ (g·∇φ P)_μ]
-        //   across atoms:     2 Σ_{μ∈A} [(u ∂_p φ + g·∇∂_p φ)_μ (∂_q φ_B P)_μ + ∂_p φ_μ (g·∇∂_q φ_B P)_μ]
-        // with φ_B the AOs of atom B and g·∇X = Σ_k g_k ∘ ∂_k X (rows scaled).
-        const auto g_dot = [&](const std::array<const Eigen::MatrixXd *, 3> &d)
-        {
-            Eigen::MatrixXd out = Eigen::MatrixXd::Zero(n, nb);
-            for (int k = 0; k < 3; ++k)
-                out += g.col(k).asDiagonal() * (*d[static_cast<std::size_t>(k)]);
-            return out;
-        };
-        const Eigen::MatrixXd gphiP = gga ? Eigen::MatrixXd(g_dot({&gP[0], &gP[1], &gP[2]})) : Eigen::MatrixXd();
-        std::vector<Eigen::MatrixXd> GPy(static_cast<std::size_t>(ncoord)), HPy(static_cast<std::size_t>(ncoord));
-        for (std::size_t B = 0; B < natoms; ++B)
-            for (int q = 0; q < 3; ++q)
-            {
-                const std::size_t yi = 3 * B + static_cast<std::size_t>(q);
-                GPy[yi] = masked(*G[q], B) * P;
-                if (gga)
-                    HPy[yi] = masked(g_dot({H2[0][q], H2[1][q], H2[2][q]}), B) * P;
-            }
-        for (std::size_t A = 0; A < natoms; ++A)
-            for (int p = 0; p < 3; ++p)
-            {
-                const Eigen::Index xi = static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(p));
-                const Eigen::MatrixXd Gp = masked(*G[p], A);
-                Eigen::MatrixXd X = u.asDiagonal() * Gp;
-                if (gga)
-                    X += masked(g_dot({H2[0][p], H2[1][p], H2[2][p]}), A);
-                for (Eigen::Index yj = 0; yj < ncoord; ++yj)
-                {
-                    double v = 2.0 * X.cwiseProduct(GPy[static_cast<std::size_t>(yj)]).sum();
-                    if (gga)
-                        v += 2.0 * Gp.cwiseProduct(HPy[static_cast<std::size_t>(yj)]).sum();
-                    out.hessian(xi, yj) += v;
-                }
+            for (auto &m : GR[s])
+                m = Eigen::MatrixXd::Zero(n, gga ? ncoord : 0);
+            for (std::size_t A = 0; A < natoms; ++A)
                 for (int q = 0; q < 3; ++q)
                 {
-                    const Eigen::MatrixXd Hpq = masked(*H2[p][q], A);
-                    Eigen::MatrixXd Y = u.asDiagonal() * Hpq;
-                    double v = 0.0;
+                    const Eigen::Index xi = static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(q));
+                    const Eigen::MatrixXd Gq = masked(*G[q], A);
+                    Q[s].col(xi) = -2.0 * rowsum(Gq, phiP[s]);
                     if (gga)
-                    {
-                        Y += masked(g_dot({&ao3->at(0, p, q), &ao3->at(1, p, q), &ao3->at(2, p, q)}), A);
-                        v += Hpq.cwiseProduct(gphiP).sum();
-                    }
-                    v += Y.cwiseProduct(phiP).sum();
-                    out.hessian(xi, static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(q))) += 2.0 * v;
+                        for (int k = 0; k < 3; ++k)
+                            GR[s][static_cast<std::size_t>(k)].col(xi) =
+                                -2.0 * (rowsum(masked(*H2[k][q], A), phiP[s]) + rowsum(Gq, gP[s][static_cast<std::size_t>(k)]));
                 }
+        }
+        for (int cs = 0; cs < nsig; ++cs)
+            for (int k = 0; k < 3; ++k)
+            {
+                const int s = pair[cs][0], t = pair[cs][1];
+                Q[ns + cs] += grad[s].col(k).asDiagonal() * GR[t][static_cast<std::size_t>(k)] +
+                              grad[t].col(k).asDiagonal() * GR[s][static_cast<std::size_t>(k)];
             }
 
-        // V^x: the AO motion, −(B + Bᵀ) with
-        //   B = [(u ∂_q φ + g·∇∂_q φ)]_Aᵀ φ + [∂_q φ]_Aᵀ (g·∇φ),
-        // and the density response φᵀ diag(w δv_ρ) φ + M + Mᵀ, M = Σ_k φᵀ diag(c_k) ∂_k φ,
-        //   δv_ρ = f_ρρ ρ^x + f_ρσ σ^x,  c_k = 2 w δv_σ ∂_kρ + 2 w v_σ ∂_k ρ^x,  δv_σ = f_ρσ ρ^x + f_σσ σ^x.
-        const Eigen::MatrixXd gphi = gga ? Eigen::MatrixXd(g_dot({G[0], G[1], G[2]})) : Eigen::MatrixXd();
-        out.fock.resize(static_cast<std::size_t>(ncoord));
-        for (std::size_t A = 0; A < natoms; ++A)
-            for (int q = 0; q < 3; ++q)
-            {
-                const std::size_t xi = 3 * A + static_cast<std::size_t>(q);
-                const Eigen::Index xc = static_cast<Eigen::Index>(xi);
-                const Eigen::MatrixXd Gq = masked(*G[q], A);
-                Eigen::MatrixXd Bm = (u.asDiagonal() * Gq).transpose() * ao.values;
-                Eigen::VectorXd dvr = wrr.cwiseProduct(R.col(xc));
-                if (gga)
-                {
-                    Bm += masked(g_dot({H2[0][q], H2[1][q], H2[2][q]}), A).transpose() * ao.values + Gq.transpose() * gphi;
-                    dvr += wrs.cwiseProduct(S.col(xc));
-                }
-                out.fock[xi] = -(Bm + Bm.transpose()) + ao.values.transpose() * dvr.asDiagonal() * ao.values;
-                if (gga)
-                {
-                    const Eigen::VectorXd dvs = wrs.cwiseProduct(R.col(xc)) + wss.cwiseProduct(S.col(xc));
-                    Eigen::MatrixXd M = Eigen::MatrixXd::Zero(nb, nb);
+        // Second-derivative terms: Σ_ij ∫ Q_i F_ij Q_j, plus, GGA, Σ_st ∫ ∇ρ_s^x M_st ∇ρ_t^y.
+        // W_i = Σ_j F_ij Q_j is also the density response of V^x below.
+        std::vector<Eigen::MatrixXd> W(nvar, Eigen::MatrixXd::Zero(n, ncoord));
+        KSXCNuclearTerms out;
+        out.hessian = Eigen::MatrixXd::Zero(ncoord, ncoord);
+        for (int i = 0; i < nvar; ++i)
+        {
+            for (int j = 0; j < nvar; ++j)
+                W[i] += F[i][j].asDiagonal() * Q[j];
+            out.hessian += Q[i].transpose() * W[i];
+        }
+        if (gga)
+            for (int s = 0; s < ns; ++s)
+                for (int t = 0; t < ns; ++t)
                     for (int k = 0; k < 3; ++k)
-                    {
-                        const Eigen::VectorXd ck = 2.0 * dvs.cwiseProduct(grad_rho.col(k)) +
-                                                   2.0 * wvs.cwiseProduct(GR[static_cast<std::size_t>(k)].col(xc));
-                        M += ao.values.transpose() * ck.asDiagonal() * (*G[k]);
-                    }
-                    out.fock[xi] += M + M.transpose();
+                        out.hessian += GR[s][static_cast<std::size_t>(k)].transpose() * Mst[s][t].asDiagonal() *
+                                       GR[t][static_cast<std::size_t>(k)];
+
+        // ∫ [a_s ρ_s^{xy} + b_s·∇ρ_s^{xy}] per channel, x = (A, p), y = (B, q):
+        //   one atom, A = B:  2 Σ_{μ∈A} [(a ∂_p∂_q φ + b·∇∂_p∂_q φ)_μ (φP)_μ + ∂_p∂_q φ_μ (b·∇φ P)_μ]
+        //   across atoms:     2 Σ_{μ∈A} [(a ∂_p φ + b·∇∂_p φ)_μ (∂_q φ_B P)_μ + ∂_p φ_μ (b·∇∂_q φ_B P)_μ]
+        // with φ_B the AOs of atom B and b·∇X = Σ_k b_k ∘ ∂_k X (rows scaled).
+        // V^x_s: the AO motion, −(B + Bᵀ) with
+        //   B = [(a ∂_q φ + b·∇∂_q φ)]_Aᵀ φ + [∂_q φ]_Aᵀ (b·∇φ),
+        // and the density response φᵀ diag(δa_s) φ + M + Mᵀ, M = Σ_k φᵀ diag(δb_sk) ∂_k φ,
+        //   δa_s = W_s,  δb_sk = Σ_c W_σc ∂σ_c/∂(∂_kρ_s) + Σ_t M_st ∂_k ρ_t^x.
+        out.fock.resize(static_cast<std::size_t>(ns * ncoord));
+        for (int s = 0; s < ns; ++s)
+        {
+            const Eigen::VectorXd &u = a[s];
+            const Eigen::MatrixXd &g = b[s];
+            const auto g_dot = [&](const std::array<const Eigen::MatrixXd *, 3> &d)
+            {
+                Eigen::MatrixXd r = Eigen::MatrixXd::Zero(n, nb);
+                for (int k = 0; k < 3; ++k)
+                    r += g.col(k).asDiagonal() * (*d[static_cast<std::size_t>(k)]);
+                return r;
+            };
+            const auto &gPs = gP[s];
+            const Eigen::MatrixXd gphiP = gga ? Eigen::MatrixXd(g_dot({&gPs[0], &gPs[1], &gPs[2]})) : Eigen::MatrixXd();
+            std::vector<Eigen::MatrixXd> GPy(static_cast<std::size_t>(ncoord)), HPy(static_cast<std::size_t>(ncoord));
+            for (std::size_t B = 0; B < natoms; ++B)
+                for (int q = 0; q < 3; ++q)
+                {
+                    const std::size_t yi = 3 * B + static_cast<std::size_t>(q);
+                    GPy[yi] = masked(*G[q], B) * P[s];
+                    if (gga)
+                        HPy[yi] = masked(g_dot({H2[0][q], H2[1][q], H2[2][q]}), B) * P[s];
                 }
-            }
+            for (std::size_t A = 0; A < natoms; ++A)
+                for (int p = 0; p < 3; ++p)
+                {
+                    const Eigen::Index xi = static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(p));
+                    const Eigen::MatrixXd Gp = masked(*G[p], A);
+                    Eigen::MatrixXd X = u.asDiagonal() * Gp;
+                    if (gga)
+                        X += masked(g_dot({H2[0][p], H2[1][p], H2[2][p]}), A);
+                    for (Eigen::Index yj = 0; yj < ncoord; ++yj)
+                    {
+                        double v = 2.0 * X.cwiseProduct(GPy[static_cast<std::size_t>(yj)]).sum();
+                        if (gga)
+                            v += 2.0 * Gp.cwiseProduct(HPy[static_cast<std::size_t>(yj)]).sum();
+                        out.hessian(xi, yj) += v;
+                    }
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::MatrixXd Hpq = masked(*H2[p][q], A);
+                        Eigen::MatrixXd Y = u.asDiagonal() * Hpq;
+                        double v = 0.0;
+                        if (gga)
+                        {
+                            Y += masked(g_dot({&ao3->at(0, p, q), &ao3->at(1, p, q), &ao3->at(2, p, q)}), A);
+                            v += Hpq.cwiseProduct(gphiP).sum();
+                        }
+                        v += Y.cwiseProduct(phiP[s]).sum();
+                        out.hessian(xi, static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(q))) += 2.0 * v;
+                    }
+                }
+
+            const Eigen::MatrixXd gphi = gga ? Eigen::MatrixXd(g_dot({G[0], G[1], G[2]})) : Eigen::MatrixXd();
+            for (std::size_t A = 0; A < natoms; ++A)
+                for (int q = 0; q < 3; ++q)
+                {
+                    const std::size_t xi = 3 * A + static_cast<std::size_t>(q);
+                    const Eigen::Index xc = static_cast<Eigen::Index>(xi);
+                    const Eigen::MatrixXd Gq = masked(*G[q], A);
+                    Eigen::MatrixXd Bm = (u.asDiagonal() * Gq).transpose() * ao.values;
+                    if (gga)
+                        Bm += masked(g_dot({H2[0][q], H2[1][q], H2[2][q]}), A).transpose() * ao.values + Gq.transpose() * gphi;
+                    Eigen::MatrixXd V = -(Bm + Bm.transpose()) + ao.values.transpose() * W[s].col(xc).asDiagonal() * ao.values;
+                    if (gga)
+                    {
+                        Eigen::MatrixXd M = Eigen::MatrixXd::Zero(nb, nb);
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            Eigen::VectorXd db = Eigen::VectorXd::Zero(n);
+                            for (int cs = 0; cs < nsig; ++cs)
+                            {
+                                const int c1 = pair[cs][0], c2 = pair[cs][1];
+                                if (s == c1)
+                                    db += W[ns + cs].col(xc).cwiseProduct(grad[c2].col(k));
+                                if (s == c2)
+                                    db += W[ns + cs].col(xc).cwiseProduct(grad[c1].col(k));
+                            }
+                            for (int t = 0; t < ns; ++t)
+                                db += Mst[s][t].cwiseProduct(GR[t][static_cast<std::size_t>(k)].col(xc));
+                            M += ao.values.transpose() * db.asDiagonal() * (*G[k]);
+                        }
+                        V += M + M.transpose();
+                    }
+                    out.fock[static_cast<std::size_t>(ns) * xi + static_cast<std::size_t>(s)] = std::move(V);
+                }
+        }
         return out;
     }
 

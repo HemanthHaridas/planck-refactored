@@ -248,7 +248,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   the integral passes split over MPI ranks (frequencies equal to serial at
   atol 0). 6.7× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G,
   6.3× at equal ranks (2 × 4 threads), so it is the default (`hessian auto`;
-  ROHF, UKS, KS Raman, correlated and PCM fall back to the semi-numerical
+  ROHF, KS Raman, correlated and PCM fall back to the semi-numerical
   Hessian). IR intensities and Raman activities from analytic dipole and
   polarizability derivatives (2n+1, no second-order solve;
   `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`): equal to the semi-numerical
@@ -275,8 +275,15 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   element equals PySCF `hessian.RKS` on the same grid to ≤ 7.2e-10
   Ha/Bohr² (SVWN, PBE, B3LYP, Cartesian and spherical); IR to ≤ 7e-6
   km/mol. `hessian auto` takes it for frequencies and the TS starting
-  Hessian. Refused before the SCF: coarser grids, UKS, meta-GGA, VV10,
+  Hessian. Refused before the SCF: coarser grids, meta-GGA, VV10,
   range-separated, double hybrids, PCM, RI-JK, dispersion and Raman.
+- **Analytic UKS Hessian** (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md` step 3,
+  2026-12-23): the RKS route per spin, with one XC-terms function for both
+  references (`ks_xc_nuclear_terms`, one density or α and β) and one response
+  builder for RHF, UHF, RKS and UKS. Same functionals and grid rule as RKS.
+  Every element equals PySCF `hessian.UKS` on the same grid to ≤ 1.7e-9
+  Ha/Bohr² (SVWN, PBE, B3LYP on the C1 water cation, Cartesian and
+  spherical); IR to ≤ 1.6e-6 km/mol. `hessian auto` takes it.
 - **Analytic Raman at a laser wavelength** (`docs/ANALYTIC_DYNAMIC_RAMAN.md`):
   ∂α(ω)/∂x as the derivative of the response Lagrangian of α(ω) along U^x,
   one formula for ω ≥ 0 that replaced the static V_vo derivation (equal at
