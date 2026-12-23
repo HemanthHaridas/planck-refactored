@@ -52,8 +52,7 @@ Without these the product is broken or misleading.
     workflow missing from the capabilities, with no workaround: Planck has
     no saddle-point search and no path following (`ImaginaryFollow` only
     steps off a saddle toward a minimum). Step 1 is P-RFO TS optimization
-    with Bofill updates, which the IRC reuses; it is on `ts/tsopt` and passed
-    its full gate 2026-12-21. Step 2 is the
+    with Bofill updates, which the IRC reuses; merged (#255). Step 2 is the
     Gonzalez–Schlegel IRC in mass-weighted Cartesians, from `tsopt`'s result
     (`tsirc`) or a given TS. Both binaries, on the existing gradient runners,
     Hessians and endpoint optimizer. Gated against
@@ -178,7 +177,7 @@ moved; the work went to A3, B1/B2, CASSCF gradients and counterpoise.
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
 | 1 | Done: counterpoise steps 2 and 3 | merged 2026-12-22 (#256) | — |
-| 1b | 14. IRC and TS optimization | step 1 merged (#255); its B3LYP TS case once got a NaN Hessian at the final frequency check on Linux CI and passed the next run (intermittent, never on macOS): CI uploads a failing case's full log | step 0 (`tsopt`/`irc`/`tsirc`, the shared saddle check, the mode sign rule) → step 1 (P-RFO `tsopt` with Bofill updates, both binaries) → step 2 (GS2 IRC reusing the Bofill update; `tsirc` at one Hessian) |
+| 1b | 14. IRC and TS optimization | step 1 merged (#255); its B3LYP TS case's intermittent NaN frequencies on Linux CI were the vibrational analysis, fixed by #258 | step 0 (`tsopt`/`irc`/`tsirc`, the shared saddle check, the mode sign rule) → step 1 (P-RFO `tsopt` with Bofill updates, both binaries) → step 2 (GS2 IRC reusing the Bofill update; `tsirc` at one Hessian) |
 | 2 | 12. Analytic UHF and KS Hessians | nothing (ROHF waits on order 5) | scope → UHF (done) → RKS (done) → UKS, each with IR and Raman (the RHF property route carries over) → range-separated exchange |
 | 3 | Frozen-core MP2 gradient (§2) | nothing | frozen–active relaxation block in `build_rmp2_lagrangian` and the UMP2 builder, PySCF `MP2(frozen=…).Gradients()` gate (PySCF ≥ 2.15) |
 | 4 | 8. DH gradient extensions | step 2 on order 3 | spherical (startable now) → cc-pVDZ UKS FD qualification → frozen-core PT2 → RI-DH |
