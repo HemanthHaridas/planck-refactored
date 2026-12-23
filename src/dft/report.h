@@ -20,11 +20,6 @@ namespace DFT::Driver
 
     void print_gradient_report(const Eigen::Ref<const Eigen::MatrixXd> &gradient);
 
-    // Publish a frequency analysis in Calculator::Results.
-    void store_frequency_result(
-        HartreeFock::Calculator &calculator,
-        const HartreeFock::Freq::HessianResult &freq_result);
-
     void print_frequency_report(
         const HartreeFock::Calculator &calculator,
         const HartreeFock::Freq::HessianResult &freq_result);

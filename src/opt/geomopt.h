@@ -70,8 +70,14 @@ namespace HartreeFock
 
         // Orthonormal basis (3N × 3N−6, or 3N−5 when linear) of the Cartesian
         // displacements that are neither translations nor rotations of xyz
-        // (natoms × 3, Bohr).
-        Eigen::MatrixXd internal_displacement_basis(const Eigen::MatrixXd &xyz);
+        // (natoms × 3, Bohr). With masses (amu, one per atom) the same in
+        // mass-weighted Cartesians x = M^½ R, rotations about the centre of mass.
+        Eigen::MatrixXd internal_displacement_basis(const Eigen::MatrixXd &xyz,
+                                                    const Eigen::VectorXd &masses = Eigen::VectorXd());
+
+        // The SCF (+ MP2) gradient runner every optimizer uses by default: the
+        // flat atom-major gradient (3N, Ha/Bohr) at calc's geometry, warm-started.
+        GradientRunner scf_gradient_runner();
 
         // Transition-state search (docs/IRC_SCOPE.md step 1): partitioned
         // rational-function optimization (Baker 1986) in Cartesians with

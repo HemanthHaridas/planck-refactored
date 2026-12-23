@@ -277,7 +277,7 @@ POLICY_MODULES = {
     # Geometry optimization and the Hessians run the SCF loops and MP2, and the
     # Hessians read USE_MPI. They span opt/ and freq/, so the module claims its
     # sources by path from src/, like the SCF operators.
-    "opt/freq": dict(directory="src", sources=("freq/analytic_hessian", "freq/hessian", "opt/geomopt", "opt/intcoords"),
+    "opt/freq": dict(directory="src", sources=("freq/analytic_hessian", "freq/hessian", "opt/geomopt", "opt/intcoords", "opt/irc"),
                      partial_directory=True, libraries={"planck_opt_freq_" + p: p for p in (*THREADING, "mpi")},
                      mpi_distinct=True, forbidden=EXTERNAL_BUILDS - {"libecpint_ep", "libmsym"}),
     # The CC core calls nothing outside CC and is what the generated kernels call:

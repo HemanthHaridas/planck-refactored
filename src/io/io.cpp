@@ -332,6 +332,9 @@ namespace HartreeFock::IO
 
                 {"tsopt", HartreeFock::CalculationType::TransitionState},
                 {"ts", HartreeFock::CalculationType::TransitionState},
+                {"irc", HartreeFock::CalculationType::Irc},
+                {"tsirc", HartreeFock::CalculationType::TsIrc},
+                {"ts_irc", HartreeFock::CalculationType::TsIrc},
 
                 {"tddft", HartreeFock::CalculationType::LinearResponse},
                 {"td-dft", HartreeFock::CalculationType::LinearResponse},
@@ -1746,6 +1749,39 @@ namespace HartreeFock::IO
                          geom._hessian = M::Numerical;
                      else
                          return std::unexpected("hessian must be auto, analytic or numerical, got: " + value);
+                     return std::expected<void, std::string>{};
+                 }},
+                {"irc_step", [&geom](const std::string &value) -> std::expected<void, std::string>
+                 {
+                     double v = 0.0;
+                     try { v = std::stod(value); }
+                     catch (const std::exception &) { return std::unexpected("irc_step must be a number, got: " + value); }
+                     if (!(v > 0.0))
+                         return std::unexpected("irc_step must be positive (amu^1/2 Bohr), got: " + value);
+                     geom._irc_step = v;
+                     return std::expected<void, std::string>{};
+                 }},
+                {"irc_max_points", [&geom](const std::string &value) -> std::expected<void, std::string>
+                 {
+                     int v = 0;
+                     try { v = std::stoi(value); }
+                     catch (const std::exception &) { return std::unexpected("irc_max_points must be an integer, got: " + value); }
+                     if (v < 1)
+                         return std::unexpected("irc_max_points must be at least 1, got: " + value);
+                     geom._irc_max_points = v;
+                     return std::expected<void, std::string>{};
+                 }},
+                {"irc_direction", [&geom](const std::string &value) -> std::expected<void, std::string>
+                 {
+                     using D = HartreeFock::OptionsGeometry::IrcDirection;
+                     if (value == "both")
+                         geom._irc_direction = D::Both;
+                     else if (value == "forward")
+                         geom._irc_direction = D::Forward;
+                     else if (value == "backward")
+                         geom._irc_direction = D::Backward;
+                     else
+                         return std::unexpected("irc_direction must be both, forward or backward, got: " + value);
                      return std::expected<void, std::string>{};
                  }},
                 {"imag_follow_step", [&imag_follow_step](const std::string &value) -> std::expected<void, std::string>

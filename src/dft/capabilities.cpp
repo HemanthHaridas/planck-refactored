@@ -166,6 +166,10 @@ namespace DFT::Driver
                 return "imaginary-mode following";
             case HartreeFock::CalculationType::TransitionState:
                 return "transition-state optimization";
+            case HartreeFock::CalculationType::Irc:
+                return "the IRC";
+            case HartreeFock::CalculationType::TsIrc:
+                return "transition-state optimization + IRC";
             }
 
             return "this workflow";

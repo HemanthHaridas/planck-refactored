@@ -620,6 +620,10 @@ const inline std::string map_enum<HartreeFock::CalculationType>(HartreeFock::Cal
         return "TDDFT / Linear Response";
     case HartreeFock::CalculationType::TransitionState:
         return "Transition State Optimization";
+    case HartreeFock::CalculationType::Irc:
+        return "Intrinsic Reaction Coordinate";
+    case HartreeFock::CalculationType::TsIrc:
+        return "Transition State Optimization + IRC";
     }
     return "Unknown";
 }

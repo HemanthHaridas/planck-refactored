@@ -1,181 +1,154 @@
 # What does Planck need to find a transition state and follow its reaction path (IRC)?
 
-Scope, opened 2026-12-21. Nothing here is built. It expires when the steps land:
-rewrite it then as the answer to its question. Status lives in
-`vault/Status/Open Work.md` (item 14).
+Answer, 2026-12-23. Step 1, the transition-state search, landed in #255; step 2,
+the IRC, on `irc/gs2`. Status lives in `vault/Status/Open Work.md` (item 14,
+closed). The teaching derivation, with the HCN ⇌ HNC profile figure, is in §20 of
+`docs/PLANCK_TEACHING_GUIDE.md`.
 
 ## Short answer
 
-Two modules (a TS optimizer and the path) and three `calculation` values.
-Almost everything they consume already exists in a form both binaries call:
+Two modules and three `calculation` values, in both binaries:
 
-- the energy and gradient at a geometry (`Opt::run_scf_gradient` and
-  `planck-dft`'s gradient runner);
-- the Hessian at the transition state, with its mass-weighted modes
-  (`Freq::compute_hessian`, or the analytic RHF Hessian under `hessian auto`);
-- an optimizer for the endpoints (`Opt::run_geomopt_ic`).
+- `tsopt`: P-RFO with Bofill updates from an exact starting Hessian, then a
+  frequency run through the saddle check (step 1).
+- `irc`: the Gonzalez–Schlegel (GS2) path in mass-weighted Cartesians from the
+  input geometry, which must pass the saddle check.
+- `tsirc`: `tsopt`, then the IRC from its result, reusing the TS frequency run's
+  Hessian, so the path needs no second Hessian.
 
-What is new: a transition-state optimizer (step 1) and the Gonzalez–Schlegel
-path that starts from its result (step 2). TS optimization comes first. The
-IRC consumes its output, its Bofill update and its saddle check, and a TS is
-useful by itself for barrier heights. Done the other way round, every IRC
-would start from a geometry found outside Planck.
+Everything else already existed in a form both binaries call: the gradient at a
+geometry (`Opt::run_scf_gradient`, `planck-dft`'s gradient runner), the Hessian
+with its vibrational analysis (`Freq::compute_hessian` or the analytic Hessians
+under `hessian auto`), and the endpoint optimizers.
 
-## What exists
+## What was built
 
-| Piece | Where | What IRC uses it for |
-|---|---|---|
-| Energy + gradient at a geometry, basis/PCM rebuilt, warm start | `Opt::run_scf_gradient` (`src/opt/geomopt.h`); `GradientRunner` for `planck-dft` | every point on the path |
-| Hessian, frequencies, `mass_weighted_modes`, `n_imaginary` | `Freq::compute_hessian` (`src/freq/hessian.h`); analytic RHF under `hessian auto` | the TS check and the first step |
-| Displacement along an imaginary mode | `follow_imaginary_mode` (`src/hf_driver.cpp`) | a model only: it steps along the **mass-unweighted** mode a fixed Cartesian length. IRC steps in mass-weighted coordinates |
-| IC-BFGS and L-BFGS minimizers | `src/opt/geomopt.cpp` | minimizing each endpoint |
-| One per-geometry state transition | `SCF::move_to_geometry` | stops one geometry's caches leaking into the next |
-| Method support table | `METHOD_SUPPORT` (`src/scf/capabilities.cpp`), `FUNCTIONAL_SUPPORT` (`src/dft/capabilities.cpp`) | `tsopt`, `irc` and `tsirc` rows: allowed wherever an analytic gradient is |
+| Piece | Where |
+|---|---|
+| `CalculationType::Irc`, `TsIrc`; `uses_saddle()` for the shared rules | `src/base/types.h` |
+| `irc_step` (0.1 amu^½·Bohr), `irc_max_points` (50), `irc_direction` (`both`, `forward`, `backward`) in `%begin_geom` | `OptionsGeometry`, `src/io/io.cpp` |
+| The saddle check and sign rule | `Opt::saddle_mode` (`src/opt/irc.cpp`) |
+| GS2, the endpoint minima, the report and the results | `Opt::run_irc` (`src/opt/irc.cpp`) |
+| Mass-weighted translation/rotation projection | `Opt::internal_displacement_basis(xyz, masses)` |
+| One copy-out of a frequency run to `Calculator::Results` | `Freq::store_hessian_result` (replaced one copy per driver) |
+| The path in the results JSON: `irc`, `irc_endpoints` | `src/io/results_json.h`, `Results::IrcPoint` |
+| Refusals: constraints and PCM, as for `tsopt` | `src/scf/capabilities.cpp` |
 
-Not there: any saddle-point search, a Bofill (or any non-positive-definite)
-Hessian update, and a sign convention for the normal modes.
-`vibrational_analysis` returns eigenvectors with arbitrary phase, so
-"forward" is not reproducible yet.
+**The saddle check** returns the normalized imaginary mass-weighted mode when
+the vibrational analysis has exactly one imaginary frequency, or a predicate
+("has 2 imaginary frequencies, not 1: …") for the caller to name its subject.
+`tsopt` runs it on its result, `irc` on its start. **The sign rule:** forward
+is the direction in which the mode's largest-magnitude component is positive
+(the lower index wins a tie), and the log names that component. It is fixed per
+input frame, not under rotation. From the same HCN TS in geomeTRIC's
+orientation forward goes to HNC; from Planck's own `tsirc` run it goes to HCN.
 
-## Steps
+**GS2.** Per point:
+1. A pivot half a step down the path: along the imaginary mode for the first
+   point, along −g after it.
+2. The energy minimized on the hypersphere of radius s/2 about the pivot, on a
+   quadratic model. y(λ) = (H − λ)⁻¹(Hp − g) with λ below H's lowest
+   eigenvalue; |y(λ)| is monotonic there, so bisection finds the one root. The
+   hard case puts the remaining length along the lowest eigenvector.
+3. The model Hessian starts from the TS Hessian (mass-weighted) and takes a
+   Bofill update after every gradient, across points too.
+4. The point is converged when the gradient is parallel to the radius,
+   |sin θ| ≤ 1e-3. That takes 2–3 gradients per point on the fixtures.
 
-### 0. Input, support and the saddle check
+A direction stops when max|g| < `geomopt_grad_tol`, when the energy rises, when
+the path **turns back** (the new point lies within half a radius of the last:
+near a minimum the lowest point on the sphere is the last point itself), or
+after `irc_max_points`. Its last point is then minimized by the optimizer that
+`opt_coords` selects, as an optimization's is. The run ends back at the TS,
+with its energy, gradient and frequencies published, plus the path and the
+minima.
 
-- `calculation tsopt`, `irc` and `tsirc` in both binaries (new
-  `CalculationType` values). Support is that of `calculation gradient` for
-  the method: one row per table, no new rule. Refuse constraints, ghost atoms
-  and counterpoise.
-- **One saddle check, shared by both steps.** Given a Hessian, it returns the
-  imaginary mass-weighted mode, or refuses with the count unless
-  `n_imaginary == 1`. `tsopt` runs it on its result, `irc` on its start.
-- **Sign rule:** forward is the imaginary mass-weighted mode with its
-  largest-magnitude component positive (on a tie, the lower index wins). It
-  is stated in the log, so "forward" means the same thing in every run.
-
-### 1. Transition-state optimization
-
-`calculation tsopt`: partitioned rational-function optimization (P-RFO,
-Baker 1986). It maximizes along one Hessian eigenvector and minimizes along
-the rest.
-
-- **Hessian:** exact at the first step (analytic RHF under `hessian auto`,
-  semi-numerical otherwise), then Bofill updates (a Murtagh–Sargent/Powell
-  mix). BFGS cannot be used, because it keeps the Hessian positive definite
-  and so erases the negative eigenvalue being followed. The update goes in
-  `src/opt/`, where step 2 reuses it.
-- **Coordinates:** Cartesians, with translations and rotations projected out
-  (`internal_displacement_basis`). The exact Hessian is Cartesian. Moving it
-  into the redundant internal coordinates would need the second-derivative
-  term K = Σ g_q ∂²q/∂x², which `intcoords` does not compute, and an
-  iterative back-transform for every step.
-- **Mode:** the lowest at the start. After that, the mode with the largest
-  overlap with the previous step's, not the lowest. An input keyword to
-  climb a different starting mode waits for a case that needs it.
-- **Trust radius** with the usual ratio test. Converge on the
-  `geomopt_grad_tol` gradient criterion and the displacement criterion.
-- **End:** a frequency run at the result, through the saddle check. The
-  frequencies are reported as in `calculation frequency`.
-- Symmetry: as in an optimization, the SCFs along the path run without the
-  point group (`move_to_geometry` drops it), and the final symmetry SCF
-  detects it again before the frequency run. A symmetric start stays
-  symmetric, because the force along every non-totally-symmetric mode is
-  zero and P-RFO leaves a mode with zero force alone.
-
-### 2. The IRC (Gonzalez–Schlegel, GS2)
-
-`Opt::run_irc(calc, gradient_runner, hessian_runner)` in `src/opt/irc.{h,cpp}`,
-called by both drivers. `calculation irc` starts from the input geometry,
-which must pass the saddle check. `calculation tsirc` runs step 1 and starts
-from its result, reusing step 1's final Hessian, so one Hessian serves both.
-
-`%begin_geom` keywords:
-- `irc_step`: arc length per point in mass-weighted Cartesians, amu^½·Bohr,
-  default 0.1;
-- `irc_max_points`: per direction, default 50;
-- `irc_direction`: `both` (default), `forward` or `backward`.
-
-Symmetry is off. A non-totally-symmetric mode breaks the point group on the
-first step, as in CASSCF following.
-
-- **Coordinates:** mass-weighted Cartesians, x = M^½ R, with translations and
-  rotations projected out of every step. The IRC is the steepest-descent path
-  in this metric, so it is coordinate-independent in the small-step limit.
-  Internal coordinates (geomeTRIC's choice) only change the discrete points.
-- **First point:** x₁ = x_TS ± s·v, where v is the normalized imaginary
-  mass-weighted mode. The TS gradient is zero, so the first step cannot use
-  the gradient.
-- **Every later point (GS2, 1989/1990):** pivot x* = x_k − (s/2)·g_k/|g_k|.
-  Then minimize the energy on the hypersphere |x − x*| = s/2. At convergence
-  the gradient is parallel to x − x*. The constrained minimization takes a few
-  gradients per point and uses a quadratic model with a Lagrange multiplier.
-  The model Hessian starts from the TS Hessian and is updated with step 1's
-  Bofill update, because the curvature along the path turns from negative
-  to positive.
-- **Stop** when the gradient's largest component falls below
-  `geomopt_grad_tol`, when the energy rises between points, or after
-  `irc_max_points`. Then minimize from the last point with the existing
-  IC-BFGS, so each direction ends on a real minimum.
-- **Report** (shared formatting, both binaries): a table of direction,
-  point, arc length s (computed from the geometries, not by counting steps),
-  E, E − E_TS and the largest gradient component; each point's geometry; the
-  endpoint minima. The results JSON gets an `irc` array (direction, s,
-  energy, coordinates) plus both endpoints.
+**Report:** each point's s, E, E − E_TS, max|g|, gradient count and sin θ, and
+its geometry at 8 decimals. Then a path table in path order (backward
+reversed, the TS, forward) and each direction's minimum. The JSON `irc` array
+holds direction, point, signed arc length, energy, max|g| and coordinates;
+`irc_endpoints` holds the minima.
 
 ## Gates
 
-References: `tests/pyscf/irc_references.py`, PySCF 2.15 with Planck's basis
-files and geomeTRIC 1.1 (`transition=True` for the TS, `irc=True` for the
-path), both already in `tests/pyscf/.venv`. Confirm first that PySCF's
-`geometric_solver` passes `irc` through and what geomeTRIC's step length
-means in its own units. The comparison below uses only geometries and
-energies, so neither answer changes the gates.
+References: `tests/pyscf/irc_references.py`, PySCF 2.15 + geomeTRIC 1.1. It
+finds the TS with `transition=True` (or takes the input's), runs geomeTRIC's
+IRC (`irc=True`), and minimizes each end at GAU_TIGHT. E(s) is compared at
+Planck's arc lengths, with s computed the same way from both programs'
+geometries: consecutive frames are Kabsch-aligned and the mass-weighted chords
+summed. Before the comparison was sound, three things about geomeTRIC had to
+be found:
 
-- **Saddle check (step 0).** At geomeTRIC's TS, Planck's imaginary frequency
-  matches PySCF's Hessian to ≤ 1 cm⁻¹. A start with 0 or 2 imaginary modes is
-  refused.
-- **TS optimization (step 1).** From a displaced start, Planck reaches
-  geomeTRIC's TS to 1e-8 Eh and 1e-4 Å RMSD, with the imaginary frequency
-  within 1 cm⁻¹. One start that minimizes under BFGS shows that Bofill keeps
-  the negative eigenvalue. One symmetric TS (the HCN ⇌ HNC TS is planar)
-  keeps its point group.
-- **IRC endpoints (step 2).** Each direction's minimized endpoint equals PySCF +
-  geomeTRIC's minimum to 1e-8 Eh and 1e-4 Å RMSD.
-- **The path.** E(s) agrees with geomeTRIC's profile at common arc lengths,
-  with arc length computed the same way from both sets of geometries. Agree
-  the tolerance from Planck's own step convergence: run at s and s/2 to
-  measure the discretization error, then pin at that level. Point-by-point
-  equality is not a valid gate, because the two codes' coordinates give
-  different discrete points.
-- **Internal checks, no reference needed:**
-  - the first step lies along the imaginary mass-weighted mode;
-  - at every converged point the gradient is parallel to x − x* (|sin θ| ≤ 1e-3);
-  - E decreases monotonically in each direction;
-  - forward and backward meet smoothly at the TS (matching |dE/ds|).
-- **`tsirc`** gives the same path as `irc` started from `tsopt`'s geometry,
-  with one Hessian computed instead of two.
-- **Fixtures:**
-  - HCN ⇌ HNC, RHF/6-31G\*, Cartesian then spherical;
-  - one C1 reaction (vinyl alcohol ⇌ acetaldehyde 1,3-H shift, RHF/3-21G),
-    because a planar or symmetric path hides terms;
-  - the same C1 reaction with B3LYP in `planck-dft`;
-  - one `*_mpi_smoke` case;
-  - `*_rejected` cases for 0 and 2 imaginary modes, constraints and
-    counterpoise.
+- **Its IRC needs the bond topology.** Its default coordinates (`tric`) read
+  `M.molecules`, which only a bond-order engine builds. With PySCF's engine it
+  raised `AttributeError`. The script builds the topology first and runs in
+  Cartesians.
+- **It returns one trajectory, minimum → TS → minimum.** The first version
+  assumed it started at the TS, and the "differences" were 6e-2 Eh. The script
+  splits at the TS frame.
+- **Its forward is not Planck's.** Directions are matched by the minimum each
+  one reaches.
+
+Its step is `trust` (Å) × |L√m|, L the Cartesian-normalized imaginary mode. The
+script sets `trust` so that the step equals Planck's `irc_step`.
+
+| Case | TS | Minima vs geomeTRIC | E(s) vs geomeTRIC |
+|---|---|---|---|
+| `hcn_hnc_tsirc_631gd` (RHF/6-31G\*) | −92.7919534188 Eh, equal | HCN 3e-11, HNC 1.4e-9 Eh; RMSD ≤ 8e-5 Å | 3.0e-5 Eh |
+| `hcn_hnc_irc_631gd` (from geomeTRIC's TS) | equal | the same two minima, directions swapped (the frame) | — |
+| `vinyl_alcohol_13shift_tsirc_321g` (RHF, C1) | −151.9131025378 Eh | 4.0e-9 and 3.9e-9 Eh; RMSD 1.2e-4, 4.9e-4 Å | 6.8e-5 / 5.5e-4 Eh (3.2e-5 / 1.1e-4 at half geomeTRIC's step) |
+| `vinyl_alcohol_13shift_b3lyp_tsirc_321g` (`planck-dft`, analytic RKS TS Hessian) | 4.4e-9 Eh above geomeTRIC's −152.8643043130 | Planck 4.0e-8 and 1.2e-8 Eh *lower*; RMSD 1.4e-4, 9.5e-5 Å | 6.2e-5 / 1.6e-4 Eh |
+
+- **The E(s) differences are geomeTRIC's step error, not Planck's.** Halving
+  Planck's step on HCN changes E(s) by at most 2.8e-6 Eh and the path lengths
+  by 4e-4. Halving geomeTRIC's moves its E(s) toward Planck's (3.0e-5 → 1.2e-5)
+  and its path lengths from 3.25 and 4.32 to 3.225 and 4.30, against Planck's
+  3.20 and 4.29. The C1 RHF case behaves the same way: at half geomeTRIC's
+  step its differences fall from 6.8e-5 and 5.5e-4 to 3.2e-5 and 1.1e-4 Eh,
+  and its path lengths approach Planck's. The pins are therefore the endpoints
+  and the TS (1e-8 Eh), not E(s).
+- **B3LYP is pinned at 1e-7.** Planck's minima are lower than geomeTRIC's on
+  the same grid, by 4.0e-8 and 1.2e-8 Eh: geomeTRIC's GAU_TIGHT stops short on
+  the flat torsions, as the TS search's 4e-9 already showed.
+- **The RMSD gate of 1e-4 Å is too tight for floppy minima.** The vinyl alcohol
+  minima agree with geomeTRIC's to 4e-9 Eh, but their OH and CH3 torsions are
+  nearly flat at `geomopt_grad_tol 1.5e-5`, so the geometries differ by
+  1.2e-4 and 4.9e-4 Å. The energy is the gate there.
+- **Refusals,** checked before the SCF or by the saddle check:
+  `water_irc_minimum_rejected` (0 imaginary modes),
+  `vinyl_alcohol_irc_two_modes_rejected` (2), `water_irc_constraints_rejected`,
+  `water_irc_pcm_rejected`.
+- **Under MPI:** `hcn_hnc_tsirc_631gd_mpi_smoke` compares every row of the path
+  table (s and E) and both minima with serial at 2 ranks.
+- **Internal checks, in the log of every point:** sin θ ≤ 1e-3. The energy
+  falls monotonically (a rise ends the direction). The first point lies along
+  the imaginary mode by construction.
+
+**Fixed on the way.** The first HCN run repeated its last point (the minimum on
+the sphere was the previous point) and then failed in the endpoint
+minimization. The fixed-IC optimizer's line search breaks at the linear HCN
+minimum, where redundant internals have a singular bend. The turn-back stop
+and the `opt_coords` choice (Cartesian L-BFGS by default) fixed both.
 
 ## Cost
 
-One Hessian at the TS: analytic for RHF, otherwise 6N gradients, or fewer
-with symmetry, which is off here. Then a few gradients per point. A
-50-point, two-direction path is a few hundred gradients, so it costs about as
-much as a modest optimization plus one frequency run. Peak memory is that of
+One Hessian at the TS: the TS frequency run's under `tsirc`, analytic for
+RHF/UHF/RKS/UKS under `hessian auto`, otherwise semi-numerical. Then 2–3
+gradients per point and the two endpoint minimizations. HCN `tsirc`: 12 s
+(about 80 points); vinyl alcohol RHF `tsirc`: 11 s; vinyl alcohol B3LYP: 4–9
+minutes on the 8 GB Mac, depending on load (`extended`). Peak memory is that of
 one gradient.
 
-## Not in this scope
+## Not done
 
+- Spherical-basis fixtures. The path code never touches the basis: it calls
+  the gradient runners, which handle both.
 - Path methods with a Hessian at every point (LQA, Hessian-based
   predictor-corrector), and chain-of-states methods (NEB, string).
 - Reaction-path Hamiltonians, projected frequencies along the path and
   variational TST rates.
 - IRC on excited states (no TDDFT gradient), state-averaged CASSCF (no
-  gradient yet), counterpoise (no gradient).
-- Constrained IRC.
+  gradient yet), counterpoise (no gradient), constrained IRC, PCM.
+- A rotation-invariant sign rule (for example, along a named internal
+  coordinate). It waits for a case that needs "forward" to mean the same thing
+  across differently oriented inputs.

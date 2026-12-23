@@ -1,0 +1,37 @@
+# Boundary marker (docs/IRC_SCOPE.md step 2): the IRC must start at a first-order
+# saddle. The vinyl alcohol tsopt case starts with two imaginary modes, so `irc`
+# from that start is refused by the saddle check.
+%begin_control
+    basis       3-21g
+    calculation irc
+    verbosity   normal
+    basis_type  cartesian
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    guess             hcore
+    max_cycles        100
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .true.
+    geomopt_grad_tol 1.5e-5
+%end_geom
+
+%begin_coords
+7
+0 1
+C  0.000  0.000  0.000
+C  1.400  0.000  0.000
+O  1.650  1.300  0.000
+H  0.600  1.000  0.300
+H -0.500 -0.900  0.300
+H -0.550  0.250 -0.900
+H  2.050 -0.900  0.050
+%end_coords

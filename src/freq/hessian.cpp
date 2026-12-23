@@ -112,6 +112,20 @@ static Eigen::MatrixXd _eckart_basis(const HartreeFock::Calculator &calc)
     return svd.matrixU().leftCols(n_tr); // (3N, n_tr)
 }
 
+void HartreeFock::Freq::store_hessian_result(HartreeFock::Calculator &calc, const HessianResult &result)
+{
+    auto &r = calc._results;
+    r.hessian = result.hessian;
+    r.frequencies = result.frequencies;
+    r.normal_modes = result.normal_modes;
+    r.vibrational_symmetry = result.mode_symmetry;
+    r.zpe = result.zpe;
+    r.ir_intensities = result.ir_intensities;
+    r.raman_activities = result.raman_activities;
+    r.depolarization_ratios = result.depolarization;
+    r.raman_cross_sections = result.raman_cross_sections;
+}
+
 // ─── Vibrational analysis ─────────────────────────────────────────────────────
 
 void HartreeFock::Freq::vibrational_analysis(

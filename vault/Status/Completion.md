@@ -233,6 +233,16 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   check that must find one imaginary mode, in both binaries. Equal to PySCF +
   geomeTRIC on HCN ↔ HNC and the C1 vinyl-alcohol 1,3-H shift (HF and B3LYP).
   PCM and constraints are refused.
+- **The IRC** (`calculation irc` and `tsirc`, `docs/IRC_SCOPE.md` step 2,
+  2026-12-23): Gonzalez–Schlegel (GS2) in mass-weighted Cartesians, both
+  binaries, from the input saddle or from `tsopt`'s result with its frequency
+  Hessian. Each point is the energy minimum on a hypersphere about a pivot
+  half a step down the path, on a Bofill-updated quadratic model. Each
+  direction ends at a turn-back, max|g| or a rise, and its end is minimized.
+  The TS and both minima equal PySCF + geomeTRIC 1.1 to ≤ 4.5e-8 Eh (HCN ↔
+  HNC, the C1 vinyl alcohol shift, HF and B3LYP). E(s) agrees to within
+  geomeTRIC's own step error, and Planck's s vs s/2 is 2.8e-6 Eh. The path is
+  in the results JSON. Saddle check and sign rule shared with `tsopt`.
 - **Frequencies:** semi-numerical Hessian from analytic gradients, with
   warm-started displaced SCFs, displacing only symmetry-unique atoms (the
   rest from the point-group operations) and split across MPI ranks;
