@@ -117,31 +117,58 @@ builder to separate full and active sizes. What is new:
    1) in place of the active columns `RMP2Result` holds, with the
    active-index map in `OrbitalSpace` (`src/post_hf/orbital_space.h`, shared
    with the MP2 gradient since plan step 1 below).
-3. **The frozen–active blocks of the relaxed density, from G.** Derivation,
-   for f frozen and i active, both occupied (frozen virtuals the same way):
-   - At fixed amplitudes the energy changes under a rotation κ_fi by
-     g_fi = G_fi − G_if. With embedding G_if = 0 (column f is empty), so
-     g_fi = G_fi.
-   - The Fock-dependent Hylleraas terms contribute nothing at first order:
-     a frozen–active rotation changes no active–active Fock element of
-     canonical orbitals, since (Fκ − κF)_kl = (ε_k − ε_l) κ_kl and κ_kl = 0
-     for k, l both active.
-   - The frozen/active split is fixed by the canonical condition F_fi = 0.
-     Differentiating it along a nuclear coordinate x with C(x) = C(1 + U^x)
-     and U^x_if = −U^x_fi − S^x_fi gives
-     U^x_fi = (S^x_fi ε_i − F̃^x_fi) / (ε_f − ε_i), with F̃^x the full
-     derivative of the MO Fock element (derivative integrals and the density
-     response).
-   - So the energy gains g_fi U^x_fi: a relaxed-density block
-     D_fi ∝ g_fi / (ε_f − ε_i) contracted with F̃^x (its density-response
-     part enters the Z-vector RHS through the KS response operator), plus an
-     overlap term in S^x.
+3. **The frozen–active blocks of the relaxed density, from G.** Settled on
+   paper (below): D_fi = D_if = −G_fi / (2(ε_f − ε_i)), placed in the relaxed
+   density before the Eq. 41 response, with no extra overlap term.
 
-   **The open point** is how this lines up with the gauge the existing
-   pipeline already applies to occupied–occupied pairs (its paper-gauge
-   blocks: U_ia = −S^x_ia, U_ai = 0; the oo blocks of Eqs. 42–43). Matching
-   it wrongly double-counts or drops the S^x term. Settle it on paper against
-   Eqs. 42–47 before coding it, then check it as below.
+**The gauge, settled.** For f frozen and i active, both occupied (frozen
+virtuals are identical with occupied → virtual).
+
+What the pipeline already does (`src/dft/dh_pt2_gradient.cpp`):
+- The pair term inserts the gauge U_oo = U_vv = −½ S^x, U_ov = −S^x_ov,
+  U_vo = 0 into dE = G : U (`build_dh_eq47_pair_metric_overlap_density`: W_oo
+  = −½ G_oo, W_ia = −G_ov). The vo rotations are carried by Z.
+- An occupied–occupied element D_ij of the relaxed density is treated as
+  D′_oo is in the all-active theory, i.e. contracted with dF_ij/dx in that
+  same −½ S gauge. Its pieces: h^x and G^x through the relaxed AO density
+  (Eq. 33), the ε term −½ D_ij(ε_i + ε_j) (Eq. 42 `orbital_oo`), and its
+  density response R(D) (the Eq. 41 RHS and the Eq. 42 `response_oo` W
+  term). The relaxed density is spin-summed and enters Eq. 33 at unit
+  weight, so a symmetric element pair contributes 2 D_fi · dF_fi/dx.
+
+Derivation:
+1. The pair term already counts G_fi U^gauge_fi with U^gauge_fi = −½ S^x_fi,
+   and G_if = 0 (column f is empty). The true term is G_fi U_fi, so the
+   correction is Δ = G_fi (U_fi + ½ S^x_fi).
+2. The canonical condition F_fi = 0 to first order, with C(x) = C(1 + U^x)
+   and U^x_if = −U^x_fi − S^x_fi:
+   F̃_fi + ε_i U_if + ε_f U_fi = 0, so
+   U_fi + ½ S^x_fi = [−F̃_fi + ½ S^x_fi (ε_f + ε_i)] / (ε_f − ε_i).
+   F̃_fi is the derivative of the MO Fock element apart from the explicit U
+   terms: derivative integrals and the density response.
+3. In the −½ S gauge the explicit U terms are (Uᵀε + εU)_fi =
+   −½ S^x_fi (ε_f + ε_i), so the numerator is exactly −dF_fi/dx|gauge, and
+   Δ = −[G_fi / (ε_f − ε_i)] · dF_fi/dx|gauge.
+4. That is the form the pipeline gives an oo density element, with no extra
+   overlap term. Matching 2 D_fi · dF_fi/dx:
+
+       D_fi = D_if = −G_fi / (2 (ε_f − ε_i)).
+
+   The pipeline then supplies the derivative-integral, overlap (ε) and
+   response pieces itself. The pair W keeps its own −½ G_fi gauge part:
+   Δ is the correction on top of it, not a replacement.
+
+The Fock-dependent Hylleraas terms add nothing to g_fi: a frozen–active
+rotation leaves every active–active Fock element of canonical orbitals
+unchanged at first order, (Fκ − κF)_kl = (ε_k − ε_l) κ_kl with κ_kl = 0.
+
+What the derivation assumes, for the checks to confirm: the relaxed density's
+unit weight in Eq. 33 (above); G is the scaled PT2 energy's integral part (t̃
+carries c_pt2), the same G Eq. 40 uses; and the sign. The frozen-core MP2
+gradient writes D_fi = I_fi / (ε_f − ε_i) with a sign-flipped I, which
+suggests I ↔ −½ G. The G_fi rotation check (order of work, step 3) and the
+gradient FD settle the sign and factor; the FD also fails if any assumption
+above is wrong.
 
 **Order of work.**
 1. Move `OrbitalSpace` and `relaxed_dm1` into a shared header. Done
