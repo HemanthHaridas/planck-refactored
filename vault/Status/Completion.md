@@ -240,6 +240,16 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   check that must find one imaginary mode, in both binaries. Equal to PySCF +
   geomeTRIC on HCN ↔ HNC and the C1 vinyl-alcohol 1,3-H shift (HF and B3LYP).
   PCM and constraints are refused.
+- **The IRC** (`calculation irc` and `tsirc`, `docs/IRC_SCOPE.md` step 2,
+  2026-12-23): Gonzalez–Schlegel (GS2) in mass-weighted Cartesians, both
+  binaries, from the input saddle or from `tsopt`'s result with its frequency
+  Hessian. Each point is the energy minimum on a hypersphere about a pivot
+  half a step down the path, on a Bofill-updated quadratic model. Each
+  direction ends at a turn-back, max|g| or a rise, and its end is minimized.
+  The TS and both minima equal PySCF + geomeTRIC 1.1 to ≤ 4.5e-8 Eh (HCN ↔
+  HNC, the C1 vinyl alcohol shift, HF and B3LYP). E(s) agrees to within
+  geomeTRIC's own step error, and Planck's s vs s/2 is 2.8e-6 Eh. The path is
+  in the results JSON. Saddle check and sign rule shared with `tsopt`.
 - **Frequencies:** semi-numerical Hessian from analytic gradients, with
   warm-started displaced SCFs, displacing only symmetry-unique atoms (the
   rest from the point-group operations) and split across MPI ranks;
@@ -287,7 +297,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Ha/Bohr² (SVWN, PBE, B3LYP, Cartesian and spherical); IR to ≤ 7e-6
   km/mol. `hessian auto` takes it for frequencies and the TS starting
   Hessian. Refused before the SCF: coarser grids, meta-GGA, VV10,
-  range-separated, double hybrids, PCM, RI-JK, dispersion and Raman.
+  range-separated, double hybrids, PCM, RI-JK and Raman. D3/D4 add their
+  Hessian block (item 12a, 2026-12-23): central differences of the analytic
+  dispersion gradient, no SCF, equal to pyscf-dispersion 1.7.0's analytical
+  D3 Hessian to 2.8e-12 Eh/Bohr²; water PBE-D3(BJ) equals PySCF plus that
+  block to 1.2e-10.
 - **Analytic UKS Hessian** (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md` step 3,
   2026-12-23): the RKS route per spin, with one XC-terms function for both
   references (`ks_xc_nuclear_terms`, one density or α and β) and one response

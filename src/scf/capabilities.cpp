@@ -33,8 +33,8 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
     }
 
     // P-RFO steps in Cartesians with no constraint projection (docs/IRC_SCOPE.md).
-    if (calc == HartreeFock::CalculationType::TransitionState && !calculator._constraints.empty())
-        return std::unexpected("transition-state optimization does not support constraints.");
+    if (HartreeFock::uses_saddle(calc) && !calculator._constraints.empty())
+        return std::unexpected("transition-state optimization and the IRC do not support constraints.");
 
     if (calculator._output._polarizability)
     {
@@ -110,8 +110,8 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
         // at its geometry (step 5). Imaginary-mode following is not gated yet.
         if (calc == HartreeFock::CalculationType::ImaginaryFollow)
             return std::unexpected("PCM is not yet supported with imaginary-mode following.");
-        if (calc == HartreeFock::CalculationType::TransitionState)
-            return std::unexpected("PCM is not yet supported with transition-state optimization.");
+        if (HartreeFock::uses_saddle(calc))
+            return std::unexpected("PCM is not yet supported with transition-state optimization or the IRC.");
         if (calc == HartreeFock::CalculationType::LinearResponse)
             return std::unexpected("PCM is not supported with TDDFT (the response kernel has no solvent term).");
         if (calculator._scf._stability_check || calculator._scf._stability_follow)

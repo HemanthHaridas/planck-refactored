@@ -15,6 +15,7 @@
 #include "basis/basis.h"
 #include "bsse/counterpoise.h"
 #include "freq/analytic_hessian.h"
+#include "opt/irc.h"
 #include "freq/hessian.h"
 #include "gradient/gradient.h"
 #include "post_hf/mp2_gradient.h"
@@ -1083,8 +1084,10 @@ static PhaseStatus run_geometry_optimization(
 }
 
 // Harmonic frequencies, normal modes and the vibrational spectrum.
+// `out`, when given, receives the Hessian and its vibrational analysis.
 static PhaseStatus run_frequencies(
-    HartreeFock::Calculator &calculator)
+    HartreeFock::Calculator &calculator,
+    HartreeFock::Freq::HessianResult *out = nullptr)
 {
     // Ensure gradient has been computed for the reference geometry.
     // (For a frequency-only run the analytic gradient was not computed above;
@@ -1100,19 +1103,44 @@ static PhaseStatus run_frequencies(
         return EXIT_FAILURE;
     }
 
-    // Store results on the calculator
-    calculator._results.hessian = freq_result->hessian;
-    calculator._results.frequencies = freq_result->frequencies;
-    calculator._results.normal_modes = freq_result->normal_modes;
-    calculator._results.vibrational_symmetry = freq_result->mode_symmetry;
-    calculator._results.zpe = freq_result->zpe;
-    calculator._results.ir_intensities = freq_result->ir_intensities;
-    calculator._results.raman_activities = freq_result->raman_activities;
-    calculator._results.depolarization_ratios = freq_result->depolarization;
-    calculator._results.raman_cross_sections = freq_result->raman_cross_sections;
-
+    HartreeFock::Freq::store_hessian_result(calculator, *freq_result);
     log_frequency_report(calculator, *freq_result);
+    if (out)
+        *out = std::move(*freq_result);
     return EXIT_SUCCESS;
+}
+
+// The reaction path (docs/IRC_SCOPE.md step 2) from the saddle at the current
+// geometry, whose frequency run is `ts`: GS2 both ways, endpoint minima, and
+// the path, the TS frequencies and the endpoints on the results.
+static PhaseStatus run_reaction_path(
+    HartreeFock::Calculator &calculator,
+    const HartreeFock::Freq::HessianResult &ts)
+{
+    auto runner = method_gradient_runner(calculator);
+    if (!runner)
+    {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "IRC :", runner.error());
+        return EXIT_FAILURE;
+    }
+    HartreeFock::Logger::blank();
+    auto path = HartreeFock::Opt::run_irc(calculator, *runner ? *runner : HartreeFock::Opt::scf_gradient_runner(), ts);
+    if (!path)
+    {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "IRC :", path.error());
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
+}
+
+// The IRC from the input geometry: its Hessian, the saddle check, the path.
+static PhaseStatus run_irc_from_input(
+    HartreeFock::Calculator &calculator)
+{
+    HartreeFock::Freq::HessianResult ts;
+    if (auto status = run_frequencies(calculator, &ts); stopped(status))
+        return status;
+    return run_reaction_path(calculator, ts);
 }
 
 // Transition-state search (docs/IRC_SCOPE.md step 1): the Hessian at the
@@ -1146,16 +1174,16 @@ static PhaseStatus run_transition_state(
         return failed("the saddle search did not converge; no frequency check was run.");
 
     finish_at_optimized_geometry(calculator);
-    if (auto status = run_frequencies(calculator); stopped(status))
+    HartreeFock::Freq::HessianResult freq;
+    if (auto status = run_frequencies(calculator, &freq); stopped(status))
         return status;
-    const auto &freq = calculator._results.frequencies;
-    const auto n_imaginary = (freq.array() < 0.0).count();
-    if (n_imaginary != 1)
-        return failed(std::format("the stationary point has {} imaginary frequencies, not 1: "
-                                  "it is not a transition state.", n_imaginary));
+    if (auto mode = HartreeFock::Opt::saddle_mode(freq); !mode)
+        return failed("the stationary point " + mode.error());
     HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Transition State :",
                                  std::format("First-order saddle point, imaginary frequency {:.2f}i cm\u207b\u00b9",
-                                             -freq.minCoeff()));
+                                             -freq.frequencies.minCoeff()));
+    if (calculator._calculation == HartreeFock::CalculationType::TsIrc)
+        return run_reaction_path(calculator, freq);
     return EXIT_SUCCESS;
 }
 
@@ -1366,9 +1394,16 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     }
 
     if (calculator._info._is_converged &&
-        calculator._calculation == HartreeFock::CalculationType::TransitionState)
+        (calculator._calculation == HartreeFock::CalculationType::TransitionState ||
+         calculator._calculation == HartreeFock::CalculationType::TsIrc))
     {
         if (auto status = run_transition_state(calculator); stopped(status))
+            return status;
+    }
+
+    if (calculator._info._is_converged && calculator._calculation == HartreeFock::CalculationType::Irc)
+    {
+        if (auto status = run_irc_from_input(calculator); stopped(status))
             return status;
     }
 

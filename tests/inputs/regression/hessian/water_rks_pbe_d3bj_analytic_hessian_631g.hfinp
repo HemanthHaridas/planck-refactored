@@ -1,5 +1,6 @@
-# Boundary marker: dispersion corrections have no analytic second derivatives
-# yet, so the analytic KS Hessian refuses them (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md).
+# Analytic RKS Hessian with D3(BJ), PBE, C1 water, Cartesian 6-31g, default grid
+# (Open Work item 12a): PySCF hessian.RKS (PBE) plus the D3 block from
+# pyscf-dispersion's own simple-dftd3 (tests/pyscf/d3_hessian_references.py).
 %begin_control
     basis          6-31g
     calculation    frequency

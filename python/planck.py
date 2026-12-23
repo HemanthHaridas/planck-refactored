@@ -19,6 +19,10 @@ Schema of the returned dict mirrors src/io/results_json.h:
     scf_total_energy, total_energy, has_correlation,
     gradient (only for gradient workflows),
     dipole_au ([x,y,z]) and quadrupole_au (3x3), when a multipole report ran,
+    irc and irc_endpoints, when a reaction path ran (calculation irc/tsirc):
+        lists of {direction (+1 forward, -1 backward, 0 the TS), point, arc
+        (mass-weighted arc length from the TS, amu^1/2 Bohr), energy,
+        grad_max, coordinates_bohr},
     plus: log, returncode.
 """
 

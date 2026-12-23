@@ -112,8 +112,8 @@ int main()
                 functionals->has_double_hybrid_pt2 != f.double_hybrid || functionals->has_vv10 != f.vv10)
                 ++failures, std::fprintf(stderr, "FAIL: %s is classified differently\n", f.name);
 
-            // Every workflow, through the last enumerator (TransitionState follows LinearResponse).
-            for (int calc = 0; calc <= static_cast<int>(CalculationType::TransitionState); ++calc)
+            // Every workflow, through the last enumerator (TsIrc).
+            for (int calc = 0; calc <= static_cast<int>(CalculationType::TsIrc); ++calc)
                 for (int option = 0; option < OptionCount; ++option)
                     for (int grid = 0; grid < GridCount; ++grid)
                     {

@@ -97,7 +97,9 @@ namespace HartreeFock
         GeomOptFrequency, // Geometry optimization followed by frequency calculation
         ImaginaryFollow,  // Freq → displace along largest imaginary mode → geomopt
         LinearResponse,   // TDDFT / linear-response excited states
-        TransitionState   // Hessian → P-RFO saddle search → frequency check (docs/IRC_SCOPE.md step 1)
+        TransitionState,  // Hessian → P-RFO saddle search → frequency check (docs/IRC_SCOPE.md step 1)
+        Irc,              // Hessian at the input saddle → GS2 reaction path both ways → endpoint minima (step 2)
+        TsIrc             // TransitionState, then Irc from its result with its frequency Hessian
     };
 
     // Workflows that differentiate the energy with respect to the nuclei, and
@@ -110,7 +112,14 @@ namespace HartreeFock
     constexpr bool uses_hessian(CalculationType c) noexcept
     {
         return c == CalculationType::Frequency || c == CalculationType::GeomOptFrequency ||
-               c == CalculationType::ImaginaryFollow || c == CalculationType::TransitionState;
+               c == CalculationType::ImaginaryFollow || c == CalculationType::TransitionState ||
+               c == CalculationType::Irc || c == CalculationType::TsIrc;
+    }
+    // The saddle workflows (docs/IRC_SCOPE.md): Cartesian steps with no
+    // constraint projection, one rule set for all three.
+    constexpr bool uses_saddle(CalculationType c) noexcept
+    {
+        return c == CalculationType::TransitionState || c == CalculationType::Irc || c == CalculationType::TsIrc;
     }
 
     enum class SCFMode
@@ -619,6 +628,13 @@ namespace HartreeFock
         // differences gradients.
         enum class HessianMethod { Auto, Analytic, Numerical };
         HessianMethod _hessian = HessianMethod::Auto;
+        // The reaction path (docs/IRC_SCOPE.md step 2): arc length per point in
+        // mass-weighted Cartesians (amu^½·Bohr), points per direction, and
+        // which directions (forward is the imaginary mode's sign rule).
+        double _irc_step = 0.1;
+        int _irc_max_points = 50;
+        enum class IrcDirection { Both, Forward, Backward };
+        IrcDirection _irc_direction = IrcDirection::Both;
     };
 
     // ── Counterpoise / BSSE specification (%begin_bsse) ──────────────────────
@@ -1547,6 +1563,22 @@ namespace HartreeFock
             Eigen::VectorXd raman_cross_sections;          // n_vib, dσ/dΩ in 1e-30 cm²/sr (raman + laser_wavelength)
             std::vector<std::string> vibrational_symmetry; // n_vib Mulliken labels
             double zpe = 0.0;                              // zero-point energy in Ha
+
+            // The reaction path (docs/IRC_SCOPE.md step 2): the TS (direction
+            // 0), then each direction's points (+1 forward, −1 backward), with
+            // the arc length from the TS in mass-weighted Cartesians
+            // (amu^½·Bohr, negative backward); and each direction's minimum.
+            struct IrcPoint
+            {
+                int direction = 0;
+                int point = 0;
+                double arc = 0.0;
+                double energy = 0.0;
+                double grad_max = 0.0;
+                Eigen::MatrixXd coords; // natoms × 3, Bohr
+            };
+            std::vector<IrcPoint> irc;
+            std::vector<IrcPoint> irc_endpoints;
 
             MultipoleMoments multipole; // dipole/quadrupole, from the multipole report
             bool have_multipole = false;

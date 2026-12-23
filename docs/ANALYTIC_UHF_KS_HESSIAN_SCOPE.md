@@ -27,7 +27,7 @@ geomopt+frequency, and the transition-state starting Hessian):
 |---|---|---|---|---|
 | RHF | — | yes | yes | Cartesian, spherical, ECP, symmetry, MPI, RI-JK |
 | UHF | — | yes | refused | Cartesian, spherical, ECP, symmetry |
-| RKS, UKS | LDA, GGA, global hybrids | yes | refused | Cartesian, spherical; `grid fine` or `ultrafine`, default policy |
+| RKS, UKS | LDA, GGA, global hybrids, with or without D3/D4 | yes | refused | Cartesian, spherical; `grid fine` or `ultrafine`, default policy |
 
 Everything else is refused by name under `hessian analytic` and takes the semi-numerical
 Hessian under `hessian auto`, with the reason logged.
@@ -109,6 +109,26 @@ differences with the basis moved and the grid held.
   `hartree-fock` does. One selector, `compute_selected_ks_hessian` (`src/dft/driver.cpp`), serves
   the frequency run and the transition-state starting Hessian, as HF's `compute_selected_hessian`
   does.
+
+### Dispersion (Open Work item 12a)
+
+D3 and D4 depend on the nuclei alone, so their Hessian is an additive block with no orbital
+response. `DFT::Dispersion::hessian` takes central differences (h = 1e-4 Bohr) of the analytic
+dispersion gradient, `compute_at` at 6N displaced geometries with no SCF, and
+`compute_analytic_ks_hessian` adds the block. Dispersion has no dipole, so the IR intensities
+change only through the modes. `water_rks_pbe_d3bj_analytic_hessian_631g`, which replaces the
+refusal case `water_rks_pbe_d3_analytic_hessian_rejected`, checks it in two ways:
+
+- **The block,** Planck's PBE-D3 Hessian minus its PBE one, against simple-dftd3's analytical D3
+  Hessian (`dftd3_get_dispersion_hessian`) through pyscf-dispersion 1.7.0, a separate build and
+  version: within 2.8e-12 Eh/Bohr² on a block of 1.8e-5, and the D3 energies are equal to every
+  digit. Its macOS arm64 wheel is the one pyscf/dispersion#14 builds; how to install it is in
+  `tests/pyscf/d3_hessian_references.py`. A second check never touches a gradient: second
+  differences of the D3 energy from `planck-dft` single points (`--energy-fd`). They agree to
+  5.5e-10 at h = 1e-3 and 2.2e-9 at h = 2e-3; the 4× is that stencil's own O(h²).
+- **The total** against PySCF `hessian.RKS` (PBE) plus the library's block
+  (`analytic_hessian_references.py --add-hessian`): every element within 1.2e-10 Ha/Bohr², the IR
+  intensities within 3e-6 km/mol.
 
 ## Decision: grid-weight derivatives left out
 
@@ -194,8 +214,7 @@ RKS cases switched to the analytic Hessian and still pass their pins:
 `water_rks_b3lyp_geomoptfreq_spherical_631gd`, and `vinyl_alcohol_13shift_b3lyp_tsopt_321g`
 (start and final check). No UKS case switched. The refusals are gated by
 `water_rks_svwn_coarse_analytic_hessian_rejected` (no SCF run),
-`water_rks_svwn_coarse_hessian_auto_seminumerical`, `water_rks_pbe_d3_analytic_hessian_rejected`
-and `water_uhf_raman_analytic_hessian_rejected`.
+`water_rks_svwn_coarse_hessian_auto_seminumerical` and `water_uhf_raman_analytic_hessian_rejected`.
 
 **Ruled out as a fixture.** OH under SVWN: its degenerate π pair kept PySCF's SCF from
 converging at 1e-13 (Planck's took many DIIS restarts). The C1 water cation replaced it.
@@ -213,7 +232,6 @@ converging at 1e-13 (Planck's took many DIIS restarts). The C1 water cation repl
   pass.
 - **KS with RI-JK** (item 12).
 - **Meta-GGAs:** τ's second derivative, on `grid ultrafine` as their gradients.
-- **Dispersion (D3, D4):** their second derivatives.
 - **VV10:** its second derivative is a step of `docs/META_GGA_SCOPE.md`.
 - **Double hybrids and correlated methods:** second-order response, ruled out in
   ANALYTIC_HESSIAN.md.

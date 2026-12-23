@@ -824,23 +824,31 @@ void HartreeFock::Opt::bofill_update(Eigen::MatrixXd &H, const Eigen::VectorXd &
     H += (xs / (xx * ss)) * (xi * xi.transpose()) + (1.0 - phi) * psb;
 }
 
-Eigen::MatrixXd HartreeFock::Opt::internal_displacement_basis(const Eigen::MatrixXd &xyz)
+HartreeFock::Opt::GradientRunner HartreeFock::Opt::scf_gradient_runner()
+{
+    return _run_sp_gradient_hf;
+}
+
+Eigen::MatrixXd HartreeFock::Opt::internal_displacement_basis(const Eigen::MatrixXd &xyz,
+                                                              const Eigen::VectorXd &masses)
 {
     const Eigen::Index n = xyz.rows();
-    const Eigen::RowVector3d centre = xyz.colwise().mean();
+    const Eigen::VectorXd m = masses.size() == n ? masses : Eigen::VectorXd::Ones(n);
+    const Eigen::RowVector3d centre = (m.asDiagonal() * xyz).colwise().sum() / m.sum();
     Eigen::MatrixXd tr = Eigen::MatrixXd::Zero(3 * n, 6);
     for (Eigen::Index a = 0; a < n; ++a)
     {
+        const double w = std::sqrt(m(a));
         const Eigen::RowVector3d r = xyz.row(a) - centre;
         for (int k = 0; k < 3; ++k)
-            tr(3 * a + k, k) = 1.0;
+            tr(3 * a + k, k) = w;
         // Infinitesimal rotations about x, y and z: e_k × r.
-        tr(3 * a + 1, 3) = -r(2);
-        tr(3 * a + 2, 3) = r(1);
-        tr(3 * a + 0, 4) = r(2);
-        tr(3 * a + 2, 4) = -r(0);
-        tr(3 * a + 0, 5) = -r(1);
-        tr(3 * a + 1, 5) = r(0);
+        tr(3 * a + 1, 3) = -w * r(2);
+        tr(3 * a + 2, 3) = w * r(1);
+        tr(3 * a + 0, 4) = w * r(2);
+        tr(3 * a + 2, 4) = -w * r(0);
+        tr(3 * a + 0, 5) = -w * r(1);
+        tr(3 * a + 1, 5) = w * r(0);
     }
     // The pivoted QR's rank drops the rotation about a linear molecule's axis.
     Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(tr);

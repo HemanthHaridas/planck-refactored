@@ -15,6 +15,7 @@
 #include "io/checkpoint.h"
 #include "io/logging.h"
 #include "opt/geomopt.h"
+#include "opt/irc.h"
 #include "populations/polarizability.h"
 #include "post_hf/mp2.h"
 #include "scf/scf.h"
@@ -174,7 +175,7 @@ namespace DFT::Driver
                 return std::unexpected(result.error());
             // compute_hessian rebuilds the reference wavefunction, energy and
             // gradient before returning.
-            store_frequency_result(calculator, *result);
+            HartreeFock::Freq::store_hessian_result(calculator, *result);
             print_frequency_report(calculator, *result);
             return result;
         }
@@ -238,6 +239,27 @@ namespace DFT::Driver
         // Transition-state search (docs/IRC_SCOPE.md step 1): the semi-numerical
         // Hessian at the start, P-RFO, then a frequency run that must find
         // exactly one imaginary mode.
+        // The reaction path (docs/IRC_SCOPE.md step 2) from the saddle at the
+        // current geometry, whose frequency run is `ts`. run_irc publishes the
+        // path, the TS frequencies and the endpoints, and ends at the TS.
+        std::expected<Result, std::string> run_reaction_path(
+            HartreeFock::Calculator &calculator,
+            const InitializedFunctionals &functionals,
+            const HartreeFock::Freq::HessianResult &ts)
+        {
+            HartreeFock::Logger::blank();
+            auto path = HartreeFock::Opt::run_irc(calculator, make_gradient_runner(functionals), ts);
+            if (!path)
+                return std::unexpected("IRC: " + path.error());
+            return Result{
+                .total_energy = path->ts_energy,
+                .xc_energy = 0.0,
+                .integrated_electrons = 0.0,
+                .solvation_energy = calculator._results.solvation_energy,
+                .dispersion_energy = calculator._results.dispersion_energy,
+                .converged = true};
+        }
+
         std::expected<Result, std::string> run_transition_state(
             HartreeFock::Calculator &calculator,
             const InitializedFunctionals &functionals)
@@ -261,14 +283,14 @@ namespace DFT::Driver
             auto frequency = run_frequency_analysis(calculator, functionals);
             if (!frequency)
                 return std::unexpected("DFT frequency analysis failed: " + frequency.error());
-            if (frequency->n_imaginary != 1)
-                return std::unexpected(std::format("the stationary point has {} imaginary frequencies, not 1: "
-                                                   "it is not a transition state.",
-                                                   frequency->n_imaginary));
+            if (auto mode = HartreeFock::Opt::saddle_mode(*frequency); !mode)
+                return std::unexpected("the stationary point " + mode.error());
             HartreeFock::Logger::logging(
                 HartreeFock::LogLevel::Info, "Transition State :",
                 std::format("First-order saddle point, imaginary frequency {:.2f}i cm\u207b\u00b9",
                             -frequency->frequencies.minCoeff()));
+            if (calculator._calculation == HartreeFock::CalculationType::TsIrc)
+                return run_reaction_path(calculator, functionals, *frequency);
             return Result{
                 .total_energy = ts->energy,
                 .xc_energy = 0.0,
@@ -470,6 +492,7 @@ namespace DFT::Driver
             return std::unexpected("DFT imaginary-mode following is not implemented yet");
 
         case HartreeFock::CalculationType::TransitionState:
+        case HartreeFock::CalculationType::TsIrc:
         {
             auto result = run_initial_single_point(calculator, options, *functionals);
             if (!result)
@@ -477,6 +500,19 @@ namespace DFT::Driver
             if (!result->converged)
                 return *result;
             return run_transition_state(calculator, *functionals);
+        }
+
+        case HartreeFock::CalculationType::Irc:
+        {
+            auto result = run_initial_single_point(calculator, options, *functionals);
+            if (!result)
+                return std::unexpected(result.error());
+            if (!result->converged)
+                return *result;
+            auto ts = run_frequency_analysis(calculator, *functionals);
+            if (!ts)
+                return std::unexpected("DFT frequency analysis failed: " + ts.error());
+            return run_reaction_path(calculator, *functionals, *ts);
         }
         }
 
