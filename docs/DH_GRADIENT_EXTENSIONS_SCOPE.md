@@ -83,9 +83,10 @@ Scope it on its own once 1 and 2 land; it is the largest of the three.
 
 ## Also: larger-basis qualification
 
-The UKS gradient is qualified on STO-3G/6-31G fixtures and, since step 1, on
-spherical 6-31G\* (CH3). Add one cc-pVDZ (spherical) open-shell FD case
-before calling the feature production-ready.
+Done 2026-12-23. `ch3_radical_uks_b2plyp_v4_gradient_spherical_ccpvdz`
+(C1 CH3, B2PLYP / cc-pVDZ spherical, V4 grid; stable UKS reference,
+λ_min +0.215) matches a fourth-order energy FD to 7.1e-10 Ha/Bohr. Pinned,
+`extended` (38 s).
 
 ## Not in this scope
 

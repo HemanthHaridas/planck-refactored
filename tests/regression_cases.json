@@ -11732,6 +11732,56 @@
    ]
   },
   {
+   "id": "ch3_radical_uks_b2plyp_v4_gradient_spherical_ccpvdz",
+   "input": "tests/inputs/regression/spherical/ch3_radical_uks_b2plyp_v4_gradient_spherical_ccpvdz.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "extended",
+    "dft",
+    "spherical",
+    "double_hybrid"
+   ],
+   "_note": "Larger-basis qualification of the UKS double-hybrid analytic gradient (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md): C1 CH3 radical, B2PLYP / cc-pVDZ spherical, V4 grid (135 radial). The UKS reference is stable (spin-conserving lambda_min +0.215). Pinned to Planck's analytic gradient after a fourth-order energy FD (tests/dft_gradient_fd.py, delta 1e-3 and 2e-3 Bohr) passed: worst 7.1e-10 Ha/Bohr. PySCF is not a valid double-hybrid gradient reference.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.772823181133575,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.029278190995,
+       -0.019927349125,
+       -0.033050612881
+      ],
+      [
+       -0.032922655284,
+       0.012210980866,
+       0.008769799134
+      ],
+      [
+       0.008472906924,
+       -0.006050513185,
+       0.014696871697
+      ],
+      [
+       -0.004828442635,
+       0.013766881444,
+       0.009583942051
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
    "id": "ho2_uks_b2plyp_v4_geomoptfreq_sto3g",
    "input": "tests/inputs/regression/dft/ho2_uks_b2plyp_v4_geomoptfreq_sto3g.hfinp",
    "executable": "planck-dft",

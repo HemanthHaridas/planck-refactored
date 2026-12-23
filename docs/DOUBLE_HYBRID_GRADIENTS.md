@@ -197,7 +197,8 @@ This document makes no claim of universal DH-gradient support. In particular:
 - the broad production contract is RKS global DH; UKS global-DH gradients,
   geometry optimization, and frequencies are supported under the V4/135-radial
   grid contract above (see [UKS_DH_GEOMOPT_FREQ.md](UKS_DH_GEOMOPT_FREQ.md)),
-  currently qualified on STO-3G/6-31G fixtures and spherical 6-31G\*. RKS and
+  qualified on STO-3G/6-31G fixtures, spherical 6-31G\* and spherical cc-pVDZ (C1 CH3, 7.1e-10 Ha/Bohr against
+  energy FD). RKS and
   UKS DH gradients run in a spherical basis (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md
   step 1). Frozen-core, RI-DH, range-separated, SCS, and near-degenerate cases
   need their own response and validation contracts;

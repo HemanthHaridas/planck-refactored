@@ -132,8 +132,9 @@ Without these the product is broken or misleading.
     4. Choose the tight grid: V5 if it passes at lower cost, otherwise name
        `pyscf-nwchem-2.13@ultrafine`. Relax `validate_qualified_meta_gga_grid`
        for it and re-pin the meta-GGA gradient gates.
-    5. Re-qualify the UKS DH gradient on that grid, together with item 8's
-       cc-pVDZ FD qualification, then DH auto-select.
+    5. Re-qualify the UKS DH gradient on that grid (re-run the FD on
+       `ch3_radical_uks_b2plyp_v4_gradient_spherical_ccpvdz`), then DH
+       auto-select.
 
 ### Nice to have
 
@@ -166,8 +167,8 @@ close in, following their dependency chains (re-derived 2026-12-23).
 - B1, the CC references (§3) → ROHF-CCSD (item 6). A semicanonical reference
   with f_ov ≠ 0 is a third kind of reference. Add it to explicit RCC/UCC
   types, not to the overloaded `CanonicalRHFCCReference`.
-- The cc-pVDZ UKS FD qualification (item 8, startable since the spherical DH gradient) → item 13
-  step 5 → DH auto-select.
+- Item 13 step 5 → DH auto-select. (Item 8's cc-pVDZ UKS FD qualification, which it
+  waited on, is done.)
 - Item 13 (the tight grid) → meta-GGA analytic Hessians on anything but
   `grid ultrafine`.
 
@@ -177,7 +178,7 @@ close in, following their dependency chains (re-derived 2026-12-23).
 |---|---|---|---|
 | 1 | 12a. Hessians: dispersion | nothing | the D3/D4 Hessian block from central differences of the analytic dispersion gradient → lift the refusal → gates (FD of the dispersion energy; analytic KS+D3 against semi-numerical) |
 | 3 | 12b. Hessians: range-separated exchange | nothing | erf in the second-derivative block kernel (gated against FD of the erf first derivatives) → long-range derivative Fock and response K → PySCF gates (RKS, UKS) → the KS symmetry and ECP gates → measure the KS speedup |
-| 4 | 8. DH gradient extensions | nothing (the frozen-core MP2 gradient is in) | cc-pVDZ UKS FD qualification (startable now; spherical is done) → frozen-core PT2 → RI-DH |
+| 4 | 8. DH gradient extensions | nothing (the frozen-core MP2 gradient is in) | frozen-core PT2 (spherical and the cc-pVDZ UKS qualification are done) → RI-DH |
 | 5 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies → the ROHF analytic Hessian, ROHF stability, SOSCF and polarizability |
 | 6 | B1, the CC references (§3) | nothing | explicit RCC/UCC reference types, results unchanged |
 | 7 | 6. ROHF correlation, CC side | order 6; the determinant-space check is free now | does `solve_determinant_cc` accept f_ov ≠ 0? (decides the size) → ccgen with `canonical_fock=False` → tensor ROHF-CCSD → ROHF-(T) |
@@ -215,8 +216,8 @@ Why this order:
 - **Item 12b, range-separated exchange, after the frozen-core MP2 gradient.**
   It needs a new erf second-derivative kernel before anything else, which
   makes it the larger of the two.
-- **Item 8 before item 6.** Its cc-pVDZ UKS qualification is startable now
-  and feeds item 13's last step. Item 6's MP2 side can run in parallel. Its CC side waits on
+- **Item 8 before item 6.** Its frozen-core PT2 step is startable now, and
+  production DH geometries are frozen-core. Item 6's MP2 side can run in parallel. Its CC side waits on
   B1, because adding the f_ov reference before the RCC/UCC split would mean a
   second rewrite.
 - **CASSCF steps 3–5 are narrower** (excited-state geometries). The
