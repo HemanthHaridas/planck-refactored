@@ -186,7 +186,10 @@ namespace DFT::Driver
             const HartreeFock::Calculator &calculator)
         {
             const auto &mp2 = calculator._mp2;
-            const char *reason = !mp2.frozen.empty()       ? "mp2_frozen (frozen-core PT2)"
+            // RKS runs frozen-core PT2 in the full KS frame
+            // (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2); UKS not yet.
+            const bool uks = calculator._scf._scf == HartreeFock::SCFType::UHF;
+            const char *reason = uks && !mp2.frozen.empty() ? "mp2_frozen (frozen-core PT2) with UKS"
                                  : mp2.use_ri              ? "mp2_use_ri (RI PT2)"
                                  : mp2.level_shift != 0.0  ? "mp2_level_shift"
                                  : !mp2.with_t2            ? "mp2_with_t2 .false."

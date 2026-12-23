@@ -51,8 +51,10 @@ namespace
             return false;
         if (!derivative)
             return true;
-        // Spherical runs since docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 1.
-        return !f.range_separated && option != PCM && option != Frozen && option != RIPT2 &&
+        // Spherical runs since docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 1; frozen-core
+        // PT2 since step 2 (RKS).
+        return !f.range_separated && option != PCM && (option != Frozen || reference == SCFType::RHF) &&
+               option != RIPT2 &&
                (reference == SCFType::RHF || grid == V4);
     }
 

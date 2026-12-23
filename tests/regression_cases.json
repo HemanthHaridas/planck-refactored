@@ -8774,19 +8774,139 @@
    ]
   },
   {
-   "id": "water_rks_b2plyp_frozen_gradient_rejected_sto3g",
-   "input": "tests/inputs/regression/dft/water_rks_b2plyp_frozen_gradient_rejected_sto3g.hfinp",
+   "id": "water_rks_b2plyp_frozen_core_gradient_631g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_frozen_core_gradient_631g.hfinp",
    "executable": "planck-dft",
    "tags": [
-    "smoke",
     "core",
+    "extended",
     "dft",
     "double_hybrid"
    ],
-   "_note": "The RKS DH gradient has no frozen-core terms; before 2026-11-20 it ran and missed its own energy FD by 6.2e-5 Ha/Bohr.",
-   "expected_exit_code": 1,
+   "_note": "Frozen-core RKS double-hybrid analytic gradient (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2): B2PLYP, C1 water / Cartesian 6-31G, O 1s frozen (mp2_frozen 1). The PT2 amplitudes are embedded in the full KS frame and the relaxed density gains D_fi = -G_fi / (2 (e_f - e_i)). Pinned to Planck's analytic gradient after a fourth-order energy FD (tests/dft_gradient_fd.py, delta 1e-3 and 2e-3 Bohr) passed: worst 3.0e-10 Ha/Bohr; without the frozen-active block the Cartesian case misses by 1.9e-5. PySCF is not a valid double-hybrid gradient reference.",
+   "expected_exit_code": 0,
    "contains": [
-    "Double-hybrid analytic gradients do not support mp2_frozen"
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.29203783411256,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.002314038968,
+       -0.006689989564,
+       0.000444702759
+      ],
+      [
+       -0.016207932716,
+       0.011051256484,
+       -0.00117067887
+      ],
+      [
+       0.013893893748,
+       -0.00436126692,
+       0.000725976111
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_frozen_core_gradient_spherical_631gd",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_frozen_core_gradient_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "spherical"
+   ],
+   "_note": "Frozen-core RKS double-hybrid analytic gradient (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2): B2PLYP, C1 water / spherical 6-31G*, O 1s frozen (mp2_frozen 1). The PT2 amplitudes are embedded in the full KS frame and the relaxed density gains D_fi = -G_fi / (2 (e_f - e_i)). Pinned to Planck's analytic gradient after a fourth-order energy FD (tests/dft_gradient_fd.py, delta 1e-3 and 2e-3 Bohr) passed: worst 1.6e-10 Ha/Bohr; without the frozen-active block the Cartesian case misses by 1.9e-5. PySCF is not a valid double-hybrid gradient reference.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.33288213559821,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.002843292573,
+       -0.005874833099,
+       0.000419078803
+      ],
+      [
+       -0.005481461837,
+       0.002972343667,
+       -0.00035437323
+      ],
+      [
+       0.002638169264,
+       0.002902489432,
+       -6.4705573e-05
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_frozen_core_virtual_gradient_631g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_frozen_core_virtual_gradient_631g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid"
+   ],
+   "_note": "Frozen-core RKS double-hybrid analytic gradient with a frozen virtual (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2): B2PLYP, C1 water / Cartesian 6-31G, O 1s and the highest virtual frozen (mp2_frozen 0 12; bare PT2 -0.1370630913 Eh against -0.1575595570 with the core alone, so the virtual is frozen). Pinned to Planck's analytic gradient after a fourth-order energy FD (tests/dft_gradient_fd.py, delta 1e-3 and 2e-3 Bohr) passed: worst 2.5e-10 Ha/Bohr. PySCF is not a valid double-hybrid gradient reference.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.28650378838495,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.004440895199,
+       -0.003667644237,
+       0.000355491403
+      ],
+      [
+       -0.015602023567,
+       0.008356060153,
+       -0.001003012005
+      ],
+      [
+       0.011161128368,
+       -0.004688415917,
+       0.000647520602
+      ]
+     ],
+     "atol": 1e-08
+    }
    ]
   },
   {
