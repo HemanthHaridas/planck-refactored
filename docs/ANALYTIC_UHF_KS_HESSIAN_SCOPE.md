@@ -141,7 +141,7 @@ The RKS sub-steps, each gated before the next:
    `ks_orbital_hessian` with `OrbitalHessian::rhf`'s layout, and the RHF path is untouched when no
    terms are passed (19 RHF results bitwise). `DFT::Driver::compute_analytic_ks_hessian` builds the
    terms on Cartesian AOs, as the KS potential does, and `hessian analytic` takes it in
-   `planck-dft`; `hessian auto` stays semi-numerical until 2.5, and no IR yet (2.4). Every element
+   `planck-dft` (`hessian auto` from 2.5, IR from 2.4). Every element
    equals PySCF `hessian.RKS`: `water_rks_svwn_analytic_hessian_631g` 4.1e-10,
    `..._spherical_631gd` 4.2e-10 Ha/Bohr². Without f_xc both fail (2.4e-2, 1.9e-2). Refusals so far
    (after the SCF): UKS, GGA (`water_rks_pbe_analytic_hessian_rejected`), meta-GGA, VV10,
@@ -170,6 +170,20 @@ The RKS sub-steps, each gated before the next:
 5. **2.5 Refusals, then `hessian auto`.** Refused by name: grids coarser than the default (the
    measurement below), meta-GGAs, range-separated exchange (until its own step), VV10, double
    hybrids, PCM, RI-JK, and dispersion corrections until their second derivatives are in.
+   **Done 2026-12-23.** `analytic_ks_hessian_refusal` (`src/dft/ks_evaluator.cpp`) reads only the
+   input and the functionals, so `planck-dft` asks it before the SCF and refuses `hessian analytic`
+   there, as `hartree-fock` does. Its grid rule admits `pyscf-nwchem-2.13` at `fine` or `ultrafine`
+   with no radial or angular override; `normal`, the other policies and the overrides are
+   unmeasured and refused. One selector, `compute_selected_ks_hessian` (`src/dft/driver.cpp`), as
+   HF's `compute_selected_hessian`, serves the frequency run and the transition-state starting
+   Hessian. It takes the analytic Hessian for `hessian auto` unless the refusal names a reason, and
+   logs the reason. Two cases switched: `water_rks_b3lyp_geomoptfreq_spherical_631gd`, and
+   `vinyl_alcohol_13shift_b3lyp_tsopt_321g` at its start and its final check. Both still pass
+   their pins. `water_rks_pbe_analytic_hessian_631g` now runs under `hessian auto`. Cases:
+   `water_rks_svwn_coarse_analytic_hessian_rejected` (refused, no SCF run),
+   `water_rks_svwn_coarse_hessian_auto_seminumerical`, and the D3 refusal, which is now checked to
+   stop before the SCF. RKS Raman, UKS, range-separated, meta-GGA, VV10, double hybrids, PCM, RI-JK
+   and dispersion stay semi-numerical under `auto`.
 
 ## Decision before step 2: grid-weight derivatives
 

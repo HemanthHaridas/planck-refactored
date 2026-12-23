@@ -129,32 +129,47 @@ namespace DFT::Driver
             return result;
         }
 
+        // The `hessian` keyword's choice, as HF's compute_selected_hessian:
+        // analytic for `analytic` (refused before the SCF if it cannot run), and
+        // for `auto` unless analytic_ks_hessian_refusal names a reason.
+        // Restores the geometry it was called at.
+        std::expected<HartreeFock::Freq::HessianResult, std::string> compute_selected_ks_hessian(
+            HartreeFock::Calculator &calculator,
+            const InitializedFunctionals &functionals,
+            const std::string &label)
+        {
+            using HessianMethod = HartreeFock::OptionsGeometry::HessianMethod;
+            const HessianMethod method = calculator._geometry._hessian;
+            const auto refusal = analytic_ks_hessian_refusal(calculator, functionals);
+            const bool analytic = method == HessianMethod::Analytic || (method == HessianMethod::Auto && !refusal);
+            if (analytic)
+                HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, label, "Computing analytic Hessian");
+            else
+                HartreeFock::Logger::logging(
+                    HartreeFock::LogLevel::Info,
+                    label,
+                    std::format(
+                        "Computing numerical Hessian via analytic {} gradients (central differences, step = {:.4f} Bohr)",
+                        functionals.has_double_hybrid_pt2 ? "double-hybrid" : "KS",
+                        calculator._hessian_step));
+            if (method == HessianMethod::Auto && refusal)
+                HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, label,
+                                             "hessian auto: semi-numerical, since " + *refusal);
+
+            const Eigen::MatrixXd reference_geometry = calculator._molecule._standard;
+            auto result = analytic ? compute_analytic_ks_hessian(calculator, functionals)
+                                   : HartreeFock::Freq::compute_hessian(calculator, make_displacement_runner(functionals));
+            calculator._molecule.set_standard_from_bohr(reference_geometry);
+            calculator.sync_coordinate_frames_from_standard();
+            return result;
+        }
+
         std::expected<HartreeFock::Freq::HessianResult, std::string> run_frequency_analysis(
             HartreeFock::Calculator &calculator,
             const InitializedFunctionals &functionals)
         {
             HartreeFock::Logger::blank();
-            // hessian analytic: the analytic RKS Hessian (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md
-            // step 2.2); hessian auto stays semi-numerical until step 2.5.
-            const bool analytic = calculator._geometry._hessian == HartreeFock::OptionsGeometry::HessianMethod::Analytic;
-            if (analytic)
-                HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Frequency :", "Computing analytic Hessian");
-            else
-                HartreeFock::Logger::logging(
-                    HartreeFock::LogLevel::Info,
-                    "Frequency :",
-                    std::format(
-                        "Computing numerical Hessian via analytic {} gradients (central differences, step = {:.4f} Bohr)",
-                        functionals.has_double_hybrid_pt2 ? "double-hybrid" : "KS",
-                        calculator._hessian_step));
-
-            auto runner = make_displacement_runner(functionals);
-
-            const Eigen::MatrixXd reference_geometry = calculator._molecule._standard;
-            auto result = analytic ? compute_analytic_ks_hessian(calculator, functionals)
-                                   : HartreeFock::Freq::compute_hessian(calculator, runner);
-            calculator._molecule.set_standard_from_bohr(reference_geometry);
-            calculator.sync_coordinate_frames_from_standard();
+            auto result = compute_selected_ks_hessian(calculator, functionals, "Frequency :");
             if (!result)
                 return std::unexpected(result.error());
             // compute_hessian rebuilds the reference wavefunction, energy and
@@ -228,14 +243,7 @@ namespace DFT::Driver
             const InitializedFunctionals &functionals)
         {
             HartreeFock::Logger::blank();
-            HartreeFock::Logger::logging(
-                HartreeFock::LogLevel::Info, "Transition State :",
-                std::format("Computing the starting Hessian from analytic {} gradients (step = {:.4f} Bohr)",
-                            functionals.has_double_hybrid_pt2 ? "double-hybrid" : "KS", calculator._hessian_step));
-            const Eigen::MatrixXd start_geometry = calculator._molecule._standard;
-            auto start = HartreeFock::Freq::compute_hessian(calculator, make_displacement_runner(functionals));
-            calculator._molecule.set_standard_from_bohr(start_geometry);
-            calculator.sync_coordinate_frames_from_standard();
+            auto start = compute_selected_ks_hessian(calculator, functionals, "Transition State :");
             if (!start)
                 return std::unexpected("transition-state starting Hessian failed: " + start.error());
             HartreeFock::Logger::logging(
@@ -295,6 +303,10 @@ namespace DFT::Driver
 
         if (auto support = validate_functional_support(calculator, *functionals, options); !support)
             return std::unexpected(support.error());
+        if (HartreeFock::uses_hessian(calculator._calculation) &&
+            calculator._geometry._hessian == HartreeFock::OptionsGeometry::HessianMethod::Analytic)
+            if (auto why = analytic_ks_hessian_refusal(calculator, *functionals))
+                return std::unexpected("hessian analytic: " + *why + "; use hessian numerical.");
 
         HartreeFock::Logger::logging(
             HartreeFock::LogLevel::Info,

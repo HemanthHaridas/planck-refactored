@@ -638,6 +638,19 @@ namespace DFT::Driver
             return "dispersion corrections have no analytic second derivatives yet";
         if (calc._output._raman)
             return "Raman activities are not implemented";
+        // The grid-weight derivatives are left out (scope decision (a)): on the
+        // default grid that costs ≤ 0.1 cm⁻¹, on `coarse` up to 19 cm⁻¹, and
+        // `normal`, the other policies and the overrides are unmeasured.
+        const auto grid = resolve_calculator_grid_spec(calc);
+        if (!grid)
+            return "grid resolution failed: " + grid.error();
+        if (grid->pruning_policy != DFT::GridPruningPolicy::PySCFNWChem213 ||
+            (grid->request.level != DFT::GridLevel::Fine && grid->request.level != DFT::GridLevel::UltraFine) ||
+            grid->request.radial_points != 0 || grid->request.angular_points != 0)
+            return "it needs grid fine or ultrafine with the default grid_policy (pyscf-nwchem-2.13) and no "
+                   "grid_radial_points / grid_angular_points override: it leaves out the grid-weight "
+                   "derivatives, which are measured to be negligible only there "
+                   "(docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md)";
         return std::nullopt;
     }
 
