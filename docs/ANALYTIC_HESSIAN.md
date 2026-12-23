@@ -49,11 +49,12 @@ it is exact where the semi-numerical one carries a 1e-5 step error.**
 - **Coverage.** Closed-shell RHF, Cartesian or spherical, with ECPs, with
   point-group symmetry, under MPI, and under RI-JK (fitted twins of the
   explicit ERI Hessian and the derivative Fock, `docs/RI_JK_HESSIAN.md`).
-  UHF runs too, with IR but not yet Raman
-  (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`). Everything else (ROHF, KS,
-  correlated methods, PCM, UHF with Raman or RI-JK) falls
-  back to the semi-numerical Hessian under `hessian auto` and is refused by
-  name under `hessian analytic`.
+  UHF, and RKS and UKS with LDA, GGA and global hybrids on the default grid
+  or finer, run too, with IR but not Raman
+  (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`). Everything else (ROHF, other
+  functionals, coarser grids, dispersion, correlated methods, PCM, Raman
+  outside RHF, RI-JK outside RHF) falls back to the semi-numerical Hessian
+  under `hessian auto` and is refused by name under `hessian analytic`.
 
 The shared pass pays on its own as well. Polarizability and Raman solve
 three field directions per solve, and Raman does so at every displaced

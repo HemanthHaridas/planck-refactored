@@ -163,25 +163,29 @@ namespace DFT
 
 namespace DFT
 {
-    // The XC terms of the analytic RKS nuclear Hessian at fixed density P
-    // (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 2.1), on a grid fixed in
-    // space: its points and weights do not move with the atoms, only the basis
-    // functions do (no grid-weight derivatives, as PySCF). With ρ^x and ρ^{xy}
-    // the density's derivatives with P held and the basis moved,
-    //   hessian(x, y) = ∫ w [v_ρ ρ^{xy} + f_ρρ ρ^x ρ^y]                 (3N × 3N)
-    //   fock[x]_μν     = ∫ w [v_ρ ∂_x(φ_μ φ_ν) + f_ρρ ρ^x φ_μ φ_ν]       (3N matrices)
-    // x = 3·atom + direction; ao_atom[μ] is the atom of AO μ (the AO basis of
-    // `ao`, working or Cartesian). LDA and GGA; GGA needs the AO third
-    // derivatives (ao_third, step 2.3), LDA ignores them.
-    struct RKSXCNuclearTerms
+    // The XC terms of the analytic KS nuclear Hessian at fixed density
+    // (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md steps 2.1, 2.3 and 3.1), on a grid
+    // fixed in space: its points and weights do not move with the atoms, only
+    // the basis functions do (no grid-weight derivatives, as PySCF). With ρ^x
+    // and ρ^{xy} the densities' derivatives with P held and the basis moved,
+    //   hessian(x, y)   = ∫ w [Σ_s v_s ρ_s^{xy} + Σ_st f_st ρ_s^x ρ_t^y]   (3N × 3N)
+    //   fock[ns·x + s]  = ∫ w [v_s ∂_x(φ_μ φ_ν) + Σ_t f_st ρ_t^x φ_μ φ_ν]  (ns · 3N matrices)
+    // (GGA: the same in the variables ρ_s and σ, plus the ∇ρ terms). One
+    // density, the total, for RKS with unpolarized functionals (ns = 1); two,
+    // α and β, for UKS with polarized ones (ns = 2). x = 3·atom + direction;
+    // ao_atom[μ] is the atom of AO μ (the AO basis of `ao`, working or
+    // Cartesian). LDA and GGA; GGA needs the AO third derivatives (ao_third),
+    // LDA ignores them.
+    struct KSXCNuclearTerms
     {
         Eigen::MatrixXd hessian;
         std::vector<Eigen::MatrixXd> fock;
     };
-    [[nodiscard]] std::expected<RKSXCNuclearTerms, std::string> rks_xc_nuclear_terms(
+    [[nodiscard]] std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms(
         const MolecularGrid &grid, const AOGridEvaluation &ao, const AOGridHessian &ao_hessian,
-        const AOGridThird *ao_third, const std::vector<int> &ao_atom, std::size_t natoms, const Eigen::Ref<const Eigen::MatrixXd> &density,
-        const XC::Functional &exchange, const XC::Functional &correlation);
+        const AOGridThird *ao_third, const std::vector<int> &ao_atom, std::size_t natoms,
+        const std::vector<Eigen::MatrixXd> &densities, const XC::Functional &exchange,
+        const XC::Functional &correlation);
 } // namespace DFT
 
 #endif // DFT_ANALYTIC_HESSIAN_H
