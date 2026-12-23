@@ -47,9 +47,10 @@ namespace DFT
             const Eigen::Ref<const Eigen::MatrixXd> &relaxed_ao,
             const Eigen::Ref<const Eigen::MatrixXd> &overlap_ao)
         {
-            if (calculator._basis._basis != HartreeFock::BasisType::Cartesian ||
-                calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
-                return std::unexpected("DH Eq. 33 direct h/S contraction requires a nonempty Cartesian AO basis and molecule.");
+            // Cartesian AO matrices in any basis_type: a spherical run lifts its
+            // densities before they reach here (compute_analytic_dh_gradient).
+            if (calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
+                return std::unexpected("DH Eq. 33 direct h/S contraction requires a nonempty AO basis and molecule.");
             const int nbasis = static_cast<int>(calculator._shells.nbasis());
             if (relaxed_ao.rows() != nbasis || relaxed_ao.cols() != nbasis ||
                 overlap_ao.rows() != nbasis || overlap_ao.cols() != nbasis ||
@@ -78,9 +79,8 @@ namespace DFT
             const HartreeFock::Calculator &calculator,
             const Gradient::DHEq33TwoParticleSource &source)
         {
-            if (calculator._basis._basis != HartreeFock::BasisType::Cartesian ||
-                calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
-                return std::unexpected("DH Eq. 33 direct ERI contraction requires a nonempty Cartesian AO basis and molecule.");
+            if (calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
+                return std::unexpected("DH Eq. 33 direct ERI contraction requires a nonempty AO basis and molecule.");
             const int nbasis = static_cast<int>(calculator._shells.nbasis());
             if (source.n_ao != nbasis || !source.well_formed())
                 return std::unexpected("DH Eq. 33 direct ERI contraction: invalid AO two-particle source.");
@@ -143,9 +143,10 @@ namespace DFT
     std::expected<Gradient::DHEq33NonXCDerivatives, std::string>
     build_dh_eq33_derivative_integrals(const HartreeFock::Calculator &calculator)
     {
-        if (calculator._basis._basis != HartreeFock::BasisType::Cartesian ||
-            calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
-            return std::unexpected("DH Eq. 33 derivatives require a nonempty Cartesian AO basis and molecule.");
+        // The derivative kernels are Cartesian; their inputs are Cartesian AO
+        // matrices in any basis_type (the caller lifts a spherical run's).
+        if (calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
+            return std::unexpected("DH Eq. 33 derivatives require a nonempty AO basis and molecule.");
         Gradient::DHEq33NonXCDerivatives out;
         out.direct_one_electron_overlap = [&calculator](
             const Eigen::Ref<const Eigen::MatrixXd> &relaxed_ao,

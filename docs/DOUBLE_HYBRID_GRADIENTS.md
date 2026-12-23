@@ -197,9 +197,10 @@ This document makes no claim of universal DH-gradient support. In particular:
 - the broad production contract is RKS global DH; UKS global-DH gradients,
   geometry optimization, and frequencies are supported under the V4/135-radial
   grid contract above (see [UKS_DH_GEOMOPT_FREQ.md](UKS_DH_GEOMOPT_FREQ.md)),
-  currently qualified on STO-3G/6-31G fixtures. Spherical, frozen-core, RI-DH,
-  range-separated, SCS, and near-degenerate cases need their own response and
-  validation contracts;
+  currently qualified on STO-3G/6-31G fixtures and spherical 6-31G\*. RKS and
+  UKS DH gradients run in a spherical basis (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md
+  step 1). Frozen-core, RI-DH, range-separated, SCS, and near-degenerate cases
+  need their own response and validation contracts;
 - the XC-II implementation is LDA/GGA-like, not a general meta-GGA gradient;
 - solvated DH gradients are rejected because solvent response is absent; and
 - remaining performance work is tracked as O8 (response throughput: paired

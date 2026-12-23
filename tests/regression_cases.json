@@ -8774,23 +8774,6 @@
    ]
   },
   {
-   "id": "water_rks_b2plyp_gradient_spherical_rejected",
-   "input": "tests/inputs/regression/spherical/water_rks_b2plyp_gradient_spherical_rejected.hfinp",
-   "executable": "planck-dft",
-   "tags": [
-    "smoke",
-    "core",
-    "dft",
-    "spherical",
-    "double_hybrid"
-   ],
-   "_note": "Double-hybrid gradients need a Cartesian basis (docs/SPHERICAL_DFT.md step 5); the refusal must name the workflow.",
-   "expected_exit_code": 1,
-   "contains": [
-    "Global double-hybrid functionals do not support analytic gradients with basis_type spherical"
-   ]
-  },
-  {
    "id": "water_rks_b2plyp_frozen_gradient_rejected_sto3g",
    "input": "tests/inputs/regression/dft/water_rks_b2plyp_frozen_gradient_rejected_sto3g.hfinp",
    "executable": "planck-dft",
@@ -11640,6 +11623,108 @@
        0.185666698894,
        0.047733346359,
        -0.036438921032
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "h2o2_rks_b2plyp_gradient_spherical_631gd",
+   "input": "tests/inputs/regression/spherical/h2o2_rks_b2plyp_gradient_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "spherical",
+    "double_hybrid"
+   ],
+   "_note": "Spherical RKS double-hybrid analytic gradient (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 1): MOs and KS densities lifted to Cartesian AOs at the gradient boundary. Pinned to Planck's analytic gradient after a fourth-order energy FD (tests/dft_gradient_fd.py, delta 1e-3 and 2e-3 Bohr) passed on this fixture: worst 6.1e-10 Ha/Bohr. C1, all 12 components nonzero. PySCF is not a valid double-hybrid gradient reference.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -151.3921967764956,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       -0.00442068979,
+       -0.019521075287,
+       -0.000166573887
+      ],
+      [
+       0.023628813132,
+       0.020679252036,
+       -0.009587948103
+      ],
+      [
+       0.00554322191,
+       0.003055891567,
+       0.001814529515
+      ],
+      [
+       -0.024751345252,
+       -0.004214068317,
+       0.007939992474
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "ch3_radical_uks_b2plyp_v4_gradient_spherical_631gd",
+   "input": "tests/inputs/regression/spherical/ch3_radical_uks_b2plyp_v4_gradient_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "spherical",
+    "double_hybrid"
+   ],
+   "_note": "Spherical UKS double-hybrid analytic gradient (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 1): MOs and KS densities lifted to Cartesian AOs at the gradient boundary. Pinned to Planck's analytic gradient after a fourth-order energy FD (tests/dft_gradient_fd.py, delta 1e-3 and 2e-3 Bohr) passed on this fixture: worst 8.2e-10 Ha/Bohr. C1 CH3 radical on the qualified V4 grid (135 radial). PySCF is not a valid double-hybrid gradient reference.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.76423233471585,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.027181759318,
+       -0.024403269996,
+       -0.037937815485
+      ],
+      [
+       -0.025767762185,
+       0.013255657847,
+       0.007950856587
+      ],
+      [
+       0.006346653787,
+       -0.000421688565,
+       0.015722071193
+      ],
+      [
+       -0.00776065092,
+       0.011569300715,
+       0.014264887705
       ]
      ],
      "atol": 1e-08

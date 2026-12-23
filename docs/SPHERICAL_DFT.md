@@ -105,8 +105,8 @@ Also checked:
   TDDFT and gradient case still passing after each later step.
 
 Gates: the `*_spherical_*` cases in `tests/regression_cases.json`
-(`spherical` and `dft` tags), with `water_rks_b2plyp_gradient_spherical_rejected`
-holding the refusal boundary.
+(`spherical` and `dft` tags). Double-hybrid gradients, refused here at first,
+run spherical since 2026-12-23 (`docs/DH_GRADIENT_EXTENSIONS_SCOPE.md` step 1).
 
 ## Findings on the way
 

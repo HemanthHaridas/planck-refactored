@@ -1,7 +1,8 @@
 # What does the double-hybrid gradient need to run on production inputs?
 
-Scope, opened 2026-11-10. Nothing here is built. It expires when the work
-lands; rewrite it then as the answer. Status lives in
+Scope, opened 2026-11-10. Step 1 (spherical) landed 2026-12-23 and is
+written below as its answer; steps 2 and 3 are not built. The scope expires
+when they land; rewrite it then as the answer. Status lives in
 `vault/Status/Open Work.md` (priority 9). Architecture is answered in
 `docs/DH_IMPLEMENTATION.md` (follow its §9 extension rules) and
 `docs/UDH_GRADIENT_ONE_ARCHITECTURE.md`.
@@ -13,20 +14,47 @@ basis with frozen core, usually with RI. Planck's DH gradient runs only
 Cartesian, all-electron, conventional (non-RI) PT2, and is qualified on
 STO-3G/6-31G fixtures. Three gaps, in order.
 
-## 1. Spherical basis (first)
+## 1. Spherical basis: done, RKS and UKS
 
-The `spherical_gradient` column of `FUNCTIONAL_SUPPORT`
-(`src/dft/capabilities.cpp`) refuses any DH workflow but SinglePoint (`water_rks_b2plyp_gradient_spherical_rejected`). DH single
-points already run spherical (PT2 on the spherical ERI tensor), and the KS
-gradient lifts its densities with `to_cartesian`. The PT2 half needs the
-same audit as `docs/SPHERICAL_MP2_GRADIENTS.md`: which objects are in
-the working basis, and where they are lifted. The streamed pair density and
-Eq. 33 contraction consume AO-index quantities; back-transforming with the
-lifted coefficients `Cᵀ C_mo` is the one-mechanism route. Do the MP2 scope
-first; it is the same problem on a smaller code.
+**How.** Every DH gradient term already runs on Cartesian AOs: the grid
+(XC-II terms, f_xc response), the direct J/K response on Cartesian shell
+pairs, and the Eq. 33 derivative integrals. So a spherical run lifts its MO
+coefficients and KS densities to Cartesian once, at the gradient boundary
+(`compute_analytic_dh_gradient`, `build_udh_gradient_correction`), and the
+PT2 gradient then runs unchanged in Cartesian AOs with n_MO < n_AO:
 
-Gate: RKS B2PLYP/6-31G* spherical, analytic vs fourth-order energy FD (no
-PySCF reference exists for DH gradients), ≤ 1e-8 Ha/Bohr; then UKS.
+- C_cart = Tᵀ C (`mos_to_cartesian`) and P_cart = Tᵀ P T (`to_cartesian`).
+- MO-space quantities are invariant, C_cartᵀ X_cart C_cart = Cᵀ X_sph C, and
+  every AO quantity the PT2 part builds (relaxed density, overlap density,
+  pair density, Γ factors) is a product of C columns, so building it from
+  C_cart is the exact lift Tᵀ M T. The DH internals never read `_overlap`,
+  `_hcore` or an inverse, which is what makes this safe; MP2 could not do
+  the same because its Lagrangian reads the working-basis overlap and CPHF.
+- UKS validates C against S, so it takes the true Cartesian overlap:
+  S_sph = T S_cart Tᵀ, hence C_cartᵀ S_cart C_cart = Cᵀ S_sph C = 1.
+- Two objects stay in the working basis: the MO ERI blocks, read from the
+  stored working-basis AO tensor (`ensure_eri`) with the working C, and the
+  UKS energy contract (U0), a working-basis MO check.
+- In a Cartesian basis T is the identity, so the Cartesian path is unchanged.
+
+What changed besides the lift: the three Eq. 33 entries
+(`src/dft/dh_integrals.cpp`) tested `basis_type == cartesian` where they
+needed Cartesian AO matrices (their dimension checks remain); the UKS U1 AO
+adapter and the UKS driver separated n_AO from n_MO; U0 and the UKS driver
+dropped their Cartesian-only clauses; the `spherical_gradient` column of
+`FUNCTIONAL_SUPPORT` admits global double hybrids.
+
+**Gates** (analytic against a fourth-order energy FD, `tests/dft_gradient_fd.py`
+at δ = 1e-3 and 2e-3 Bohr; PySCF has no DH gradient reference), then pinned:
+
+| Case | Reference, basis, grid | max \|analytic − FD\| (Ha/Bohr) |
+|---|---|---|
+| `h2o2_rks_b2plyp_gradient_spherical_631gd` | RKS, C1 H2O2, 6-31G\*, default grid | 6.1e-10 |
+| `ch3_radical_uks_b2plyp_v4_gradient_spherical_631gd` | UKS, C1 CH3, 6-31G\*, V4/135 | 8.2e-10 |
+
+The refusal case `water_rks_b2plyp_gradient_spherical_rejected` is retired.
+Geometry optimization and frequencies reuse the same per-geometry gradient
+runner and are not separately gated.
 
 ## 2. Frozen-core PT2 in the gradient
 
@@ -55,9 +83,9 @@ Scope it on its own once 1 and 2 land; it is the largest of the three.
 
 ## Also: larger-basis qualification
 
-The UKS gradient is qualified only on STO-3G/6-31G fixtures. Add one
-cc-pVDZ (spherical, after step 1) open-shell FD case before calling the
-feature production-ready.
+The UKS gradient is qualified on STO-3G/6-31G fixtures and, since step 1, on
+spherical 6-31G\* (CH3). Add one cc-pVDZ (spherical) open-shell FD case
+before calling the feature production-ready.
 
 ## Not in this scope
 

@@ -225,7 +225,7 @@ namespace DFT::Driver
              "the response kernels have no VV10 term"},
             {"Global double-hybrid",
              [](const InitializedFunctionals &f) { return f.has_double_hybrid_pt2 && !f.has_range_separation; },
-             true, false, true, false, false, false, false,
+             true, false, true, false, true, false, false,
              "the PT2 part is not implemented there"},
             {"Range-separated double-hybrid",
              [](const InitializedFunctionals &f) { return f.has_double_hybrid_pt2 && f.has_range_separation; },
