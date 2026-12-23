@@ -106,7 +106,8 @@ def pyscf_xc(dft_section: dict[str, str]) -> tuple[str, float]:
     exchange = dft_section["exchange"].strip().lower()
     correlation = dft_section.get("correlation", "").strip().lower()
     combined = {"b3lyp": "b3lyp", "pbe0": "pbe0", "pbeh": "pbe0", "hse06": "hse06",
-                "hyb_gga_xc_cam_b3lyp": "camb3lyp", "hyb_gga_xc_wb97x": "wb97x"}
+                "hyb_gga_xc_cam_b3lyp": "camb3lyp", "hyb_gga_xc_wb97x": "wb97x",
+                "hyb_gga_xc_hjs_pbe": "hyb_gga_xc_hjs_pbe"}
     if exchange == "b2plyp":
         return "0.53*HF + 0.47*B88, 0.73*LYP", 0.27
     if exchange in combined:

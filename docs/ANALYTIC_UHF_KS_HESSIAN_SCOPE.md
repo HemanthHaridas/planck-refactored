@@ -3,7 +3,8 @@
 Answer, 2026-12-23, for Open Work item 12. The RHF Hessian and the machinery it built are in
 [ANALYTIC_HESSIAN.md](ANALYTIC_HESSIAN.md); its IR and Raman route is in
 [ANALYTIC_PROPERTY_DERIVATIVES.md](ANALYTIC_PROPERTY_DERIVATIVES.md). The work landed in #257
-(UHF), #260 (RKS) and `hessian/uks` (UKS). What is left is under [What remains](#what-remains).
+(UHF), #260 (RKS), #261 (UKS), #263 (dispersion) and `hessian/range-separated` (range-separated
+exchange). What is left is under [What remains](#what-remains).
 
 ## Short answer
 
@@ -27,7 +28,7 @@ geomopt+frequency, and the transition-state starting Hessian):
 |---|---|---|---|---|
 | RHF | — | yes | yes | Cartesian, spherical, ECP, symmetry, MPI, RI-JK |
 | UHF | — | yes | refused | Cartesian, spherical, ECP, symmetry |
-| RKS, UKS | LDA, GGA, global hybrids, with or without D3/D4 | yes | refused | Cartesian, spherical; `grid fine` or `ultrafine`, default policy |
+| RKS, UKS | LDA, GGA, global and range-separated (erf) hybrids, with or without D3/D4 | yes | refused | Cartesian, spherical; `grid fine` or `ultrafine`, default policy |
 
 Everything else is refused by name under `hessian analytic` and takes the semi-numerical
 Hessian under `hessian auto`, with the reason logged.
@@ -130,6 +131,27 @@ refusal case `water_rks_pbe_d3_analytic_hessian_rejected`, checks it in two ways
   (`analytic_hessian_references.py --add-hessian`): every element within 1.2e-10 Ha/Bohr², the IR
   intensities within 3e-6 km/mol.
 
+### Range-separated exchange (Open Work item 12)
+
+A range-separated hybrid's exact exchange is c_fr K + c_sr K_SR(ω), K_SR on the erfc kernel, the
+SCF's own split (`fock_exchange_coefficient`, `short_range_exchange_coefficient`,
+`range_separation_omega`). K enters the Hessian in three places, and each now runs a second pass
+of the same exchange densities on the erfc kernel, J dropped (it is never attenuated):
+
+- the response `G(dP)`: the oo block, the CPKS action, the assembly and the field Fock
+  (`fock_batch` with a kernel);
+- the derivative Fock K^x (`_compute_derivative_fock` with a kernel);
+- the explicit ERI Hessian (`_compute_eri_hessian` with a kernel: exchange term only).
+
+One helper, `add_short_range_exchange` (`src/freq/analytic_hessian.cpp`), builds that pass from
+the full-range channels for the response and the derivative Fock, RKS (−½ c_sr) and UKS
+(−c_sr). The integrals needed no new recurrence. The derivative formulas do not depend on the
+kernel, so the second-derivative block kernel takes the erf/erfc passes the RI derivative loops
+already use (`hgp_block::kernel_passes`, `allow_attenuated`); the HGP first-derivative block
+kernel does the same in the derivative Fock. The per-component fallbacks build erfc as
+full − erf, as every OS element does. Coulomb runs one pass at sign 1, so the Coulomb results
+are unchanged.
+
 ## Decision: grid-weight derivatives left out
 
 Planck's KS gradient includes the Becke weight derivatives, so its semi-numerical Hessian does
@@ -179,6 +201,9 @@ reproduces the RKS pins to 1e-6 km/mol.
 | `h2o_cation_uks_svwn_analytic_hessian_631gd` | UKS SVWN, C1, Cartesian | 2.7e-10 | ≤ 1.6e-6 |
 | `h2o_cation_uks_pbe_analytic_hessian_631gd` (under `auto`) | UKS PBE, C1, Cartesian | 2.6e-10 | ≤ 1.0e-6 |
 | `h2o_cation_uks_b3lyp_analytic_hessian_spherical_631gd` | UKS B3LYP, C1, spherical | 1.7e-9 | ≤ 1.1e-6 |
+| `water_rks_camb3lyp_analytic_hessian_631g` | RKS CAM-B3LYP (c_fr 0.65, c_sr −0.46), Cartesian | 4.6e-10 | ≤ 2e-6 |
+| `water_rks_hjspbe_analytic_hessian_spherical_631gd` | RKS HJS-PBE (c_fr 0, c_sr 0.25, ω 0.11), spherical | 5.8e-10 | ≤ 2e-6 |
+| `h2o_cation_uks_camb3lyp_analytic_hessian_spherical_631gd` | UKS CAM-B3LYP, C1, spherical | 2.8e-9 | ≤ 2e-6 |
 
 Every Hessian also passes Planck's own checks. Before symmetrizing, H − Hᵀ is ≤ 4.4e-11, and the
 field and nuclear routes to ∂μ/∂x agree to ≤ 2.6e-10 a.u. The UHF analytic frequencies equal the
@@ -216,7 +241,20 @@ RKS cases switched to the analytic Hessian and still pass their pins:
 `water_rks_svwn_coarse_analytic_hessian_rejected` (no SCF run),
 `water_rks_svwn_coarse_hessian_auto_seminumerical` and `water_uhf_raman_analytic_hessian_rejected`.
 
-**Ruled out as a fixture.** OH under SVWN: its degenerate π pair kept PySCF's SCF from
+**HSE06 is not a fixture.** Planck's HSE06 Hessian misses PySCF's by 4.8e-7 Ha/Bohr² (water,
+spherical 6-31G\*), with clean internal checks (H − Hᵀ 4e-11, dipole routes 1.4e-10) and the
+energies equal to 2e-11 Eh. HJS-PBE has the same exact exchange (c_fr 0, c_sr 0.25, ω 0.11)
+without wPBEh and matches to 5.8e-10, so the miss is wPBEh in libxc: Planck's pin predates
+libxc 7.1.0's `EGscut` fix, which PySCF's 7.1.2 carries, and f_σσ jumps 7e-4 at that seam against
+4.6e-6 for v_σ (`docs/WPBEH_SMOOTH_RESEARCH_SCOPE.md`). The libxc bump (Open Work §3) should close
+it; HSE06 runs analytically meanwhile, unpinned.
+
+**Term by term, range separation** (`planck-hessian-terms`, C1 H2O2 / 6-31G\*, ω = 0.33): erfc
+K^x against FD of the erfc Fock build (3.9e-12 relative), the erfc exchange ERI Hessian against
+FD of the erfc 2e gradient (2.1e-11), and the attenuated second-derivative block kernel against
+the per-component one on every block of water / 6-31G\*.
+
+**Ruled out as a fixture.** UKS ωB97X: PySCF's SCF did not converge at 1e-13. OH under SVWN: its degenerate π pair kept PySCF's SCF from
 converging at 1e-13 (Planck's took many DIIS restarts). The C1 water cation replaced it.
 
 ## What remains
@@ -228,8 +266,6 @@ converging at 1e-13 (Planck's took many DIIS restarts). The C1 water cation repl
   `docs/RI_JK_HESSIAN.md`.
 - **KS Raman** (item 12): ∂α/∂x needs the third functional derivative of E_xc with the field
   densities, and the nuclear derivative of f_xc, which the HF route has no counterpart for.
-- **Range-separated exchange** for RKS and UKS (item 12): the long-range kernel in every ERI
-  pass.
 - **KS with RI-JK** (item 12).
 - **Meta-GGAs:** τ's second derivative, on `grid ultrafine` as their gradients.
 - **VV10:** its second derivative is a step of `docs/META_GGA_SCOPE.md`.

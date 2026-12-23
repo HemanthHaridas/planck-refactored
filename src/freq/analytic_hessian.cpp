@@ -74,12 +74,40 @@ namespace HartreeFock::Freq
         // Cartesian densities in and out, x·nd + m. Pk may be antisymmetric.
         std::expected<std::vector<Eigen::MatrixXd>, std::string> derivative_fock(
             const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
-            const std::vector<int> &ao_atom, const std::vector<HartreeFock::Integrals::FockChannel> &channels)
+            const std::vector<int> &ao_atom, const std::vector<HartreeFock::Integrals::FockChannel> &channels,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb, double omega = 0.0)
         {
             if (calc._scf._ri_jk)
+            {
+                if (kernel != HartreeFock::ERIKernel::Coulomb)
+                    return std::unexpected("RI-JK has no attenuated derivative Fock");
                 return HartreeFock::Correlation::RI::build_ri_derivative_fock(calc, channels);
+            }
             return HartreeFock::ObaraSaika::_compute_derivative_fock(shell_pairs, calc._molecule.natoms, ao_atom,
-                                                                     channels, calc._integral._tol_eri);
+                                                                     channels, calc._integral._tol_eri, kernel, omega);
+        }
+
+        // A range-separated hybrid's short-range exchange: the exchange
+        // densities of `ch` once more, J dropped (it is never attenuated),
+        // coefficient unit·c_sr (unit −½ RHF, −1 UHF), on the erfc kernel.
+        // `build(channels, kernel, ω)` is fock_batch or derivative_fock; its
+        // outputs are added to `G`. No-op without range separation.
+        template <typename Build>
+        std::expected<void, std::string> add_short_range_exchange(
+            std::vector<Eigen::MatrixXd> &G, const std::vector<HartreeFock::Integrals::FockChannel> &ch,
+            double unit, const KSHessianTerms *ks, const Build &build)
+        {
+            if (!ks || ks->short_range_exchange == 0.0)
+                return {};
+            std::vector<HartreeFock::Integrals::FockChannel> sr(ch.size());
+            for (std::size_t m = 0; m < ch.size(); ++m)
+                sr[m] = {nullptr, 0.0, ch[m].Pk, unit * ks->short_range_exchange};
+            auto Gs = build(sr, HartreeFock::ERIKernel::ShortRange, ks->omega);
+            if (!Gs)
+                return std::unexpected("short-range exchange: " + Gs.error());
+            for (std::size_t m = 0; m < G.size(); ++m)
+                G[m] += (*Gs)[m];
+            return {};
         }
 
         // The RHF channel G = J − ½ K of a symmetric density.
@@ -109,6 +137,11 @@ namespace HartreeFock::Freq
             auto G = HartreeFock::SCF::fock_batch(calc, shell_pairs, ch);
             if (!G || !ks)
                 return G;
+            if (auto sr = add_short_range_exchange(*G, ch, uhf ? -1.0 : -0.5, ks,
+                                                   [&](const auto &chs, HartreeFock::ERIKernel k, double w)
+                                                   { return HartreeFock::SCF::fock_batch(calc, shell_pairs, chs, k, w); });
+                !sr)
+                return std::unexpected(sr.error());
             auto V = ks->fxc(D);
             if (!V)
                 return std::unexpected("f_xc: " + V.error());
@@ -325,9 +358,15 @@ namespace HartreeFock::Freq
             if (!d1)
                 return std::unexpected("analytic Hessian: " + d1.error());
             const double cx = ks ? ks->exact_exchange : 1.0;
-            auto Gx = derivative_fock(calc, shell_pairs, ao_atom, {{&Pt, 1.0, &*Pa, -cx}, {&Pt, 1.0, &*Pb, -cx}});
+            const std::vector<HartreeFock::Integrals::FockChannel> gch = {{&Pt, 1.0, &*Pa, -cx}, {&Pt, 1.0, &*Pb, -cx}};
+            auto Gx = derivative_fock(calc, shell_pairs, ao_atom, gch);
             if (!Gx)
                 return std::unexpected("analytic Hessian: " + Gx.error());
+            if (auto sr = add_short_range_exchange(*Gx, gch, -1.0, ks,
+                                                   [&](const auto &chs, HartreeFock::ERIKernel k, double w)
+                                                   { return derivative_fock(calc, shell_pairs, ao_atom, chs, k, w); });
+                !sr)
+                return std::unexpected("analytic Hessian: " + sr.error());
             if (ks && ks->xc_fock.size() != 2 * ncoord)
                 return std::unexpected("analytic Hessian: V_xc^x has the wrong number of coordinates");
             NuclearResponse out;
@@ -442,11 +481,17 @@ namespace HartreeFock::Freq
         auto d1 = one_electron_derivatives(calc, shell_pairs, *ao_atom);
         if (!d1)
             return std::unexpected("analytic Hessian: " + d1.error());
-        auto Gx = derivative_fock(calc, shell_pairs, *ao_atom,
-                                  {ks ? HartreeFock::Integrals::FockChannel{&*P_cart, 1.0, &*P_cart, -0.5 * ks->exact_exchange}
-                                      : rhf_channel(*P_cart)});
+        const std::vector<HartreeFock::Integrals::FockChannel> gch = {
+            ks ? HartreeFock::Integrals::FockChannel{&*P_cart, 1.0, &*P_cart, -0.5 * ks->exact_exchange}
+               : rhf_channel(*P_cart)};
+        auto Gx = derivative_fock(calc, shell_pairs, *ao_atom, gch);
         if (!Gx)
             return std::unexpected("analytic Hessian: " + Gx.error());
+        if (auto sr = add_short_range_exchange(*Gx, gch, -0.5, ks,
+                                               [&](const auto &chs, HartreeFock::ERIKernel k, double w)
+                                               { return derivative_fock(calc, shell_pairs, *ao_atom, chs, k, w); });
+            !sr)
+            return std::unexpected("analytic Hessian: " + sr.error());
         if (ks && ks->xc_fock.size() != ncoord)
             return std::unexpected("analytic Hessian: V_xc^x has the wrong number of coordinates");
         NuclearResponse out;
@@ -898,11 +943,21 @@ namespace HartreeFock::Freq
                                                               ks ? ks->exact_exchange : 1.0, calc._integral._tol_eri);
             if (ks)
                 H += ks->xc_hessian;
+            if (ks && ks->short_range_exchange != 0.0)
+                H += HartreeFock::ObaraSaika::_compute_eri_hessian(shell_pairs, mol.natoms, *ao_atom, *Pa, *Pb,
+                                                                  ks->short_range_exchange, calc._integral._tol_eri,
+                                                                  HartreeFock::ERIKernel::ShortRange, ks->omega);
         }
         else if (ks)
+        {
             H += HartreeFock::ObaraSaika::_compute_eri_hessian(shell_pairs, mol.natoms, *ao_atom, *P_cart,
                                                               ks->exact_exchange, calc._integral._tol_eri) +
                  ks->xc_hessian;
+            if (ks->short_range_exchange != 0.0)
+                H += HartreeFock::ObaraSaika::_compute_eri_hessian(shell_pairs, mol.natoms, *ao_atom, *P_cart,
+                                                                  ks->short_range_exchange, calc._integral._tol_eri,
+                                                                  HartreeFock::ERIKernel::ShortRange, ks->omega);
+        }
         else
         {
             auto H2 = eri_hessian(calc, shell_pairs, *ao_atom, P, *P_cart);
