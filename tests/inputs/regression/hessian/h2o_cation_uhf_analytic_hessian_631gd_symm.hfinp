@@ -1,0 +1,32 @@
+# Analytic UHF Hessian, C2v water cation, symmetry on: response for the symmetry-unique atoms only (step 1.4).
+%begin_control
+    basis          6-31g*
+    calculation    frequency
+    verbosity      normal
+    basis_type     cartesian
+%end_control
+
+%begin_scf
+    scf_type          uhf
+    guess             sad
+    max_cycles        200
+    tol_energy        1.0e-11
+    tol_density       1.0e-11
+    stability_check   .true.
+    save_checkpoint   .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .true.
+    hessian     analytic
+%end_geom
+
+%begin_coords
+3
+1 2
+O  0.000000  0.000000  0.117000
+H  0.000000  0.757000 -0.469000
+H  0.000000 -0.757000 -0.469000
+%end_coords

@@ -1,9 +1,11 @@
-# Boundary marker: the analytic Hessian is RHF only.
+# Boundary marker: the analytic UHF Hessian has no Raman activities yet
+# (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 1.6).
 %begin_control
     basis          6-31g*
     calculation    frequency
     verbosity      normal
     basis_type     cartesian
+    raman          .true.
 %end_control
 
 %begin_scf

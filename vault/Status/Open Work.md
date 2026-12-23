@@ -85,20 +85,21 @@ Without these the product is broken or misleading.
    (§2). The scope's step-2 correctness check is settled: both RKS and UKS DH
    gradients refuse `mp2_frozen` (`validate_dh_gradient_pt2_options`).
    Scope: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
-12. **Analytic UHF and KS Hessians.** Not scoped yet. Today UHF, ROHF, RKS
-    and UKS frequencies run on the semi-numerical Hessian, which is the
-    workaround. KS runs are most routine frequency runs, and the RHF
-    analytic Hessian was 4–12× faster at equal accuracy. In order:
-    - **UHF.** The RHF route with spin-resolved pieces; the UHF
-      `OrbitalHessian` already batches. Needed: the UHF derivative Fock
-      G^x[Pα, Pβ] (two channels of the multi-density derivative pass), the
-      spin-blocked CPHF and the UHF assembly. Reference: PySCF
-      `hessian.UHF`.
-    - **RKS, then UKS.** Needed: the XC second derivatives on the grid, the
-      XC derivative Fock V_xc^x, and the grid-weight derivatives. The
-      analytic f_xc kernel for the response already exists
-      (`UKSXCKernel::apply_batch`). Reference: PySCF `hessian.RKS` / `UKS`
-      on the same grid.
+12. **Analytic UHF and KS Hessians.** Scope:
+    `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`. UHF is done, with IR (steps
+    1.1–1.6, 2026-12-22); ROHF, RKS and UKS frequencies still run on the
+    semi-numerical Hessian, the workaround. KS runs are most routine
+    frequency runs, and the RHF analytic Hessian was 4–12× faster at equal
+    accuracy. Left, in order:
+    - **UHF Raman, and UHF with RI-JK** (both refused by name today; the
+      fitted ERI Hessian twin is RHF only).
+    - **RKS, then UKS.** Needed: the XC second derivatives on the grid and
+      the XC derivative Fock V_xc^x; the analytic f_xc kernel for the
+      response exists (`UKSXCKernel::apply_batch`). Decided 2026-12-22: no
+      grid-weight derivatives, as PySCF (on the default grid they move
+      frequencies by ≤ 0.1 cm⁻¹, less than the semi-numerical step error;
+      on `coarse`, by up to 19 cm⁻¹, so coarser grids are refused). Reference:
+      PySCF `hessian.RKS` / `UKS` on the same grid.
     - Range-separated exchange, IR and Raman follow each of these.
     - ROHF needs item 6's ROHF orbital Hessian first.
 13. **The tight grid: a τ-aware pruning rule ("V5") and the tight preset,

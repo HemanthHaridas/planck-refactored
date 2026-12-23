@@ -289,6 +289,13 @@ namespace HartreeFock
             const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
             const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri);
 
+        // The same for UHF spin densities Pα, Pβ: Γ = 2 Pt_pq Pt_rs − 2c (Pα_pr Pα_qs + Pβ_pr Pβ_qs),
+        // Pt = Pα + Pβ, the UHF gradient's Γ. Equal to the RHF form at Pα = Pβ = P/2.
+        Eigen::MatrixXd _compute_eri_hessian(
+            const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
+            const std::vector<int> &ao_atom, const Eigen::MatrixXd &Pa, const Eigen::MatrixXd &Pb,
+            double exchange_scale, double tol_eri);
+
         // ── Analytic Hessian, derivative Fock matrices (scope step 7) ──────────
 
         // G^x[P]_μν = Σ_λσ P_λσ [(μν|λσ)^x − ½ c (μλ|νσ)^x] for every nuclear

@@ -1,6 +1,7 @@
-"""Analytic RHF Hessian references (docs/ANALYTIC_HESSIAN.md step 9).
+"""Analytic RHF and UHF Hessian references (docs/ANALYTIC_HESSIAN.md step 9,
+docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md step 1.4).
 
-PySCF's hessian.RHF on a Planck input, through input_utils (Planck's GBS
+PySCF's hessian.RHF, or hessian.UHF for scf_type uhf, on a Planck input, through input_utils (Planck's GBS
 files, CODATA 2018 Bohr, cart=True for a Cartesian basis), as the 3N x 3N
 matrix in Planck's atom-major order (row 3a+p, column 3b+q), Ha/Bohr^2.
 With scf_ri_jk on, PySCF's df.hessian.rhf (mf.density_fit, defaults kept:
@@ -30,7 +31,8 @@ from input_utils import build_molecule, parse_bool, parse_input_file, planck_bas
 def pyscf_hessian(input_path: Path) -> np.ndarray:
     spec = parse_input_file(input_path)
     mol = build_molecule(spec)
-    mf = scf.RHF(mol)
+    uhf = spec["scf"].get("scf_type", "rhf").lower() == "uhf"
+    mf = scf.UHF(mol) if uhf else scf.RHF(mol)
     if parse_bool(spec["scf"].get("scf_ri_jk", ".false.")):
         aux = str(planck_basis_file(spec["scf"]["mp2_ri_basis"]))
         mf = mf.density_fit(auxbasis={e: parse_gaussian.load(aux, e) for e in set(mol.elements)})
@@ -45,7 +47,13 @@ def pyscf_hessian(input_path: Path) -> np.ndarray:
         mf.diis_space = 6
         mf.kernel()
     if not mf.converged:
-        raise RuntimeError("PySCF RHF did not converge")
+        raise RuntimeError("PySCF SCF did not converge")
+    if uhf:
+        # An open-shell reference must be the stable UHF minimum, or Planck and
+        # PySCF may sit on different stationary points.
+        mo, _, stable, _ = mf.stability(return_status=True)
+        if not stable:
+            raise RuntimeError("PySCF UHF reference is not stable")
     hobj = mf.Hessian()
     hobj.conv_tol = 1e-12  # CPHF
     h = hobj.kernel()  # (natm, natm, 3, 3)

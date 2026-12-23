@@ -1,0 +1,32 @@
+# Analytic UHF Hessian, C1 water cation, spherical 6-31G*: every component independent (step 1.4).
+%begin_control
+    basis          6-31g*
+    calculation    frequency
+    verbosity      normal
+    basis_type     spherical
+%end_control
+
+%begin_scf
+    scf_type          uhf
+    guess             sad
+    max_cycles        200
+    tol_energy        1.0e-11
+    tol_density       1.0e-11
+    stability_check   .true.
+    save_checkpoint   .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+    hessian     analytic
+%end_geom
+
+%begin_coords
+3
+1 2
+O  0.000000  0.000000  0.000000
+H  0.990000  0.060000  0.020000
+H -0.280000  0.950000 -0.070000
+%end_coords

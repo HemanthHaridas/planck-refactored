@@ -49,9 +49,11 @@ it is exact where the semi-numerical one carries a 1e-5 step error.**
 - **Coverage.** Closed-shell RHF, Cartesian or spherical, with ECPs, with
   point-group symmetry, under MPI, and under RI-JK (fitted twins of the
   explicit ERI Hessian and the derivative Fock, `docs/RI_JK_HESSIAN.md`).
-  Everything else (UHF, ROHF, KS, correlated methods, PCM) falls back to
-  the semi-numerical Hessian under `hessian auto` and is refused by name
-  under `hessian analytic`.
+  UHF runs too, with IR but not yet Raman
+  (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`). Everything else (ROHF, KS,
+  correlated methods, PCM, UHF with Raman or RI-JK) falls
+  back to the semi-numerical Hessian under `hessian auto` and is refused by
+  name under `hessian analytic`.
 
 The shared pass pays on its own as well. Polarizability and Raman solve
 three field directions per solve, and Raman does so at every displaced
@@ -370,7 +372,7 @@ CODATA 2018 Bohr and `mol.cart` following `basis_type`.
 | `water_rhf_analytic_hessian_631gd_symm` | symmetry on (C2v, reoriented frame) | equal to symmetry off, same labels |
 | `ch4_rhf_analytic_hessian_631gd_symm` | Td, response for 2 of 5 atoms (6 of 15 columns), images from C3 and S4 | frequencies equal to symmetry off to every printed digit |
 | `h2o2_rhf_analytic_hessian_mpi_smoke` | 2 and 3 ranks against serial | frequencies and ZPE at atol 0; elements ≤ 3.5e-14 |
-| `water_uhf_analytic_hessian_rejected` | refusal by name | pass |
+| `water_uhf_raman_analytic_hessian_rejected` | UHF with Raman refused by name (the UHF Hessian itself: ANALYTIC_UHF_KS_HESSIAN_SCOPE.md) | pass |
 | `planck-hessian-terms` (C1 H2O2 / Cartesian 6-31G\*, d shells so shifts reach L = 4; five-point FD at h = 1e-3 Bohr) | S^x vs FD of S | 1.1e-12 relative |
 | | h^x vs FD of T + V | 1.3e-11 |
 | | explicit 1e Hessian vs FD of the 1e gradient at fixed P, W | 2.3e-12 |

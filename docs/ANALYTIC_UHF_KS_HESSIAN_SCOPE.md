@@ -1,0 +1,184 @@
+# What do analytic UHF, RKS and UKS Hessians need beyond the RHF one?
+
+Scope, 2026-12-22, for Open Work item 12. The RHF Hessian and the machinery it built are
+answered in [ANALYTIC_HESSIAN.md](ANALYTIC_HESSIAN.md); its IR and Raman route in
+[ANALYTIC_PROPERTY_DERIVATIVES.md](ANALYTIC_PROPERTY_DERIVATIVES.md). This document expires when
+the steps land: rewrite it then as the answer to its question.
+
+## Short answer
+
+**UHF needs almost no new integral code.** Every integral pass the RHF Hessian uses already takes
+general densities, except one: the explicit ERI Hessian, which hard-codes the RHF two-particle
+density. The rest of the UHF work is the spin-resolved right-hand sides of the CPHF and the
+assembly, which is PySCF's `hessian/uhf.py` `hess_elec`, the RHF one with each term split by spin.
+
+**KS adds the exchange-correlation terms**: the XC second derivatives at fixed density, the XC part
+of the derivative Fock, and f_xc in the response (which exists). One decision comes first: whether
+the Hessian includes the grid-weight derivatives. PySCF's CPU KS Hessian does not and refuses to
+(`NotImplementedError: CPU RKS Hessian grid response is not implemented`), so with them no element
+can be gated against PySCF.
+
+## What exists, and what each workflow reuses
+
+| Piece | Where | UHF | RKS | UKS |
+|---|---|---|---|---|
+| S^x, h^x, explicit 1e Hessian (Σ P h^{xy} − Σ W S^{xy}) | `_compute_1e_first_derivatives`, `_compute_1e_hessian` | as is, with P = Pα + Pβ and the UHF W | as is | as is |
+| ECP first and second derivatives | `ECP::_compute_ecp_{first_derivatives,hessian}` | as is | as is | as is |
+| V_nn Hessian | `nuclear_repulsion_hessian` | as is | as is | as is |
+| Explicit ERI Hessian | `_compute_eri_hessian` | **Γ as a parameter** (below) | Γ with the exact-exchange scale (exists: `exchange_scale`) | the UHF Γ, scaled |
+| Derivative Fock G^x | `_compute_derivative_fock(channels)` | two channels `{Pt, 1, Pσ, −1}`, one pass | `{P, 1, P, −½c}` (exists) | two channels, `−c` |
+| Response operator | `OrbitalHessian::uhf` (stacked [α \| β]), `gmres_batch` | as is | `build_uks_orbital_hessian_batch_op` (RKS as its closed-shell case) | as is |
+| Batched G(dP) for the oo term and e1 | `SCF::fock_batch` | two channels per column | as RHF, plus f_xc | per spin, plus f_xc |
+| Symmetry-unique columns, MPI | `symmetry_orbits`, `fill_symmetry_images`, `Mpi::Stripe` | the covariance argument holds per spin | same | same |
+| Spherical, ECP skins | `to_working`, `to_cartesian` | as is | as is | as is |
+| IR from analytic dipole derivatives | `property_derivatives` (2n+1) | needs the UHF field response, which polarizability has | needs the CPKS field response, which exists | same |
+| XC second derivatives, XC derivative Fock | — | — | **new** | **new** |
+
+## Steps
+
+### 1. UHF
+
+1. **Γ as a parameter of the explicit ERI Hessian.** `_compute_eri_hessian` builds
+   Γ = 2 P_pq P_rs − c P_pr P_qs inline. The gradient's 2e term already takes Γ as a functor
+   (`accumulate_block_eri_gradient`, `src/gradient/two_electron_gradient.h`), and the UHF gradient's
+   is Γ = 2 Pt_pq Pt_rs − 2 Pα_pr Pα_qs − 2 Pβ_pr Pβ_qs (`src/gradient/gradient.cpp`). Give the
+   Hessian the same functor form with the RHF Γ as its existing wrapper, so there is one traversal
+   and the RHF path computes the same numbers. The second-derivative block kernel contracts Γ
+   after the integrals, so it is unchanged.
+   **Done 2026-12-22:** `eri_hessian_from_gamma` is the one traversal; the RHF overload is bitwise
+   unchanged (`HESSIAN_TERMS_QUICK` checksum at 1 and 4 threads), and `planck-hessian-terms` checks
+   the UHF overload against FD of the UHF 2e gradient (3.8e-11) and the RHF form at Pα = Pβ = P/2
+   (exact). A wrong exchange factor fails both at 0.16 and 0.38 relative.
+2. **The UHF derivative Fock:** `G^x_σ = J^x[Pt] − K^x[Pσ]`, two channels of the existing general
+   `_compute_derivative_fock`, one integral pass. F^x_σ = h^x + G^x_σ.
+   **Done 2026-12-22,** with no production code: `derivative_fock(calc, …, channels)` already takes
+   the channels (and has the RI-JK twin), and the assembly calls it. `planck-hessian-terms` checks the
+   two channels against FD of `_compute_2e_fock_uhf_direct` per spin at random Pα, Pβ (6.8e-12) and
+   their translational invariance; the α channel with Pβ's exchange density fails at 0.79.
+3. **The CPHF**, per spin, all coordinates in one `gmres_batch` on `OrbitalHessian::uhf`:
+
+       (e_a − e_i) U^σ_ai + [G_σ(dP_U)]_ai
+           = −(F^x_σ,ai − e_i S^x_ai) + [C_vσᵀ (J[D_α + D_β] − K[D_σ]) C_oσ]_ai,
+       D_τ = C_oτ S^x_oo,τ C_oτᵀ,
+
+   with U^σ_oo = −½ S^x_oo,σ. This is the RHF equation with the factor 2 of the oo-response term
+   gone (each spin's density carries occupation 1): J sees both spins' oo response, K only its own.
+   PySCF: `hessian/uhf.py` `solve_mo1`, `scf/ucphf.solve`.
+   **Done 2026-12-22:** `solve_uhf_nuclear_response` (`src/freq/analytic_hessian.cpp`), reached
+   from `solve_nuclear_response` on a UHF reference; β in `NuclearResponse::F1b`/`Ub`. The response
+   admits UHF (`response_refusal`) while `analytic_hessian_refusal` still refuses it until step 1.4.
+   `planck-uhf-nuclear-response`: dPσ/dx from the response equals five-point FD of converged UHF
+   densities on C1 water⁺ / 6-31G, all 9 coordinates (1.8e-8 relative), and closed-shell water as UHF
+   gives the RHF dP/dx (7.4e-14). K of both spins' oo density fails both (0.66, 0.32). 18 batched
+   actions for 9 coordinates and both spins.
+4. **The assembly**, as PySCF's `hessian/uhf.py` `hess_elec`, with D1^y_σ = C_σ U^y_σ C_oσᵀ:
+
+       Σ_σ [ 2 Σ F^x_σ ∘ D1^y_σ − 2 Σ S^x ∘ (C_σ U^y_σ ε_oσ C_oσᵀ) − Σ S^x_oo,σ ∘ e1^y_σ ],
+
+   the RHF assembly's 4, 4 and 2 halved per spin. e1^y_σ as RHF with G_σ.
+   **Done 2026-12-22:** `analytic_rhf_hessian` assembles both, one spin loop with occupation f (RHF
+   one channel, f = 2; UHF two, f = 1), so the RHF Hessian is bitwise unchanged (Cartesian,
+   spherical, ECP and RI-JK cases at one thread). Every element equals PySCF `hessian.UHF`:
+   `oh_uhf_analytic_hessian_631gd` 3.3e-10, `h2o_cation_uhf_analytic_hessian_spherical_631gd` (C1)
+   3.0e-10, closed-shell water as UHF 3.4e-10 Ha/Bohr². With symmetry on
+   (`h2o_cation_uhf_analytic_hessian_631gd_symm`, 6 of 9 columns) the frequencies equal symmetry
+   off to 1.2e-10 cm⁻¹, and the analytic frequencies equal the semi-numerical ones to 0.09 cm⁻¹.
+   K of both spins' dP in the response's G fails both pinned cases (6.3e-2, 8.2e-2).
+5. **Driver and refusals.** **Done with steps 4 and 6:** `hessian analytic` and `hessian auto` run
+   UHF. UHF with Raman (`hessian auto` takes the semi-numerical Hessian for it) and UHF with RI-JK
+   (no fitted UHF ERI Hessian) are refused by name
+   (`water_uhf_raman_analytic_hessian_rejected`, the former `water_uhf_analytic_hessian_rejected`).
+   ROHF stays refused (item 6's ROHF orbital Hessian comes first).
+6. **IR.** The dipole derivatives from the UHF field response, the RHF 2n+1 route spin-summed.
+   Raman follows once IR is gated.
+   **Done 2026-12-22:** `property_derivatives` runs per spin with occupation f, the field CPHF
+   stacked on `OrbitalHessian::uhf`. Its two routes, field and nuclear response, agree to ≤ 2.6e-10
+   a.u. on the three UHF cases. Against PySCF's analytic UHF Hessian with five-point dipole
+   derivatives (h = 1e-3 Bohr) through the same analysis, the intensities agree to 3e-5–1.5e-4
+   km/mol (≤ 7e-7 relative), pinned at 1e-3; the semi-numerical run is up to 0.097 km/mol off,
+   its step error. K of both spins' field density fails every pin (OH 16.54 → 22.02) and the route
+   check (6.6e-2). Every RHF IR and Raman results JSON (19 cases) is bitwise unchanged.
+   `oh_uhf_analytic_hessian_631gd` runs under `hessian auto`.
+
+### 2. RKS, then 3. UKS
+
+Each adds, on top of its HF counterpart with the exact exchange scaled:
+
+- **XC second derivatives at fixed density**, Σ P V_xc^{xy}: the AO second derivatives on the grid
+  (and third, for GGA), as PySCF's `_get_vxc_deriv2`. Meta-GGAs need τ's second derivative; scope
+  them after GGA and global hybrids, on `grid ultrafine` as their gradients are.
+- **The XC part of the derivative Fock**, V_xc^x: the AO first derivatives and the f_xc response to
+  ρ^x at fixed P, PySCF's `_get_vxc_deriv1`.
+- **f_xc in the CPKS and in the assembly's G(dP)**: `UKSXCKernel::apply_batch`, which exists.
+- **Range-separated exchange** after the global hybrids, on the long-range kernel of every ERI pass.
+- **Not**: VV10 (its second derivative is a step of META_GGA_SCOPE), double hybrids (second-order
+  response, ruled out in ANALYTIC_HESSIAN.md), PCM (cavity second derivatives).
+
+## Decision before step 2: grid-weight derivatives
+
+Planck's KS gradient includes the Becke weight derivatives, so its semi-numerical Hessian does too.
+An analytic KS Hessian can:
+
+- **(a) leave them out, as PySCF does.** Every element is gated against PySCF `hessian.RKS` /
+  `hessian.UKS` on the same grid. The Hessian is then not the derivative of Planck's own gradient:
+  it differs from the semi-numerical one by the grid-response error, which falls with the grid
+  (`docs/DFT_DEFAULT_GRID_SCOPE.md` S4 measured the gradient's).
+- **(b) include them.** It is the exact second derivative of Planck's energy, but its weight terms
+  have no external reference: they are gated only against energy or gradient finite differences.
+
+(a) is the one that can be proven element by element and is what the RHF route did; (b) can follow
+as an option if a frequency on a coarse grid needs it. **Decided 2026-12-22: (a)**, on the
+measurement below.
+
+**Measured, 2026-12-22.** B3LYP / Cartesian 6-31G\*, at Planck's own `geomoptfreq` geometries
+(`geomopt_grad_tol 1.5e-5`), PySCF 2.15.0 on the same grid. A is PySCF's analytic Hessian (no weight
+terms); FDw and FD0 are central differences of its analytic gradients with and without grid
+response, at Planck's step of 0.005 Bohr. All Hessians share one harmonic analysis with Planck's
+masses.
+
+| Case | Grid | FDw − FD0 (the weight terms) | FD0 − A (step error) | A − FDw (what (a) gives up) |
+|---|---|---|---|---|
+| water | default (`fine`, PySCF level 5) | 0.014–0.020 cm⁻¹ | 0.03–0.06 | ≤ 0.05 |
+| H2O2 | default | ≤ 0.08 (torsion; others ≤ 0.04) | ≤ 0.21 (torsion) | ≤ 0.29 (torsion; others ≤ 0.04) |
+| water | `coarse` (level 1) | 0.4–0.6 | 0.2–0.4 | ≤ 0.37 |
+| H2O2 | `coarse` | ≤ 4.3 | ≤ 18.5 | **19** (938 against 957 cm⁻¹) |
+
+On the default grid, leaving the weight terms out costs at most about 0.1 cm⁻¹, less than the step
+error the semi-numerical Hessian already carries, so (a) is the more accurate of the two there. On
+`coarse` an analytic Hessian without them is unusable. So: (a), admitted on the default grid and
+finer, and refused (or, under `hessian auto`, the semi-numerical one) on coarser grids; `normal` is
+unmeasured. The same runs check Planck's KS gradient grid response: its semi-numerical Hessian equals
+PySCF's FDw to ≤ 8.3e-8 Ha/Bohr² per element, frequencies to 0.001 cm⁻¹.
+
+## Gates
+
+For every step, against PySCF 2.15.0 on Planck's GBS files with CODATA 2018 Bohr
+(`tests/pyscf/analytic_hessian_references.py`, extended), every element pinned at 5e-9 Ha/Bohr²:
+
+| Case | What it covers |
+|---|---|
+| OH / Cartesian 6-31G\* (doublet) | UHF, the smallest open shell |
+| water cation / spherical 6-31G\*, C2v, symmetry on | UHF spherical, symmetry-unique columns |
+| a C1 open-shell molecule (CH2OH / 6-31G\*) | UHF with every component independent (a C2v fixture fits too much by symmetry) |
+| an ECP radical (e.g. HI⁺ / def2-SVP) | UHF with ECPs |
+| the same molecules, RKS/UKS B3LYP and PBE on one grid | KS (after the grid decision) |
+| two and three MPI ranks against serial | frequencies at atol 0 |
+
+Each analytic Hessian also agrees with the semi-numerical one within its step error. For each new
+term, `planck-hessian-terms` gains a finite-difference check that fails a deliberate error: the UHF
+ERI Hessian against FD of the UHF 2e gradient at fixed Pα and Pβ, and the UHF derivative Fock
+against FD of J − K per spin. Each UHF fixture's SCF is stability-checked first: an open-shell FD or
+reference miss has come from a saddle reference before.
+
+## Cost
+
+The RHF measurement carries over: the CPHF's integral passes cost about one Fock build per iteration
+for all columns, so UHF costs about twice RHF's response (two spin channels per pass) and gains the
+same 4–12× over its semi-numerical Hessian. For KS, the f_xc kernel was the cost of every response
+iteration (2.08 s of one RKS B3LYP α on the unpruned grid, against 0.04 s of J and K), so the KS gain
+depends on `apply_batch` and must be measured, not assumed.
+
+## Not in this scope
+
+ROHF (needs item 6's ROHF orbital Hessian), MP2 and CC (second-order response), PCM, double hybrids,
+VV10.
