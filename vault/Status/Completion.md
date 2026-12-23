@@ -297,7 +297,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Ha/Bohr² (SVWN, PBE, B3LYP, Cartesian and spherical); IR to ≤ 7e-6
   km/mol. `hessian auto` takes it for frequencies and the TS starting
   Hessian. Refused before the SCF: coarser grids, meta-GGA, VV10,
-  range-separated, double hybrids, PCM, RI-JK and Raman. D3/D4 add their
+  double hybrids, PCM, RI-JK and Raman. Range-separated (erf) hybrids
+  (2026-12-23, RKS and UKS): the erfc exchange in the response, the
+  derivative Fock and the explicit ERI Hessian, on the second-derivative
+  block kernel's erf/erfc passes. CAM-B3LYP and HJS-PBE equal PySCF to
+  ≤ 2.8e-9 Ha/Bohr², IR to 2e-6 km/mol. HSE06 is unpinned: libxc's wPBEh
+  (Planck's pin against PySCF's 7.1.2) moves it by 4.8e-7. D3/D4 add their
   Hessian block (item 12a, 2026-12-23): central differences of the analytic
   dispersion gradient, no SCF, equal to pyscf-dispersion 1.7.0's analytical
   D3 Hessian to 2.8e-12 Eh/Bohr²; water PBE-D3(BJ) equals PySCF plus that
