@@ -20,6 +20,11 @@ derivatives by five-point differences (h = 1e-3 Bohr) of PySCF's dipole
 Hessian treats it (no grid response), and Planck's masses and Eckart
 analysis (vibrational_spectrum_references.py). Its SCFs run at
 conv_tol_grad 1e-11: at 1e-9 the five-point derivatives drift as 1/h.
+
+--add-hessian FILE adds a 3N x 3N matrix (JSON, Eh/Bohr^2, atom-major) before
+the comparison and the IR analysis: the D3 block from d3_hessian_references.py,
+which PySCF's hessian.RKS does not include. Dispersion has no dipole, so the
+dipole derivatives are unchanged.
 """
 
 import argparse
@@ -35,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from input_utils import build_molecule, grid_level, parse_bool, parse_input_file, planck_basis_file, pyscf_xc  # noqa: E402
 
 
-def pyscf_hessian(input_path: Path, ir: bool = False):
+def pyscf_hessian(input_path: Path, ir: bool = False, extra=None):
     spec = parse_input_file(input_path)
     mol = build_molecule(spec)
     uhf = spec["scf"].get("scf_type", "rhf").lower() == "uhf"
@@ -74,6 +79,8 @@ def pyscf_hessian(input_path: Path, ir: bool = False):
     h = hobj.kernel()  # (natm, natm, 3, 3)
     n = mol.natm
     H = h.transpose(0, 2, 1, 3).reshape(3 * n, 3 * n)
+    if extra is not None:
+        H = H + extra
     return (H, ir_intensities(mf, H)) if ir else H
 
 
@@ -114,8 +121,10 @@ def main() -> int:
     ap.add_argument("input", type=Path)
     ap.add_argument("--planck", type=Path, help="Planck --json results file to compare")
     ap.add_argument("--ir", action="store_true", help="also the IR intensities, km/mol")
+    ap.add_argument("--add-hessian", type=Path, help="JSON 3N x 3N block added before comparing (the D3 term)")
     args = ap.parse_args()
-    h = pyscf_hessian(args.input, args.ir)
+    extra = np.array(json.loads(args.add_hessian.read_text())) if args.add_hessian else None
+    h = pyscf_hessian(args.input, args.ir, extra)
     if args.ir:
         h, ir = h
     print(json.dumps([[round(float(v), 10) for v in row] for row in h]))

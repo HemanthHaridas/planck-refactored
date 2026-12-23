@@ -25,6 +25,19 @@ namespace DFT::Dispersion
     // dispersion (zero gradient rows). Needs resolved _exchange_id/_correlation_id.
     std::expected<Result, std::string> compute(const HartreeFock::Calculator &calculator);
 
+    // The same at another geometry (natoms x 3, Bohr, frame of _standard).
+    std::expected<Result, std::string> compute_at(const HartreeFock::Calculator &calculator,
+                                                  const Eigen::MatrixXd &geometry);
+
+    // The dispersion Hessian (3N x 3N, Eh/Bohr², atom-major, symmetrized) by
+    // central differences of the analytic gradient: 6N evaluations, no SCF.
+    // Dispersion depends on the nuclei alone, so the analytic KS Hessian adds
+    // it as a block with no orbital response (docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md).
+    // At step 1e-4 Bohr the truncation error, O(step²) times the gradient's
+    // third derivative, and the rounding error, O(1e-16/step), are both small.
+    std::expected<Eigen::MatrixXd, std::string> hessian(const HartreeFock::Calculator &calculator,
+                                                        double step = 1e-4);
+
     // simple-dftd3 / dftd4 parameter-set name: dispersion_functional if set, else
     // derived from the resolved libxc functionals.
     std::expected<std::string, std::string> parameter_set_name(const HartreeFock::OptionsDFT &dft);

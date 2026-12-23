@@ -27,7 +27,14 @@ does:
 - **Gradient:** `compute_analytic_ks_gradient` adds it next to the HF-like and
   XC terms. Every KS gradient goes through that function: RKS, UKS, and the
   KS half of the RKS and UKS double-hybrid gradients. Geometry optimization
-  and frequencies (FD of gradients) need no further code.
+  and semi-numerical frequencies (FD of gradients) need no further code.
+- **Hessian:** `DFT::Dispersion::hessian`, central differences (h = 1e-4 Bohr)
+  of the analytic gradient at 6N geometries (`compute_at`, no SCF), which
+  `compute_analytic_ks_hessian` adds to the analytic RKS/UKS Hessian as a block
+  with no orbital response (Open Work item 12a). It equals simple-dftd3's
+  analytical Hessian through pyscf-dispersion 1.7.0 to 2.8e-12 Eh/Bohr²
+  (`water_rks_pbe_d3bj_analytic_hessian_631g`,
+  `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`).
 
 Both call `DFT::Dispersion::compute` (`src/dft/dispersion.{h,cpp}`), which
 reads `_molecule._standard` and so works in the same frame as the rest of the
@@ -116,8 +123,9 @@ case by exactly the D3 energy. The UKS line has its own gate.
 
 Not separately gated: an FD check of the D3 gradient alone. That would test
 simple-dftd3, which its own suite covers, and the PySCF component comparison
-already pins Planck's summation and frame. Frequencies are not gated either:
-they are central differences of the gated gradient.
+already pins Planck's summation and frame. Semi-numerical frequencies are
+central differences of the gated gradient; the analytic Hessian's D3 block is
+gated against pyscf-dispersion 1.7.0's analytical D3 Hessian (above).
 
 ### Reference-tool findings
 

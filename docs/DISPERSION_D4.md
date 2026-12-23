@@ -21,9 +21,12 @@ D4 is a function of the nuclear geometry and the total charge, so it enters
 exactly where D3 does: `DFT::Dispersion::compute` (`src/dft/dispersion.cpp`)
 is called once per KS scaffold call (energy) and once in
 `compute_analytic_ks_gradient` (gradient). The `d4` branch there is the only
-new code; geometry optimization, frequencies, the KS half of double-hybrid
-gradients, ghost-atom handling and parameter-name derivation are D3's,
-unchanged.
+new code; geometry optimization, frequencies (the analytic KS Hessian's
+dispersion block included, `DFT::Dispersion::hessian`), the KS half of
+double-hybrid gradients, ghost-atom handling and parameter-name derivation are
+D3's, unchanged. The D4 block is not gated on its own: the D3 one is (against
+pyscf-dispersion's analytical Hessian), and the two share every line but the
+library call.
 
 What D4 adds over D3:
 
