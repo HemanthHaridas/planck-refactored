@@ -1,4 +1,4 @@
-"""The DFT targets must reach no CC, CASSCF/RASSCF/CI source and no generated CC kernels."""
+"""The DFT targets must reach no CC, CASSCF/RASSCF/CI source, no generated CC kernels and no kernel generator."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -24,6 +24,8 @@ endif()
 add_executable(hartree-fock "${SRC}/dft/main.cpp" "${SRC}/post_hf/cc/ccsd.cpp" "${SRC}/post_hf/fci.cpp")
 add_custom_target(planck_cc_generated)
 add_dependencies(hartree-fock planck_cc_generated)
+add_custom_target(ccgen-planck-kernels)
+add_dependencies(hartree-fock ccgen-planck-kernels)
 
 if(MODE STREQUAL "direct_cc")
     target_sources(planck-dft PRIVATE "${SRC}/post_hf/cc/ccsd.cpp")
@@ -34,6 +36,8 @@ elseif(MODE STREQUAL "fci_in_test")
     target_sources(planck-udh-validation PRIVATE "${SRC}/post_hf/fci.cpp")
 elseif(MODE STREQUAL "generated_cc")
     add_dependencies(planck-ri-cphf-matrix planck_cc_generated)
+elseif(MODE STREQUAL "generator")
+    add_dependencies(planck-dft ccgen-planck-kernels)
 endif()
 '''
 
@@ -87,6 +91,11 @@ class DFTBoundaryContractTests(unittest.TestCase):
     def test_generated_cc_dependency_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "planck-ri-cphf-matrix: forbidden correlated-method target planck_cc_generated"):
             self.check("generated_cc")
+
+    def test_waiting_on_the_kernel_generator_is_rejected(self):
+        # An order-only edge links nothing, but reruns the generator for a DFT build.
+        with self.assertRaisesRegex(ValueError, "planck-dft: forbidden correlated-method target ccgen-planck-kernels"):
+            self.check("generator")
 
 
 if __name__ == "__main__":
