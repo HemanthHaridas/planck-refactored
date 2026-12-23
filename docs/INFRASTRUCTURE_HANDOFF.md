@@ -26,39 +26,28 @@ The same audit fixed what it found along the way. The three new XC-II grid loops
 - **R12, fixed** (`ba648ca6`). The shell-pair prototypes of `0381a8eb` left two copies of the primitive-pair loop and its 1e-24 cutoff in [types.h](../src/base/types.h), and pairs built on the spot rounded `coeff_product` differently from the prototype-built list. The two-view constructor now delegates to the prototype, so there is one loop, and that loop multiplies the coefficients left to right and applies the component norms one at a time, as before `0381a8eb`, so every pair rounds as it did then. The first version of the fix rounded the products as `(cA NA)(cB NB)·(cnA cnB)`; that alone moved two ShortRange components of `planck-rys-box-invariance` to 1.58e-13 relative, over its 1e-13 bar.
 - **R11, fixed (#243), the gate back at `atol 0`.** `water_casscf44_c1_ccpvdz_threads4` differed from one thread in the tenth decimal on some hosted Linux runs only (run 50026783708: -76.0781256221 against -76.0781256216). Cause: a large Eigen product called from serial code goes to OpenBLAS, and the OpenMP OpenBLAS threads it by `omp_get_max_threads()` without reading `OPENBLAS_NUM_THREADS` (`num_cpu_avail` in 0.3.26), so the CI pin did nothing. Above MNK 262144 the call takes the threaded driver at four threads and the serial one at one, which round differently on some runner CPUs; that is why identical code passed on some runs. macOS Accelerate does not follow `OMP_NUM_THREADS`, so it never reproduced. A `DYLD_INSERT_LIBRARIES` shim around `dgemm_`/`dgemv_` (logging calls made outside an OpenMP region above the threading threshold) on a Homebrew-OpenBLAS build found two sites in this case: `transform_eri`'s GEMMs from `paper`, now run inside Planck's own loops over fixed blocks, and the Krylov Gram matrix `Vᵀ HV` in `solve_orbital_action_system` (CI-relaxed CASSCF response), whose full rebuild crosses the threshold past ~45 subspace vectors; its subspace algebra now runs under `SerialBlasScope` (`omp_set_num_threads(1)` around the BLAS calls only, never the Hessian action). The first fix alone (`c7ab5e6e`) still failed in PR #243. Results equal the old one-thread values; water aug-cc-pVTZ CAS(4,4) 11.76–11.77 s against 11.76–11.80 s on `devel`, same 15 macro-iterations and energy. A variant that rewrote the subspace algebra with `lazyProduct` changed the rounding and took 17 macro-iterations (+9 %), so it was dropped. Open: at nb ≥ 65 every nb³ product (C^T M C) in serial code is still threaded by OpenBLAS on Linux, so thread-count identity there depends on OpenBLAS; no gate covers it.
 
-## In flight, 2026-12-22
+## In flight, 2026-12-23
 
 - **Merged 2026-12-21:** #253 (B2 slice 2) and #254 (counterpoise step 1, with the docs whose work
   had landed rewritten as answers).
-- **Merged 2026-12-22:** #256 (counterpoise steps 2 and 3) and #255 (transition-state search,
-  [scope](IRC_SCOPE.md) step 1). A log-gate baseline must be configured with `build/`'s
-  `PLANCK_CC_*` options: with the defaults, RCCSDT routes differently and eleven CC cases differ for
-  that reason alone. Build it in its own worktree (`git worktree add --detach ../<dir> <commit>`) so
-  `build/` stays at HEAD.
-- **#258, NaN frequencies in `vinyl_alcohol_13shift_b3lyp_tsopt_321g` (open; fixes CI).** Linux CI
-  failed this case on some runs (#255's first run, `devel` run 51028849769, #257 run 51029230173):
-  every frequency of the final check was NaN. The cause is `vibrational_analysis`
-  (`src/freq/hessian.cpp`), not the Hessian: it took the vibrational subspace from an SVD of the
-  projector I − Q_tr Q_trᵀ, whose singular values are exactly 1 and 0, and Eigen 3.4's `BDCSVD`
-  returned NaN singular vectors for some geometries. Which geometries fail depends on their last bits
-  (the same TS from the log's 8-decimal Ångström values does not), so only some runs' converged
-  transition states hit it; macOS fails too at the CI geometry. The Hessian and all 42 displaced
-  gradients were finite. The fix takes the subspace from a Householder QR and orthonormalises the
-  T+R vectors with `JacobiSVD`; `planck-workflow-seams` pins the CI geometry to the last bit (it fails
-  before, passes after), and a non-finite displaced gradient now stops the semi-numerical Hessian by
-  name. How it was found: the runner change (`12ab4649`) named the case, the `regression-failures-cc3`
-  artifact (`ca6e7293`) gave the full log, the log's TS geometry reproduced locally, and a temporary
-  dump of `vibrational_analysis`'s input gave the exact bits.
-- **#257, the analytic UHF Hessian** (`hessian/uhf`, [scope](ANALYTIC_UHF_KS_HESSIAN_SCOPE.md) steps
-  1.1–1.6): open. Its CI failed only on the case above (357/358 core cases). It needs #258 first.
-- **`hessian/rks`** (pushed, no PR): the RKS Hessian, steps 2.1–2.4 (LDA, GGA, global hybrids, IR),
-  every element equal to PySCF `hessian.RKS`, on top of #257. Left: step 2.5 (refusals before the
-  SCF, the grid check, then `hessian auto`). Its worktree is `../planck-cp-base`.
-- **Merge order:**
-  1. #258, when its CI is green.
-  2. #257: `gh pr update-branch 257` (merges `devel`, so it gets the fix), CI, merge.
-  3. `hessian/rks`: rebase onto `devel`, open its PR (based on `devel`; a PR based on `hessian/uhf`
-     would be closed when that branch is deleted).
+- **Merged 2026-12-22:** #256 (counterpoise steps 2 and 3), #255 (transition-state search,
+  [scope](IRC_SCOPE.md) step 1) and #258. #258 fixed the intermittent NaN frequencies of
+  `vinyl_alcohol_13shift_b3lyp_tsopt_321g` on Linux CI. The cause was `vibrational_analysis`
+  (`src/freq/hessian.cpp`), not the Hessian: Eigen 3.4's `BDCSVD` returned NaN singular vectors
+  for the degenerate projector I − Q_tr Q_trᵀ at some geometries. The subspace now comes from a
+  Householder QR, and `planck-workflow-seams` pins the CI geometry to the last bit. A log-gate
+  baseline must be configured with `build/`'s `PLANCK_CC_*` options. With the defaults, RCCSDT
+  routes differently and eleven CC cases differ for that reason alone. Build it in its own
+  worktree (`git worktree add --detach ../<dir> <commit>`) so `build/` stays at HEAD.
+- **Merged 2026-12-23:** #257 (the analytic UHF Hessian) and #259 (the vault record of #258).
+- **#260, the analytic RKS Hessian** (`hessian/rks`, [answer](ANALYTIC_UHF_KS_HESSIAN_SCOPE.md)):
+  open. LDA, GGA and global hybrids, IR, refusals before the SCF, the grid rule, and
+  `hessian auto`. `devel` is merged in (it conflicted only in `vault/Status/Open Work.md`), and
+  CI is rerunning on the new head.
+- **`hessian/uks`** (pushed, no PR): the analytic UKS Hessian, on top of #260. One XC-terms
+  function and one response builder now serve RKS and UKS. After #260 merges, open its PR against
+  `devel`; a PR based on `hessian/rks` would be closed when that branch is deleted. Its worktree
+  is `../planck-cp-base`.
 - **Not applied yet:** the 18 answers still named `_SCOPE`, `_HANDOFF` or `_PLAN` renamed, with their
   228 references. A rehearsal in a copy left no old name outside `vault/Status/History`, changed only
   comments and help text in code, and passed strict Python. After applying it: build and smoke.
