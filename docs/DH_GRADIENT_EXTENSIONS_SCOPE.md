@@ -86,35 +86,76 @@ J − ½ c_x K + f_xc (the `DHEq41ResponseOperator` the Z-vector already uses),
 where MP2 has HF's J − ½ K. Frozen virtuals (`mp2_frozen` as an orbital list)
 come with the same mechanism, as in MP2.
 
-**Plan.** RKS first, then UKS, in one PR.
+**Plan: embed, don't widen.** RKS first, then UKS, in one PR.
 
-1. **One orbital-space type, shared.** `OrbitalSpace` and `relaxed_dm1` live
-   file-local in `src/post_hf/mp2_gradient.cpp`. Move them to a header both
-   gradients include, rather than writing a DH copy. `OrbitalSpace` holds one
-   spin's full KS orbitals and energies and the full indices of the active and
-   frozen occupied and virtual orbitals.
-2. **Carry the full space through the Lagrangian.** The response-side pieces
-   run over all orbitals: the Eq. 41 response densities, the Lagrangian RHS,
-   the Z-vector (nocc_full × nvirt_full), the relaxed difference density
-   (Eq. 28), the energy-weighted densities (Eqs. 42–45) and the separable
-   reference part of Eq. 46. The amplitude-side pieces stay on the active
-   orbitals the amplitudes live on: T2, the pair densities, the Eq. 40
-   amplitude RHS and the Eq. 47 pair term. The full KS orbitals come from
+The pair-coefficient gradient G(p, q) (`build_dh_pair_coefficient_gradient`;
+dE_pair = Σ_pq G(p, q) U(p, q) for dC = C U) has rows over the whole orbital
+frame it is handed and nonzero columns only where amplitudes live. So the
+existing pipeline, run over the full orbital frame with the amplitudes
+embedded (zero wherever an index is frozen), already produces most of what
+frozen core needs, with no builder resized:
+
+- G gains its frozen rows, and the Eq. 40 right-hand side G_vo − G_ovᵀ then
+  covers the frozen-occupied → virtual (and occupied → frozen-virtual)
+  rotations;
+- the response side (Eq. 41 densities, Lagrangian RHS, Z-vector, Eq. 28
+  relaxed density, Eqs. 42–46) runs over whatever frame it is handed;
+- the amplitude side (D′, Eq. 47 pair term) is unchanged: its frozen entries
+  are zero.
+
+This is PySCF's construction as well (`grad/mp2.py`: a full-space Lagrangian
+with zero frozen amplitudes, plus `dco` and `dfv`). It replaces widening each
+builder to separate full and active sizes. What is new:
+
+1. **An embedded amplitude source.** A full-frame view of the active PT2
+   amplitudes that returns zero for any frozen index, as an adapter over the
+   existing canonical tile source (`RMP2T2TileSource`), so the amplitude-
+   ownership audit still sees the compact path. With nothing frozen it is the
+   identity, and the all-electron path does not use it.
+2. **A full-frame PT2 snapshot.** All KS orbitals and energies from
    `calc._info._scf` (lifted to Cartesian AOs in a spherical run, as in step
-   1). The active blocks are placed into full-space matrices through the
-   `OrbitalSpace` indices.
-3. **I over all orbitals.** The pair-coefficient gradient (dE_pair/dC,
-   `build_dh_pair_coefficient_gradient`) already has full-height rows, but only
-   over the orbital frame it is handed. Build it in the full frame with the
-   active amplitudes, and read I_fi from it in the convention `relaxed_dm1`
-   expects. This is the step with the most risk: the sign and factor
-   conventions of the paper-gauge blocks (Eqs. 40, 47) must match the
-   Lagrangian `relaxed_dm1` was written for, so derive I_fi once and check it
-   term by term before wiring it in.
-4. **Add the frozen–active blocks and lift the refusal**, RKS then UKS (the
-   UKS driver has the same structure per spin: `udh_driver.cpp`,
-   `udh_pt2_orbital.cpp`, `udh_relaxed_density.cpp`, `udh_overlap_density.cpp`,
-   `udh_two_particle_density.cpp`).
+   1) in place of the active columns `RMP2Result` holds, with the
+   active-index map in `OrbitalSpace` (`src/post_hf/orbital_space.h`, shared
+   with the MP2 gradient since plan step 1 below).
+3. **The frozen–active blocks of the relaxed density, from G.** Derivation,
+   for f frozen and i active, both occupied (frozen virtuals the same way):
+   - At fixed amplitudes the energy changes under a rotation κ_fi by
+     g_fi = G_fi − G_if. With embedding G_if = 0 (column f is empty), so
+     g_fi = G_fi.
+   - The Fock-dependent Hylleraas terms contribute nothing at first order:
+     a frozen–active rotation changes no active–active Fock element of
+     canonical orbitals, since (Fκ − κF)_kl = (ε_k − ε_l) κ_kl and κ_kl = 0
+     for k, l both active.
+   - The frozen/active split is fixed by the canonical condition F_fi = 0.
+     Differentiating it along a nuclear coordinate x with C(x) = C(1 + U^x)
+     and U^x_if = −U^x_fi − S^x_fi gives
+     U^x_fi = (S^x_fi ε_i − F̃^x_fi) / (ε_f − ε_i), with F̃^x the full
+     derivative of the MO Fock element (derivative integrals and the density
+     response).
+   - So the energy gains g_fi U^x_fi: a relaxed-density block
+     D_fi ∝ g_fi / (ε_f − ε_i) contracted with F̃^x (its density-response
+     part enters the Z-vector RHS through the KS response operator), plus an
+     overlap term in S^x.
+
+   **The open point** is how this lines up with the gauge the existing
+   pipeline already applies to occupied–occupied pairs (its paper-gauge
+   blocks: U_ia = −S^x_ia, U_ai = 0; the oo blocks of Eqs. 42–43). Matching
+   it wrongly double-counts or drops the S^x term. Settle it on paper against
+   Eqs. 42–47 before coding it, then check it as below.
+
+**Order of work.**
+1. Move `OrbitalSpace` and `relaxed_dm1` into a shared header. Done
+   (`src/post_hf/orbital_space.h`): all 36 MP2 gradient, geometry and
+   frequency cases give byte-identical full-precision output before and after.
+2. The embedded amplitude source and the full-frame snapshot (items 1–2).
+3. **Check G_fi on its own:** rotate the KS orbitals by a small κ_fi without
+   re-solving the SCF, recompute the frozen-core PT2 energy, and compare the
+   finite difference with G_fi. This checks the Lagrangian independently of
+   the gradient.
+4. D_fi and its overlap term (item 3), then lift the RKS refusal.
+5. The RKS gradient gates below, then the UKS driver (same structure per
+   spin: `udh_driver.cpp`, `udh_pt2_orbital.cpp`, `udh_relaxed_density.cpp`,
+   `udh_overlap_density.cpp`, `udh_two_particle_density.cpp`).
 
 **Gates.** PySCF has no valid DH gradient reference, so each fixture is gated
 against a fourth-order FD of Planck's own frozen-core DH energy
