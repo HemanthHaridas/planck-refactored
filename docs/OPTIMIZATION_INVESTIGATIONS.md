@@ -1,6 +1,6 @@
 # Where was Planck spending non-physics CPU time, and what closed the gap?
 
-Answered 2026-12-16.
+Answered 2026-12-16 (updated 2026-12-22 with post-`paper` determinism audit fixes R10–R12 and `d365e0b7`).
 
 This document answers one architectural question across `planck-refactored`: where do Planck's integral, SCF, DFT, and post-HF pipelines spend CPU time on non-physics overhead—scalar nested loops where BLAS3 applies, per-point/per-iteration heap allocations, redundant kernel recomputation, and false-sharing memory layouts—and what is the measured gain when those bottlenecks are eliminated without altering the underlying physics?
 
@@ -50,7 +50,7 @@ Almost all of the non-physics overhead came from four recurring patterns:
 ### 2. Scalar 4-nested loops and repeated OpenMP barriers in `transform_eri`
 
 - **Issue:** In `src/post_hf/integrals.cpp` (`transform_eri`), Quarters 2, 3, and 4 inside the `i` loop ran as 4-nested scalar loops wrapped in separate `#pragma omp parallel for collapse(2)` regions, with Quarter 4 accumulating in the innermost `sig` loop.
-- **Optimization tried:** Replaced Quarters 2, 3, and 4 with `Eigen::Map<RowMajor>` BLAS3 `dgemm`s (`C2^T * T1`, `C3^T * T2_a`, `T3 * C4`) and added a zero-dimension early return. Kept Quarter 1's unit-stride OpenMP loop to preserve memory footprint.
+- **Optimization tried:** Replaced Quarters 2, 3, and 4 with `Eigen::Map<RowMajor>` BLAS3 `dgemm`s (`C2^T * T1`, `C3^T * T2_a`, `T3 * C4`) and added a zero-dimension early return. Kept Quarter 1's unit-stride OpenMP loop to preserve memory footprint. *(Post-`paper` R11 fix, #243: to preserve thread-count identity under Linux OpenMP OpenBLAS, `transform_eri`'s GEMMs now run inside Planck's fixed-block loops rather than as serial outer BLAS calls.)*
 - **Blast radius:** `src/post_hf/integrals.cpp`; affects all conventional post-HF modules (MP2, CC, CASSCF, TDDFT exchange, SCF stability). Low risk.
 - **Lessons learned:** Removing 3 fork-join barriers per `i` and routing Quarters 2–4 to Accelerate `dgemm` improved `transform_eri` (`nb=36, 10x26x10x26`) from **4.248 ms** to **2.287 ms** (**1.86x**, `chk=100.061`).
 
@@ -109,7 +109,7 @@ Almost all of the non-physics overhead came from four recurring patterns:
 ### 10. $O(N_{\text{pts}} N_{\text{ao}}^2)$ scalar loops in DH-PT2 XC-II gradients
 
 - **Issue:** `src/dft/dh_pt2_gradient.cpp` (`build_dh_eq33_xc_fixed_density_gradient`, `lda_difference_ao_gradient`, `gga_difference_ao_gradient`) called `drho_channel` and `dg_axis_spin` inside serial `p` loops, incurring $O(N_{\text{pts}} N_{\text{ao}}^2)$ strided scalar work.
-- **Optimization tried:** Precomputed `P_phi = ao.values * P_sym` (and `P_gx/y/z` for GGA) once via BLAS3 `dgemm` and parallelized the `p` loops with deterministic per-thread `local_grads` accumulation.
+- **Optimization tried:** Precomputed `P_phi = ao.values * P_sym` (and `P_gx/y/z` for GGA) once via BLAS3 `dgemm` and parallelized the `p` loops. *(Post-`paper` audit fix `d365e0b7`: the initial per-thread `local_grads` reduction moved the RKS double-hybrid gradient by up to 1.2e-16 Ha/Bohr with thread count; it was replaced by 256-point block-order summation at no wall-time cost — 4.28 s vs 4.51 s at 4 threads — gated by `planck-dft-xc-gradient-threads`, `2d2b0a9d`.)*
 - **Blast radius:** `src/dft/dh_pt2_gradient.cpp`; affects double-hybrid analytic nuclear gradients. Low risk.
 - **Lessons learned:** Factoring `P_sym` out of the grid loop removes an entire $N_{\text{ao}}$ factor from the inner loop and enables deterministic OpenMP parallelization (all 6 `planck-dh-*` / `planck-udh-xc-ii-*` tests pass).
 
@@ -144,14 +144,14 @@ Almost all of the non-physics overhead came from four recurring patterns:
 ### 15. Shell-level `PrimitivePair` geometry deduplication in `build_shellpairs`
 
 - **Issue:** `expand_shell_groups_to_ao_pairs` (`src/integrals/shellpair.cpp`) constructed an independent `ShellPair(cvA, cvB)` for every AO component pair `(ia, ib)` (`36` times for a `(d, d)` shell pair), recomputing `std::exp`, `std::sqrt`, `1/zeta`, `center`, `pA`, and `pB` identically on every component.
-- **Optimization tried:** Added `ShellPair::build_shell_prototype` and `ShellPair::from_prototype` in `src/base/types.h` and updated `expand_shell_groups_to_ao_pairs` (`src/integrals/shellpair.cpp`) to build one shell-level prototype per `(ga, gb)` shell pair and instantiate all AO pairs from it (copying `primitive_pairs` directly when `max_norm <= 1.0`, or scaling `coeff_product` by `sA._component_norm * sB._component_norm` otherwise while preserving the exact `1e-24` cutoff).
+- **Optimization tried:** Added `ShellPair::build_shell_prototype` and `ShellPair::from_prototype` in `src/base/types.h` and updated `expand_shell_groups_to_ao_pairs` (`src/integrals/shellpair.cpp`) to build one shell-level prototype per `(ga, gb)` shell pair and instantiate all AO pairs from it. *(Post-`paper` R12 fix `ba648ca6`: eliminated the duplicate primitive-pair loop by having `ShellPair(cvA, cvB)` delegate to the prototype with left-to-right coefficient multiplication and one-at-a-time component norms, restoring exact rounding on `planck-rys-box-invariance`.)*
 - **Blast radius:** `src/base/types.h`, `src/integrals/shellpair.cpp`; affects all ERI/SCF/gradient/post-HF setup paths. Low risk.
 - **Lessons learned:** On `8xH2O / cc-pvdz` (`nb=200`), wall time improved from **5.99 s** to **5.06 s** (**1.18x** end-to-end) and peak RSS dropped from **65.2 MB** to **58.7 MB**, with exact energy agreement against PySCF (`4.73e-11 Eh`) and all ERI/Libcint validation tests passing.
 
 ### 16. `transform_eri` Quarter-1 slab `dgemm`, OpenMP `canonical_kernel`, and `ov_block_to_ovov`
 
 - **Issue:** In `src/post_hf/integrals.cpp`, `transform_eri` Quarter 1 still ran a scalar OpenMP loop over `(nu, lam, mu)` for each `i`, reading the entire `nb^4` ERI tensor `n1` times. In `src/post_hf/mp2_rmp2.cpp`, `canonical_kernel` ran serially over `(i, j, a, b)`. In `src/post_hf/mp2_internal.cpp`, `ov_block_to_ovov` copied `gram` via a 4-nested scalar loop.
-- **Optimization tried:** Batched `transform_eri` Quarter 1 in `i`-slabs capped at 64 MB via `C1_slab^T * eri_mat` BLAS3 `dgemm`; parallelized `canonical_kernel` over `(i, j)` with `collapse(2) reduction(+:e_ss, e_os)` and hoisted `eija`/`gijab_row`; replaced `ov_block_to_ovov`'s 4-nested loop with `Eigen::Map<RowMajor>(ovov.data(), nov, nov) = gram`.
+- **Optimization tried:** Batched `transform_eri` Quarter 1 in `i`-slabs capped at 64 MB via `C1_slab^T * eri_mat` BLAS3 `dgemm`; parallelized `canonical_kernel` over `(i, j)` with `collapse(2)` and hoisted `eija`/`gijab_row`; replaced `ov_block_to_ovov`'s 4-nested loop with `Eigen::Map<RowMajor>(ovov.data(), nov, nov) = gram`. *(Post-`paper` R10 fix `e8e90012`: replaced `reduction(+:e_ss, e_os)` in RMP2/UMP2 with per-pair partials summed in pair order so the MP2 energy is invariant to thread count in its last bits, at unchanged wall time on benzene/cc-pVDZ.)*
 - **Blast radius:** `src/post_hf/integrals.cpp`, `src/post_hf/mp2_rmp2.cpp`, `src/post_hf/mp2_internal.cpp`; affects conventional MP2, RI-MP2, CC, and CASSCF integral transforms. Low risk.
 - **Lessons learned:** On `4xH2O / cc-pvdz` RMP2 (`nb=96, nocc=20`), end-to-end wall time dropped from **2.12 s** to **1.64 s** (**1.29x**, `dE = 7.52e-10 Eh` vs PySCF) and `planck-regression-smoke` improved from **16.58 s** to **15.51 s**.
 
@@ -177,3 +177,15 @@ Almost all of the non-physics overhead came from four recurring patterns:
 - **Earlier subsystem suites (after Investigations 1–15):** `planck-eri-engine-validation`, `planck-eri-libcint-validation`, `planck-hgp-triangular-contract`, `planck-udh-ks-response`, `planck-dft-ks-response`, `planck-dft-xc-gradient-threads`, `planck-dft-analytic-hessian-production`, `planck-dft-grid-invariants`, `planck-cc-tensor-validation`, `planck-cc-residual-validation`, `planck-casscf-internal`, and all 6 `planck-dh-*` / `planck-udh-xc-ii-*` tests passed.
 - **Full CTest suite (after Investigations 1–7):** `103/104` CTest targets passed (`planck-regression-extended` had `395/423` cases pass; the `28` failures were `26` `*_mpi_*` cases blocked by sandbox `MPI_Init` and `2` pre-existing `rccsdt_sto3g` log-string mismatches).
 - **PySCF head-to-head (4 threads):** RHF direct SCF (`tests/benchmarks/pyscf_bench.py`) is **2.0x–5.5x faster per iteration** than PySCF direct SCF across `6-31g*`, `cc-pvdz`, and `cc-pvtz`; `CASSCF(4,4) / cc-pvtz` (C1) is **2.75x faster** end-to-end (**1.86 s** vs **5.11 s**); `UMP2 2xH2O+ / cc-pvdz` (conventional SCF) is **0.33 s** vs **0.25 s** (`dE = 1.29e-7 Eh`); `RI-UMP2 2xH2O+ / cc-pvdz` is **0.33 s** vs **0.19 s** (`dE = 1.28e-7 Eh`).
+
+---
+
+## Post-`paper` Audit Fixes
+
+Two audits of the merged `paper` branch (`832bf3c3`, 2026-12-17) caught and fixed five defects without regressing performance:
+
+1. **Direct CI sigma sign error (`da6e3379`):** Investigation 12 (`6a062b19`) introduced a sign error in the direct CI path (>500 determinants), caught only by `o2_fci_rohf_sto3g` in `core` (−147.9333456435 vs −147.7441885782).
+2. **DH-PT2 XC-II thread drift (`d365e0b7`):** Per-thread `local_grads` in `src/dft/dh_pt2_gradient.cpp` drifted by up to 1.2e-16 Ha/Bohr across thread counts; replaced by 256-point block-order summation (`planck-dft-xc-gradient-threads`, `2d2b0a9d`).
+3. **R10 — RMP2/UMP2 `omp reduction` thread drift (`e8e90012`):** Replaced `reduction(+:e_ss, e_os)` with pair-order partial summation (benzene/cc-pVDZ 4t wall time within noise: 6.48 → 6.56 s RMP2, 6.64 → 6.66 s UMP2).
+4. **R12 — `ShellPair` prototype rounding (`ba648ca6`):** Unified the duplicate primitive-pair loop in `src/base/types.h` by delegating `ShellPair(cvA, cvB)` to the prototype with left-to-right coefficient multiplication, restoring `planck-rys-box-invariance` below its 1e-13 bar.
+5. **R11 — Linux OpenMP OpenBLAS thread-count drift in CASSCF (`#243`):** On Linux, OpenMP OpenBLAS threads large serial Eigen products (`MNK > 262144`) using `OMP_NUM_THREADS` (ignoring `OPENBLAS_NUM_THREADS`), causing `water_casscf44_c1_ccpvdz_threads4` to drift in the 10th decimal on some runner CPUs. Fixed by running `transform_eri` GEMMs inside Planck's fixed-block loops and wrapping the Krylov Gram matrix `V^T HV` algebra in `solve_orbital_action_system` with `SerialBlasScope` (`omp_set_num_threads(1)` around BLAS only). Also verified: the coordinate-keyed `thread_local` Becke derivative cache in `src/dft/dft_gradient.cpp` is safe across geometries (`52502671`), and the new CASSCF/FCI `<S^2>` fields were moved onto `Calculator::Results` (`a21237d4`).

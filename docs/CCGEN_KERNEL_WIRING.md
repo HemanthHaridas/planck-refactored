@@ -11,75 +11,93 @@ This file answers a narrower architecture question:
 
 ## Short answer
 
-A ccgen-emitted kernel is a `.cpp` file. Getting it *executed* is a separate
-problem from getting it *emitted*, and for a long time the two were confused —
-kernels existed, compiled, and were never called. Three generated artifacts enter a binary three
-different ways, only one of which runs in production today; two build flags have silently produced
-wrong answers because their defaults preserved historical rather than correct behaviour; and a
-determinant-space backstop hides which regression cases actually exercise generated code at all.
+A ccgen-emitted kernel is split into a header and per-shard `.cpp` files
+(`python/ccgen/emit/shard.py`), compiled into the static library
+`planck_cc_generated`, and registered in `generated_kernel_registry.cpp`. Getting
+a kernel *executed* is a separate problem from getting it *emitted*, and for a
+long time the two were confused — kernels existed, compiled, and were never called.
+Today all generated kernels enter `hartree-fock` and `planck-mpi` through the
+registry (starting at rank 2 in every build, backing `ccsd(t)` and Λ-CCSD), B6
+(`docs/CC_GENERATOR_MODES.md`) retired the two build flags whose historical
+defaults silently produced wrong answers, and the determinant-space backstop binds
+the hand-written path only.
 
 ## Where the logic lives
 
-- `src/post_hf/cc/generated_kernel_registry.cpp` — the registry
-- `make_generated_rcc_kernels` (same file) — the generated-rank floor
-- `src/post_hf/cc/rccgen.cpp` — the production entry
+- `src/post_hf/cc/generated_kernel_registry.cpp` — the registry (includes generated headers only)
+- `make_generated_rcc_kernels` / `make_generated_ucc_kernels` / `make_generated_lambda_kernels` (same file) — rank dispatch (RCC and UCC both floor at rank 2)
+- `src/post_hf/cc/rccgen.cpp`, `src/post_hf/cc/uccgen.cpp`, `src/post_hf/cc/ccsd_t.cpp` — production entries
 - `src/post_hf/cc/ccsdt.cpp:22` — backend selection
 - `src/post_hf/cc/tensor_backend.cpp:243` — the backstop (hand-written path only)
-- `CMakeLists.txt` (`ccgen-planck-kernels`) — codegen invocation
+- `python/ccgen/emit/shard.py` — header + per-shard TU splitter
+- `CMakeLists.txt` (`ccgen-planck-kernels`, `planck_cc_generated`) — codegen invocation and sharded library build
 
 ## What invariants matter
 
 ### 1. The route from emitted file to running code
 
 ```
-ccgen emit  ->  #include or registry  ->  backend selection  ->  solver harness
+ccgen emit + shard.py  ->  planck_cc_generated (static lib)  ->  generated_kernel_registry.cpp  ->  solver harness
 ```
 
-Generated artifacts enter a binary only through the registry. The rank-2/3
-spin-orbital warm start (`ccsd_spinorbital_warm_start.inc`) and the plain rank-3
-TU that `tensor_backend.cpp` used to include were removed 2026-10-12: neither was
-reachable after the rank-3 route moved to the arbitrary-order harness.
+Generated artifacts enter a binary exclusively through `planck_cc_generated` and
+the registry (`generated_kernel_registry.cpp` includes only the generated `.h`
+headers, never the `.cpp` shards). The former rank-2/3 spin-orbital warm start
+(`ccsd_spinorbital_warm_start.inc`) and the plain rank-3 TU that
+`tensor_backend.cpp` used to `#include` were removed 2026-10-12 as unreachable.
 
-| artifact | how it enters | reached by |
+| artifact (sharded in `planck_cc_generated`) | how it enters | reached by |
 |---|---|---|
-| `<method>_planck_generated.cpp` (rank >= 4) | registry, behind `PLANCK_CC_MAXORDER` | `rccgen.cpp` -> the arbitrary-order harness |
-| `<method>_arbitrary_planck_generated.cpp` | registry, behind `PLANCK_CC_MAXORDER` / `PLANCK_CC_ARBITRARY_LOWER_RANKS` | `rccgen.cpp` -> the arbitrary-order harness |
+| `ccsd_arbitrary_planck_generated` (+ `lambda`, `density`, `ccsd_t`) | registry, emitted in **every build** (`make_generated_rcc_kernels` floors at rank 2) | `rccgen.cpp` / `ccsd_t.cpp` (`ccsd(t)`, `cc2`, Λ-CCSD, unrelaxed 1-RDM) |
+| `ccsdt_arbitrary_planck_generated` (+ `lambda`, `density`) | registry, behind `PLANCK_CC_ARBITRARY_LOWER_RANKS=ON` | `rccgen.cpp` → arbitrary-order harness |
+| `<method>_planck_generated` (rank ≥ 4; + `lambda`, `density`) | registry, behind `PLANCK_CC_MAXORDER` | `rccgen.cpp` → arbitrary-order harness |
+| `<method>_ucc_planck_generated` (rank 2..`MAXORDER`; + `lambda`, `density`, `uccsd_t`) | registry, behind `PLANCK_CC_UCC=ON` | `uccgen.cpp` → arbitrary-order UCC harness / `uccsd(t)` |
 
-**The third row is the one that runs in production.** The plain per-method TUs
-are compiled but their residual kernels have no caller at ranks 2-3 — the
-registry says so outright: "rank 2 and 3 use the hand-written backends".
+Note: `ccsd_arbitrary_planck_generated` is emitted in **every** build (always with
+derived dressing) and backs `ccsd(t)` as well as `cc2` and Λ-CCSD. Rank 3 requires
+`-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON` (otherwise `ccsdt` uses the hand-written
+backends), and ranks ≥ 4 follow `PLANCK_CC_MAXORDER`.
 
 Design rule:
 
-- Do not assume a `#include`d generated TU is executed. Check which backend selection path actually
-  calls its residual kernel before trusting a change to it.
+- Do not assume an emitted TU is executed. Check which backend selection path
+  actually calls its residual kernel (and check the routing marker in the log)
+  before trusting a change to it.
 
 ### 2. Check the build cache before the code
 
-| flag | gates |
-|---|---|
-| `PLANCK_CC_MAXORDER` | which ranks are emitted at all (default 3) |
-| `PLANCK_CC_ARBITRARY_LOWER_RANKS` | lowers `generated_floor` from 4 to 3, so rank 3 routes to the arbitrary harness |
-| `PLANCK_CC_SPIN_ADAPT` | spatial vs the historical spin-orbital emit. **Defaults ON since 2026-08-26** |
-| `PLANCK_CC_UCC` | a second emit pass for spin-resolved kernels |
-| `PLANCK_CC_DRESS_OPERATORS` + `PLANCK_CC_DRESSING` | dressed operators, and which route derives them |
-| `PLANCK_RCCSDT_BACKEND` (env) | `determinant` / `tensor` / `optimized` at run time |
+Current CMake/runtime knobs (post-B6, `docs/CC_GENERATOR_MODES.md`):
 
-**Two of these have silently produced wrong answers**, both because a default
-preserved historical behaviour rather than correct behaviour:
+| flag | gates | default |
+|---|---|---|
+| `PLANCK_CC_MAXORDER` | highest excitation rank emitted (`2..6`) | `3` |
+| `PLANCK_CC_ARBITRARY_LOWER_RANKS` | enables generated rank-3 arbitrary-order RCC + Λ/density | `OFF` |
+| `PLANCK_CC_UCC` | second emit pass for spin-resolved UCC + Λ/density + UCCSD(T) | `OFF` |
+| `PLANCK_CC_DRESS_OPERATORS` | enables derived dressing for rank ≥ 3 RCC/UCC (rank-2 and Λ/density always use derived dressing) | `OFF` |
+| `PLANCK_CC_ENGINE` | equation engine (`diagram` or `wick`) | `diagram` |
+| `PLANCK_CC_OMP_COLLAPSE` | OpenMP `collapse(N)` depth on residual and builder nests (`0` disables) | `3` |
+| `PLANCK_EIGEN_BLAS` | routes Eigen matrix products (including `cc_gemm_contract`) to BLAS | `ON` |
+| `PLANCK_RCCSDT_BACKEND` (env) | `determinant` / `tensor` / `optimized` at run time | — |
 
-- `PLANCK_CC_SPIN_ADAPT=OFF` emitted algebra that is ~4x wrong, and cost a full
-  investigation before anyone diffed the build cache
-  (`CCGEN_SPIN_ADAPT_DEFAULT.md`).
-- `PLANCK_CC_DRESSING` did not exist, so CMake hard-coded `recognized` and the
-  derivation route was unreachable from a build
-  (`CCGEN_WIRING_THE_DERIVATION_ROUTE.md`).
+**Two retired flags previously produced silent wrong answers** because their
+historical defaults preserved defective behaviour:
+
+- `PLANCK_CC_SPIN_ADAPT=OFF` emitted unadapted spin-orbital algebra that was ~4×
+  wrong (`CCGEN_SPIN_ADAPT_DEFAULT.md`).
+- `PLANCK_CC_DRESSING` defaulted to the retired `recognized` route, leaving the
+  derivation route unreachable from CMake (`CCGEN_WIRING_THE_DERIVATION_ROUTE.md`).
+
+B6 (`docs/CC_GENERATOR_MODES.md`) removed both as configurable CMake options:
+spatial RCC is now mandatory (`PLANCK_CC_SPIN_ADAPT=1` is a constant compile
+definition; passing `PLANCK_CC_SPIN_ADAPT=OFF` or `PLANCK_CC_DRESSING=recognized`
+fails before `project()`), and `PLANCK_CC_DRESS_OPERATORS` selects derived
+dressing exclusively.
 
 Design rule:
 
 - Before debugging a suspiciously wrong generated-kernel result, `grep '^PLANCK_CC'
-  <build>/CMakeCache.txt` and diff it against a known-good tree. Two separate investigations lost
-  days to a flag nobody had verified.
+  <build>/CMakeCache.txt` and diff it against a known-good tree. Two separate
+  investigations lost days to a flag nobody had verified.
 
 ### 3. The determinant backstop binds the hand-written path only
 
@@ -118,60 +136,62 @@ Design rule:
 
 ## What was measured
 
-**Generated vs hand-written** (`CCGEN_GENERATED_CC_COST.md`, six-point ladder,
-isolated triples residual): the generated kernel is **21.8x to 50.1x slower**,
-and the ratio *grows* with system size — a scaling defect, not a constant tax.
-The dominant constant factor, an out-of-line allocating tensor accessor, is
-fixed (`CCGEN_GENERATED_CC_COST.md`, 206x on rank 3).
+**Generated vs hand-written (`docs/CCGEN_GENERATED_CC_COST.md`):** the early
+undressed isolated-kernel ladder showed a 21.8×–50.1× scaling defect, and the
+first end-to-end derived-dressing measurement cut CH4 from 104.56 s to 28.94 s.
+Eleven emitter and accessor fixes subsequently closed the entire gap (inlined
+accessors, derived dressing, per-kernel `ops` structs, unconditional transpose
+merging, OpenMP `collapse(3)` on residuals and builders, `EMIT_FINGERPRINTS = ()`,
+triples symmetry folding, factored builder bodies, and `ConstFixedRankView<N>`):
 
-**Undressed vs derivation-dressed** (`CCGEN_WIRING_THE_DERIVATION_ROUTE.md`,
-end-to-end solve):
+- **CH4/STO-3G:** generated RCCSDT dropped from **103.86 s** (undressed, 1t) to
+  **0.30 s (1 thread) / 0.28 s (4 threads)** against the hand-written **0.24 s**.
+- **Eight-rung ladder (CH4/STO-3G through H2O/6-31G* and C2H6/STO-3G):** at 4
+  threads the generated route **beats the hand-written solver wall-clock on 7 of 8
+  rungs** (1.5–4.2× faster from HF/6-31G upward); on 1 thread it sits at 1.4–2.3×
+  per iteration with a nearly flat `o^0.38 · v^−0.32` ratio — no scaling defect
+  remains.
 
-| system | undressed | dressed | speedup |
-|---|---|---|---|
-| LiH/STO-3G | 5.12 s | 1.64 s | **3.12x** |
-| CH4/STO-3G | 104.56 s | 28.94 s | **3.61x** |
-
-Energies identical, iteration counts unchanged — per-iteration work.
-
-**Compile time is a real cost.** `generated_kernel_registry.cpp` is pinned to
-`-O1` (`CMakeLists.txt:408-415`) because a ~230k-line TU is super-linear to
-optimize; under `SPIN_ADAPT=ON` with dressing it takes minutes on its own, and
-the dressed CCSDTQ TU is 13 MB. Budget for it, and build with `make -j4` — a
-full-width build on these TUs is disruptive.
+**Sharded compilation (`planck_cc_generated`).** The registry used to `#include`
+every generated file into a single `-O1` mega-TU (~76 MB of source at rank 4 with
+UCC, exceeding 8 GiB of RAM). Each generated file is now split by
+`python/ccgen/emit/shard.py` into a header `<stem>.h` and shards
+`<stem>_s0.cpp … _s<N-1>.cpp` (~1.4 MB per shard, ~1.31 GB peak compile memory at
+`-O1`), compiled once into the static library `planck_cc_generated` and linked into
+both `hartree-fock` and `planck-mpi`. `generated_kernel_registry.cpp` includes only
+the headers. Build with `make -j4` to keep peak memory near ~5 GB.
 
 ## What was built (benchmarking infrastructure)
 
 There is no `benchmark_generated_kernels.py`, and the scope that proposed one is
-retired with this rewrite. What replaced it, and works:
+retired. What replaced it, and works:
 
-- **`run_regressions.py` with `requires_build_option`** — cases declare the flags
-  they need and SKIP rather than fail elsewhere, which is what stops a case from
-  silently measuring the wrong emit. It accepts a list.
-- **`PLANCK_CC_T3_TIME=N`** — an opt-in isolated triples-residual timer, inert
-  when unset. This is what the scaling ladder used.
-- **`PLANCK_CC_FIXTURE_DIR`** (removed 2026-10-12) — injected amplitudes and
-  evaluated residuals once, no solver. Built for the D4 diagnosis; removed because
-  it lived in the production path. Re-add it if a "which manifold disagrees"
-  question needs it again.
+- **`run_regressions.py` with `requires_build_option`** — cases declare the
+  genuine opt-in flags they need (`PLANCK_CC_ARBITRARY_LOWER_RANKS`,
+  `PLANCK_CC_UCC`, etc.) and SKIP rather than fail elsewhere. In B6,
+  `run_regressions.py` was updated to reject obsolete `PLANCK_CC_SPIN_ADAPT` gates.
+- **Per-iteration timers in the generated solver** — `rccgen.cpp` / `solver_arbitrary.cpp`
+  print per-iteration `t=` timings directly in the run log (used for the eight-rung
+  ladder in `docs/CCGEN_GENERATED_CC_COST.md`). The former `PLANCK_CC_T3_TIME`
+  probe and `PLANCK_CC_FIXTURE_DIR` probe have both been removed from the codebase.
 
-A driver script would have added a fourth harness over three that already work.
+A driver script would have added a fourth harness over mechanisms that already work.
 The gap it was meant to fill — *nothing proves the generated path ran* — was
 closed by gates that assert the routing line instead.
 
 ## Validation strategy that should remain in place
 
-- `run_regressions.py`'s `requires_build_option` on every case that depends on a non-default
-  `PLANCK_CC_*` flag
+- `run_regressions.py`'s `requires_build_option` on every case that depends on an
+  opt-in `PLANCK_CC_*` flag
 - Gates asserting the routing line (which backend/kernel actually ran), not just the final energy
-- `PLANCK_CC_T3_TIME` for isolated triples-residual timing
+- Per-iteration timing comparisons on the eight-rung ladder (`docs/CCGEN_GENERATED_CC_COST.md`)
 
 ## Related but separate outcome: adjacent documents
 
 | doc | question |
 |---|---|
+| `CC_GENERATOR_MODES.md` | B6 supported CMake/Python configuration contract and retired switches |
 | `CCGEN_SPIN_ADAPT_DEFAULT.md` | why a build flag made the kernel look broken |
-| `CCGEN_WIRING_THE_DERIVATION_ROUTE.md` | how dressing reaches production, and the defect that exposed |
-| `CCGEN_GENERATED_CC_COST.md` | why generated is slower than hand-written, and by how much |
-| `CCGEN_GENERATED_CC_COST.md` | the accessor fix, the dominant constant factor |
+| `CCGEN_WIRING_THE_DERIVATION_ROUTE.md` | how derived dressing reaches production, and the defect that exposed |
+| `CCGEN_GENERATED_CC_COST.md` | why generated was slower than hand-written, and the eleven fixes that closed it |
 | `CCGEN_GCC_TO_UCC_BRIDGE.md` | how adapted terms become runtime tensors |

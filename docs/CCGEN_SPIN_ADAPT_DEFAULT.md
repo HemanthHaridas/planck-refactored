@@ -11,20 +11,21 @@ This file answers a narrower architecture question:
 
 ## Short answer
 
-Because the build was configured with `PLANCK_CC_SPIN_ADAPT=OFF` — an emit that `CMakeLists.txt` itself documented as defective, kept as the default for byte-compatibility with a historical result. Nothing was wrong with the kernel: the generated rank-3 CCSDT residual matches the hand-written path to all ten digits on three independent systems once the flag is ON. The default is now ON as of 2026-08-26.
+Because the build was configured with `PLANCK_CC_SPIN_ADAPT=OFF` — an emit that `CMakeLists.txt` itself documented as defective, kept as the default for byte-compatibility with a historical result. Nothing was wrong with the kernel: the generated rank-3 CCSDT residual matches the hand-written path to all ten digits on three independent systems once spin adaptation is active. The default was flipped to ON on 2026-08-26, and B6 (`docs/CC_GENERATOR_MODES.md`) subsequently **removed `PLANCK_CC_SPIN_ADAPT` as a configurable CMake option**: spatial RCC is now mandatory, `PLANCK_CC_SPIN_ADAPT=OFF` fails before `project()`, and `PLANCK_CC_SPIN_ADAPT=1` remains a constant compile definition for existing native consumers.
 
 The sibling question — a correct kernel driven by a solver expecting a different amplitude representation — is answered in `docs/CCGEN_RANK3_KERNEL_AND_SOLVER.md`. Both are the same shape of failure: a correct kernel, wrong context, converging to a self-consistent wrong answer.
 
 ## Where the logic lives
 
-- `CMakeLists.txt` — `PLANCK_CC_SPIN_ADAPT` option and its comment
+- `CMakeLists.txt` — mandatory `PLANCK_CC_SPIN_ADAPT=1` compile definition and B6 rejection of `PLANCK_CC_SPIN_ADAPT=OFF`
+- `docs/CC_GENERATOR_MODES.md` — B6 supported configuration contract and cache migration
 - `python/ccgen/spin.py` — the R1.0 spin-adaptation emit
-- `src/post_hf/cc/generated_kernel_registry.cpp` — `make_generated_rcc_kernels` (rank floor)
+- `src/post_hf/cc/generated_kernel_registry.cpp` — `make_generated_rcc_kernels` (rank floor = 2)
 - `src/post_hf/cc/amplitudes.cpp` — `rank_dims` (C++ amplitude layout)
 - `python/ccgen/tests/dump_cc_fixture.py` — fixture dumper (layout, spatial block, MO phase handling)
 - `python/ccgen/tests/test_iterate_amps_fixed_point.py`
 - `python/ccgen/tests/test_spatial_residual_vs_pyscf.py`
-- `tests/run_regressions.py` — `requires_build_option`
+- `tests/run_regressions.py` — `requires_build_option` (now rejects obsolete `PLANCK_CC_SPIN_ADAPT` gates)
 - `docs/CCGEN_CCSDTQ_MULTISECTOR.md` — the Gap B (rank-4 multi-sector `t4`) work whose landing made the default flippable
 
 ## The measurements
@@ -103,7 +104,7 @@ Design rule:
 
 Findings that outlived the investigation itself:
 
-1. **There is no rank-2 generated RCC kernel.** `make_generated_rcc_kernels` (`generated_kernel_registry.cpp:118`) floors at 3 (4 without `ARBITRARY_LOWER_RANKS`), and rank 3 dispatches to `make_generated_ccsdt_kernels()`. So any rank-1/rank-2 residual observed through the generated path is the singles/doubles of the CCSDT bundle, and any "rank 2 works" datapoint is the *hand-written* CCSD. This is deliberate (`io.cpp:675`: a generated rank-2 RCC path would have no consumer), not an asymmetry to fix.
+1. **Rank-2 generated RCC kernel floor (updated).** At the time of this investigation, `make_generated_rcc_kernels` floored at 3 (4 without `PLANCK_CC_ARBITRARY_LOWER_RANKS`), so there was no rank-2 generated RCC kernel. That has since changed: `make_generated_rcc_kernels` (`src/post_hf/cc/generated_kernel_registry.cpp`) now floors at **2**, and rank-2 `ccsd_arbitrary_planck_generated` is emitted in every build and backs `ccsd(t)` (as well as `cc2` and Λ-CCSD). Rank 3 still requires `PLANCK_CC_ARBITRARY_LOWER_RANKS=ON`, and ranks ≥ 4 follow `PLANCK_CC_MAXORDER`.
 2. **Be/STO-3G cannot validate a rank-3 kernel.** Both t1 and t3 sit at machine zero (|t1| 2.3e-15, |t3| 7.4e-19), and the triples residual is 7.4e-18 *even at converged t1/t2 with t3 forced to zero* — the manifold is never driven. Every rank-3 signal lives in mixed-spin blocks. LiH/STO-3G at 1.6 Å is the replacement: closed-shell, `no=4 nv=8`, t3 live at 8.2e-04.
 3. **The spatial representative block is not all-alpha.** `spin.py:577` places a single beta on the last bra and last ket slot — rank 2 `abab`, rank 3 `aabaab`. Extracting `aaaaaa` yields an empty t3 and a silently vacuous test.
 4. **Amplitude layout is transposed between the two sides.** ccgen is `(vir...,occ...)`; C++ `rank_dims` (`amplitudes.cpp:54`) is `(occ...,virt...)`.
@@ -112,10 +113,10 @@ Findings that outlived the investigation itself:
 
 | change | detail |
 |---|---|
-| `CMakeLists.txt` | `PLANCK_CC_SPIN_ADAPT` **default ON**; comment records why and how to reproduce the historical emit |
-| `run_regressions.py` | `requires_build_option` accepts a **list** — these cases depend on more than one flag |
-| `be_rccsdtq_sto3g` | requires `PLANCK_CC_SPIN_ADAPT` |
-| `ch4_rccsdt_generated_sto3g` | requires both flags; **inverted** to assert `rccsdt_total_energy == -39.8058445240 ± 1e-06` and exit 0 |
+| `CMakeLists.txt` | `PLANCK_CC_SPIN_ADAPT` was flipped to default ON (2026-08-26), then **removed as a configurable option** in B6 (`docs/CC_GENERATOR_MODES.md`): spatial RCC is mandatory, `PLANCK_CC_SPIN_ADAPT=OFF` fails before `project()`, valid old cache entries (`ON`) are migrated and removed, and `PLANCK_CC_SPIN_ADAPT=1` remains a constant compile definition |
+| `run_regressions.py` | `requires_build_option` accepts a **list** for genuine opt-in flags (e.g. `PLANCK_CC_ARBITRARY_LOWER_RANKS`, `PLANCK_CC_UCC`) and rejects obsolete `PLANCK_CC_SPIN_ADAPT` gates instead of silently skipping them |
+| `be_rccsdtq_sto3g` | obsolete `PLANCK_CC_SPIN_ADAPT` gate removed in B6 (runs unconditionally when `PLANCK_CC_MAXORDER >= 4`) |
+| `ch4_rccsdt_generated_sto3g` | inverted to assert `rccsdt_total_energy == -39.8058445240 ± 1e-06` and exit 0; obsolete `PLANCK_CC_SPIN_ADAPT` gate removed in B6 (retains `PLANCK_CC_ARBITRARY_LOWER_RANKS`) |
 | `src/post_hf/cc/rccgen.cpp` | `PLANCK_CC_FIXTURE_DIR` probe added (since removed, 2026-10-12) |
 | `python/ccgen/tests/dump_cc_fixture.py` | fixture dumper added; refuses to write a non-fixed-point fixture; handles layout, spatial block, and MO phases |
 | `python/ccgen/tests/test_iterate_amps_fixed_point.py` | added; the fixture is a fixed point, Be's t1/t3 are inert |
@@ -148,7 +149,7 @@ If a generated kernel looks wrong again:
 3. Check the case actually runs the path you think — `kernels=hand-optimized` in a log means the hand-written path ran.
 4. Only then reach for the probe. It, the LiH fixture, and the two Python gates are in place.
 
-Existing build trees keep their cached `OFF`. The new default applies to fresh configures; reconfigure with `-DPLANCK_CC_SPIN_ADAPT=ON` or delete the cache.
+Existing build trees with a cached `PLANCK_CC_SPIN_ADAPT=OFF` now fail at configure time before `project()`. Old caches carrying `PLANCK_CC_SPIN_ADAPT=ON` are migrated and cleaned automatically on reconfigure (`docs/CC_GENERATOR_MODES.md`). Historical reproduction of the old unadapted emit is isolated to `ccgen.reproduction.print_historical_cpp_planck`.
 
 ## Remaining architecture concern
 

@@ -240,7 +240,7 @@ zeros move). 16 H2O / 6-31G / def2-universal-JKFIT RHF, 4 threads: 42.0 →
 ## Ruled out (measured, do not revisit without new evidence)
 
 - **ERI kernels (VRR / HRR / Boys).** They aren't GEMM-shaped, and they already
-  run at about 85–95 % of peak IPC (`docs/ERI_PERFORMANCE_SCOPE.md`). BLAS has
+  run at about 85–95 % of peak IPC (`docs/ERI_CACHE_ANALYSIS.md`). BLAS has
   nothing to replace.
 - **Direct-SCF Fock digestion** (`fock_accumulate.h`, `fused_fock.h`). Each
   quartet scatters into J/K with 1–9 component blocks on s/p bases, so a BLAS

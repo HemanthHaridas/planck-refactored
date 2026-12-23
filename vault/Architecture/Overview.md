@@ -19,6 +19,10 @@ tags: [architecture, modules, namespace]
 
 Both share: integrals, basis set handling, symmetry, I/O, checkpointing, PCM implementation, and geometry optimization primitives.
 
+## Build System Summary
+
+CMake ≥ 3.24, C++23. Production sources are explicitly owned by per-policy static libraries (`cmake/PlanckPolicyLibraries.cmake`, `planck_consumer(...)`, `docs/BUILD_SHARED_OBJECTS.md`); configure-time headers live under `<build>/generated/include/planck/config/` and runtime resources resolve via `src/base/resource_paths.h` (`docs/BUILD_ISOLATION.md`). Pinned external dependencies (Eigen 3.4.0, libmsym, libxc, libecpint v1.1.0, simple-dftd3 1.7.0, dftd4 4.3.1) plus required OpenSSL 3 and BLAS/LAPACK (`PLANCK_EIGEN_BLAS=ON` by default) attach via target usage requirements. Generated CC kernels compile in shards into `planck_cc_generated` (`PLANCK_CC_MAXORDER`, `PLANCK_CC_UCC`, `PLANCK_CC_DRESS_OPERATORS`; see `docs/CC_GENERATOR_MODES.md`).
+
 ## Namespace
 
 All HF/MP2/CASSCF code lives in namespace `HartreeFock`. DFT code lives in namespace `DFT`. No mixing.

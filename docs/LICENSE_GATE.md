@@ -1,15 +1,10 @@
 # What does a Planck binary need before it will run?
 
-Answered 2026-09-28. Status lives in `vault/Status/`.
+Answered 2026-09-28 (updated 2026-12-22 for B4 build isolation, B5 unlicensed unit tests, and the Boys-blob Worker note). Status lives in `vault/Status/`.
 
 ## Answer
 
-Every Planck executable needs a valid license file, and — on a cold cache,
-see [Caching](#caching) — network access at startup. That covers
-`hartree-fock`, `planck-dft`, `planck-mpi` and every test binary built from
-this tree. If the license is missing or invalid, the binary exits before it
-reads its input. This page explains what it checks, where the license and
-cache go, and what to do when the check fails.
+Every production Planck executable (`hartree-fock`, `planck-dft`, `planck-mpi`) and every Boys-dependent test binary needs a valid license file, and — on a cold cache, see [Caching](#caching) — network access at startup. If the license is missing or invalid, the binary exits before it reads its input. Unit tests that do not call the Boys function (the 13-test unlicensed native subset in CI, B5/#194; see `docs/CI.md`) run without a license. This page explains what the license gate checks, where the license and cache go in build-tree vs installed runs, and what to do when the check fails.
 
 ## Why the check exists
 
@@ -63,28 +58,16 @@ reaching a relative error of $\sim 3.4\times 10^{27}$ by $m=12$ at $T=10^{-3}$.
 
 ## Where the license goes
 
-The binaries look in exactly one place:
+Since B4 (`docs/BUILD_ISOLATION.md`, #196), runtime resource lookup is handled by `src/base/resource_paths.h` and depends on whether you run from an install tree or a build tree:
 
-```
-<install prefix>/license.json
-```
+| Mode | License goes at | Cache goes at |
+|---|---|---|
+| **Installed binary** (`<prefix>/bin/...`) | `<prefix>/license.json` (resolved relative to the executable) | `<prefix>/boys_cache/` |
+| **Build-tree binary** (`<build>/...`) | `<PLANCK_BUILD_RUNTIME_DIR>/license.json` (default `<build>/runtime/license.json`) | `<PLANCK_BUILD_RUNTIME_DIR>/boys_cache/` |
 
-This is next to `bin/` and `share/` under the prefix given to
-`-DCMAKE_INSTALL_PREFIX` at configure time. The prefix is compiled into the
-binary.
+Binaries refuse to run if moved outside both their configured build directory and a valid install tree's `bin/`. No runtime environment variable overrides the license or cache path; `PLANCK_BUILD_RUNTIME_DIR` is a configure-time CMake cache variable.
 
-| Configured with | License goes at |
-|---|---|
-| no `-DCMAKE_INSTALL_PREFIX` (the default) | `<source tree>/install/license.json` |
-| `-DCMAKE_INSTALL_PREFIX=/opt/planck` | `/opt/planck/license.json` |
-
-No environment variable overrides this location; this is deliberate. If
-you run a binary straight from the build tree without installing it, it
-still looks under the configured prefix.
-
-Separately, basis sets are found under `<prefix>/share/basis-sets`, and
-setting `BASIS_PATH` overrides that. The two are independent: setting
-`BASIS_PATH` has no effect on where the license is looked for.
+Separately, basis sets are found under `<prefix>/share/basis-sets` (installed) or `<source>/basis-sets` (build tree), and setting `BASIS_PATH` overrides that. The two are independent: setting `BASIS_PATH` has no effect on where the license is looked for.
 
 ## What happens at startup
 
@@ -106,11 +89,11 @@ run fetches once, not once per step.
 
 ## Caching
 
-The encrypted library blob (step 2 above) is cached at
-`<install prefix>/boys_cache/`, a sibling of `license.json`. This is public
-ciphertext — the same bytes anyone can already download without a
-license — so caching it doesn't weaken anything; only decrypting it needs
-your license's key.
+The encrypted library blob (step 2 above) is cached in `boys_cache/` next to
+`license.json` (`<prefix>/boys_cache/` when installed, or
+`<PLANCK_BUILD_RUNTIME_DIR>/boys_cache/` from a build tree). This is public
+ciphertext — the same bytes anyone can already download without a license —
+so caching it doesn't weaken anything; only decrypting it needs your license's key.
 
 A cache entry is used as long as it's no more than a week old. Past that,
 the next run re-fetches and refreshes it, even if your license itself is
@@ -160,7 +143,7 @@ went wrong, and the binary exits with a non-zero status.
 
 | Message mentions | Likely cause | Fix |
 |---|---|---|
-| the license path / cannot open | No `license.json` at `<prefix>/license.json` | Put it there. Check which prefix the build was configured with in `CMakeCache.txt` (`CMAKE_INSTALL_PREFIX`) |
+| the license path / cannot open | No `license.json` at `<prefix>/license.json` (installed) or `<PLANCK_BUILD_RUNTIME_DIR>/license.json` (build tree) | Put `license.json` at the expected runtime directory (see `docs/BUILD_ISOLATION.md`) |
 | signature, license JSON, base64 | The file was edited, truncated, or is not a Planck license | Use the file exactly as you received it |
 | expired | The license's expiry date has passed | Ask for a renewal |
 | fetch / curl | No network, a proxy blocking the host, or `curl` missing | Check outbound HTTPS from that machine (from rank 0's node under MPI) |
@@ -174,19 +157,8 @@ whole file: it contains the decryption key.
 
 ## For developers
 
-- The test binaries go through the same check, so `ctest` and
-  `tests/run_regressions.py` need the license at the configured prefix, and
-  network access on a cold cache, just like a production run. There is
-  deliberately no build option that skips the check.
-- The loader is in `src/lookup/loader/`. `boys()` and `boys_vec()` in
-  `HartreeFock::Lookup` are thin calls into the loaded library. Calling
-  them before startup has loaded it is a programming error, and fails an
-  `assert` rather than returning wrong integrals.
-- `src/lookup/keys/` holds the public verification key.
-  `src/lookup/loader/signing_key.cpp` is generated from it by
-  `generate_embedded_key.py`; don't edit it by hand.
-- `src/lookup/loader/cache.{h,cpp}` implement the blob cache mechanics
-  (read/write/evict) as pure functions over a directory; `orchestrator.cpp`
-  owns the policy (when a cached entry is fresh enough, the decrypt-failure
-  retry). `cache_path.h.in`/`cache_path.h` follow the same
-  `configure_file`-generated, gitignored pattern as `license_path.h`.
+- Production binaries and Boys-dependent test binaries go through the license check, so full `ctest` and `tests/run_regressions.py` need `license.json` in the runtime directory and network access on a cold cache. Unlicensed unit tests (13 native tests in CI, B5/#194) do not link or invoke the Boys loader and run without a license. There is deliberately no build option that skips the check in licensed binaries.
+- The loader is in `src/lookup/loader/`. `boys()` and `boys_vec()` in `HartreeFock::Lookup` are thin calls into the loaded library. Calling them before startup has loaded it is a programming error, and fails an `assert` rather than returning wrong integrals.
+- `src/lookup/keys/` holds the public verification key. `src/lookup/loader/signing_key.cpp` is generated from it by `generate_embedded_key.py`; don't edit it by hand.
+- `src/lookup/loader/cache.{h,cpp}` implement the blob cache mechanics (read/write/evict) as pure functions over a directory; `orchestrator.cpp` owns the policy (when a cached entry is fresh enough, the decrypt-failure retry). Configure-time path headers (`cache_path.h`, `license_path.h`, `basis.h`) are generated into `<build>/generated/include/planck/config/` (B4, `docs/BUILD_ISOLATION.md`), never into `src/`.
+- **Blob hosting note (maintainer):** The encrypted Boys core blobs are served by a Cloudflare Worker (`../planck-boys-core/worker/`) proxying the private repository's releases with a fine-grained GitHub PAT. If that PAT expires, every fetch returns HTTP 404 (`GitHub returned 401` in the body) and licensed runs fail once their 7-day cache ages out — renew the Worker PAT before expiry.

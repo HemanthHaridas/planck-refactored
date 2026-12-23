@@ -11,7 +11,7 @@ CAM-B3LYP and wB97X.
 
 ## The response matrices
 
-`run_linear_response` (`src/dft/driver.cpp`) builds dense Casida matrices:
+`run_linear_response` (`src/dft/tddft.cpp`) builds dense Casida matrices:
 
 ```
 A(ia,jb) = (e_a - e_i) d_ij d_ab + c_J (ia|jb) + f_xc(ia,jb) - sum_k c_k (ij|ab)_k
@@ -39,15 +39,19 @@ the existing dense-response design.
 What the matrices deliberately do not contain:
 
 - **No extra XC kernel term.** libxc's second derivative of a range-separated functional already
-  contains the screened DFT exchange. `f_xc` is a finite difference of `V_xc` through the same
-  grid evaluator as the SCF, which zeroes the correlation slot for combined XC ids, so HSE06 and
-  the other combined functionals do not double-count correlation. The PySCF agreement below
-  confirms this.
+  contains the screened DFT exchange. `f_xc` is evaluated analytically via
+  `prepare_uks_xc_kernel` / `UKSXCKernel::apply_batch` in `src/dft/tddft.cpp` (not by finite
+  differences of `V_xc`, which broke on libxc's discontinuous wPBEh potential at `s = 1`; see
+  `docs/WPBEH_S_SCALING_SCOPE.md`). `prepare_uks_xc_kernel` skips the correlation slot when
+  `is_combined_exchange_correlation()` is true, so HSE06 and the other combined functionals do
+  not double-count correlation. The PySCF agreement below confirms this.
 - **No Yukawa or Gaussian screening.** libxc also defines `XC_HYB_YUKAWA_SR` and
   `XC_HYB_GAUSSIAN_SR`, and the ERI engines evaluate only erf.
   `Functional::has_non_erf_short_range_exchange` rejects them by name rather than treating them
   as erf. The check runs once at functional setup, so it covers the SCF and every later workflow.
-- **No range-separated double hybrids.** The PT2 path is untouched and stays rejected.
+- **No range-separated double-hybrid TDDFT.** Range-separated double-hybrid single-point energies
+  (and SOSCF / stability) are supported, while TDDFT, gradients, geometry optimization,
+  frequencies, polarizability, and RI-JK remain rejected in `src/dft/capabilities.cpp`.
 
 ## The B-matrix defect that came first
 
@@ -77,8 +81,19 @@ the same index pattern and would have inherited the bug.
 
 ## Validation against PySCF
 
-`tests/pyscf/rs_tddft_references.py`: PySCF 2.13.0, water/STO-3G Cartesian, grid level 6
-(Planck: ultrafine). Coefficients agree before any energy is compared. PySCF reports
+`tests/pyscf/rs_tddft_references.py`: PySCF 2.13.0, water/STO-3G Cartesian, originally recorded
+against PySCF grid level 6 before the 2026-11-29 default-grid switch. Under the current default
+`pyscf-nwchem-2.13` pruning policy (`src/dft/base/grid.h`, `docs/DFT_DEFAULT_GRID_SCOPE.md`),
+Planck's grid levels map directly to PySCF's `nwchem_prune` levels:
+
+| Planck `grid` | `pyscf-nwchem-2.13` PySCF level |
+|---|---|
+| `coarse` | level 1 |
+| `normal` | level 3 |
+| `fine` (default) | level 5 |
+| `ultrafine` | level 7 |
+
+Coefficients agree before any energy is compared. PySCF reports
 `(alpha_LR, hyb_SR)` totals; Planck reports `c_fr = alpha` and `c_sr = hyb - alpha`:
 
 | functional | omega | PySCF (LR, SR) | Planck (c_fr, c_sr) |
@@ -100,7 +115,8 @@ The residual is grid and kernel, not exchange:
 - **UKS has the same spread with no exact exchange.** UKS PBE is 1.9e-4 eV from PySCF and UKS
   B3LYP 1.7e-4.
 - **wB97X is grid-sensitive in PySCF too.** PySCF's own roots move about 1e-4 eV between grid
-  levels 7 and 8. Planck's radial grid is known to be coarse for second-row atoms.
+  levels 7 and 8. (The historical validation above predated the 2026-11-29 switch to
+  `pyscf-nwchem-2.13`, which replaced the old coarse radial table.)
 - **Ground-state energies agree to 1–5e-6 Eh** for every functional and reference.
 - **The gates can see a broken short-range term.** Dropping it moves HSE06 root 1 from 11.85 to
   15.03 eV.

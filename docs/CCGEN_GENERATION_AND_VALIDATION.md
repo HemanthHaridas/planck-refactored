@@ -9,13 +9,13 @@ This file answers a narrower architecture question:
 
 ## Short answer
 
-ccgen has two independent generation engines — `wick` (BCH expansion + Wick contraction, the
-default) and `diagram` (canonical Kállay–Surján diagrams with solve-free weights) — that produce
-the same residual tensors from different term-level representations. Correctness is established
-not against a per-term oracle (none exists for arbitrary-order spin-orbital CC) but through a
-reduction + FCI + energy chain: CCSD matches PySCF `gccsd.update_amps` to machine precision, CCSDT
-and CCSDTQ solved to convergence reach FCI, and the two engines agree with each other at the
-residual and emitted-kernel level.
+ccgen has two independent generation engines — `diagram` (canonical Kállay–Surján diagrams with
+solve-free weights, the **default**) and `wick` (BCH expansion + Wick contraction, retained as an
+independent reference) — that produce the same residual tensors from different term-level
+representations. Correctness is established not against a per-term oracle (none exists for
+arbitrary-order spin-orbital CC) but through a reduction + FCI + energy chain: CCSD matches PySCF
+`gccsd.update_amps` to machine precision, CCSDT and CCSDTQ solved to convergence reach FCI, and the
+two engines agree with each other at the residual and emitted-kernel level.
 
 ## Where the logic lives
 
@@ -27,16 +27,18 @@ residual and emitted-kernel level.
 
 ## The two generation engines
 
-`generate_cc_equations(method, engine="wick"|"diagram")` returns
-`{manifold: [AlgebraTerm]}`. Both engines produce the same equations; `wick` is
-the default.
+`generate_cc_equations(method, engine="diagram"|"wick")` returns
+`{manifold: [AlgebraTerm]}`. Both engines produce the same equations; `diagram`
+is the default in both `python/ccgen/generate.py` and CMake
+(`PLANCK_CC_ENGINE="diagram"`).
 
-- **wick** — BCH-expand the similarity-transformed Hamiltonian, project onto each
-  excitation manifold, canonicalize, merge. The textbook term-algebra path.
-- **diagram** — enumerate canonical Kállay–Surján diagrams, give each a
+- **diagram** (default) — enumerate canonical Kállay–Surján diagrams, give each a
   solve-free weight, expand each into its signed term orbit, add the bare
   Hamiltonian term, then run the same canonicalize/merge as wick. No BCH, no Wick
-  contraction.
+  contraction (~205× faster at CCSDTQ: ~3 s vs ~615 s).
+- **wick** (opt-in reference) — BCH-expand the similarity-transformed Hamiltonian,
+  project onto each excitation manifold, canonicalize, merge. The textbook
+  term-algebra path.
 
 Both feed the unchanged downstream (canonicalize, IR, lowering, emitters). The
 shared types they both depend on live in `project.py`.
@@ -78,13 +80,13 @@ Design rule:
 - The generator is never its own oracle. Every gate pins to PySCF, to FCI, or to a lower rank
   already pinned to PySCF.
 
-### 3. The default engine stays `wick` until the term-path code can be deleted
+### 3. `diagram` is the default engine; `wick` stays as an independent reference
 
-The diagram engine is validated and opt-in, but flipping the default changes what
-the real codegen consumers emit, and only then can the term-path enumeration
-(`wick.py`, the BCH path, the projection helpers) be deleted. `project.py` stays
-regardless — it holds the shared types both engines use. The flip is a separate,
-higher-risk decision, now backed by the kernel-equivalence evidence above.
+`engine="diagram"` is the default in `generate_cc_equations` and CMake
+(`PLANCK_CC_ENGINE="diagram"`), backed by the residual- and emitted-kernel
+equivalence gates against `wick` and the PySCF/FCI validation ladder. `wick`
+remains available as an opt-in independent reference engine for cross-checks, and
+`project.py` holds the shared `AlgebraTerm` and manifold types both engines use.
 
 ## What was found
 
@@ -97,24 +99,21 @@ higher-risk decision, now backed by the kernel-equivalence evidence above.
    identically-zero `f_ov` terms) and adding `is_dummy` to the canonicalization key (recovered
    falsely-zeroed terms). The `w0`/`w1`/`w2` test scaffolding predates the retraction and analyzes
    the non-bug; its "over-count" framing is historical.
-2. **A generator issue is not (yet) a wrong-energy-in-production issue, but that is changing.**
-   **Today** the default build compiles neither generated path into a binary — the shipping CCSD
-   warm-start calls the hand-written residual in `src/post_hf/cc/ccsd.cpp`, so a generator defect
-   gates trusting the algebraic path (the arbitrary-order solver, the diagram front end), not any
-   production energy. **That is the current state, not the end state.** The generated kernels are
-   intended to replace the hand-written solvers in production. Two of the three things that used
-   to gate that have moved: **spin adaptation landed** (spatial RCC kernels, validated to FCI at
-   rank 4 — `CCGEN_CCSDTQ_MULTISECTOR.md`), and the **dressing route was retired**, so FLOP scaling
-   is now owned by the contraction-order work rather than by dressed operators
-   (`CCGEN_DRESSING_AND_SPIN_ADAPTATION.md`, `CCGEN_GENERATED_CC_COST.md`). What remains is cost,
-   and it is smaller and better understood than the carried "~500x slower at rank 3" implies: that
-   figure is a ratio across a **solver boundary** (different amplitude storage, 40 vs 16 iterations
-   on CH4), not a defect size. Profiling the generated path against itself found and fixed two
-   thirds of its kernel time (redundant per-chunk operator rebuilds, 1.76x) and identified the
-   largest remaining lever as CC having **no OpenMP at all** (modelled 3.86x). See
-   `CCGEN_GENERATED_CC_COST.md`. Generator correctness — which this document establishes
-   through CCSDTQ — is therefore already load-bearing for the generated production route, which is
-   why the validation here is built to the standard it is.
+2. **Generator correctness is directly load-bearing in production.** Every default Planck build
+   compiles generated rank-2+ kernels into the sharded `planck_cc_generated` library linked into
+   `hartree-fock` and `planck-mpi` (rank-2 spatial RCCSD backing `ccsd(t)` and `cc2`, plus Λ-CC
+   and unrelaxed 1-RDM kernels; rank-3 behind `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON`, ranks ≥ 4
+   behind `PLANCK_CC_MAXORDER`, and UCC/UCCSD(T) behind `-DPLANCK_CC_UCC=ON`). Spatial spin
+   adaptation is mandatory for RCC (`CC_GENERATOR_MODES.md`), hand-seeded recognition dressing is
+   retired (`CCGEN_DRESSING_AND_SPIN_ADAPTATION.md`), and **derived dressing**
+   (`--dressing derived` / `PLANCK_CC_DRESS_OPERATORS=ON`, always on for rank 2 and Λ/density)
+   is wired end to end with unconditional transpose merging, `EMIT_FINGERPRINTS = ()`, factored
+   builder bodies, `ConstFixedRankView<N>` amplitude reads, `cc_gemm_contract` GEMM/BLAS lowering,
+   and default-on OpenMP (`PLANCK_CC_OMP_COLLAPSE=3`). Those fixes closed the generated-vs-hand-written
+   cost gap: on CH4/STO-3G generated RCCSDT runs in 0.30 s (1 thread) / 0.28 s (4 threads) vs
+   0.24 s hand-written, and at 4 threads beats the hand-written solver on 7 of 8 ladder rungs
+   (`CCGEN_GENERATED_CC_COST.md`). Generator correctness — which this document establishes through
+   CCSDTQ — is therefore directly load-bearing for production energies and properties.
 
 ## Validation strategy that should remain in place
 

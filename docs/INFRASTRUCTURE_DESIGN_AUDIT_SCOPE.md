@@ -7,8 +7,9 @@ good designs to preserve. As of 2026-12-18, build ownership (A1), calculation-st
 ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
 (A3) is merged (#228–#248, #252).
-The first slices of B1 and B2 are merged (#249). The audits of the `paper`
-branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found).
+The first slices of B1 and B2 are merged (#249), and B2 slice 2 is merged (#253).
+The audits of the `paper` branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found)
+and [OPTIMIZATION_INVESTIGATIONS.md](OPTIMIZATION_INVESTIGATIONS.md#post-paper-audit-fixes).
 This document lists what remains, in dependency order,
 with each open finding's evidence, solution, blast radius and acceptance gates.
 
@@ -20,7 +21,7 @@ Calculator note is superseded here.
 
 [Open Work](../vault/Status/Open%20Work.md) and
 [Completion](../vault/Status/Completion.md) are the canonical status records;
-[the handoff](INFRASTRUCTURE_HANDOFF.md) holds the merge order of open PRs. Each
+[the handoff](INFRASTRUCTURE_HANDOFF.md) holds the active working notes and merge order. Each
 delivered milestone's design and evidence live in its own document.
 
 ## Order of the remaining work

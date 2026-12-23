@@ -21,7 +21,7 @@ This document is the map: what lives where, how the pieces connect, and the inva
 
 <div align="justify">
 
-CMake 3.5+, C++23, extensions off. Sources are gathered per directory with `file(GLOB ...)`, so a new source file needs a reconfigure. The repository also defines about eighty unit-test executables (`planck-*`, under `tests/`), registered with CTest.
+CMake 3.24+, C++23, extensions off; in-source builds are rejected. Production sources are owned explicitly by per-policy static libraries in `cmake/PlanckPolicyLibraries.cmake` (no `file(GLOB)` for production sources), wired to targets through `planck_consumer(<target> <policy> <modules...>)` and verified by evaluated CMake File API build contracts (`docs/BUILD_SHARED_OBJECTS.md`, `docs/BUILD_CONTRACTS.md`). The repository also defines ~100 unit-test executables (`planck-*`, under `tests/`), registered with CTest.
 
 **Dependencies.**
 
@@ -29,10 +29,13 @@ CMake 3.5+, C++23, extensions off. Sources are gathered per directory with `file
 
 | Dependency | How | Notes |
 |---|---|---|
-| Eigen 3.4.0 | `FetchContent` | Header-only. `EIGEN_DONT_PARALLELIZE` is defined globally: Planck owns its OpenMP parallelism, and Eigen's own thread pool nested against it (measured ~26 % slower on 8-thread conventional RHF) |
+| Eigen 3.4.0 | `FetchContent` | Header-only. `EIGEN_DONT_PARALLELIZE` is defined globally: Planck owns its OpenMP parallelism, and Eigen's own thread pool nested against it (measured ~26 % slower on 8-thread conventional RHF). Large matrix products route to BLAS via `PLANCK_EIGEN_BLAS` (default `ON`) |
+| BLAS / LAPACK | `find_package`, **required** | Accelerate on macOS; OpenMP OpenBLAS (`libopenblas-openmp-dev`) or reference LAPACK elsewhere. Required by `PLANCK_EIGEN_BLAS` and `dftd4` |
 | libmsym | `ExternalProject_Add`, pinned commit | Point-group detection |
 | libxc | `ExternalProject_Add`, pinned commit | XC functionals; `planck-dft` and `planck-mpi` only. Built without `-march=native` unless `LIBXC_ENABLE_XHOST=ON` (portability) |
-| libecpint | `ExternalProject_Add`, pinned commit | ECP integrals, linked into every target (`src/integrals/ecp.cpp` is in the shared integral sources). Built with Planck's C++ compiler (its API passes `std::vector`). Pinned to upstream `master` `436d9c48`, which carries PR #81 (kernel constants and derivative accuracy). Since upstream #78 an `ECPIntegral` is not safe to share between threads, so Planck builds one per thread (robashaw/libecpint#82) |
+| libecpint | `ExternalProject_Add`, pinned commit | ECP integrals, linked into every target (`src/integrals/ecp.cpp` is in the shared integral sources). Built with Planck's C++ compiler (its API passes `std::vector`). Pinned to upstream v1.1.0 (`d7966f19`, carrying PR #81 and per-thread scratch caches from robashaw/libecpint#82), so one `ECPIntegral` is shared across threads |
+| simple-dftd3 | `ExternalProject_Add`, pinned 1.7.0 | Grimme D3 dispersion (`PLANCK_WITH_DFTD3=ON` default; needs Fortran, otherwise disabled with a warning); linked only by `planck_dft_workflow_*` |
+| dftd4 | `ExternalProject_Add`, pinned 4.3.1 | Grimme D4 dispersion (`PLANCK_WITH_DFTD4=ON` default; shares `simple-dftd3`'s `mctc-lib` and Planck's BLAS/LAPACK); linked only by `planck_dft_workflow_*` |
 | OpenSSL (Crypto) | `find_package` | Licence-signature verification and decryption for the Boys library loader |
 | Boys-function core | fetched at run time | Encrypted, licence-gated shared library; see `src/lookup/loader/` below |
 | OpenMP | `find_package`, `USE_OPENMP=ON` default | Defines `USE_OPENMP` |
@@ -41,9 +44,9 @@ CMake 3.5+, C++23, extensions off. Sources are gathered per directory with `file
 
 <div align="justify">
 
-**Generated code.** The coupled-cluster residual kernels for the generated arbitrary-order solvers are emitted by the `ccgen` Python package (`python/ccgen/`) at build time. CMake options select what is generated: `PLANCK_CC_SPIN_ADAPT` (spin-adapted closed-shell kernels; ON, and required for correct generated RCC energies), `PLANCK_CC_UCC` (unrestricted generated CC; OFF by default), `PLANCK_CC_ARBITRARY_LOWER_RANKS` (route generated rank 2/3 through the arbitrary-order harness), `PLANCK_CC_DRESS_OPERATORS` and `PLANCK_CC_INCLUDE_INTERMEDIATES` (dressing experiments; OFF). See `docs/CCGEN_KERNEL_WIRING.md`.
+**Generated code.** The coupled-cluster residual kernels for the generated arbitrary-order solvers are emitted by the `ccgen` Python package (`python/ccgen/`) at build time. Spatial spin-adapted RCC is mandatory (the former `PLANCK_CC_SPIN_ADAPT` option is removed; old caches migrate or fail with instructions, see `docs/CC_GENERATOR_MODES.md`). CMake options select what is generated: `PLANCK_CC_MAXORDER` (default 3), `PLANCK_CC_UCC` (unrestricted generated CC; OFF by default), `PLANCK_CC_ARBITRARY_LOWER_RANKS` (route generated rank 2/3 through the arbitrary-order harness), `PLANCK_CC_DRESS_OPERATORS` and `PLANCK_CC_INCLUDE_INTERMEDIATES` (OFF). See `docs/CCGEN_KERNEL_WIRING.md`.
 
-**Configure-time headers.** `src/base/basis.h` (from `basis.h.in`) bakes in the basis-set install path, overridable by `$BASIS_PATH`; `src/lookup/loader/license_path.h` and `cache_path.h` fix where the Boys licence and its cached blob live under the install prefix.
+**Configure-time headers and resource discovery.** Generated config headers live in `<build>/generated/include/planck/config/` (`paths.h`, `basis.h`, `license_path.h`, `cache_path.h`), keeping each build isolated from the source tree (`docs/BUILD_ISOLATION.md`). Runtime resource discovery (`src/base/resource_paths.h`) locates basis sets (`$BASIS_PATH` override or `<prefix>/share/basis-sets/` relative to the executable) and the Boys licence/cache (`<build>/runtime` uninstalled or `<prefix>` installed).
 
 </div>
 
@@ -53,7 +56,7 @@ CMake 3.5+, C++23, extensions off. Sources are gathered per directory with `file
 
 <div align="justify">
 
-Public functions return `std::expected<T, std::string>`; callers propagate with an early `return std::unexpected(...)` or the monadic `.and_then` / `.transform`. The driver prints the final error. Debug invariants use `assert`, which compiles out in Release builds (so `assert`-only unit tests pass vacuously there; see `vault/Status/Open Work.md`).
+Public functions return `std::expected<T, std::string>`; callers propagate with an early `return std::unexpected(...)` or the monadic `.and_then` / `.transform`. The driver prints the final error. Debug invariants in production code use `assert` (compiled out when `NDEBUG` is defined in Release), while unit-test sources are compiled with `-UNDEBUG` (`CMakeLists.txt`) so CTest unit tests run with live asserts in every build type.
 
 `src/io/logging.h` is a header-only logger with a global mutex and a `thread_local` silence depth. The `ScopedSilence` RAII guard mutes all output while an inner calculation runs (finite-difference Hessian points, SAD atoms, counterpoise sub-calculations, geometry-optimization inner SCFs). `map_enum<T>` turns enums into printable names.
 
@@ -80,8 +83,8 @@ Public functions return `std::expected<T, std::string>`; callers propagate with 
 | `SCFGuess` | `HCore`, `SAD`, `ReadDensity`, `ReadFull` |
 | `IntegralMethod` | `ObaraSaika`, `RysQuadrature`, `HeadGordonPople`, `Auto` (default) |
 | `ERIKernel` | `Coulomb`, `LongRange` (erf), `ShortRange` (erfc) |
-| `PostHF` | `None`, `RMP2`, `UMP2`, `RCCSD`, `UCCSD`, `RCCSDT`, `UCCSDT`, `RCCSDTQ`, `UCCGEN`, `CASSCF`, `RASSCF`, `FCI`, `FCIQMC` |
-| `CalculationType` | `SinglePoint`, `Gradient`, `GeomOpt`, `Frequency`, `GeomOptFrequency`, `ImaginaryFollow`, `LinearResponse` |
+| `PostHF` | `None`, `RMP2`, `UMP2`, `RCCSD`, `UCCSD`, `RCCSDT`, `UCCSDT`, `RCCGEN`, `UCCGEN`, `CASSCF`, `RASSCF`, `FCI`, `FCIQMC` |
+| `CalculationType` | `SinglePoint`, `Gradient`, `GeomOpt`, `Frequency`, `GeomOptFrequency`, `ImaginaryFollow`, `LinearResponse`, `TransitionState` |
 | `OptCoords` | `Cartesian`, `Internal` |
 | `DFTGridQuality` | `Coarse`, `Normal`, `Fine`, `UltraFine` |
 | `XCExchangeFunctional` / `XCCorrelationFunctional` | named aliases plus `Custom` (any libxc name or ID) |
@@ -143,7 +146,7 @@ The only place `<mpi.h>` is included below the driver. Without `USE_MPI` every f
 | File | Role |
 |---|---|
 | `io.{h,cpp}` | Section-based input parser (`%begin_control`, `%begin_scf`, `%begin_geom`, `%begin_coords`, `%begin_dft`, …) into the `Options*` structs; `std::expected` on every parse error, naming the keyword |
-| `checkpoint.{h,cpp}` | Binary `.hfchk` (magic `PLNKCHK`, version 7, additive optional blocks): geometry, basis, SCF matrices, CASSCF MOs. Restart modes `ReadDensity`, `ReadFull`, and cross-basis Löwdin projection |
+| `checkpoint.{h,cpp}` | Binary `.hfchk` (magic `PLNKCHK`, version 9, additive optional blocks): geometry, basis, ECP core counts, SCF matrices, CASSCF MOs. Restart modes `ReadDensity`, `ReadFull`, and cross-basis Löwdin projection |
 | `fcidump.{h,cpp}` | MOLPRO FCIDUMP export of the MO Hamiltonian for external FCI/DMRG/FCIQMC codes |
 | `results_json.h` | `--json <path>`: the stable machine-readable results schema for `python/planck.py` |
 | `external_libraries.h` | Startup table of every linked library with version, licence and role |
@@ -329,7 +332,7 @@ Each energy evaluation (`evaluate` in `casscf.cpp`) builds the half-transformed 
 | Entry | Path |
 |---|---|
 | `run_rccsd`, `run_uccsd` (`ccsd.{h,cpp}`) | Hand-written CCSD; UCCSD and small cases via the determinant-space solver |
-| `run_rccsdt`, `run_uccsdt` (`ccsdt.{h,cpp}`) | RCCSDT routes to the determinant prototype (small: `nso ≤ 16` and `ndet ≤ 10000`), the hand-written tensor backend (`tensor_backend*.cpp`), or the generated harness; `PLANCK_RCCSDT_BACKEND` overrides |
+| `run_rccsdt`, `run_uccsdt` (`ccsdt.{h,cpp}`) | RCCSDT routes to the determinant prototype (small: `nso ≤ 16` and `ndet ≤ 10000`), the hand-written tensor backend (`tensor_backend*.cpp`), or the generated harness; `rccsdt_backend` in `%begin_scf` overrides |
 | `run_rccgen` (`rccgen.{h,cpp}`) | Generated arbitrary-order RCC (`PostHF::RCCGEN`, ranks 2-6: `ccsd_gen` … `ccsdtqph_gen`, `cc2` … `cc6`, `ccsd(t)`) through `solver_arbitrary`, `generated_arbitrary_{prepare,runtime}` and `generated_kernel_registry` |
 | `run_uccgen` (`uccgen.cpp`, `ucc_blocks.cpp`) | Generated unrestricted CC (`PostHF::UCCGEN`, ranks 2-6: `uccsd_gen` … `uccsdtqph_gen`, `ucc2` … `ucc6`, `uccsd(t)`), `PLANCK_CC_UCC=ON` builds only. Keyword → route and rank: one table, `generated_cc_keyword` in `src/io/io.cpp` |
 
@@ -347,7 +350,7 @@ Supporting files: `common.{h,cpp}` (tensor types with inlined row-major accessor
 
 `gradient.{h,cpp}` assembles nuclear gradients for RHF, UHF, ROHF, RKS, UKS (with the HF-like exchange of hybrids and range-separated hybrids), and, with `mp2_gradient.cpp`, RMP2 and UMP2. The one-electron part (Hellmann-Feynman plus Pulay with the energy-weighted density W) runs in one threaded block; the two-electron part for every reference goes through one loop, `two_electron_gradient.h`: the caller supplies Γ, the loop visits the `q ≥ p` shell-pair triangle, evaluates derivative blocks through the Auto derivative chain, and sums 64 fixed bins in order (thread-count invariant).
 
-ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lifted to Cartesian once (lifting the factors separately is wrong because the cart←sph transform is not square). Spherical gradients for RHF/UHF/ROHF lift P and W at the skin; spherical MP2 gradients are rejected. See `docs/GRADIENT_INTEGRAL_PERFORMANCE.md`.
+ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lifted to Cartesian once (lifting the factors separately is wrong because the cart←sph transform is not square). Spherical gradients lift working-basis matrices to Cartesian at the derivative skin (`to_cartesian`, `to_working`) and are supported across RHF, UHF, ROHF, RMP2, UMP2, RI-MP2, single-state CASSCF, RKS, UKS, C-PCM, and ECPs (double-hybrid gradients remain Cartesian). See `docs/GRADIENT_INTEGRAL_PERFORMANCE.md` and `docs/SPHERICAL_MP2_GRADIENTS.md`.
 
 </div>
 
@@ -357,7 +360,7 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 
 <div align="justify">
 
-`run_geomopt` is Cartesian L-BFGS with backtracking; `run_geomopt_ic` is BFGS in redundant internal coordinates (`intcoords.{h,cpp}`: bonds from covalent radii, bends, torsions, Wilson B matrix, iterative back-transform, constraints for bonds, angles, dihedrals and frozen atoms). Both take the energy-and-gradient as a callback, so any method with a gradient can be optimized. `compute_hessian` (`hessian.{h,cpp}`) builds the semi-numerical Hessian by central differences of analytic gradients (parallel over displacements), and `vibrational_analysis` mass-weights, projects out translations and rotations, and labels modes by symmetry. `ImaginaryFollow` displaces along the largest imaginary mode and re-optimizes (HF driver only). Each displaced geometry rebuilds the basis-dependent state through `rebuild_basis_dependent_state`.
+`run_geomopt` is Cartesian L-BFGS with backtracking; `run_geomopt_ic` is BFGS in redundant internal coordinates (`intcoords.{h,cpp}`: bonds from covalent radii, bends, torsions, Wilson B matrix, iterative back-transform, constraints for bonds, angles, dihedrals and frozen atoms). `run_tsopt` performs P-RFO transition-state optimization with Bofill Hessian updates from a starting Hessian, followed by a frequency check requiring one imaginary mode (`docs/IRC_SCOPE.md`). All three take the energy-and-gradient as a callback, so any method with a gradient can be optimized. `compute_analytic_hessian` (`src/freq/analytic_hessian.{h,cpp}`) computes the analytic RHF and RHF RI-JK Hessian (with ECPs, symmetry, MPI, and analytic dipole/polarizability derivatives including dynamic Raman at a laser wavelength) and is the default for closed-shell RHF (`hessian auto`). `compute_hessian` (`src/freq/hessian.{h,cpp}`) builds the semi-numerical Hessian by central differences of analytic gradients (symmetry-unique displacements, parallel over MPI ranks) for UHF, ROHF, KS, correlated methods, and PCM; `vibrational_analysis` mass-weights, projects out translations and rotations, labels modes by symmetry, and computes IR/Raman intensities. `ImaginaryFollow` displaces along the largest imaginary mode and re-optimizes (HF driver only). Each displaced geometry transitions through `SCF::move_to_geometry` (`src/scf/working_state.{h,cpp}`).
 
 </div>
 
@@ -367,20 +370,20 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 
 | Area | Files |
 |---|---|
-| Workflows (`DFT::Driver`) | `driver.{h,cpp}` (`DFT::Driver::run`), `ks_evaluator` (one geometry: SCF, corrections, gradient), `capabilities`, `report`; `main.cpp` |
-| Services (`DFT`) | `prepared_system` (`DFT::prepare`), `ks_potential`, `ks_scf` (`DFT::run_ks_scf`), `ks_response` and `tddft`, `ks_orbital_hessian`, `dh_integrals`, `udh_driver`; see [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
-| Grid | `base/grid.h`, `radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `src/base/angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
-| libxc | `base/wrapper.h`: functional metadata (hybrid, range-separated, double hybrid, coefficients) |
-| AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |
-| Gradients | `dft_gradient.{h,cpp}`: XC nuclear gradient including Becke-weight motion |
-| Analytic XC Hessian action | `analytic_hessian.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`: fxc products for SOSCF (LDA, GGA, polarized) |
-| TDDFT | in `driver.cpp`; `tddft_exchange.h` owns the exact-exchange response blocks (full-range and erf short-range) |
-| Double-hybrid gradients | RKS: `dh_pt2_gradient.{h,cpp}`, `dh_zvector.h`, `base/response_gmres.h` (matrix-free GMRES Z-vector, streamed pair density); UKS: `udh_*.cpp` (dense implementation, pinned V4 grid) |
-| Helpers | `response_packing.{h,cpp}`, `uks_level_shift.{h,cpp}`, diagnostic probes (`dh_hessian_probe.*`, `dh_probe_gmres.h`) |
+| Workflows (`DFT::Driver`) | `driver.{h,cpp}` (`DFT::Driver::run`), `ks_evaluator.{h,cpp}` (one geometry: SCF, corrections, gradient), `capabilities.{h,cpp}`, `report.{h,cpp}`; `main.cpp` |
+| Services (`DFT`) | `prepared_system.{h,cpp}` (`DFT::prepare`), `ks_potential.{h,cpp}`, `ks_scf.{h,cpp}` (`DFT::run_ks_scf`), `ks_response.{h,cpp}`, `tddft.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`, `dh_integrals.{h,cpp}`, `udh_driver.{h,cpp}`; see [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
+| Grid | `base/grid.h`, `base/radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `src/base/angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
+| libxc | `base/wrapper.h`: functional metadata (hybrid, range-separated, meta-GGA, double hybrid, coefficients) |
+| AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density, τ, VV10, and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |
+| Gradients | `dft_gradient.{h,cpp}`: XC nuclear gradient including Becke-weight motion, meta-GGA τ terms, and VV10 position gradient |
+| Analytic XC Hessian action | `analytic_hessian.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`: `fxc` products (LDA, GGA, meta-GGA, polarized) for SOSCF, stability, polarizability, and dynamic response |
+| TDDFT | `tddft.{h,cpp}`, `tddft_exchange.h` (exact-exchange response blocks: full-range and erf short-range; RKS singlet/triplet and UKS spin-conserving, Casida and TDA) |
+| Double-hybrid gradients | RKS: `dh_pt2_gradient.{h,cpp}`, `dh_zvector.h`, `src/base/response_gmres.h` (matrix-free GMRES Z-vector, streamed pair density); UKS: `udh_driver.{h,cpp}`, `udh_*.{h,cpp}` (same streamed matrix-free path, pinned V4 grid at 135 radial shells; supports gradient, geomopt, and frequencies) |
+| Dispersion & helpers | `dispersion.{h,cpp}` (D3/D4), `response_packing.{h,cpp}`, `uks_level_shift.{h,cpp}` |
 
 <div align="justify">
 
-The KS Coulomb and exact-exchange matrices are built memory-direct through the same fused Fock loop as HF (`_compute_2e_j_direct`, `_compute_2e_k_direct`), with unscaled K; each caller applies its own exchange prefactor. Range-separated hybrids add `ShortRange`/`LongRange` kernel builds. Double hybrids run the KS SCF and then a non-self-consistent MP2 on the KS orbitals. Spherical basis sets and meta-GGAs are rejected in `planck-dft` today (see `vault/Status/Open Work.md`).
+The KS Coulomb and exact-exchange matrices are built memory-direct through the same fused Fock loop as HF (`_compute_2e_j_direct`, `_compute_2e_k_direct`), with unscaled K; each caller applies its own exchange prefactor. Range-separated hybrids add `ShortRange`/`LongRange` kernel builds. Double hybrids run the KS SCF and then a non-self-consistent MP2 on the KS orbitals. Spherical basis sets, τ-dependent meta-GGAs (gradients/geomopt/frequencies on `grid ultrafine`), and VV10 nonlocal correlation are supported across RKS and UKS (spherical DH gradients, Laplacian-dependent meta-GGAs, and VV10 response workflows are refused by name; see `vault/Status/Completion.md`).
 
 </div>
 
@@ -434,6 +437,6 @@ Every parallel reduction in the tree is fixed-order: work is partitioned by a fi
 - **Stored orbital energies at convergence** come from the true Fock, not the DIIS-extrapolated one; gradients depend on it.
 - **K from the shared builders is unscaled** in DFT; the ½ (RKS) or 1 (UKS) and the exchange coefficient are applied by the caller.
 - **`ActiveIntegralCache::puvw`** is row-major `(p,u,v,w)`; `compute_Q_matrix` assumes contiguous `n_act³` slabs.
-- **Generated CC** needs `PLANCK_CC_SPIN_ADAPT=ON`; the OFF emit gives wrong correlation energies. Cases that depend on build options declare `requires_build_option` in `tests/regression_cases.json`.
+- **Generated CC** always emits spin-adapted spatial RCC kernels (`docs/CC_GENERATOR_MODES.md`). Cases that depend on build options declare `requires_build_option` in `tests/regression_cases.json`.
 - **Saddle points:** a symmetric start can sit on a stationary point whose negative mode the gradient cannot see. Iterative solvers seeded only from the gradient cannot leave it; that is why the CASSCF solve carries a seed vector.
-- **Release builds define `NDEBUG`**, so `assert`-only tests do not run their checks there.
+- **Release builds define `NDEBUG`** in production libraries, while unit-test sources are compiled with `-UNDEBUG` (`CMakeLists.txt`) so CTest unit tests run with live `assert`s in every build type.

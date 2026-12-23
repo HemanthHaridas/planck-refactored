@@ -1,7 +1,9 @@
 # ccgen: automatic coupled-cluster kernel generation, from spin-orbital algebra to a running production kernel
 
 **A synthesis of the ccgen design documents, intended as the basis for a research
-publication. Rewritten 2026-08-28 against the current document set.**
+publication. Updated against the current production pipeline (post-B6, sharded
+`planck_cc_generated`, OpenMP, fixed-rank views, GEMM lowering, CCSD(T)/UCCSD(T),
+Λ-CC/1-RDM, and A4 tensor validation).**
 
 Status — what is landed and what is open — lives in `vault/Status/Completion.md`
 and `vault/Status/Open Work.md`, which are canonical. This report is the
@@ -31,19 +33,24 @@ CCSDTQ onto CCSDT. (5) **Open-shell CC:** arbitrary-order UCC kernels reach FCI
 to ten digits on an *open-shell* system. (6) **Factorization:** re-associating
 each residual contraction into a minimum-FLOP-exponent binary tree both cuts cost
 and *derives* the reused intermediates, which obey a rank-locality theorem and
-are cumulative across the CC hierarchy. (7) **Production:** the derived-operator
-route is wired end to end and measured at **3.12×/3.61× wall-clock** against the
-undressed generated kernel, with energies matching to 2e-10 and exactly.
-(8) **Where the production cost actually is:** profiling the generated path against
-itself put **98.8 %** of an iteration in a single kernel call and **67.7 %** of that
-in operator builders being rebuilt once per emitted chunk — fixed for a further
-**1.76×** with bitwise-identical energies — and identified the largest remaining
-lever as the fact that the coupled-cluster code carries **no OpenMP at all**.
+are cumulative across the CC hierarchy. (7) **Production & performance:** the derived-operator route is wired end to end
+with unconditional transpose merging (`merge_transposes`), `EMIT_FINGERPRINTS = ()`
+(all-binary residual and builder nests), triples symmetry folding
+(`AAB_TRIPLES_GROUP`), factored builder bodies, `ConstFixedRankView<N>` amplitude
+reads, `cc_gemm_contract` GEMM lowering backed by BLAS, default-on OpenMP
+(`PLANCK_CC_OMP_COLLAPSE=3`), and sharded compilation into `planck_cc_generated`.
+Together with inlined tensor accessors, these eleven fixes brought CH4/STO-3G
+generated RCCSDT from **103.86 s** (1 thread) down to **0.30 s (1 thread) /
+0.28 s (4 threads)** against the hand-written **0.24 s**, beating the hand-written
+solver wall-clock on **7 of 8** ladder rungs at 4 threads. The same pipeline now
+ships rank-2+ RCC, CCSD(T)/UCCSD(T), arbitrary-order UCC (with derived dressing
+and orbit folding), Λ-CC and unrelaxed 1-RDM kernels, and A4 checked tensor
+boundaries (`docs/CC_TENSOR_VALIDATION.md`).
 
-Two cost models built from a census of the emitted code preceded that profile and
-went **one for two**; the profile found in twenty minutes a defect neither could
-see, because neither modelled work that should not happen at all. *Profile before
-modelling* is the transferable result.
+Two cost models built from a census of the emitted code preceded the profiling
+campaign and went **one for two**; a twenty-minute profile found a defect neither
+could see, because neither modelled work that should not happen at all. *Profile
+before modelling* is the transferable result.
 
 A second thread runs through the whole record and is reported here as a result in
 its own right: **five separate defects in this system converged, self-consistently,
@@ -74,12 +81,13 @@ questions, each with a measured answer:
 | 4 | Does one spatial tensor per rank suffice? | No — at rank 4, `t4` has two independent S_z sectors. | 7 |
 | 5 | Does this work open-shell? | Yes; UCC reaches FCI to ten digits on a doublet. | 8 |
 | 6 | Can intermediates be *derived* rather than hand-seeded? | Yes — contraction-path factorization derives them, and they obey a rank-locality theorem. | 9 |
-| 7 | Does any of it run in production? | Yes, as of 2026-08-26: the derivation route is wired and measured at 3.12×/3.61×. | 5, 9.4 |
+| 7 | Does any of it run in production? | Yes: sharded `planck_cc_generated` ships in `hartree-fock`/`planck-mpi` for `ccsd(t)`/`uccsd(t)`, rank 3/4+ RCC, UCC, and Λ-CC/1-RDM, beating hand-written RCCSDT on 7/8 rungs at 4 threads. | 5, 9.4, 10 |
 
-A design principle runs through all of it: **every optimization is flag-gated and
-exactness-gated**, so a default build is byte-identical to a naive emit and every
-transformation is proved to preserve the algebra before it is trusted. §10 is the
-record of where that discipline was insufficient, and why.
+A design principle runs through all of it: **every optimization is exactness-gated**,
+and B6 (`docs/CC_GENERATOR_MODES.md`) retired the historical defective defaults so
+production entry points reject unadapted RCC and recognized dressing before equation
+generation. §11 is the record of where structural checks alone were insufficient,
+and why.
 
 ---
 
@@ -93,30 +101,32 @@ touching the consumer half, and what lets spin adaptation and factorization be
 inserted as stages rather than forks.
 
 ```
-  method name (ccsd, ccsdt, ccsdtq, …)
+  method name (ccsd, ccsdt, ccsdtq, …; plus Λ / 1-RDM / (T))
         │
-        ▼   ENGINE: wick (BCH+Wick)  OR  diagram (Kállay–Surján)
+        ▼   ENGINE: diagram (default, Kállay–Surján)  OR  wick (reference)
   raw residual   dict[manifold → list[AlgebraTerm]]
         │
         ▼   canonical_fock=True        drop identically-zero f_ov terms  (§5)
   canonical residual
         │
-        ▼   [recognized dressing]      hand-seeded operators — RETIRED  (§9.3)
+        ▼   spin-adapt                 GCC → spatial RCC (mandatory), or → spin-blocked UCC  (§6)
         │
-        ▼   spin-adapt                 GCC → spatial RCC, or → spin-blocked UCC  (§6)
+        ▼   symmetry fold              fold external symmetry orbits (e.g. AAB_TRIPLES_GROUP)
         │
-        ▼   [derived dressing]         factorize into binary trees      (§9)
+        ▼   derived dressing           factorize into binary trees + merge_transposes  (§9)
         │
-        ▼   lower → emit               Planck Tensor2D/4D/6D/ND C++
-  C++ translation unit   build_W_* builders + residual kernels
+        ▼   lower → emit → shard       ConstFixedRankView, cc_gemm_contract, OpenMP, shard.py
+  planck_cc_generated   sharded C++ TUs: build_W_* builders + threaded residual kernels
 ```
 
-**The two dressing stages sit at different points, and that is structural, not an
-accident of implementation.** `recognized` must run *before* spin adaptation
-because its hand-seeded specs declare GCC layouts that the adapter then transforms.
-`derived` must run *after*, because it derives operators from whatever manifold
-reaches it, so its specs are already in the adapted layout. Placing `derived`
-early would declare one layout and build another.
+**Derived dressing sits after spin adaptation structurally, not by accident.**
+The retired `recognized` route had to run *before* spin adaptation because its
+hand-seeded specs declared GCC layouts that did not compose with spatial
+adaptation (`docs/CCGEN_DRESSING_AND_SPIN_ADAPTATION.md`). `derived` runs *after*
+spin adaptation (and symmetry folding), because it derives operators directly from
+the adapted manifold, so every builder's layout and index spaces match the target
+basis by construction. Placing `derived` early would declare one layout and build
+another.
 
 Each stage is independently testable, and each carries its own algebra-preservation
 gate. Reaching a running binary is a further problem, treated in §5.
@@ -165,10 +175,10 @@ by comparing term lists**.
 |---|---|---|---|
 | CCSDTQ | ~615 s | ~3.0 s | ~205× |
 
-The diagram engine is validated end to end through CCSDTQ and drives the
-kernel-generation path; `wick` remains the library default and the reference, and
-can be retired once kernel equivalence is pinned across all consumers. `project.py`
-holds the shared types and stays either way.
+The diagram engine is validated end to end through CCSDTQ and is the **default**
+in both `generate_cc_equations` (`engine="diagram"`) and CMake
+(`PLANCK_CC_ENGINE="diagram"`). `wick` remains available as an opt-in independent
+reference engine, and `project.py` holds the shared types both engines use.
 
 ---
 
@@ -235,36 +245,47 @@ resolved for exactly this reason.
 
 ### 5.2 Emission is not execution
 
-A ccgen-emitted kernel is a `.cpp` file. Getting it *executed* is a separate
-problem from getting it *emitted*, and for a long time the two were confused —
-kernels existed, compiled, and were never called. Generated artifacts now enter
-a binary only through the registry (the spin-orbital warm-start `.inc` and the plain
-rank-3 TU in `tensor_backend.cpp` were removed 2026-10-12 as unreachable):
+A ccgen-emitted kernel is split into a header and per-shard `.cpp` files
+(`python/ccgen/emit/shard.py`) compiled into the static library
+`planck_cc_generated`, linked into `hartree-fock` and `planck-mpi`. Getting a
+kernel *executed* is a separate problem from getting it *emitted*, and for a long
+time the two were confused — kernels existed, compiled, and were never called.
+Generated artifacts now enter a binary exclusively through
+`src/post_hf/cc/generated_kernel_registry.cpp` (which includes only the generated
+headers; the spin-orbital warm-start `.inc` and the plain rank-3 TU in
+`tensor_backend.cpp` were removed 2026-10-12 as unreachable):
 
-| artifact | how it enters | reached by |
+| artifact (sharded in `planck_cc_generated`) | how it enters | reached by |
 |---|---|---|
-| `<method>_planck_generated.cpp` (rank >= 4) | registry, behind `PLANCK_CC_MAXORDER` | `rccgen.cpp` → the arbitrary-order harness |
-| `<method>_arbitrary_planck_generated.cpp` | registry, behind `PLANCK_CC_MAXORDER` / `PLANCK_CC_ARBITRARY_LOWER_RANKS` | `rccgen.cpp` → the arbitrary-order harness |
+| `ccsd_arbitrary_planck_generated` (+ `lambda`, `density`, `ccsd_t`) | registry, emitted in **every build** (rank floor = 2) | `rccgen.cpp` / `ccsd_t.cpp` (`ccsd(t)`, `cc2`, Λ-CCSD, 1-RDM) |
+| `ccsdt_arbitrary_planck_generated` (+ `lambda`, `density`) | registry, behind `PLANCK_CC_ARBITRARY_LOWER_RANKS` | `rccgen.cpp` → arbitrary-order harness |
+| `<method>_planck_generated` (rank ≥ 4; + `lambda`, `density`) | registry, behind `PLANCK_CC_MAXORDER` | `rccgen.cpp` → arbitrary-order harness |
+| `<method>_ucc_planck_generated` (rank 2..`MAXORDER`; + `lambda`, `density`, `uccsd_t`) | registry, behind `PLANCK_CC_UCC` | `uccgen.cpp` → arbitrary-order UCC harness / `uccsd(t)` |
 
-**The third row is the production route.** The build flags that gate each stage:
+The build flags that gate generation and dispatch (post-B6,
+`docs/CC_GENERATOR_MODES.md`):
 
 | flag | gates | default |
 |---|---|---|
-| `PLANCK_CC_MAXORDER` | which ranks are emitted at all | 3 |
-| `PLANCK_CC_ARBITRARY_LOWER_RANKS` | lowers `generated_floor` 4→3 | OFF |
-| `PLANCK_CC_SPIN_ADAPT` | spatial RCC vs the historical spin-orbital emit | **ON** since 2026-08-26 |
-| `PLANCK_CC_UCC` | a second emit pass for spin-resolved kernels | OFF |
-| `PLANCK_CC_DRESS_OPERATORS` + `PLANCK_CC_DRESSING` | dressed operators, and which route derives them | OFF / `recognized` |
+| `PLANCK_CC_MAXORDER` | highest excitation rank emitted (`2..6`) | `3` |
+| `PLANCK_CC_ARBITRARY_LOWER_RANKS` | enables generated rank-3 arbitrary-order RCC + Λ/density | `OFF` |
+| `PLANCK_CC_UCC` | second emit pass for spin-resolved UCC + Λ/density + UCCSD(T) | `OFF` |
+| `PLANCK_CC_DRESS_OPERATORS` | enables derived dressing for rank ≥ 3 RCC/UCC (rank-2 and Λ/density always use derived dressing) | `OFF` |
+| `PLANCK_CC_ENGINE` | equation engine (`diagram` or `wick`) | `diagram` |
+| `PLANCK_CC_OMP_COLLAPSE` | OpenMP `collapse(N)` depth on residual and builder nests (`0` disables) | `3` |
+| `PLANCK_EIGEN_BLAS` | routes Eigen matrix products (including `cc_gemm_contract`) to BLAS | `ON` |
 | `PLANCK_RCCSDT_BACKEND` (env) | `determinant` / `tensor` / `optimized` at run time | — |
 
-**Two of these have silently produced wrong answers**, both because a default
-preserved historical rather than correct behaviour. `PLANCK_CC_SPIN_ADAPT=OFF`
-emitted algebra whose correlation energy is ~4× wrong (measured factor 3.63 on Be
-CCSDTQ), and cost an entire investigation that read convincingly as a kernel
-defect before anyone diffed the build cache. `PLANCK_CC_DRESSING` did not exist,
-so CMake hard-coded the retired recognition route and the derivation route was
-unreachable from a build. The lesson both times is the same: **check the build
-cache before the code**, and diff the whole cache rather than the flag you changed.
+**Two retired flags previously produced silent wrong answers** because their
+historical defaults preserved defective behaviour: `PLANCK_CC_SPIN_ADAPT=OFF`
+emitted unadapted spin-orbital algebra bound to spatial storage (~4× wrong,
+measured factor 3.63 on Be CCSDTQ), and the former `PLANCK_CC_DRESSING` defaulted
+to the retired recognition route. B6 (`docs/CC_GENERATOR_MODES.md`) removed both
+as configurable CMake options: spatial RCC is mandatory (`PLANCK_CC_SPIN_ADAPT=1`
+is a constant compile definition; `OFF` fails before `project()`), and
+`PLANCK_CC_DRESS_OPERATORS` selects derived dressing exclusively. The lesson
+stands: **check the build cache before the code**, and diff the whole cache rather
+than the flag you changed.
 
 A third trap hid all of this. `choose_determinant_backstop` routes any case with
 `nso ≤ 16 && ndet ≤ 10000` to a determinant-space teaching backstop that **calls
@@ -562,11 +583,14 @@ hold only up to `<qp|rs> = -<pq|rs>`; this is the *same blind spot* that let the
 basis**: ~30 of 48 apparent spatial misses were oracle false positives, pairs equal
 only because the spin-orbital fixture antisymmetrizes `t2`.
 
-A caution the parent measurement invites: the 1.4× → 2.1× → 3.7× merge figures are
-an **operator-count** reduction, while the modelled FLOP saving is only
-1.02×–1.20×. The likely win is compile time — the registry TU is `-O1`-pinned and
-the dressed CCSDTQ TU is 13 MB — not speed. Threading `merge_transposes` into the
-production path is scoped, measure-first, and not yet done.
+`merge_transposes` is now wired **unconditionally** for `--dressing derived`
+(`manifold_operators_with_plan`, `docs/CCGEN_GENERATED_CC_COST.md` #4): distinct
+builders drop 288 → 91 at rank 3 and 1,615 → 239 at rank 4 (before
+`EMIT_FINGERPRINTS = ()`), and wall-clock speedups measured **1.42×** on LiH/STO-3G
+(1.02 → 0.72 s) and **1.52×** on CH4/STO-3G (16.65 → 10.98 s) with identical
+energies. The earlier operator-count model (1.02×–1.20×, "compile time, not speed")
+had priced all operators as equal-cost and underestimated the gain because merging
+eliminated the most expensive rank-6/rank-8 builders.
 
 ### 9.5 Memory-aware and cache-local emission
 
@@ -695,55 +719,53 @@ hypothesis as consuming the emitter's unused `_optimal_contraction_order`, by a
 different mechanism, so the ladder should be re-run under `--dressing derived`
 before that emitter change is attempted; the two fixes may overlap rather than add.
 
-### 10.4 What the production path still costs
+### 10.4 Closing the gap: eleven fixes and current standing
 
-**Profiled 2026-08-29, and the four standing hypotheses resolved to one defect.**
+All eleven emitter and accessor defects identified after §10.1–§10.3 have been
+fixed (`docs/CCGEN_GENERATED_CC_COST.md`):
 
-First, a framing correction the profiling forced: the carried "~500× slower per
-iteration" is **a ratio across a solver boundary, not a defect size.** The two
-paths are different algorithms — wedge-packed against dense amplitudes, cheap
-dressed intermediates against a full generated kernel per rank, **40 against 16
-iterations on CH4.** It states which production path is cheaper; it does not
-bound what is recoverable.
+1. **Per-kernel `ops` struct (#3, #6):** hoisting operator builds out of `_partN`
+   chunks into a single `<kernel>_ops` struct (and removing duplicate locals) cut
+   CH4 from 29.59 → 16.81 s (**1.76×**).
+2. **Unconditional transpose merging (#4):** `merge_transposes` cut CH4 from
+   16.65 → 10.98 s (**1.52×**).
+3. **OpenMP on residuals and builders (#5, #8):** `#pragma omp parallel for
+   collapse(3) schedule(static)` (`PLANCK_CC_OMP_COLLAPSE=3`, default since
+   2026-11-20) threads both residual and builder nests with bitwise thread-count
+   invariance (3.22× on HF/6-31G at 4 threads).
+4. **All-binary residuals and builders (#7, #10):** setting `EMIT_FINGERPRINTS = ()`
+   eliminated the 112 residual terms left n-ary by seeded-operator inlining (CH4
+   11.0 → 3.01 s on 1 thread), and enabling `factor_builder_bodies=True` on the
+   production route cut C2H6 4-thread iteration time by **2.76×** and flattened the
+   scaling ratio so no scaling defect remains.
+5. **External symmetry folding (#9):** folding the order-4 `AAB_TRIPLES_GROUP`
+   before factorization and symmetrizing once cut CH4 a further **1.5×**.
+6. **Fixed-rank amplitude views (#11):** `ConstFixedRankView<N>` (`common.h`)
+   replaced runtime-rank `initializer_list` indexing with compile-time rank-folded
+   offsets, giving **5.1–6.1×** on 1 thread across the ladder (CH4 1.27 → **0.30 s**
+   on 1 thread, **0.28 s** on 4 threads, against the hand-written **0.24 s**).
+7. **GEMM lowering, BLAS, and sharded compilation:** large binary contractions
+   lower to `cc_gemm_contract` (`src/post_hf/cc/gemm_contract.h`), routed through
+   BLAS via `PLANCK_EIGEN_BLAS=ON` (default), and each generated TU is split by
+   `python/ccgen/emit/shard.py` into ~1.4 MB shards compiled at `-O1` into
+   `planck_cc_generated` (no single `-O1` mega-TU).
 
-Measured, generated-against-generated:
-
-| | share | outcome |
-|---|---|---|
-| the harness itself (all-rank loop, DIIS, energy) | **~1 %** | three of the four hypotheses **dead** |
-| one call to the rank-3 kernel | **98.8 %** | the fourth confirmed |
-| …of which `build_W_*` operator builders | **67.7 %** | **fixed — 1.76×** |
-
-The builders were being rebuilt **once per emitted chunk**: 1112 calls for 278
-distinct operators at rank 3, and **16 092 for 894 at rank 4**, the duplication
-factor equalling the part count — so the waste scaled with kernel size, worst at
-the production target. The emitter had recorded the rebuilds as "cheap, local, and
-keeps each part self-contained", which was true for an *undressed* emit with no
-operators to rebuild and was never re-examined once dressing populated the list.
-Hoisting them into a single per-kernel struct gives **CH4 29.59 s → 16.81 s**, with
-`E_corr` bitwise identical and the rank-4 translation unit down 12.8 → 10.5 MB.
-
-**The largest remaining lever is that CC has no OpenMP at all** — none in the
-hand-written solvers, none in the generated kernels, none emitted. A CH4 solve with
-`OMP_NUM_THREADS=8` runs at 98.8 % CPU: one core busy, seven idle, while every
-other hot path in the code is threaded. Amdahl on the measured split gives
-**3.86× at four cores**, and both sites are reduction-free — builders write private
-tensors, residual nests write disjoint slices — which is the shape that made the
-DFT J/K builds bitwise thread-invariant rather than the grid reduction that caused
-the historical jitter.
+On the eight-rung RCCSDT ladder (CH4/STO-3G through H2O/6-31G* and C2H6/STO-3G),
+at 4 threads the generated route now **beats the hand-written solver wall-clock on
+7 of 8 rungs** (1.5–4.2× faster from HF/6-31G upward; 0.28 vs 0.24 s on CH4), and
+on 1 thread sits at 1.4–2.3× per iteration with a nearly flat `o^0.38 · v^−0.32`
+ratio. Alongside performance, A4 (`docs/CC_TENSOR_VALIDATION.md`) added checked
+`std::expected` factories and boundary validation to the CC tensor layer without
+slowing the unchecked hot accessors.
 
 **Method, stated because it is the transferable part.** Two cost models built from
 a census of the emitted C++ went **one for two**: contraction order was a real 3.6×,
 loop fusion was a confident 32× prediction that measured at ~0 % — twice, including
-after a later fix nearly doubled its Amdahl leverage. The profile cost about twenty
-minutes and found a defect neither model could see, because **neither modelled work
-that should not happen at all**: both priced the residual's arithmetic while two
-thirds of the time was redundant operator construction outside it. The rank-3
-investigation's rule — *a profile decides, not a reading* — held again.
-
-Compile time is a real cost of its own. `generated_kernel_registry.cpp` is pinned
-to `-O1` because a ~230k-line TU is super-linear to optimize; the dressed CCSDTQ TU
-is 13 MB, and a full-width build on these TUs is disruptive.
+after a later fix nearly doubled its Amdahl leverage. A twenty-minute `sample`
+profile found redundant operator construction (#3), which neither model could see,
+and disassembly of the hottest nest found runtime-rank amplitude indexing (#11).
+The rank-3 investigation's rule — *profile and disassemble before modelling* — held
+throughout.
 
 ---
 
@@ -796,36 +818,25 @@ one step, after an entire investigation had assumed it.
 
 ## 12. Limitations and open work
 
-- **Symbolic cost models.** FLOP degree, memory footprint and the stride metric are
-  computed from index-space sizes. §10.3 is the first wall-clock validation of any
-  of it, on two points.
-- **The scaling ladder was never re-run under dressing, and is now unlikely to be
-  worth it.** The question it would settle — does dressing flatten the exponents or
-  shift them — was overtaken: profiling found the dominant cost was neither
-  contraction order nor traffic but redundant operator construction (§10.4). The
-  emitter's discarded `_optimal_contraction_order` targets terms `--dressing
-  derived` already eliminates, so consuming it is **probably redundant**; re-check
-  against a profile rather than the ladder.
-- **The memory-bound hypothesis is refuted at reachable sizes, not merely
-  untested.** Reducing the residual from 806 loop nests to 15 — a 54× cut in
-  traversals of the `o³v³` result — changed runtime by 0–3 % at three sizes
-  spanning 7× in `t3`, and again after a later fix nearly doubled the residual's
-  share of runtime. Consecutive nests over the same result hit the same cache
-  lines, so the traffic being modelled was already served from cache. It remains
-  untested only *above* L2, which needs cc-pVDZ-class systems.
-- **Rank 4 has no point on the ladder**, and carries an `-O1` registry pin rank 3
-  does not. §10.1 already demonstrated rank 3 is not a proxy for rank 4.
-- **Dressed UCC is unbuilt.** The emitter rejects spin-blocked manifold names and
-  recognition finds *zero* operators on spin-tagged factors. The obvious tag-blind
-  fix recovers 152 reuse sites and is **measured and unsound** — it collapses 12
-  distinct spin-tagged contractions onto one `Wmbej`, which is the 52 % defect one
-  level down.
-- **`merge_transposes` is not threaded** into production, so `derived` emits 59
-  un-merged builders on spatial `ccsd` rather than 31.
+- **Rank-4 performance and threading.** Rank 4 has no point on the RCCSDT ladder,
+  and on small Be/STO-3G (~12,000 short nests per iteration) OpenMP overhead makes
+  4-thread rank 4 slower than 1-thread (1.75 s vs 1.50 s).
+- **CCSD(T) and Λ-CC throughput.** Water dimer / cc-pVTZ CCSD(T) runs in ~33 s
+  since `PLANCK_EIGEN_BLAS=ON` routed `cc_gemm_contract` to BLAS; moving one large
+  product outside OpenMP loops and sharing builder combinations remain open
+  (`docs/CCSD_T_SIZE_SCOPE.md`). A Λ iteration costs 2.7–3× a T iteration due to
+  repeated sub-builder calls (`docs/CC_LAMBDA_SCOPE.md`).
+- **UCC follow-ups** (`docs/CCGEN_UNRESTRICTED_CC.md`, `docs/CCGEN_UCC_ORBIT_FOLD.md`).
+  Derived dressing and orbit folding landed for UCC, but `wick`-engine coverage
+  for UCC, a dressed-vs-undressed UCC timing, the order-576 symmetrize pass on a
+  larger system, and spin-resolved `tensor_symmetries` entries remain open.
+- **ROHF-CC (`f_ov ≠ 0`).** Generated kernels assume canonical `f_ov = 0`;
+  semicanonical ROHF-CCSD and ROHF-(T) wait on `canonical_fock=False` support and
+  explicit RCC/UCC reference types (`docs/ROHF_CORRELATION_SCOPE.md`).
 - **Rank ≥ 5 has no numeric oracle**, and rank-4 cumulativity (§9.2 part 4) is
   two-rank evidence; a proof for arbitrary rank is open.
-- **`wick`-engine coverage for UCC.** Every UCC gate ran through `diagram`; the two
-  are documented residual-equal but unpinned there.
+- **Factorizer tie-breaking.** A canonical tie-break so factorization does not
+  depend on term order remains open (`docs/CCGEN_RED_TESTS.md`).
 - **Cross-operator sharing is out of scope.** Each operator's footprint and loops
   are shaped independently; optimal cross-term contraction scheduling is NP-hard in
   general.
@@ -834,22 +845,30 @@ one step, after an entire investigation had assumed it.
   non-spawn-safe C extension, and a partition-local pre-canonical merge). The
   default serial path is deterministic and correct; the parallel regression carries
   its root cause inline as an `expectedFailure`.
+- **The memory-bound / loop-fusion hypothesis is refuted at reachable sizes.**
+  Fusing 806 nests to 15 changed runtime by 0–3 % at three sizes spanning 7× in
+  `t3`; consecutive nests hit the same cache lines. It remains untested only above
+  L2 (cc-pVDZ-class systems).
 
 ---
 
 ## 13. Summary
 
-`ccgen` demonstrates that arbitrary-order coupled-cluster kernels can be derived
-and emitted automatically, and — as of 2026-08-26 — run in production. Four results
-stand beyond the generation itself. A diagrammatic derivation with a *solve-free*
-topological weight generates at ranks no reference program could tabulate, ~200×
-faster than term algebra. Contraction-path factorization **derives** the reused
-intermediates rather than requiring them to be hand-seeded, and those intermediates
-obey a rank-locality structure making the library cumulative across the CC
-hierarchy. The emitter can jointly optimize FLOP savings, memory footprint and
-cache locality, beating a FLOP-only baseline on all three at once. And the derived
-route, once wired, is worth a measured 3.12×/3.61× at energies identical to the
-undressed baseline.
+`ccgen` demonstrates that arbitrary-order coupled-cluster kernels can be derived,
+optimized, and shipped in production — backing `ccsd(t)`/`uccsd(t)`, rank 3/4+
+RCC, arbitrary-order UCC, and Λ-CC / unrelaxed 1-RDM in `hartree-fock` and
+`planck-mpi`. Four technical results stand beyond generation itself. A
+diagrammatic derivation with a *solve-free* topological weight generates at ranks
+no reference program could tabulate, ~200× faster than term algebra.
+Contraction-path factorization **derives** the reused intermediates rather than
+requiring them to be hand-seeded, and those intermediates obey a rank-locality
+structure making the library cumulative across the CC hierarchy. Symbolic
+transpose merging, all-binary emission, symmetry folding, `ConstFixedRankView<N>`,
+GEMM/BLAS lowering, OpenMP threading, and sharded compilation eliminate the
+generated-vs-hand-written gap — beating hand-written RCCSDT on 7 of 8 ladder rungs
+at 4 threads. And B6 (`docs/CC_GENERATOR_MODES.md`) + A4
+(`docs/CC_TENSOR_VALIDATION.md`) harden both the configuration contract and the
+native tensor boundaries.
 
 The fifth result is methodological, and this system produced it five times over:
 **a gate whose fixture carries more symmetry than the real object cannot see a
@@ -862,23 +881,30 @@ alternatives were tried and each of them held while the answer was wrong.
 
 ## Appendix: reproducibility
 
-- **Generation:** `generate_cc_equations(method, engine="diagram"|"wick", canonical_fock=True)`.
-- **Spin adaptation:** `--spin-adapt` → `print_cpp_planck(spin_adapt=...)`;
-  `PLANCK_CC_SPIN_ADAPT` defaults ON.
-- **Dressing:** `--dressing {none,recognized,derived}`; `PLANCK_CC_DRESSING` on the
-  CMake side, active only with `PLANCK_CC_DRESS_OPERATORS=ON`.
-- **Factorization and memory passes:** `python/ccgen/optimization/factorize.py`
-  (`factorize_equations(..., merge_transposes=, memory_budget_bytes=, factor_builder_bodies=)`).
-- **Diagnostics:** `PLANCK_CC_T3_TIME=N` (isolated triples-residual timer, inert
-  when unset). The former `PLANCK_CC_FIXTURE_DIR` residual probe was removed 2026-10-12.
-- **Build:** `make -j4`; the generated TUs are large enough that a full-width build
-  is disruptive. Always set an explicit `CMAKE_BUILD_TYPE` — an empty one drops
-  `-DNDEBUG`, re-enables the CC bounds asserts, and effectively reverts §10.1.
-- **Tests:** `python/ccgen/tests/` — `test_factorize.py`,
-  `test_factorize_value_preservation.py` (the referee), `test_operator_identity.py`,
-  `test_emitted_builder_matches_spec.py`, `test_eri_symmetry_tables.py`,
-  `test_diagram.py`, `test_spin.py`, `test_reference_vs_pyscf.py` (PySCF lives in
-  `tests/pyscf/.venv`, not the system Python).
+- **Generation:** `generate_cc_equations(method, engine="diagram"|"wick", canonical_fock=True)` (default `engine="diagram"`).
+- **Spin adaptation & dressing (B6, `docs/CC_GENERATOR_MODES.md`):** spatial RCC
+  is mandatory (`PLANCK_CC_SPIN_ADAPT=1` is a constant compile definition; `OFF`
+  fails before `project()`); `PLANCK_CC_DRESS_OPERATORS=ON` (CLI `--dressing
+  derived`, Python `dressing="derived"`) selects derived dressing. Recognized
+  dressing and unadapted RCC are rejected before generation; historical
+  reproduction uses `ccgen.reproduction.print_historical_cpp_planck`.
+- **Factorization, threading, and sharding:** `python/ccgen/optimization/factorize.py`
+  (`factorize_equations`, `EMIT_FINGERPRINTS = ()`, `factor_builder_bodies=True`,
+  unconditional `merge_transposes`), `PLANCK_CC_OMP_COLLAPSE=3` (default),
+  `PLANCK_EIGEN_BLAS=ON` (default), and `python/ccgen/emit/shard.py` (sharded
+  into `planck_cc_generated` at `-O1`).
+- **Build:** `make -j4` keeps peak compile memory near ~5 GB for sharded
+  `planck_cc_generated` builds. Always set an explicit `CMAKE_BUILD_TYPE` — an
+  empty one drops `-DNDEBUG` and re-enables the CC bounds asserts.
+- **Tests:** `python/ccgen/tests/` (53 `test_*.py` modules) — including
+  `test_factorize.py`, `test_factorize_value_preservation.py`,
+  `test_factorize_all_binary.py`, `test_operator_identity.py`,
+  `test_merged_call_sites.py`, `test_emitted_builder_matches_spec.py`,
+  `test_eri_symmetry_tables.py`, `test_supported_configuration.py`,
+  `test_diagram.py`, `test_spin.py`, `test_ucc_vs_pyscf.py`,
+  `test_lambda_equations.py`, `test_ccsd_t_vs_pyscf.py`, and
+  `test_reference_vs_pyscf.py` (PySCF lives in `tests/pyscf/.venv`, not the
+  system Python).
 
 ### Source documents synthesized
 
@@ -886,17 +912,16 @@ alternatives were tried and each of them held while the answer was wrong.
 |---|---|
 | `CCGEN_GENERATION_AND_VALIDATION.md` | §3, §4 |
 | `CCGEN_DIAGRAM_REPRESENTATION.md` | §3 |
-| `CCGEN_KERNEL_WIRING.md` | §5.2 |
+| `CCGEN_KERNEL_WIRING.md`, `CC_GENERATOR_MODES.md` | §5.2 |
 | `CCGEN_SPIN_ADAPTATION.md`, `CCGEN_SPIN_ADAPTER_CONTRACT.md` | §6 |
 | `CCGEN_SPIN_ADAPT_DEFAULT.md` | §5.2, §11 |
 | `CCGEN_CCSDTQ_MULTISECTOR.md` | §7 |
-| `CCGEN_UNRESTRICTED_CC.md`, `CCGEN_UCC_ERI_ANTISYMMETRY.md`, `CCGEN_UCC_NUMERIC_VALIDATION.md`, `CCGEN_GCC_TO_UCC_BRIDGE.md` | §6.4, §8 |
+| `CCGEN_UNRESTRICTED_CC.md`, `CCGEN_UCC_ERI_ANTISYMMETRY.md`, `CCGEN_UCC_NUMERIC_VALIDATION.md`, `CCGEN_GCC_TO_UCC_BRIDGE.md`, `CCGEN_UCC_ORBIT_FOLD.md` | §6.4, §8 |
 | `CCGEN_HIGHER_OPERATOR_REUSE.md` | §9.1, §9.2 |
-| `CCGEN_TWO_DRESSING_ROUTES.md`, `CCGEN_DRESSING_AND_SPIN_ADAPTATION.md`, `CCGEN_DRESSING_COST.md`, `CCGEN_DRESSED_KERNEL_PIPELINE.md` | §9.3 |
+| `CCGEN_TWO_DRESSING_ROUTES.md`, `CCGEN_DRESSING_AND_SPIN_ADAPTATION.md` | §9.3 |
 | `CCGEN_OPERATOR_IDENTITY_AND_REUSE.md`, `CCGEN_GENERATED_CC_COST.md` | §9.4 |
 | `CCGEN_INTERMEDIATE_MEMORY_LOCALITY.md` | §9.5 |
-| `CCGEN_GENERATED_CC_COST.md` | §10.1 |
-| `CCGEN_GENERATED_CC_COST.md` | §10.2 |
+| `CCGEN_GENERATED_CC_COST.md`, `CCSD_T_SIZE_SCOPE.md`, `CC_LAMBDA_SCOPE.md`, `CC_TENSOR_VALIDATION.md` | §10 |
 | `CCGEN_WIRING_THE_DERIVATION_ROUTE.md` | §2, §9.3, §10.3, §11 |
 | `CCGEN_RANK3_KERNEL_AND_SOLVER.md`, `CCGEN_GENERATED_CC_COST.md` | §10.4, §11 |
 | `CCGEN_TEACHING_GUIDE.md` | §2 |

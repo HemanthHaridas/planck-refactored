@@ -82,3 +82,8 @@ Nothing in this scope.
   refused. Its response is now fitted, which is correct, but its HF-reference
   derivative terms would also have to become fitted.
 - **Frozen-core RI-MP2 gradients** (refused with the dense ones).
+
+## Design lessons preserved from the retired `RI_DENSITY_FITTING_HANDOFF.md`
+
+- **Packed AO-pair convention:** The fitted ERI is $(\mu\nu|\lambda\sigma) = J V^{-1} J^T$ with $J_{(\mu\nu),Q} = (\mu\nu|Q)$ and $V_{PQ} = (P|Q)$, packed over unique AO pairs ($\mu \ge \nu$, off-diagonal pairs carrying weight 2), reducing the working set from $n_b^4$ to $n_b^2 n_{\text{aux}}$. Cache invalidation across geometry moves is handled automatically by A2's `CacheKey` (`docs/CALCULATION_STATE_OWNERSHIP.md`, gated by `planck-ri-cache-invalidation`).
+- **Bisect multi-surface RI gradients before theorizing:** Every factor bug found during RI-MP2 gradient development was a convention mismatch with the mirrored dense path (angular momentum reference point, coupling factor, or density normalization), not a derivation error, and low-AM/symmetric-density tests hide them. When an assembled multi-surface gradient disagrees with FD, isolate one surface at a time (2e, `imat`, `veff`, CPHF) against its dense counterpart before reasoning from combined ratios.

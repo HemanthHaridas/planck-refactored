@@ -38,8 +38,8 @@ of per-step ratios, never timed. § Against the D0 build (after P1, before S1
 and D1). ‡ With `sym_ops`, on a group-averaged density. Fock-build numbers,
 not SCF wall time. Explicit engines get only the engine-independent steps:
 Auto is ~7× and ~11× faster than `engine hgp` on 8 H2O / 6-31G and
-4 H2O / 6-31G\*. The ~200× libcint gap in `docs/ERI_PERFORMANCE_SCOPE.md`
-predates this work and has not been re-measured.
+4 H2O / 6-31G\*. The older ~200× libcint comparison (retired `ERI_PERFORMANCE_SCOPE.md`)
+predated this work and was subsequently re-measured in `docs/ERI_KERNEL_VS_LIBCINT.md`.
 
 Work stopped on 2026-10-24 with the kernel ideas measured and either landed
 or declined. What was left undone is under "Not done".
