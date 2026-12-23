@@ -75,9 +75,11 @@ PySCF by 5.5e-5 and 3.2e-5 Ha/Bohr.
 cases (Cartesian, spherical, RI) give bitwise-identical gradients, energies and
 geometries before and after.
 
+The double-hybrid gradients take frozen core the same way since 2026-12-23
+(`docs/DH_GRADIENT_EXTENSIONS_SCOPE.md` step 2): a full-space Lagrangian with
+zero frozen amplitudes, plus the frozen–active blocks, there written from the
+DH pair-coefficient gradient as D_fi = −G_fi / (2(ε_f − ε_i)).
+
 ## Not done
 
-- **Frozen-core PT2 in the double-hybrid gradients** (Open Work item 8, step 2). The
-  DH Lagrangian should reuse `relaxed_dm1`; both DH gradients still refuse
-  `mp2_frozen`.
 - **A frozen-core ROMP2 gradient** waits for the ROMP2 gradient itself (item 6).

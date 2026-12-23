@@ -385,8 +385,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Double hybrids** (`docs/DOUBLE_HYBRID_GRADIENTS.md`,
   `DH_IMPLEMENTATION.md`): single points (RKS, UKS, Cartesian and
   spherical; range-separated DH single points only). Analytic gradients,
-  geomopt and frequencies for global DH, RKS and UKS, all-electron,
-  Cartesian and spherical (2026-12-23: MOs and densities lifted to Cartesian
+  geomopt and frequencies for global DH, RKS and UKS, all-electron or
+  frozen-core (`mp2_frozen`, frozen virtuals too; 2026-12-23: amplitudes
+  embedded in the full KS frame plus the frozen–active blocks, FD-gated to
+  ≤ 8.2e-10 Ha/Bohr), Cartesian and spherical (2026-12-23: MOs and densities lifted to Cartesian
   AOs at the gradient boundary; FD-gated to ≤ 8.2e-10 Ha/Bohr on C1 H2O2 and
   CH3 / 6-31G\*), on one streamed matrix-free path. UKS DH gradients need the
   V4 grid at 135 radial shells.
