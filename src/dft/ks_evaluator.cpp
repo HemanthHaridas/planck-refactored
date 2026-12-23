@@ -634,8 +634,6 @@ namespace DFT::Driver
             return "PCM is not implemented";
         if (calc._scf._ri_jk)
             return "RI-JK is not implemented";
-        if (calc._dft._dispersion != "none")
-            return "dispersion corrections have no analytic second derivatives yet";
         if (calc._output._raman)
             return "Raman activities are not implemented";
         // The grid-weight derivatives are left out (scope decision (a)): on the
@@ -795,8 +793,13 @@ namespace DFT::Driver
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
                                      std::format("dipole derivatives, nuclear vs field response: max diff {:.3e} a.u.",
                                                  extras.dipole_interchange));
+        // D3/D4 depend on the nuclei alone: their Hessian is an additive block
+        // with no orbital response (Open Work item 12a).
+        auto H_disp = Dispersion::hessian(calculator);
+        if (!H_disp)
+            return fail(H_disp.error());
         HartreeFock::Freq::HessianResult result;
-        result.hessian = std::move(*H);
+        result.hessian = std::move(*H) + *H_disp;
         result.property_derivatives = std::move(extras.property_derivatives);
         HartreeFock::Freq::vibrational_analysis(result, calculator);
         HartreeFock::Freq::vibrational_intensities(result, calculator);

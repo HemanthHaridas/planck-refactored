@@ -280,7 +280,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Ha/Bohr² (SVWN, PBE, B3LYP, Cartesian and spherical); IR to ≤ 7e-6
   km/mol. `hessian auto` takes it for frequencies and the TS starting
   Hessian. Refused before the SCF: coarser grids, meta-GGA, VV10,
-  range-separated, double hybrids, PCM, RI-JK, dispersion and Raman.
+  range-separated, double hybrids, PCM, RI-JK and Raman. D3/D4 add their
+  Hessian block (item 12a, 2026-12-23): central differences of the analytic
+  dispersion gradient, no SCF, equal to pyscf-dispersion 1.7.0's analytical
+  D3 Hessian to 2.8e-12 Eh/Bohr²; water PBE-D3(BJ) equals PySCF plus that
+  block to 1.2e-10.
 - **Analytic UKS Hessian** (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md` step 3,
   2026-12-23): the RKS route per spin, with one XC-terms function for both
   references (`ks_xc_nuclear_terms`, one density or α and β) and one response

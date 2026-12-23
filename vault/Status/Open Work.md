@@ -239,10 +239,14 @@ Why this order:
   (#3656). Next (R6): at the next release, compare the unpatched references
   against the 2.15.0-patched ones, then drop `patch_pyscf_grid_response_radii`
   and pin the version (`docs/PYSCF_ECP_GRID_RESPONSE_SCOPE.md`).
-- **pyscf-dispersion has no working macOS wheel since 1.0.0.** Its universal2
-  wheel carries an x86_64-only library, so Planck's D3 references need a
-  hand-built simple-dftd3. Upstream issue pyscf/dispersion#11, with a fix
-  proposed there.
+- **pyscf-dispersion has no working macOS wheel on PyPI since 1.0.0.** Its
+  universal2 wheel carries an x86_64-only library. The fix is
+  pyscf/dispersion#14 (deployment target, gfortran pinned to GCC 15, the
+  arm64 job on `macos-15`), open for issue #11. Its fork run built the arm64
+  1.7.0 wheel, which the analytic D3 Hessian gate uses; how to fetch and
+  install it is in `tests/pyscf/d3_hessian_references.py`. Once #14 is
+  released, the D3 references (`d3_references.py`) can drop the hand-built
+  library and move to it.
 - **`mp2_level_shift` is parsed but applied nowhere.** The only code that
   reads it is the double-hybrid gradient guard, which refuses a non-zero
   value. Either wire it into the MP2 denominators or delete the keyword.

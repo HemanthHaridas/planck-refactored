@@ -64,8 +64,37 @@ namespace DFT::Dispersion
 
     std::expected<Result, std::string> compute(const HartreeFock::Calculator &calculator)
     {
+        return compute_at(calculator, calculator._molecule._standard);
+    }
+
+    std::expected<Eigen::MatrixXd, std::string> hessian(const HartreeFock::Calculator &calculator, double step)
+    {
+        const Eigen::MatrixXd &x0 = calculator._molecule._standard;
+        const Eigen::Index n = x0.rows();
+        Eigen::MatrixXd H = Eigen::MatrixXd::Zero(3 * n, 3 * n);
+        if (calculator._dft._dispersion == "none")
+            return H;
+        for (Eigen::Index a = 0; a < n; ++a)
+            for (int k = 0; k < 3; ++k)
+            {
+                Eigen::MatrixXd xp = x0, xm = x0;
+                xp(a, k) += step;
+                xm(a, k) -= step;
+                auto gp = compute_at(calculator, xp);
+                auto gm = compute_at(calculator, xm);
+                if (!gp || !gm)
+                    return std::unexpected(gp ? gm.error() : gp.error());
+                const Eigen::MatrixXd d = (gp->gradient - gm->gradient) / (2.0 * step);
+                H.col(3 * a + k) = d.reshaped<Eigen::RowMajor>();
+            }
+        return (0.5 * (H + H.transpose())).eval();
+    }
+
+    std::expected<Result, std::string> compute_at(const HartreeFock::Calculator &calculator,
+                                                  const Eigen::MatrixXd &geometry)
+    {
         const auto &molecule = calculator._molecule;
-        const Eigen::Index natoms = molecule._standard.rows();
+        const Eigen::Index natoms = geometry.rows();
         Result result{.energy = 0.0, .gradient = Eigen::MatrixXd::Zero(natoms, 3)};
         const std::string &variant = calculator._dft._dispersion;
         if (variant == "none")
@@ -87,7 +116,7 @@ namespace DFT::Dispersion
             real.push_back(a);
             numbers.push_back(molecule.atomic_numbers[a]);
             for (int k = 0; k < 3; ++k)
-                xyz.push_back(molecule._standard(a, k));
+                xyz.push_back(geometry(a, k));
         }
         if (real.empty())
             return result;
