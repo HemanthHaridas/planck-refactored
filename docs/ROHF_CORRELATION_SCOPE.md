@@ -108,7 +108,11 @@ fully new:
   ≤ 1.1e-12, A symmetric, the reference stationary in this
   parameterization (max|g| 5e-13), and on a closed shell it equals the UHF
   operator on [x, x] to 7e-16. No (A − B) yet (`apply_pair` gives NaN).
-  Next: the ROHF Z-vector solve on it, then the ROMP2 Lagrangian.
+  **Z-vector done (2026-12-24):** `solve_rohf_cphf`
+  (`src/post_hf/uhf_response.{h,cpp}`), A z = −rhs by the UHF solve's
+  preconditioned GMRES at 1e-10, in the operator's packing. Equal to the
+  dense solve of the materialized A to ≤ 4.4e-11 relative on both fixtures;
+  a wrong-size rhs is refused. Next: the ROMP2 Lagrangian.
 
 Gates:
 - Planck's analytic gradient against central differences of PySCF ROMP2

@@ -31,6 +31,7 @@
 #include "integrals/shellpair.h"
 #include "io/logging.h"
 #include "post_hf/orbital_hessian.h"
+#include "post_hf/uhf_response.h"
 #include "require_boys_library.h"
 #include "scf/fock_build.h"
 #include "scf/scf.h"
@@ -169,7 +170,7 @@ namespace
         return K;
     }
 
-    void check_rohf(const std::string &name, const Fixture &f, int nc, int no)
+    void check_rohf(const std::string &name, Fixture &f, int nc, int no)
     {
         const auto &scf = f.calc._info._scf;
         const Eigen::MatrixXd &C = scf.alpha.mo_coefficients;
@@ -190,6 +191,25 @@ namespace
                 X(r, c) = std::sin(1.3 * static_cast<double>(r) + 0.7 * static_cast<double>(c) + 0.2);
         report(name + ": batched apply = per-column actions", (A.apply(X) - M * X).cwiseAbs().maxCoeff(),
                (M * X).cwiseAbs().maxCoeff(), 1e-11);
+
+        // Z-vector: GMRES against the dense solve of the materialized A.
+        {
+            const Eigen::VectorXd b = X.col(1);
+            auto z = HartreeFock::Correlation::solve_rohf_cphf(f.calc, f.pairs, C, scf.alpha.fock, scf.beta.fock, nc, no, b);
+            if (!z)
+            {
+                report(name + ": solve_rohf_cphf: " + z.error(), 1.0, 1.0, 0.0);
+            }
+            else
+            {
+                const Eigen::VectorXd zd = M.partialPivLu().solve(-b);
+                report(name + ": solve_rohf_cphf = dense solve of A z = -b", (*z - zd).cwiseAbs().maxCoeff(),
+                       zd.cwiseAbs().maxCoeff(), 1e-8);
+            }
+            auto bad = HartreeFock::Correlation::solve_rohf_cphf(f.calc, f.pairs, C, scf.alpha.fock, scf.beta.fock, nc, no,
+                                                                 b.head(b.size() - 1));
+            report(name + ": solve_rohf_cphf refuses a wrong-size rhs", bad ? 1.0 : 0.0, 1.0, 0.5);
+        }
 
         const Eigen::VectorXd x = X.col(0).normalized();
         const Eigen::MatrixXd K = generator(x, nmo, nc, no);

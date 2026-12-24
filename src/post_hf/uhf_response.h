@@ -30,6 +30,20 @@ namespace HartreeFock::Correlation
         int nocc_beta,
         const Eigen::MatrixXd &rhs_alpha,
         const Eigen::MatrixXd &rhs_beta);
+
+    // ROHF Z-vector: A z = −rhs on OrbitalHessian::rohf (its packing, its
+    // ½ ∂²E convention), by the same preconditioned GMRES. C: the common
+    // ROHF orbitals (closed | open | virtual); F_alpha, F_beta: the converged
+    // AO spin Focks.
+    std::expected<Eigen::VectorXd, std::string> solve_rohf_cphf(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const Eigen::MatrixXd &C,
+        const Eigen::MatrixXd &F_alpha,
+        const Eigen::MatrixXd &F_beta,
+        int n_closed,
+        int n_open,
+        const Eigen::VectorXd &rhs);
 } // namespace HartreeFock::Correlation
 
 #endif

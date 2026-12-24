@@ -59,4 +59,38 @@ namespace HartreeFock::Correlation
         out.beta = beta.unpack(sol);
         return out;
     }
+
+    std::expected<Eigen::VectorXd, std::string> solve_rohf_cphf(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const Eigen::MatrixXd &C,
+        const Eigen::MatrixXd &F_alpha,
+        const Eigen::MatrixXd &F_beta,
+        int n_closed,
+        int n_open,
+        const Eigen::VectorXd &rhs)
+    {
+        if (!calculator._info._is_converged)
+            return std::unexpected("solve_rohf_cphf: SCF not converged.");
+        const int n_virt = static_cast<int>(C.cols()) - n_closed - n_open;
+        if (n_closed < 0 || n_open < 0 || n_closed + n_open <= 0 || n_virt <= 0)
+            return std::unexpected("solve_rohf_cphf: invalid closed/open/virtual dimensions.");
+        const OrbitalHessian hessian =
+            OrbitalHessian::rohf(calculator, shell_pairs, C, F_alpha, F_beta, n_closed, n_open);
+        if (rhs.size() != hessian.size())
+            return std::unexpected(std::format("solve_rohf_cphf: rhs has {} elements, the rotation {}.",
+                                               rhs.size(), hessian.size()));
+        const DFT::Response::Action action =
+            [&hessian](const Eigen::VectorXd &x) -> std::expected<Eigen::VectorXd, std::string>
+        { return hessian(x); };
+        // ponytail: the UHF tolerance; re-measure once the ROMP2 gradient uses it.
+        auto solve = DFT::Response::gmres(action, -rhs, hessian.diagonal(), 1e-10);
+        if (!solve)
+            return std::unexpected("solve_rohf_cphf: " + solve.error());
+        if (!solve->converged)
+            return std::unexpected(std::format(
+                "solve_rohf_cphf: GMRES did not converge (iterations={}, actions={}, residual={:.3e}).",
+                solve->iterations, solve->action_count, solve->true_residuals.back()));
+        return solve->x;
+    }
 } // namespace HartreeFock::Correlation
