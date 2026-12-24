@@ -190,8 +190,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   derivative-integral halves. All-electron, Cartesian and spherical. Equal
   to fourth-order FD of PySCF ROMP2 energies to every printed digit (C1
   water⁺ and CH3, 6-31G\*); the same builder on UHF equals the UMP2
-  gradient to 1.5e-11. Geomopt and frequencies run through
-  `Opt::run_scf_gradient` but are not gated yet; frozen core is refused.
+  gradient to 1.5e-11. Geomopt and frequencies through
+  `Opt::run_scf_gradient`, equal to PySCF (geomeTRIC E_opt to every printed
+  digit; frequencies to 0.01 cm⁻¹, both on the FD of PySCF ROMP2 energies).
+  Frozen core is refused.
 
 ## Coupled cluster
 

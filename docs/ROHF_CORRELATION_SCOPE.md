@@ -5,7 +5,8 @@ Scope, opened 2026-11-10. Status lives in `vault/Status/Open Work.md`
 
 ## Where it stands (2026-12-24)
 
-**ROMP2 energies and analytic gradients work, Cartesian and spherical.**
+**ROMP2 energies, analytic gradients, geometry optimization and frequencies
+work, Cartesian and spherical.**
 ROHF-CC and ROHF-(T) do not exist yet.
 
 | Piece | Status | Gate |
@@ -15,18 +16,20 @@ ROHF-CC and ROHF-(T) do not exist yet.
 | ROHF orbital Hessian | done | `planck-rohf-orbital-hessian`: FD of the ROHF energy (≤ 8.5e-10 rel.) and orbital gradient (≤ 1.1e-12) |
 | ROHF Z-vector | done | the dense solve, ≤ 4.4e-11 rel. |
 | ROMP2 analytic gradient | done | FD of PySCF ROMP2 energies, every printed digit (atol 3e-8 Ha/Bohr): C1 water⁺ Cartesian and spherical, C1 CH3 spherical; FD of Planck's own energy to 1.0e-10 (`planck-romp2-gradient`) |
-| ROMP2 geomopt, frequencies | run, **not gated** | water⁺ 6-31G\* optimizes in 7 steps to max\|g\| 2.3e-5; frequencies from the semi-numerical Hessian |
+| ROMP2 geomopt | done | E_opt equal to the geomeTRIC GAU_TIGHT minimum of PySCF ROMP2 (driven by its energy FD) to every printed digit, C1 water⁺ Cartesian |
+| ROMP2 frequencies | done | semi-numerical Hessian equal to PySCF's (central differences of its energy-FD gradient, h = 5e-3 Bohr) to 0.01 cm⁻¹, C1 water⁺ spherical |
 | Frozen-core ROMP2 gradient | refused by name | `oh_romp2_frozen_gradient_rejected_631gd` |
 | ROHF-CCSD, ROHF-(T) | open | steps 3 and 4 |
 
 Either MP2 keyword on an ROHF reference runs ROMP2, as PySCF's `mp.MP2` /
 `mp.RMP2` on an ROHF object does. RI-MP2 derivatives refuse ROHF, as before.
 The regression cases are in `tests/inputs/regression/rohf_correlation/`;
-references in `tests/pyscf/romp2_references.py` (energies) and
-`tests/pyscf/romp2_gradient_references.py` (gradients).
+references in `tests/pyscf/romp2_references.py` (energies),
+`tests/pyscf/romp2_gradient_references.py` (gradients) and
+`tests/pyscf/romp2_geomopt_freq_references.py` (geomopt, frequencies).
 
-**Next:** PySCF-gated ROMP2 geomopt and frequency cases (PySCF has no ROMP2
-gradient, so the references are FD-driven), then step 3.
+**Next:** the frozen-core ROMP2 gradient, or step 3 (ROHF-CCSD), which waits
+on B1.
 
 ## The one constraint that shapes everything
 

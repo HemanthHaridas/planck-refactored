@@ -12526,6 +12526,33 @@
    ]
   },
   {
+   "id": "water_cation_romp2_geomopt_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_geomopt_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "timeout_s": 300,
+   "_note": "ROMP2 geometry optimization from a C1 water cation, Cartesian 6-31G* (docs/ROHF_CORRELATION_SCOPE.md). Reference: geomeTRIC 1.1 GAU_TIGHT minimum of PySCF 2.15.0 ROMP2, driven by the fourth-order FD of its energies (PySCF has no ROMP2 gradient), Planck's GBS and Bohr (tests/pyscf/romp2_geomopt_freq_references.py): E_opt -75.7568923337, max|g| there 4.9e-7. Planck (geomopt_grad_tol 1.5e-5): the same to every printed digit.",
+   "expected_exit_code": 0,
+   "contains": ["Geometry Optimization", "Final Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "geomopt_final_energy", "expected": -75.7568923337, "atol": 1e-09},
+    {"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_spherical_freq_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_spherical_freq_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "timeout_s": 300,
+   "_note": "ROMP2 frequencies, C1 water cation at the input geometry, spherical 6-31G* (docs/ROHF_CORRELATION_SCOPE.md). Reference: central differences (h = 5e-3 Bohr, Planck's default step) of the fourth-order FD gradient of PySCF 2.15.0 ROMP2 energies, symmetrized, + thermo.harmonic_analysis (tests/pyscf/romp2_geomopt_freq_references.py): 1495.64/3840.87/4100.39 cm-1. Planck: the same to every printed digit.",
+   "expected_exit_code": 0,
+   "contains": ["Vibrational Frequencies", "Frequency (cm"],
+   "checks": [
+    {"type": "metric_close", "metric": "vib_freq_1", "expected": 1495.64, "atol": 0.1},
+    {"type": "metric_close", "metric": "vib_freq_2", "expected": 3840.87, "atol": 0.1},
+    {"type": "metric_close", "metric": "vib_freq_3", "expected": 4100.39, "atol": 0.1}
+   ]
+  },
+  {
    "id": "water_cation_romp2_frozen_631gd",
    "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_frozen_631gd.hfinp",
    "tags": ["core"],
