@@ -54,6 +54,77 @@ namespace HartreeFock::Correlation
         };
     }
 
+    namespace
+    {
+        class EmbeddedT2Source final : public RMP2T2TileSource
+        {
+        public:
+            EmbeddedT2Source(std::shared_ptr<const RMP2T2TileSource> active,int no,int nv,
+                             std::vector<int> occ,std::vector<int> vir)
+                : active_(std::move(active)), no_(no), nv_(nv), nva_(static_cast<int>(vir.size())),
+                  occ_map_(static_cast<std::size_t>(no),-1), vir_map_(static_cast<std::size_t>(nv),-1)
+            {
+                for(std::size_t k=0;k<occ.size();++k) occ_map_[static_cast<std::size_t>(occ[k])]=static_cast<int>(k);
+                for(std::size_t k=0;k<vir.size();++k) vir_map_[static_cast<std::size_t>(vir[k])]=static_cast<int>(k);
+            }
+            int n_occ() const override { return no_; }
+            int n_virt() const override { return nv_; }
+            std::size_t resident_bytes() const override { return active_->resident_bytes(); }
+            std::expected<RMP2T2PairTile,std::string> read(int p0,int q0,int rows,int cols) const override
+            {
+                const int npair=no_*nv_;
+                if(p0<0 || q0<0 || rows<=0 || cols<=0 || p0+rows>npair || q0+cols>npair)
+                    return std::unexpected("RMP2 embedded T2 source: invalid tile extent.");
+                // The frame-to-active map is increasing, so the active pairs of a
+                // frame range form one contiguous active range: one inner read.
+                const auto active_pair=[&](int p)
+                {
+                    const int i=occ_map_[static_cast<std::size_t>(p/nv_)],a=vir_map_[static_cast<std::size_t>(p%nv_)];
+                    return i<0 || a<0 ? -1 : i*nva_+a;
+                };
+                std::vector<int> pr(static_cast<std::size_t>(rows)),qc(static_cast<std::size_t>(cols));
+                int pmin=-1,pmax=-1,qmin=-1,qmax=-1;
+                for(int k=0;k<rows;++k) if((pr[static_cast<std::size_t>(k)]=active_pair(p0+k))>=0)
+                { if(pmin<0) pmin=pr[static_cast<std::size_t>(k)]; pmax=pr[static_cast<std::size_t>(k)]; }
+                for(int k=0;k<cols;++k) if((qc[static_cast<std::size_t>(k)]=active_pair(q0+k))>=0)
+                { if(qmin<0) qmin=qc[static_cast<std::size_t>(k)]; qmax=qc[static_cast<std::size_t>(k)]; }
+                RMP2T2PairTile out{nv_,p0,q0,rows,cols,std::vector<double>(static_cast<std::size_t>(rows)*cols,0.0)};
+                if(pmin<0 || qmin<0) return out;
+                auto in=active_->read(pmin,qmin,pmax-pmin+1,qmax-qmin+1);
+                if(!in) return std::unexpected(in.error());
+                for(int ip=0;ip<rows;++ip) for(int iq=0;iq<cols;++iq)
+                {
+                    const int p=pr[static_cast<std::size_t>(ip)],q=qc[static_cast<std::size_t>(iq)];
+                    if(p>=0 && q>=0)
+                        out.values[static_cast<std::size_t>(ip)*cols+iq]=
+                            in->values[static_cast<std::size_t>(p-pmin)*in->cols+(q-qmin)];
+                }
+                return out;
+            }
+        private:
+            std::shared_ptr<const RMP2T2TileSource> active_;
+            int no_,nv_,nva_;
+            std::vector<int> occ_map_,vir_map_;
+        };
+    }
+
+    std::expected<std::shared_ptr<const RMP2T2TileSource>,std::string>
+    make_rmp2_embedded_t2_source(std::shared_ptr<const RMP2T2TileSource> active,int no,int nv,
+                                 std::vector<int> occ,std::vector<int> vir)
+    {
+        const auto increasing_within=[](const std::vector<int> &v,int n)
+        {
+            for(std::size_t k=0;k<v.size();++k)
+                if(v[k]<0 || v[k]>=n || (k && v[k]<=v[k-1])) return false;
+            return true;
+        };
+        if(!active || no<=0 || nv<=0 || active->n_occ()!=static_cast<int>(occ.size()) ||
+            active->n_virt()!=static_cast<int>(vir.size()) || !increasing_within(occ,no) || !increasing_within(vir,nv))
+            return std::unexpected("RMP2 embedded T2 source: active amplitudes do not fit the frame.");
+        return std::shared_ptr<const RMP2T2TileSource>(
+            std::make_shared<EmbeddedT2Source>(std::move(active),no,nv,std::move(occ),std::move(vir)));
+    }
+
     double RMP2PairPackedT2::at(int i,int j,int a,int b) const
     {
         const int npair=n_occ*n_virt;

@@ -12050,7 +12050,7 @@ driver.cpp
 | Analytic UHF gradient | Complete |
 | Analytic ROHF gradient | Complete (Cartesian and spherical; `W = P^α F^α P^α + P^β F^β P^β`, no Z-vector — SCF is variational) |
 | Analytic RMP2 gradient (Z-vector) | Complete |
-| Frozen-core MP2 gradients (RMP2, UMP2, RI-MP2) | Complete, Cartesian and spherical, with frozen virtuals too (`mp2_frozen` as a count or an orbital list): the frozen–active blocks of the relaxed density, and the response over the full orbital space. PySCF-gated to \(\le 3.4\times10^{-9}\) Ha/Bohr; RI-MP2 within 3\(\times10^{-8}\) of five-point FD. The double-hybrid gradients still refuse `mp2_frozen` |
+| Frozen-core MP2 gradients (RMP2, UMP2, RI-MP2) | Complete, Cartesian and spherical, with frozen virtuals too (`mp2_frozen` as a count or an orbital list): the frozen–active blocks of the relaxed density, and the response over the full orbital space. PySCF-gated to \(\le 3.4\times10^{-9}\) Ha/Bohr; RI-MP2 within 3\(\times10^{-8}\) of five-point FD. The double-hybrid gradients take `mp2_frozen` the same way: amplitudes embedded in the full KS frame plus the frozen–active blocks (`docs/DH_GRADIENT_EXTENSIONS_SCOPE.md` step 2) |
 | Analytic UMP2 gradient | Complete |
 | RHF/UHF wavefunction stability analysis | Complete (RHF real/complex singlet and external triplet; UHF internal real \(\mathbf A + \mathbf B\) plus diagonal-approximation GHF external; optional `stability_follow` with an adaptive step) |
 | FCI (full MO space, RHF/ROHF references) | Complete (dense at or below 500 determinants, otherwise Davidson with a threaded, thread-count-invariant sigma build) |

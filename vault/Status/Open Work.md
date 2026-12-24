@@ -64,12 +64,10 @@ Without these the product is broken or misleading.
    MPI scaling on one and two nodes, a 30–40-atom C1 molecule run both
    ways, and the analytic path's memory. Runbook:
    `tests/benchmarks/CLUSTER_RUNBOOK.md`.
-8. **Double-hybrid gradient extensions,** in order: frozen-core PT2, then
-   RI-DH (O9). The spherical step is done (2026-12-23). Frozen-core PT2 can now reuse the frozen-core MP2
-   gradient's frozen–active blocks (`relaxed_dm1`,
-   `docs/FROZEN_CORE_MP2_GRADIENT.md`). Both RKS and UKS DH gradients refuse
-   `mp2_frozen` today. Scope:
-   `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
+8. **Double-hybrid gradient extensions:** RI-DH (O9) is left, the route that
+   drops the conventional N⁴ ERI tensor. Spherical, the cc-pVDZ UKS
+   qualification and frozen-core PT2 (RKS and UKS, frozen virtuals too) are
+   done (2026-12-23). Scope: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 12. **Analytic Hessians beyond RHF: what is left after UHF, RKS and UKS.**
     The UHF (#257), RKS (#260) and UKS (#261) Hessians run under
     `hessian auto` with IR, for LDA, GGA, global and range-separated hybrids,
@@ -152,8 +150,8 @@ close in, following their dependency chains (re-derived 2026-12-23).
 
 - ROHF orbital Hessian (item 6) → ROMP2 gradient, the ROHF analytic Hessian
   (item 12), and ROHF stability, SOSCF and polarizability.
-- Frozen-core MP2 gradient (done) → frozen-core DH PT2 (item 8) and a
-  frozen-core ROMP2 gradient.
+- Frozen-core MP2 gradient (done) → a frozen-core ROMP2 gradient. (Frozen-core
+  DH PT2, item 8, is done.)
 - B1, the CC references (§3) → ROHF-CCSD (item 6). A semicanonical reference
   with f_ov ≠ 0 is a third kind of reference. Add it to explicit RCC/UCC
   types, not to the overloaded `CanonicalRHFCCReference`.
@@ -166,7 +164,7 @@ close in, following their dependency chains (re-derived 2026-12-23).
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 8. DH gradient extensions | nothing (the frozen-core MP2 gradient is in) | frozen-core PT2 (spherical and the cc-pVDZ UKS qualification are done) → RI-DH |
+| 1 | 8. DH gradient extensions | nothing | RI-DH (spherical, the cc-pVDZ UKS qualification and frozen-core PT2 are done) |
 | 2 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies → the ROHF analytic Hessian, ROHF stability, SOSCF and polarizability |
 | 3 | B1, the CC references (§3) | nothing | explicit RCC/UCC reference types, results unchanged |
 | 4 | 6. ROHF correlation, CC side | order 3; the determinant-space check is free now | does `solve_determinant_cc` accept f_ov ≠ 0? (decides the size) → ccgen with `canonical_fock=False` → tensor ROHF-CCSD → ROHF-(T) |
@@ -197,8 +195,8 @@ above):
 
 Why this order:
 
-- **Item 8 before item 6.** Its frozen-core PT2 step is startable now, and
-  production DH geometries are frozen-core. Item 6's MP2 side can run in parallel. Its CC side waits on
+- **Item 8 before item 6.** Its last step, RI-DH, drops the conventional N⁴
+  ERI tensor from DH geometries. Item 6's MP2 side can run in parallel. Its CC side waits on
   B1, because adding the f_ov reference before the RCC/UCC split would mean a
   second rewrite.
 - **CASSCF steps 3–5 are narrower** (excited-state geometries). The
@@ -262,8 +260,8 @@ Why this order:
 - **Double hybrids** (`docs/DH_IMPLEMENTATION.md` §9): UKS DH gradients are
   qualified only on STO-3G/6-31G fixtures. O8: response throughput (paired
   J/K, blocked XC action). Not covered: range-separated DH gradients,
-  solvent, SCS/DOS, meta-GGA, DH TDDFT. Frozen-core and RI are item 8
-  (spherical is done).
+  solvent, SCS/DOS, meta-GGA, DH TDDFT. RI is item 8 (spherical and frozen
+  core are done).
 - **D3 follow-ups** (`docs/DISPERSION_D3.md`): HF-D3 and modified damping.
   Their references need a hand-built shared simple-dftd3 until
   pyscf-dispersion loads on macOS arm64.

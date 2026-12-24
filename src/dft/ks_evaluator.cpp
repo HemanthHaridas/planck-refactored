@@ -8,6 +8,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -371,8 +372,23 @@ namespace DFT::Driver
             HartreeFock::Calculator &calculator,
             const PreparedSystem &prepared,
             const InitializedFunctionals &functionals,
-            const HartreeFock::Correlation::RMP2Result &pt2_result)
+            const HartreeFock::Correlation::RMP2Result &active_pt2)
         {
+            // Frozen-core PT2 (mp2_frozen): the PT2 result spans the active
+            // orbitals only, so run the gradient in the full KS frame with the
+            // amplitudes embedded (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2).
+            const auto &scf = calculator._info._scf.alpha;
+            std::optional<HartreeFock::Correlation::RMP2Result> full;
+            if (active_pt2.n_occ + active_pt2.n_virt < scf.mo_coefficients.cols())
+            {
+                const auto &mol = calculator._molecule;
+                auto embedded = Gradient::embed_dh_pt2_in_full_frame(active_pt2, scf.mo_coefficients,
+                    scf.mo_energies, (mol.total_nuclear_charge() - mol.charge) / 2);
+                if (!embedded)
+                    return std::unexpected("DFT double-hybrid frozen-core frame: " + embedded.error());
+                full = std::move(*embedded);
+            }
+            const HartreeFock::Correlation::RMP2Result &pt2_result = full ? *full : active_pt2;
             // Every DH term runs on Cartesian AOs: the grid, the direct J/K
             // response and the derivative integrals. In a spherical basis the
             // MO coefficients and the KS density are lifted once, here

@@ -779,8 +779,25 @@ namespace DFT::Gradient
         DHLagrangianRHS lagrangian_rhs;
     };
 
+    // Frozen-core PT2 (mp2_frozen) in the full KS frame: the active result's
+    // amplitudes embedded (zero on any frozen index) with every KS orbital and
+    // energy, n_occ and n_virt counting all of them, and `active_mo` still
+    // listing the active ones. The DH pipeline then runs over the full frame
+    // unchanged; build_dh_stationary_products adds the frozen-active blocks
+    // (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2). The result's coefficients
+    // are the caller's (working basis).
+    [[nodiscard]] std::expected<HartreeFock::Correlation::RMP2Result, std::string>
+    embed_dh_pt2_in_full_frame(const HartreeFock::Correlation::RMP2Result &active,
+        const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff, const Eigen::Ref<const Eigen::VectorXd> &mo_energy,
+        int n_occ);
+
+    // True when `pt2` is a full-frame result with frozen orbitals.
+    [[nodiscard]] bool dh_pt2_has_frozen(const HartreeFock::Correlation::RMP2Result &pt2);
+
     // The caller provides exactly the five Eq. (40) sectors; no dense all-MO
-    // tensor is retained or required.
+    // tensor is retained or required. With frozen orbitals (a full-frame
+    // result, embed_dh_pt2_in_full_frame) it adds the frozen-active blocks
+    // D_fi = D_if = -G_fi / (2 (e_f - e_i)) to D' before the Eq. 41 response.
     [[nodiscard]] std::expected<DHStationaryProducts, std::string>
     build_dh_stationary_products(const HartreeFock::Correlation::RMP2Result &pt2,
         double c_pt2, const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff,

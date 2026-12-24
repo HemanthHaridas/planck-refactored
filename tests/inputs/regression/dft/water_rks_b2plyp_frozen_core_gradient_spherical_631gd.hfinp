@@ -1,10 +1,10 @@
-# Boundary marker: the RKS double-hybrid gradient is all-active conventional PT2.
-# With mp2_frozen it used to run and print a gradient that missed its own energy FD
-# (frozen 6.2e-5, RI 4.8e-7 Ha/Bohr on this input); planck-dft must refuse it by name.
+# Frozen-core RKS double-hybrid analytic gradient, B2PLYP, C1 water / spherical 6-31G*, O 1s frozen
+# (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2). PySCF has no valid DH gradient reference:
+# pinned to Planck's analytic gradient after a fourth-order energy FD passed.
 %begin_control
-    basis       sto-3g
+    basis       6-31g*
     calculation gradient
-    basis_type  cartesian
+    basis_type  spherical
 %end_control
 %begin_scf
     scf_type    rhf
@@ -28,7 +28,7 @@
 %begin_coords
 3
 0   1
-O     0.000000    0.000000     0.117176
-H     0.000000    0.756950    -0.468703
-H     0.000000   -0.756950    -0.468703
+O  0.000000  0.000000  0.000000
+H  0.960000  0.070000  0.030000
+H -0.270000  0.930000 -0.060000
 %end_coords

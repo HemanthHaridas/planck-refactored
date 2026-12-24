@@ -200,7 +200,7 @@ This document makes no claim of universal DH-gradient support. In particular:
   qualified on STO-3G/6-31G fixtures, spherical 6-31G\* and spherical cc-pVDZ (C1 CH3, 7.1e-10 Ha/Bohr against
   energy FD). RKS and
   UKS DH gradients run in a spherical basis (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md
-  step 1). Frozen-core, RI-DH, range-separated, SCS, and near-degenerate cases
+  step 1), and take frozen-core PT2 (step 2). RI-DH, range-separated, SCS, and near-degenerate cases
   need their own response and validation contracts;
 - the XC-II implementation is LDA/GGA-like, not a general meta-GGA gradient;
 - solvated DH gradients are rejected because solvent response is absent; and

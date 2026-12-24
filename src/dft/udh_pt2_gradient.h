@@ -2,13 +2,25 @@
 #define DFT_UDH_PT2_GRADIENT_H
 
 #include "post_hf/mp2.h"
+#include <vector>
 
 namespace DFT::Gradient
 {
     // U0 only: a detached, correction-only energy/storage boundary. This
     // does not authorize UKS gradients or establish KS orbital stationarity.
+    // Frozen orbitals of a frozen-core PT2 (mp2_frozen), as frame indices per
+    // spin, when the amplitudes are embedded in the full KS frame
+    // (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2). Empty: all active.
+    struct UDHFrozenOrbitals
+    {
+        std::vector<int> alpha, beta;
+    };
+
     struct UDHPT2Scope
     {
+        // Amplitudes with a frozen index must be zero; U0 checks the
+        // canonical residual of the others only.
+        UDHFrozenOrbitals frozen;
         HartreeFock::SCFType reference = HartreeFock::SCFType::UHF;
         HartreeFock::BasisType basis = HartreeFock::BasisType::Cartesian;
         bool range_separated = false;

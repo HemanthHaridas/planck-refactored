@@ -1,8 +1,8 @@
 # What does the double-hybrid gradient need to run on production inputs?
 
-Scope, opened 2026-11-10. Step 1 (spherical) landed 2026-12-23 and is
-written below as its answer; steps 2 and 3 are not built. The scope expires
-when they land; rewrite it then as the answer. Status lives in
+Scope, opened 2026-11-10. Steps 1 (spherical) and 2 (frozen core) landed
+2026-12-23 and are written below as their answers; step 3 (RI-DH) is not built.
+The scope expires when it lands; rewrite it then as the answer. Status lives in
 `vault/Status/Open Work.md` (priority 9). Architecture is answered in
 `docs/DH_IMPLEMENTATION.md` (follow its §9 extension rules) and
 `docs/UDH_GRADIENT_ONE_ARCHITECTURE.md`.
@@ -56,84 +56,129 @@ The refusal case `water_rks_b2plyp_gradient_spherical_rejected` is retired.
 Geometry optimization and frequencies reuse the same per-geometry gradient
 runner and are not separately gated.
 
-## 2. Frozen-core PT2 in the gradient (design, not built)
+## 2. Frozen-core PT2 in the gradient: done, RKS and UKS
 
-**Today.** Both DH gradients refuse `mp2_frozen` before the SCF
-(`validate_dh_gradient_pt2_options`, `src/dft/capabilities.cpp`; gated by
-`water_rks_b2plyp_frozen_gradient_rejected_sto3g`). The refusal is a
-correctness fix, not policy: before it, the RKS frozen-core gradient missed its
-own energy FD by 6.2e-5 Ha/Bohr on water / STO-3G B2PLYP, silently. The DH
-code has no frozen-core handling at all. It treats the PT2 result's orbitals as
-the whole space, and under `mp2_frozen` `RMP2Result::mo_coeff` / `mo_energy`
-hold only the active columns (`active_mo` lists them). So the Z-vector, the
-relaxed and energy-weighted densities and the reference part of the
-two-particle density would all miss the frozen orbitals' share.
+Landed 2026-12-23. `mp2_frozen` (a core count, or an orbital list with frozen
+virtuals) now runs in both DH gradients, Cartesian and spherical. Before it the
+gradients refused frozen core, and before that refusal the RKS frozen-core
+gradient silently missed its own energy FD by 6.2e-5 Ha/Bohr (water / STO-3G
+B2PLYP): the DH code treated the PT2 result's orbitals as the whole space, and
+under `mp2_frozen` those are only the active ones.
 
 **What a frozen-core PT2 energy needs.** It is not invariant to rotations
 between frozen and active occupied orbitals, nor between frozen and active
-virtual ones. So the relaxed density gains those two blocks, as in the
-frozen-core MP2 gradient ([FROZEN_CORE_MP2_GRADIENT.md](FROZEN_CORE_MP2_GRADIENT.md)):
+virtual ones, so the relaxed density gains those two blocks, as in the
+frozen-core MP2 gradient ([FROZEN_CORE_MP2_GRADIENT.md](FROZEN_CORE_MP2_GRADIENT.md)).
+No solve is needed: these rotations leave the KS density unchanged, so the only
+coupling is the canonical condition F_fi = 0, whose orbital-Hessian block is
+ε_f − ε_i in canonical KS orbitals. The blocks then act through the KS response
+(J − ½ c_x K + f_xc) before the Z-vector right-hand side.
 
-    D_fi = I_fi / (ε_f − ε_i),   f frozen, i active, both occupied or both virtual,
+**How: embed, don't widen.** The pair-coefficient gradient G(p, q)
+(`build_dh_pair_coefficient_gradient`; dE_pair = Σ G(p, q) U(p, q) for
+dC = C U) has rows over the whole orbital frame it is handed and nonzero
+columns only where amplitudes live. So the existing pipeline, run over the
+full KS frame with the amplitudes embedded (zero wherever an index is frozen),
+produces the frozen rows of G, the frozen-orbital rotations in the Eq. 40
+right-hand side, and a response side over the full frame, with no builder
+resized. This is PySCF's construction for MP2 (`grad/mp2.py`: a full-space
+Lagrangian with zero frozen amplitudes, plus `dco`, `dfv`).
 
-with I the orbital Lagrangian over all orbitals. No solve: these rotations
-leave the KS density unchanged (occupied–occupied or virtual–virtual), so the
-only coupling is the canonical condition F_fi = 0, and in canonical KS
-orbitals that block of the orbital Hessian is ε_f − ε_i. The blocks then act
-through the response before the Z-vector right-hand side: their density
-change moves F_ai. For a double hybrid that response is the KS one,
-J − ½ c_x K + f_xc (the `DHEq41ResponseOperator` the Z-vector already uses),
-where MP2 has HF's J − ½ K. Frozen virtuals (`mp2_frozen` as an orbital list)
-come with the same mechanism, as in MP2.
+- **RKS.** `embed_dh_pt2_in_full_frame` (`src/dft/dh_pt2_gradient.cpp`)
+  builds a full-frame `RMP2Result`: every KS orbital and energy, and a
+  `t2_source` that wraps the active one, `make_rmp2_embedded_t2_source`
+  (`src/post_hf/mp2_t2_storage.cpp`). It holds no amplitudes, reads one inner
+  tile per request (the frame-to-active map is increasing) and returns zero
+  on frozen indices, so the amplitude-ownership audit still sees the compact
+  path. `active_mo` keeps listing the active orbitals, which is how
+  `build_dh_stationary_products` knows which are frozen. The driver
+  (`compute_analytic_dh_gradient`) builds the frame when the PT2 result spans
+  fewer orbitals than the SCF.
+- **UKS.** The UMP2 amplitudes are resident arrays, so the driver
+  (`udh_driver.cpp`) zero-pads them into the full frame and marks every frame
+  orbital active. The frozen indices travel separately (`UDHFrozenOrbitals`)
+  to the RHS builder, which adds the blocks per spin, and to the U0 energy
+  contract, which requires amplitudes on frozen orbitals to be exactly zero
+  and checks the canonical residual of the others. U7 checks the relaxed
+  density against the D′ the RHS used rather than one rebuilt from the
+  amplitudes; its old form remains as a wrapper that rebuilds D′.
+- **The frozen–active blocks**, per spin for UKS,
+  D_fi = D_if = −G_fi / (2 (ε_f − ε_i)), go into D′ before the Eq. 41
+  response. Eq. 40 now runs before Eq. 41 because it reads only the
+  amplitudes and integrals.
+- `planck_dft_core` declares its dependency on `planck_mp2_t2_storage`. The DH
+  gradient already read T2 tiles from it; two test targets had listed the
+  library themselves to make up for the missing declaration.
 
-**Plan.** RKS first, then UKS, in one PR.
+**The gauge, settled.** For f frozen and i active, both occupied (frozen
+virtuals are identical with occupied → virtual).
 
-1. **One orbital-space type, shared.** `OrbitalSpace` and `relaxed_dm1` live
-   file-local in `src/post_hf/mp2_gradient.cpp`. Move them to a header both
-   gradients include, rather than writing a DH copy. `OrbitalSpace` holds one
-   spin's full KS orbitals and energies and the full indices of the active and
-   frozen occupied and virtual orbitals.
-2. **Carry the full space through the Lagrangian.** The response-side pieces
-   run over all orbitals: the Eq. 41 response densities, the Lagrangian RHS,
-   the Z-vector (nocc_full × nvirt_full), the relaxed difference density
-   (Eq. 28), the energy-weighted densities (Eqs. 42–45) and the separable
-   reference part of Eq. 46. The amplitude-side pieces stay on the active
-   orbitals the amplitudes live on: T2, the pair densities, the Eq. 40
-   amplitude RHS and the Eq. 47 pair term. The full KS orbitals come from
-   `calc._info._scf` (lifted to Cartesian AOs in a spherical run, as in step
-   1). The active blocks are placed into full-space matrices through the
-   `OrbitalSpace` indices.
-3. **I over all orbitals.** The pair-coefficient gradient (dE_pair/dC,
-   `build_dh_pair_coefficient_gradient`) already has full-height rows, but only
-   over the orbital frame it is handed. Build it in the full frame with the
-   active amplitudes, and read I_fi from it in the convention `relaxed_dm1`
-   expects. This is the step with the most risk: the sign and factor
-   conventions of the paper-gauge blocks (Eqs. 40, 47) must match the
-   Lagrangian `relaxed_dm1` was written for, so derive I_fi once and check it
-   term by term before wiring it in.
-4. **Add the frozen–active blocks and lift the refusal**, RKS then UKS (the
-   UKS driver has the same structure per spin: `udh_driver.cpp`,
-   `udh_pt2_orbital.cpp`, `udh_relaxed_density.cpp`, `udh_overlap_density.cpp`,
-   `udh_two_particle_density.cpp`).
+What the pipeline already does (`src/dft/dh_pt2_gradient.cpp`):
+- The pair term inserts the gauge U_oo = U_vv = −½ S^x, U_ov = −S^x_ov,
+  U_vo = 0 into dE = G : U (`build_dh_eq47_pair_metric_overlap_density`: W_oo
+  = −½ G_oo, W_ia = −G_ov). The vo rotations are carried by Z.
+- An occupied–occupied element D_ij of the relaxed density is treated as
+  D′_oo is in the all-active theory, i.e. contracted with dF_ij/dx in that
+  same −½ S gauge. Its pieces: h^x and G^x through the relaxed AO density
+  (Eq. 33), the ε term −½ D_ij(ε_i + ε_j) (Eq. 42 `orbital_oo`), and its
+  density response R(D) (the Eq. 41 RHS and the Eq. 42 `response_oo` W
+  term). The relaxed density is spin-summed and enters Eq. 33 at unit
+  weight, so a symmetric element pair contributes 2 D_fi · dF_fi/dx.
 
-**Gates.** PySCF has no valid DH gradient reference, so each fixture is gated
-against a fourth-order FD of Planck's own frozen-core DH energy
-(`tests/dft_gradient_fd.py`), then pinned:
+Derivation:
+1. The pair term already counts G_fi U^gauge_fi with U^gauge_fi = −½ S^x_fi,
+   and G_if = 0 (column f is empty). The true term is G_fi U_fi, so the
+   correction is Δ = G_fi (U_fi + ½ S^x_fi).
+2. The canonical condition F_fi = 0 to first order, with C(x) = C(1 + U^x)
+   and U^x_if = −U^x_fi − S^x_fi:
+   F̃_fi + ε_i U_if + ε_f U_fi = 0, so
+   U_fi + ½ S^x_fi = [−F̃_fi + ½ S^x_fi (ε_f + ε_i)] / (ε_f − ε_i).
+   F̃_fi is the derivative of the MO Fock element apart from the explicit U
+   terms: derivative integrals and the density response.
+3. In the −½ S gauge the explicit U terms are (Uᵀε + εU)_fi =
+   −½ S^x_fi (ε_f + ε_i), so the numerator is exactly −dF_fi/dx|gauge, and
+   Δ = −[G_fi / (ε_f − ε_i)] · dF_fi/dx|gauge.
+4. That is the form the pipeline gives an oo density element, with no extra
+   overlap term. Matching 2 D_fi · dF_fi/dx:
 
-- RKS B2PLYP, C1 water or H2O2, frozen O 1s: Cartesian 6-31G, then spherical
-  6-31G\*;
-- UKS B2PLYP, C1 CH3 radical, frozen C 1s, V4 grid (stability-checked
-  reference, as the step-1 fixtures);
-- one frozen-virtual case (an orbital list with the highest virtual);
-- **each block needed:** without the frozen–active blocks the FD miss
-  reappears (6.2e-5 Ha/Bohr on the old RKS check);
-- **nothing else moves:** with nothing frozen the active indices are 0…nmo−1
-  and the placements are the identity, so every all-electron DH case gives a
-  bitwise-identical gradient. Check that on the existing DH gradient cases
-  before and after, not only against their tolerances.
+       D_fi = D_if = −G_fi / (2 (ε_f − ε_i)).
 
-The refusal case becomes a positive case or is retired, and the RI and
-level-shift refusals in `validate_dh_gradient_pt2_options` stay.
+   The pipeline then supplies the derivative-integral, overlap (ε) and
+   response pieces itself. The pair W keeps its own −½ G_fi gauge part:
+   Δ is the correction on top of it, not a replacement.
+
+The Fock-dependent Hylleraas terms add nothing to g_fi: a frozen–active
+rotation leaves every active–active Fock element of canonical orbitals
+unchanged at first order, (Fκ − κF)_kl = (ε_k − ε_l) κ_kl with κ_kl = 0.
+
+The derivation assumed the relaxed density's unit weight in Eq. 33, that G is
+the scaled PT2 energy's integral part (the same G Eq. 40 uses), and the sign;
+the FD gates below confirm all three, and fail without the blocks. The
+standalone check of G_fi by orbital rotation was not built: the FD and the
+ablation settle the sign and factor with less new code.
+
+**Gates.** A fourth-order energy FD (`tests/dft_gradient_fd.py`, δ = 1e-3 and
+2e-3 Bohr; PySCF has no valid DH gradient reference). All five cases are
+pinned in `tests/regression_cases.json`:
+
+| Case | Frozen | max \|analytic − FD\| (Ha/Bohr) |
+|---|---|---|
+| `water_rks_b2plyp_frozen_core_gradient_631g` (RKS, C1, Cartesian) | O 1s | 3.0e-10 |
+| `water_rks_b2plyp_frozen_core_gradient_spherical_631gd` (RKS, C1, spherical) | O 1s | 1.6e-10 |
+| `water_rks_b2plyp_frozen_core_virtual_gradient_631g` (RKS, C1) | O 1s, highest virtual | 2.5e-10 |
+| `ch3_radical_uks_b2plyp_frozen_core_v4_gradient_631g` (UKS, C1, V4) | C 1s | 8.2e-10 |
+| `ch3_radical_uks_b2plyp_frozen_core_v4_gradient_spherical_631gd` (UKS, C1, V4) | C 1s | 8.1e-10 |
+
+- **Each block is needed:** without the frozen–active blocks the FD misses by
+  1.9e-5 (RKS, Cartesian water) and 5.8e-6 Ha/Bohr (UKS, CH3).
+- **The frozen virtual is real:** its bare PT2 correction is −0.1370630913 Eh
+  against −0.1575595570 with the core alone.
+- **Nothing else moved:** with nothing frozen no frame is built. The 11
+  all-electron DH gradient cases give byte-identical full-precision output
+  before and after the RKS change, and again before and after the UKS change.
+- The RKS refusal case `water_rks_b2plyp_frozen_gradient_rejected_sto3g` is
+  retired. On the C2v water / STO-3G input it marked, the gradient now matches
+  its FD to 2.1e-9 Ha/Bohr. The RI and level-shift refusals stay.
 
 ## 3. RI-DH (O9)
 

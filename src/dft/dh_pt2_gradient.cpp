@@ -1749,6 +1749,46 @@ namespace DFT::Gradient
         return out;
     }
 
+    bool dh_pt2_has_frozen(const HartreeFock::Correlation::RMP2Result &pt2)
+    {
+        return !pt2.active_mo.empty() &&
+            pt2.active_mo.size() < static_cast<std::size_t>(pt2.n_occ + pt2.n_virt);
+    }
+
+    std::expected<HartreeFock::Correlation::RMP2Result, std::string>
+    embed_dh_pt2_in_full_frame(const HartreeFock::Correlation::RMP2Result &active,
+        const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff, const Eigen::Ref<const Eigen::VectorXd> &mo_energy,
+        int n_occ)
+    {
+        const int nmo = static_cast<int>(mo_coeff.cols());
+        if (!active.t2.empty() || !active.t2_pair_packed.empty() || !active.t2_source)
+            return std::unexpected("DH frozen-core frame: the PT2 amplitudes must come from the tile source.");
+        if (n_occ <= 0 || n_occ >= nmo || mo_energy.size() != nmo ||
+            active.active_mo.size() != static_cast<std::size_t>(active.n_occ + active.n_virt))
+            return std::unexpected("DH frozen-core frame: inconsistent orbital or active-space dimensions.");
+        std::vector<int> occ, vir;
+        for (const int p : active.active_mo)
+        {
+            if (p < 0 || p >= nmo)
+                return std::unexpected("DH frozen-core frame: active orbital outside the KS frame.");
+            (p < n_occ ? occ : vir).push_back(p < n_occ ? p : p - n_occ);
+        }
+        if (static_cast<int>(occ.size()) != active.n_occ || static_cast<int>(vir.size()) != active.n_virt)
+            return std::unexpected("DH frozen-core frame: active occupied/virtual counts do not match.");
+        auto source = HartreeFock::Correlation::make_rmp2_embedded_t2_source(
+            active.t2_source, n_occ, nmo - n_occ, std::move(occ), std::move(vir));
+        if (!source) return std::unexpected(source.error());
+        HartreeFock::Correlation::RMP2Result out = active;
+        out.n_occ = n_occ;
+        out.n_virt = nmo - n_occ;
+        out.mo_coeff = mo_coeff;
+        out.mo_energy = mo_energy;
+        out.mo_occ = Eigen::VectorXd::Zero(nmo);
+        out.mo_occ.head(n_occ).setConstant(2.0);
+        out.t2_source = std::move(*source);
+        return out;
+    }
+
     std::expected<DHStationaryProducts, std::string>
     build_dh_stationary_products(const HartreeFock::Correlation::RMP2Result &pt2,
         double c_pt2, const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff,
@@ -1762,12 +1802,41 @@ namespace DFT::Gradient
         auto amplitudes = build_dh_pt2_amplitude_density(pt2, c_pt2, storage);
         if (!amplitudes) return std::unexpected(amplitudes.error());
         out.amplitudes = std::move(*amplitudes);
-        auto eq41 = build_dh_eq41_response_density(out.amplitudes, mo_coeff, response);
-        if (!eq41) return std::unexpected(eq41.error());
-        out.eq41_response = std::move(*eq41);
+        // Eq. 40 reads only the amplitudes and ERIs, so it comes first: with
+        // frozen orbitals its G gives the frozen-active blocks of D', which
+        // the Eq. 41 response must see.
         auto eq40 = build_dh_eq40_amplitude_rhs(pt2, out.amplitudes, eq40_blocks, c_pt2);
         if (!eq40) return std::unexpected(eq40.error());
         out.eq40_amplitude_rhs = std::move(*eq40);
+        if (dh_pt2_has_frozen(pt2))
+        {
+            // A frozen-core energy is not invariant to frozen-active rotations.
+            // The pair term already counts G_fi in the gauge U_fi = -S_fi/2;
+            // the canonical condition F_fi = 0 turns the rest into a D-type
+            // block contracted with dF_fi/dx in that gauge, so
+            // D_fi = D_if = -G_fi / (2 (e_f - e_i)), f frozen, i active, both
+            // occupied or both virtual (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md,
+            // "The gauge, settled"). G_if = 0: column f carries no amplitude.
+            const int no = pt2.n_occ, nmo = pt2.n_occ + pt2.n_virt;
+            std::vector<bool> active(static_cast<std::size_t>(nmo), false);
+            for (const int p : pt2.active_mo) active[static_cast<std::size_t>(p)] = true;
+            const Eigen::MatrixXd &g = out.eq40_amplitude_rhs.pair_coefficients.total;
+            const Eigen::VectorXd &e = pt2.mo_energy;
+            Eigen::MatrixXd &d = out.amplitudes.dprime_mo;
+            for (int f = 0; f < nmo; ++f)
+            {
+                if (active[static_cast<std::size_t>(f)]) continue;
+                const int lo = f < no ? 0 : no, hi = f < no ? no : nmo;
+                for (int i = lo; i < hi; ++i)
+                    if (active[static_cast<std::size_t>(i)])
+                        d(f, i) = d(i, f) = -g(f, i) / (2.0 * (e(f) - e(i)));
+            }
+            out.amplitudes.dprime_oo = d.topLeftCorner(no, no);
+            out.amplitudes.dprime_vv = d.bottomRightCorner(nmo - no, nmo - no);
+        }
+        auto eq41 = build_dh_eq41_response_density(out.amplitudes, mo_coeff, response);
+        if (!eq41) return std::unexpected(eq41.error());
+        out.eq41_response = std::move(*eq41);
         auto rhs = build_dh_lagrangian_rhs(out.eq41_response, mo_coeff.leftCols(pt2.n_occ),
             mo_coeff.rightCols(pt2.n_virt), out.eq40_amplitude_rhs, DHRHSConvention::LiteralEq47);
         if (!rhs) return std::unexpected(rhs.error());

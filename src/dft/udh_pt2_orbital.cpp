@@ -117,7 +117,8 @@ namespace DFT::Gradient
     std::expected<UDHOrbitalRHS,std::string> build_udh_orbital_rhs(
         const UDHPT2Amplitudes &t,const UDHMOIntegrals &g,double c,
         const UDHOrbitalMatrices &coeff,const Eigen::Ref<const Eigen::MatrixXd> &s,
-        const UDHOrbitalMatrices &f,const UDHKSResponseOperator &response)
+        const UDHOrbitalMatrices &f,const UDHKSResponseOperator &response,
+        const UDHFrozenOrbitals *frozen)
     {
         auto pair=build_udh_pair_orbital_gradient(t,g,c);
         if (!pair) return std::unexpected(pair.error());
@@ -126,6 +127,31 @@ namespace DFT::Gradient
             return std::unexpected("UDH U3 RHS: invalid Fock matrix or response AO dimension.");
         auto d=build_udh_pt2_dprime(t,c);
         if (!d) return std::unexpected(d.error());
+        if (frozen)
+        {
+            // As the RKS gradient: the pair term counts g_fi in the gauge
+            // U_fi = -S_fi/2, and the canonical condition F_fi = 0 turns the
+            // rest into D_fi = D_if = -g_fi / (2 (e_f - e_i)), f frozen, i
+            // active, both occupied or both virtual; g_if = 0 (column f is
+            // empty). The blocks keep D' block-diagonal in o/v, so the Fock
+            // connection below stays zero.
+            const auto add=[](Eigen::MatrixXd &dm,const Eigen::MatrixXd &gm,const Eigen::MatrixXd &fm,
+                              int o,const std::vector<int> &fz)
+            {
+                const auto n=static_cast<int>(dm.rows());
+                std::vector<bool> is_frozen(static_cast<std::size_t>(n),false);
+                for (const int p:fz) is_frozen[static_cast<std::size_t>(p)]=true;
+                for (const int fi:fz)
+                {
+                    const int lo=fi<o?0:o,hi=fi<o?o:n;
+                    for (int i=lo;i<hi;++i)
+                        if (!is_frozen[static_cast<std::size_t>(i)])
+                            dm(fi,i)=dm(i,fi)=-gm(fi,i)/(2.0*(fm(fi,fi)-fm(i,i)));
+                }
+            };
+            add(d->alpha_mo,pair->g.alpha,f.alpha,t.nocc_alpha,frozen->alpha);
+            add(d->beta_mo,pair->g.beta,f.beta,t.nocc_beta,frozen->beta);
+        }
         auto ao=transform_udh_pt2_dprime_to_ao(*d,coeff.alpha,coeff.beta,s);
         if (!ao) return std::unexpected(ao.error());
         auto action=response.apply_channels({ao->alpha_ao,ao->beta_ao});

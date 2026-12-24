@@ -2,6 +2,7 @@
 #define DFT_UDH_PT2_ORBITAL_H
 
 #include <array>
+#include <vector>
 #include "udh_pt2_gradient.h"
 #include "udh_ks_response.h"
 #include "dh_pt2_gradient.h"
@@ -59,10 +60,14 @@ namespace DFT::Gradient
     // callback type; it is independently tested, not enforced by a fitted
     // factor. C^T S C=I is checked, callback errors are propagated. No Z solve
     // or UKS production enablement. Inputs are borrowed only during the call.
+    // With `frozen`, D' gains the frozen-active blocks per spin,
+    // D_fi = D_if = -g_fi / (2 (e_f - e_i)), from the pair gradient g, before
+    // the response sees it (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2).
     [[nodiscard]] std::expected<UDHOrbitalRHS,std::string>
     build_udh_orbital_rhs(const UDHPT2Amplitudes &amplitudes,
         const UDHMOIntegrals &integrals,double c_pt2,
         const UDHOrbitalMatrices &mo_coeff,const Eigen::Ref<const Eigen::MatrixXd> &overlap_ao,
-        const UDHOrbitalMatrices &fock_mo,const UDHKSResponseOperator &response);
+        const UDHOrbitalMatrices &fock_mo,const UDHKSResponseOperator &response,
+        const UDHFrozenOrbitals *frozen = nullptr);
 }
 #endif

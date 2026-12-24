@@ -75,7 +75,7 @@ at 4 threads; 351 s for geomopt + frequencies. The warm-start lever in
 
 ## Not done
 
-Imaginary-mode following (refused for DFT generally), solvent, frozen core, and
-larger-basis qualification of the UKS gradient
-(`docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`). No RKS DH geomopt/freq regression case
+Imaginary-mode following (refused for DFT generally) and solvent. Frozen core
+and the larger-basis (cc-pVDZ) qualification of the UKS gradient landed
+2026-12-23 (`docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`). No RKS DH geomopt/freq regression case
 exists either; RKS is gated by the same audit only.

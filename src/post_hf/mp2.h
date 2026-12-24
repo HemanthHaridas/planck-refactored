@@ -95,6 +95,16 @@ namespace HartreeFock::Correlation
     make_rmp2_scratch_t2_source(int n_occ, int n_virt,
                                 const std::vector<double> &pair_packed);
 
+    // The amplitudes of `active` seen in a larger orbital frame of n_occ
+    // occupied and n_virt virtual orbitals. occ_index[i] and vir_index[a] place
+    // active occupied i and active virtual a in that frame (0-based within the
+    // frame's occupied and virtual ranges, increasing); any amplitude with a
+    // frame index not listed (a frozen orbital, mp2_frozen) reads zero. Holds
+    // no amplitudes of its own (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 2).
+    [[nodiscard]] std::expected<std::shared_ptr<const RMP2T2TileSource>, std::string>
+    make_rmp2_embedded_t2_source(std::shared_ptr<const RMP2T2TileSource> active, int n_occ, int n_virt,
+                                 std::vector<int> occ_index, std::vector<int> vir_index);
+
     inline bool RMP2Result::has_t2() const
     {
         const std::size_t nt=static_cast<std::size_t>(n_occ)*n_occ*n_virt*n_virt;

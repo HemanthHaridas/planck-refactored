@@ -1132,7 +1132,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dh_grid_sigma.cpp
         ${CMAKE_SOURCE_DIR}/tests/dh_zvector.cpp
     )
-    planck_consumer(planck-dh-pt2-amplitude-density openmp dft_core mp2_t2_storage)
+    planck_consumer(planck-dh-pt2-amplitude-density openmp dft_core)
     target_link_libraries(planck-dh-pt2-amplitude-density planck_eigen planck_lookup)
     add_executable(planck-casscf-internal
         ${CMAKE_SOURCE_DIR}/tests/casscf_internal.cpp
@@ -1333,7 +1333,7 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/tests/dft_coulomb_response.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
     )
-    planck_consumer(planck-dft-coulomb-response openmp dft_core mp2_t2_storage)
+    planck_consumer(planck-dft-coulomb-response openmp dft_core)
     target_link_libraries(planck-dft-coulomb-response planck_eigen planck_lookup)
 
     # Detached U2 physical two-spin AO response. No UKS gradient driver.
