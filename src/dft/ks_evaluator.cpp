@@ -768,9 +768,8 @@ namespace DFT::Driver
                 return fail(W.error());
             ks.xc_fock.push_back(std::move(*W));
         }
-        // RKS: one total density per perturbation; UKS: (α, β) pairs at 2m, 2m + 1,
-        // all of them in one grid pass. ponytail: RKS is one grid pass per density
-        // (RKSXCKernel has no batch); UKSXCKernel::apply_batch shows the shape.
+        // RKS: one total density per perturbation; UKS: (α, β) pairs at 2m, 2m + 1;
+        // either way all of them in one threaded grid pass (apply_batch).
         ks.fxc = [&](const std::vector<Eigen::MatrixXd> &D) -> std::expected<std::vector<Eigen::MatrixXd>, std::string>
         {
             std::vector<Eigen::MatrixXd> Dc, out;
@@ -800,13 +799,12 @@ namespace DFT::Driver
                 }
             }
             else
-                for (const auto &d : Dc)
-                {
-                    auto v = rks_kernel->apply(d);
-                    if (!v)
-                        return std::unexpected(v.error());
-                    V.push_back(std::move(*v));
-                }
+            {
+                auto v = rks_kernel->apply_batch(Dc);
+                if (!v)
+                    return std::unexpected(v.error());
+                V = std::move(*v);
+            }
             for (const auto &v : V)
             {
                 auto w = HartreeFock::BasisFunctions::to_working(shells, v);

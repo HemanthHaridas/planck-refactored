@@ -28,6 +28,10 @@ namespace DFT
         // No Libxc or ground-density evaluation occurs during apply().
         [[nodiscard]] std::expected<Eigen::MatrixXd,std::string>
         apply(const Eigen::Ref<const Eigen::MatrixXd> &trial_density) const;
+        // The same for k trial densities in one threaded grid pass (apply is
+        // k = 1), identical at any thread count.
+        [[nodiscard]] std::expected<std::vector<Eigen::MatrixXd>,std::string>
+        apply_batch(const std::vector<Eigen::MatrixXd> &trial_densities) const;
         [[nodiscard]] std::size_t storage_bytes() const;
     };
 
