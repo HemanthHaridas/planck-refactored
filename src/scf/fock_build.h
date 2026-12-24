@@ -52,11 +52,13 @@ namespace HartreeFock
         // response): the fused loop accumulates K(a,c) += D(b,d)·(ab|cd) per
         // distinct orbit tuple and assumes nothing about D's symmetry, and
         // build_ri_k takes its dense form for a non-symmetric D. RI-JK builds
-        // each channel from the fitted J and K.
+        // each channel from the fitted J and K. `kernel` attenuates every
+        // integral (exact integrals only; RI-JK refuses a non-Coulomb kernel).
         std::expected<std::vector<Eigen::MatrixXd>, std::string> fock_batch(
             const HartreeFock::Calculator &calculator,
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
-            std::span<const HartreeFock::Integrals::FockChannel> channels);
+            std::span<const HartreeFock::Integrals::FockChannel> channels,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb, double omega = 0.0);
     } // namespace SCF
 } // namespace HartreeFock
 

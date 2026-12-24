@@ -19,7 +19,9 @@
 //
 // The weights multiply the unraised pair's coefficients, so the component
 // norm of the unraised function applies (docs/GRADIENT_INTEGRAL_PERFORMANCE.md,
-// invariant 8). Coulomb only.
+// invariant 8). Coulomb only, unless allow_attenuated (the range-separated
+// KS Hessian): erf and erfc as in hgp_block::kernel_passes, the derivative
+// formulas being kernel-independent.
 #pragma once
 
 #include <array>
@@ -32,6 +34,8 @@ namespace HartreeFock::Integrals
 {
     struct HgpDeriv2BlockKernel
     {
+        bool allow_attenuated = false; // erf/erfc kernels
+
         bool covers(int total_l, HartreeFock::ERIKernel k) const noexcept
         {
             return k == HartreeFock::ERIKernel::Coulomb && total_l + 4 <= 4 * MAX_L;
@@ -42,7 +46,8 @@ namespace HartreeFock::Integrals
             using hgp_block::n_upto;
             const int LA = r.L[0], LB = r.L[1], LC = r.L[2], LD = r.L[3];
             const int LAB = LA + LB, LCD = LC + LD;
-            if (!r.ab || !r.cd || r.kernel != HartreeFock::ERIKernel::Coulomb || LAB + LCD + 4 > 4 * MAX_L ||
+            const hgp_block::KernelPasses kp = hgp_block::kernel_passes(r.kernel, r.omega, allow_attenuated);
+            if (!r.ab || !r.cd || kp.n == 0 || LAB + LCD + 4 > 4 * MAX_L ||
                 LAB + 2 > hgp_block::kMaxL || LCD + 2 > hgp_block::kMaxL)
                 return false;
             req_ = &r;
@@ -78,16 +83,19 @@ namespace HartreeFock::Integrals
                         w[4][l] = 4.0 * a * a * c, w[5][l] = 4.0 * b * b * c, w[6][l] = 4.0 * g * g * c;
                         w[7][l] = 4.0 * a * b * c, w[8][l] = 4.0 * a * g * c, w[9][l] = 4.0 * b * g * c;
                     }
-                    hgp_block::vrr_lanes<B>(pa, pc, LAB + 2, LCD + 2, VL_.data());
-                    for (std::size_t ef = 0; ef < nacc; ++ef)
+                    for (int ip = 0; ip < kp.n; ++ip)
                     {
-                        const double *x = &VL_[ef * Md * B];
-                        for (int s = 0; s < kAcc; ++s)
+                        hgp_block::vrr_lanes<B>(pa, pc, LAB + 2, LCD + 2, VL_.data(), kp.omega[ip]);
+                        for (std::size_t ef = 0; ef < nacc; ++ef)
                         {
-                            double sum = 0.0;
-                            for (int l = 0; l < B; ++l)
-                                sum += w[s][l] * x[l];
-                            acc_[s][ef] += sum;
+                            const double *x = &VL_[ef * Md * B];
+                            for (int s = 0; s < kAcc; ++s)
+                            {
+                                double sum = 0.0;
+                                for (int l = 0; l < B; ++l)
+                                    sum += w[s][l] * x[l];
+                                acc_[s][ef] += kp.sign[ip] * sum;
+                            }
                         }
                     }
                 }

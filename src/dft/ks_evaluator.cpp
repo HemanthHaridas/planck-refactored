@@ -670,8 +670,6 @@ namespace DFT::Driver
             return "double hybrids need second-order response";
         if (f.has_meta_gga || f.has_vv10)
             return "meta-GGA and VV10 functionals are not implemented";
-        if (f.has_range_separation)
-            return "range-separated exchange is not implemented";
         if (calc._solvation._model != HartreeFock::SolvationModel::None)
             return "PCM is not implemented";
         if (calc._scf._ri_jk)
@@ -769,6 +767,8 @@ namespace DFT::Driver
 
         HartreeFock::Freq::KSHessianTerms ks;
         ks.exact_exchange = functionals.implemented_exact_exchange_coefficient;
+        ks.short_range_exchange = functionals.exchange.short_range_exchange_coefficient();
+        ks.omega = functionals.exchange.range_separation_omega();
         ks.xc_hessian = std::move(xc->hessian);
         for (const auto &V : xc->fock)
         {

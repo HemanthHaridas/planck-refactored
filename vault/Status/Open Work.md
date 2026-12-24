@@ -69,25 +69,15 @@ Without these the product is broken or misleading.
    qualification and frozen-core PT2 (RKS and UKS, frozen virtuals too) are
    done (2026-12-23). Scope: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`.
 12. **Analytic Hessians beyond RHF: what is left after UHF, RKS and UKS.**
-    The UHF (#257), RKS (#260) and UKS (`hessian/uks`) Hessians run under
-    `hessian auto` with IR, for LDA, GGA and global hybrids on the default
-    grid or finer. Every element equals PySCF. Everything else takes the
+    The UHF (#257), RKS (#260) and UKS (#261) Hessians run under
+    `hessian auto` with IR, for LDA, GGA, global and range-separated hybrids,
+    with D3/D4, on the default grid or finer. Every element equals PySCF. Everything else takes the
     semi-numerical Hessian, which is the workaround. Answer:
     `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`. Left, most-used first:
-    - **12a. Dispersion (D3, D4) with KS.** B3LYP-D3-type runs fall back to
-      the semi-numerical Hessian today, and they are routine. The dispersion
-      energy depends only on the nuclei, so its Hessian is an additive block
-      with no orbital response: central differences of the analytic
-      dispersion gradient (`DFT::Dispersion::compute`), 6N calls with no SCF.
-      Gates: the block against FD of the dispersion energy, and the analytic
-      KS+D3 Hessian against the semi-numerical one within its step error.
-    - **12b. Range-separated exchange** for RKS and UKS: the long-range kernel
-      in every ERI pass. The second-derivative block kernel
-      (`hgp_deriv2_block_eri.h`) is Coulomb-only (`covers()` refuses erf), so
-      it needs the erf scaling first, mirroring the HGP first-derivative VRR
-      (the screened `inv_2_delta` gotcha). Then the long-range derivative Fock
-      and long-range K in every response, gated against PySCF `hessian.RKS` /
-      `UKS`.
+    - **Closed:** 12a, dispersion (D3, D4), #263; 12b, range-separated (erf)
+      exchange, RKS and UKS (`hessian/range-separated`). HSE06 runs analytically
+      but is not pinned: its wPBEh exchange differs from PySCF's libxc 7.1.2 by
+      4.8e-7 Ha/Bohr² (the libxc bump, §3, should close it).
     - **Meta-GGAs:** τ's second derivative, on `grid ultrafine` as their
       gradients are.
     - **KS Raman:** ∂α/∂x needs the third functional derivative of E_xc and
@@ -174,15 +164,13 @@ close in, following their dependency chains (re-derived 2026-12-23).
 
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
-| 1 | 12a. Hessians: dispersion | nothing | the D3/D4 Hessian block from central differences of the analytic dispersion gradient → lift the refusal → gates (FD of the dispersion energy; analytic KS+D3 against semi-numerical) |
-| 3 | 12b. Hessians: range-separated exchange | nothing | erf in the second-derivative block kernel (gated against FD of the erf first derivatives) → long-range derivative Fock and response K → PySCF gates (RKS, UKS) → the KS symmetry and ECP gates → measure the KS speedup |
-| 4 | 8. DH gradient extensions | nothing | RI-DH (spherical, the cc-pVDZ UKS qualification and frozen-core PT2 are done) |
-| 5 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies → the ROHF analytic Hessian, ROHF stability, SOSCF and polarizability |
-| 6 | B1, the CC references (§3) | nothing | explicit RCC/UCC reference types, results unchanged |
-| 7 | 6. ROHF correlation, CC side | order 6; the determinant-space check is free now | does `solve_determinant_cc` accept f_ov ≠ 0? (decides the size) → ccgen with `canonical_fock=False` → tensor ROHF-CCSD → ROHF-(T) |
-| 8 | CASSCF gradients, steps 3–5 (§2) | step 4 waits on a decision | state-averaged (the CI-relaxed SA Hessian in the shared GMRES; PySCF `sacasscf` gates) → RASSCF (**decide**: optimize the RAS1/2/3 rotations, or add their response) → RI-CASSCF |
-| 9 | 12. Hessians: KS Raman, UHF Raman, RI-JK | nothing | each on the RHF property and fitted routes |
-| 10 | 13. The tight grid (V5 + 4a) | anthracene runs need ≥ 12 GB; step 5 waits on order 4 | V5 design (startable now) + anthracene runs → qualify → orientation audit → choose V5 or name `@ultrafine` → re-qualify the UKS DH gradient → DH auto-select |
+| 1 | 8. DH gradient extensions | nothing | RI-DH (spherical, the cc-pVDZ UKS qualification and frozen-core PT2 are done) |
+| 2 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies → the ROHF analytic Hessian, ROHF stability, SOSCF and polarizability |
+| 3 | B1, the CC references (§3) | nothing | explicit RCC/UCC reference types, results unchanged |
+| 4 | 6. ROHF correlation, CC side | order 3; the determinant-space check is free now | does `solve_determinant_cc` accept f_ov ≠ 0? (decides the size) → ccgen with `canonical_fock=False` → tensor ROHF-CCSD → ROHF-(T) |
+| 5 | CASSCF gradients, steps 3–5 (§2) | step 4 waits on a decision | state-averaged (the CI-relaxed SA Hessian in the shared GMRES; PySCF `sacasscf` gates) → RASSCF (**decide**: optimize the RAS1/2/3 rotations, or add their response) → RI-CASSCF |
+| 6 | 12. Hessians: KS Raman, UHF Raman, RI-JK | nothing | each on the RHF property and fitted routes |
+| 7 | 13. The tight grid (V5 + 4a) | anthracene runs need ≥ 12 GB; step 5 waits on order 1 | V5 design (startable now) + anthracene runs → qualify → orientation audit → choose V5 or name `@ultrafine` → re-qualify the UKS DH gradient → DH auto-select |
 
 **Blocked on hardware** (run whenever the machine exists, alongside the code
 above):
@@ -202,18 +190,11 @@ above):
 - a smooth wPBEh variant (§1);
 - `mp2_level_shift` wired in or deleted (§1);
 - refusing `ccN` and migrating the seven inputs (§2);
-- the RASSCF gradient route (order 7);
+- the RASSCF gradient route (order 5);
 - the libxc bump to 7.1.2 (§3).
 
 Why this order:
 
-- **Item 12a, the dispersion Hessian, first.** It is the smallest item on the
-  list (an additive nuclear block, no orbital response, no SCF), and it moves
-  the most common fallback, D3/D4-corrected KS frequencies, onto the analytic
-  Hessian.
-- **Item 12b, range-separated exchange, after the frozen-core MP2 gradient.**
-  It needs a new erf second-derivative kernel before anything else, which
-  makes it the larger of the two.
 - **Item 8 before item 6.** Its last step, RI-DH, drops the conventional N⁴
   ERI tensor from DH geometries. Item 6's MP2 side can run in parallel. Its CC side waits on
   B1, because adding the f_ov reference before the RCC/UCC split would mean a
@@ -374,7 +355,8 @@ Why this order:
   - dropping `ENABLE_XHOST`.
 
   Measured values move only at roundoff, except HSE06 (1.5–2.7e-10 Eh,
-  from the `EGscut` fix). Avoid 7.1.0.
+  from the `EGscut` fix); its analytic Hessian moves by up to 4.8e-7 Ha/Bohr², which is
+  why no HSE06 Hessian is pinned yet). Avoid 7.1.0.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still
   disabled.
 
