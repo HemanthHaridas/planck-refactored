@@ -15,8 +15,7 @@ namespace DFT::Gradient
         { return m.rows()==n && m.cols()==n && m.allFinite() &&
             (m-m.transpose()).cwiseAbs().maxCoeff()<=1e-12*(1+m.cwiseAbs().maxCoeff()); }
         bool gga(const XC::Functional &f)
-        { return f.is_gga_like() && f.spin()==XC::Spin::Polarized && f.get()->info &&
-            (f.get()->info->flags & XC_FLAGS_HAVE_VXC) && (f.get()->info->flags & XC_FLAGS_HAVE_FXC); }
+        { return f.is_gga_like() && f.spin()==XC::Spin::Polarized && (f.flags() & XC_FLAGS_HAVE_VXC) && (f.flags() & XC_FLAGS_HAVE_FXC); }
         Eigen::Vector3d grad(const DensityChannelOnGrid &d,Eigen::Index p)
         { return {d.grad_x(p),d.grad_y(p),d.grad_z(p)}; }
         bool finite(const DensityChannelOnGrid &d)

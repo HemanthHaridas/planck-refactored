@@ -1,0 +1,43 @@
+# UKS double-hybrid single point, B2PLYP, C1 CH3 radical / spherical 6-31G*.
+# PySCF-gated on Planck's default grid (pyscf-nwchem-2.13@fine, PySCF level 5
+# point for point): B2PLYP = 0.53 HF + 0.47 B88, 0.73 LYP + 0.27 UMP2 on the KS
+# orbitals, defined on the Planck side since libxc 7 (docs/LIBXC_MIGRATION_SCOPE.md).
+%begin_control
+    basis       6-31g*
+    calculation energy
+    verbosity   normal
+    basis_type  spherical
+%end_control
+
+%begin_scf
+    scf_type    uhf
+    use_diis    .true.
+    diis_dim    8
+    engine      os
+    tol_eri     1.0e-14
+    guess       sad
+    max_cycles  200
+    tol_energy  1.0e-11
+    tol_density 1.0e-11
+%end_scf
+
+%begin_dft
+    exchange            b2plyp
+    correlation         pbe
+    print_grid_summary  .false.
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+4
+0   2
+C     0.031000    -0.017000     0.022000
+H     1.079000     0.043000    -0.061000
+H    -0.361000     0.998000     0.104000
+H    -0.402000    -0.552000     0.881000
+%end_coords

@@ -32,7 +32,7 @@ CMake 3.24+, C++23, extensions off; in-source builds are rejected. Production so
 | Eigen 3.4.0 | `FetchContent` | Header-only. `EIGEN_DONT_PARALLELIZE` is defined globally: Planck owns its OpenMP parallelism, and Eigen's own thread pool nested against it (measured ~26 % slower on 8-thread conventional RHF). Large matrix products route to BLAS via `PLANCK_EIGEN_BLAS` (default `ON`) |
 | BLAS / LAPACK | `find_package`, **required** | Accelerate on macOS; OpenMP OpenBLAS (`libopenblas-openmp-dev`) or reference LAPACK elsewhere. Required by `PLANCK_EIGEN_BLAS` and `dftd4` |
 | libmsym | `ExternalProject_Add`, pinned commit | Point-group detection |
-| libxc | `ExternalProject_Add`, pinned commit | XC functionals; `planck-dft` and `planck-mpi` only. Built without `-march=native` unless `LIBXC_ENABLE_XHOST=ON` (portability) |
+| libxc | `ExternalProject_Add`, pinned 7.1.2 | XC functionals; `planck-dft` and `planck-mpi` only. `MAXORDER=3` (third derivatives); the double hybrids are Planck's own (`docs/LIBXC_MIGRATION_SCOPE.md`) |
 | libecpint | `ExternalProject_Add`, pinned commit | ECP integrals, linked into every target (`src/integrals/ecp.cpp` is in the shared integral sources). Built with Planck's C++ compiler (its API passes `std::vector`). Pinned to upstream v1.1.0 (`d7966f19`, carrying PR #81 and per-thread scratch caches from robashaw/libecpint#82), so one `ECPIntegral` is shared across threads |
 | simple-dftd3 | `ExternalProject_Add`, pinned 1.7.0 | Grimme D3 dispersion (`PLANCK_WITH_DFTD3=ON` default; needs Fortran, otherwise disabled with a warning); linked only by `planck_dft_workflow_*` |
 | dftd4 | `ExternalProject_Add`, pinned 4.3.1 | Grimme D4 dispersion (`PLANCK_WITH_DFTD4=ON` default; shares `simple-dftd3`'s `mctc-lib` and Planck's BLAS/LAPACK); linked only by `planck_dft_workflow_*` |
@@ -373,7 +373,7 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 | Workflows (`DFT::Driver`) | `driver.{h,cpp}` (`DFT::Driver::run`), `ks_evaluator.{h,cpp}` (one geometry: SCF, corrections, gradient), `capabilities.{h,cpp}`, `report.{h,cpp}`; `main.cpp` |
 | Services (`DFT`) | `prepared_system.{h,cpp}` (`DFT::prepare`), `ks_potential.{h,cpp}`, `ks_scf.{h,cpp}` (`DFT::run_ks_scf`), `ks_response.{h,cpp}`, `tddft.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`, `dh_integrals.{h,cpp}`, `udh_driver.{h,cpp}`; see [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
 | Grid | `base/grid.h`, `base/radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `src/base/angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
-| libxc | `base/wrapper.h`: functional metadata (hybrid, range-separated, meta-GGA, double hybrid, coefficients) |
+| libxc | `base/wrapper.h`: a functional as weighted libxc terms plus its exact-exchange and PT2 fractions; the double-hybrid table; functional metadata |
 | AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density, τ, VV10, and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |
 | Gradients | `dft_gradient.{h,cpp}`: XC nuclear gradient including Becke-weight motion, meta-GGA τ terms, and VV10 position gradient |
 | Analytic XC Hessian action | `analytic_hessian.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`: `fxc` products (LDA, GGA, meta-GGA, polarized) for SOSCF, stability, polarizability, and dynamic response |
