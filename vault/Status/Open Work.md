@@ -89,8 +89,9 @@ Without these the product is broken or misleading.
       KS under MPI is gated by `water_rks_pbe_analytic_hessian_mpi_smoke` and
       `h2o_cation_uks_pbe_analytic_hessian_mpi_smoke` (on `irc/gs2`).
     - **The KS speedup over the semi-numerical Hessian is not measured.**
-      f_xc dominates every response iteration, and the RKS f_xc runs one
-      grid pass per density (UKS batches them all).
+      Since 2026-12-24 the XC terms run per AO block and the RKS f_xc as one
+      threaded batch: ethanol B3LYP / spherical 6-31G* takes 28 s and 2.2 GB
+      at four threads (it swapped at 10.6 GB before).
 13. **The tight grid: a τ-aware pruning rule ("V5") and the tight preset,
     with 4a folded in.** Scopes: `docs/META_GGA_SCOPE.md` step 5 and
     `docs/DFT_DEFAULT_GRID_SCOPE.md`. One item, because the same
@@ -393,8 +394,6 @@ None of these blocks correctness. Take each up only with a current profile.
   - AO screening stage 2: port the dense consumers, spatial sorting, shell
     prescreening (`docs/DFT_DEFAULT_GRID_SCOPE.md`).
   - A joint J+K pass. J and K are ~41 % of a naphthalene B3LYP gradient run.
-  - The RKS f_xc in the analytic Hessian runs one grid pass per density;
-    `UKSXCKernel::apply_batch` is the batched shape (item 12).
 - **SCF and ERI kernels** (`docs/ERI_KERNEL_VS_LIBCINT.md`,
   `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md`, `docs/SCF_VS_PYSCF.md`): rerun the
   Planck-vs-PySCF tables; route the conventional Auto hoist through Rys2D;

@@ -297,7 +297,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Ha/Bohr² (SVWN, PBE, B3LYP, Cartesian and spherical); IR to ≤ 7e-6
   km/mol. `hessian auto` takes it for frequencies and the TS starting
   Hessian. Refused before the SCF: coarser grids, meta-GGA, VV10,
-  double hybrids, PCM, RI-JK and Raman. Range-separated (erf) hybrids
+  double hybrids, PCM, RI-JK and Raman. Memory and threading (2026-12-24):
+  the XC terms are evaluated per screened AO block, never on whole-grid AO
+  derivative arrays, and the RKS f_xc acts on all trial densities in one
+  threaded pass; ethanol B3LYP / spherical 6-31G* went from 10.6 GB and
+  swapping to 28 s and 2.2 GB at four threads, equal to PySCF to 1.2e-9
+  Ha/Bohr². Range-separated (erf) hybrids
   (2026-12-23, RKS and UKS): the erfc exchange in the response, the
   derivative Fock and the explicit ERI Hessian, on the second-derivative
   block kernel's erf/erfc passes. CAM-B3LYP and HJS-PBE equal PySCF to
