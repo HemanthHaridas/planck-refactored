@@ -232,7 +232,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 - **Analytic gradients:** RHF, UHF, ROHF (with W = Pa·Fa·Pa + Pb·Fb·Pb),
   RMP2, UMP2, RI-MP2, state-specific CASSCF (exact integrals), RKS, UKS, PCM, ECP terms, D3, D4, global double hybrids
-  (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical except double hybrids.
+  (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
 - **Transition-state search** (`calculation tsopt`, `docs/IRC_SCOPE.md` step 1,
@@ -385,10 +385,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Double hybrids** (`docs/DOUBLE_HYBRID_GRADIENTS.md`,
   `DH_IMPLEMENTATION.md`): single points (RKS, UKS, Cartesian and
   spherical; range-separated DH single points only). Analytic gradients,
-  geomopt and frequencies for global DH, RKS and UKS, all-electron and
-  Cartesian, on one streamed matrix-free path. UKS DH gradients need the V4
-  grid at 135 radial shells.
-- **Spherical KS:** every workflow above except DH gradients.
+  geomopt and frequencies for global DH, RKS and UKS, all-electron,
+  Cartesian and spherical (2026-12-23: MOs and densities lifted to Cartesian
+  AOs at the gradient boundary; FD-gated to ≤ 8.2e-10 Ha/Bohr on C1 H2O2 and
+  CH3 / 6-31G\*), on one streamed matrix-free path. UKS DH gradients need the
+  V4 grid at 135 radial shells.
+- **Spherical KS:** every workflow above.
 - **Workflows:** single point, gradient, geomopt, frequency, geomopt+freq,
   checkpoint restart, symmetry with SAO blocking (frames synchronized before
   the grid is built).

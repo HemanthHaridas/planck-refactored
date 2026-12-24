@@ -152,10 +152,10 @@ namespace DFT::Gradient
             -> std::expected<UDHPT2EnergyContract,std::string> {
                 return std::unexpected("UDH U0 contract: " + message);
             };
-        if (scope.reference!=HartreeFock::SCFType::UHF ||
-            scope.basis!=HartreeFock::BasisType::Cartesian || scope.range_separated ||
+        // Working-basis MO checks: valid in a Cartesian or spherical basis.
+        if (scope.reference!=HartreeFock::SCFType::UHF || scope.range_separated ||
             scope.solvent || scope.meta_gga || scope.independent_spin_scaling)
-            return error("requires global, real collinear UKS Cartesian LDA/GGA with one PT2 scale and no solvent");
+            return error("requires global, real collinear UKS LDA/GGA with one PT2 scale and no solvent");
         if (!options.frozen.empty() || options.use_ri || options.level_shift!=0.0 || !options.with_t2)
             return error("requires all-active conventional unshifted PT2 with stored amplitudes");
         if (!r.converged || r.n_iter!=0 || !std::isfinite(c_pt2))
@@ -241,12 +241,13 @@ namespace DFT::Gradient
         const Eigen::Ref<const Eigen::MatrixXd> &cb,
         const Eigen::Ref<const Eigen::MatrixXd> &s)
     {
-        const auto n=s.rows();
-        if (n==0 || !symmetric_matrix(s,n) || !symmetric_matrix(d.alpha_mo,n) ||
-            !symmetric_matrix(d.beta_mo,n) || ca.rows()!=n || ca.cols()!=n ||
-            cb.rows()!=n || cb.cols()!=n || !ca.allFinite() || !cb.allFinite())
+        // n AOs, m MOs: m < n when spherical MOs are lifted to Cartesian AOs.
+        const auto n=s.rows(),m=ca.cols();
+        if (n==0 || m==0 || m>n || !symmetric_matrix(s,n) || !symmetric_matrix(d.alpha_mo,m) ||
+            !symmetric_matrix(d.beta_mo,m) || ca.rows()!=n || cb.rows()!=n || cb.cols()!=m ||
+            !ca.allFinite() || !cb.allFinite())
             return std::unexpected("UDH U1 AO adapter: invalid all-active matrix shape or values");
-        const Eigen::MatrixXd identity=Eigen::MatrixXd::Identity(n,n);
+        const Eigen::MatrixXd identity=Eigen::MatrixXd::Identity(m,m);
         const Eigen::MatrixXd norm_a=ca.transpose()*s*ca-identity;
         const Eigen::MatrixXd norm_b=cb.transpose()*s*cb-identity;
         if (!norm_a.allFinite() || !norm_b.allFinite() ||

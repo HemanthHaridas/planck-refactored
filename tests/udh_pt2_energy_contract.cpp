@@ -272,12 +272,19 @@ int main()
         if (kind==4) options.level_shift=std::numeric_limits<double>::quiet_NaN();
         check(!build_udh_pt2_energy_contract(f.r,f.g,f.s,options,0.27));
     }
+    // U0 checks working-basis MOs, so a spherical basis is in scope
+    // (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 1).
+    {
+        UDHPT2Scope scope;
+        scope.basis=HartreeFock::BasisType::Spherical;
+        check(build_udh_pt2_energy_contract(f.r,f.g,f.s,HartreeFock::OptionsMP2{},0.27,scope).has_value());
+    }
     for (int kind=0;kind<7;++kind)
     {
+        if (kind==2) continue; // formerly the spherical basis, accepted above
         UDHPT2Scope scope;
         if (kind==0) scope.reference=HartreeFock::SCFType::RHF;
         if (kind==1) scope.reference=HartreeFock::SCFType::ROHF;
-        if (kind==2) scope.basis=HartreeFock::BasisType::Spherical;
         if (kind==3) scope.range_separated=true;
         if (kind==4) scope.solvent=true;
         if (kind==5) scope.meta_gga=true;
