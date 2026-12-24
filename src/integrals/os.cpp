@@ -2207,7 +2207,8 @@ Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_1e_hessian(
 // ─── ERI second derivatives (docs/ANALYTIC_HESSIAN.md step 6) ──────────
 
 std::array<double, 81> HartreeFock::ObaraSaika::_compute_eri_deriv2_elem(
-    const HartreeFock::ShellPair &spAB, const HartreeFock::ShellPair &spCD)
+    const HartreeFock::ShellPair &spAB, const HartreeFock::ShellPair &spCD, HartreeFock::ERIKernel kernel,
+    double omega)
 {
     using L4 = std::array<std::array<int, 3>, 4>;
     const L4 l = {{{spAB.A._cartesian[0], spAB.A._cartesian[1], spAB.A._cartesian[2]},
@@ -2225,11 +2226,19 @@ std::array<double, 81> HartreeFock::ObaraSaika::_compute_eri_deriv2_elem(
         {
             const double zeta[3] = {ppAB.alpha, ppAB.beta, ppCD.alpha};
             const double w = ppAB.coeff_product * ppCD.coeff_product;
-            const auto eri = [&](const L4 &L)
+            // The primitive evaluates Coulomb and erf; erfc is full − erf.
+            const auto prim = [&](const L4 &L, HartreeFock::ERIKernel k, double w)
             {
                 return _os_eri_primitive(ppAB, ppCD, L[0][0], L[0][1], L[0][2], L[1][0], L[1][1], L[1][2],
                                          L[2][0], L[2][1], L[2][2], L[3][0], L[3][1], L[3][2], ABx, ABy, ABz,
-                                         CDx, CDy, CDz, HartreeFock::ERIKernel::Coulomb, 0.0);
+                                         CDx, CDy, CDz, k, w);
+            };
+            const auto eri = [&](const L4 &L)
+            {
+                if (kernel != HartreeFock::ERIKernel::ShortRange)
+                    return prim(L, kernel, omega);
+                return prim(L, HartreeFock::ERIKernel::Coulomb, 0.0) -
+                       prim(L, HartreeFock::ERIKernel::LongRange, omega);
             };
             for (int i = 0; i < 9; ++i)
                 for (int j = i; j < 9; ++j)
@@ -2278,8 +2287,10 @@ namespace
 template <typename GammaFn>
 Eigen::MatrixXd eri_hessian_from_gamma(
     const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
-    const std::vector<int> &ao_atom, std::size_t nb, const GammaFn &gamma, double tol_eri)
+    const std::vector<int> &ao_atom, std::size_t nb, const GammaFn &gamma, double tol_eri,
+    HartreeFock::ERIKernel eri_kernel, double omega)
 {
+    // The Coulomb Schwarz bound also bounds the erfc and erf integrals.
     using HartreeFock::Integrals::BlockEriRequest;
     using HartreeFock::ObaraSaika::_compute_eri_deriv2_elem;
     using HartreeFock::ObaraSaika::_contracted_eri_elem;
@@ -2372,8 +2383,11 @@ Eigen::MatrixXd eri_hessian_from_gamma(
 #pragma omp parallel
     {
         HartreeFock::Integrals::HgpDeriv2BlockKernel kernel;
+        kernel.allow_attenuated = true;
         BlockEriRequest r;
         r.norm_ratio = norm_ratio.data();
+        r.kernel = eri_kernel;
+        r.omega = omega;
         std::array<double, 81> M{};
 #pragma omp for schedule(dynamic, 1)
         for (std::size_t bin = 0; bin < kBins; ++bin)
@@ -2423,7 +2437,8 @@ Eigen::MatrixXd eri_hessian_from_gamma(
                                     if (block_ok)
                                         kernel.deriv2(ca, cb, cc, cd, M);
                                     else
-                                        M = _compute_eri_deriv2_elem(*pair_of[i * nb + j], *pair_of[k * nb + l]);
+                                        M = _compute_eri_deriv2_elem(*pair_of[i * nb + j], *pair_of[k * nb + l],
+                                                                     eri_kernel, omega);
                                     const int atom[4] = {ao_atom[i], ao_atom[j], ao_atom[k], ao_atom[l]};
                                     scatter(H, M, atom, 0.25 * g);
                                 }
@@ -2441,26 +2456,30 @@ Eigen::MatrixXd eri_hessian_from_gamma(
 
 Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
     const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
-    const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri)
+    const std::vector<int> &ao_atom, const Eigen::MatrixXd &P, double exchange_scale, double tol_eri,
+    HartreeFock::ERIKernel kernel, double omega)
 {
+    const double cj = kernel == HartreeFock::ERIKernel::Coulomb ? 2.0 : 0.0;
     const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
-    { return 2.0 * P(i, j) * P(k, l) - exchange_scale * P(i, k) * P(j, l); };
-    return eri_hessian_from_gamma(shell_pairs, natoms, ao_atom, static_cast<std::size_t>(P.rows()), gamma, tol_eri);
+    { return cj * P(i, j) * P(k, l) - exchange_scale * P(i, k) * P(j, l); };
+    return eri_hessian_from_gamma(shell_pairs, natoms, ao_atom, static_cast<std::size_t>(P.rows()), gamma, tol_eri,
+                                  kernel, omega);
 }
 
 Eigen::MatrixXd HartreeFock::ObaraSaika::_compute_eri_hessian(
     const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
     const std::vector<int> &ao_atom, const Eigen::MatrixXd &Pa, const Eigen::MatrixXd &Pb,
-    double exchange_scale, double tol_eri)
+    double exchange_scale, double tol_eri, HartreeFock::ERIKernel kernel, double omega)
 {
     // The UHF gradient's Γ (src/gradient/gradient.cpp), exchange scaled.
+    const double cj = kernel == HartreeFock::ERIKernel::Coulomb ? 2.0 : 0.0;
     const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
     {
-        return 2.0 * (Pa(i, j) + Pb(i, j)) * (Pa(k, l) + Pb(k, l)) -
+        return cj * (Pa(i, j) + Pb(i, j)) * (Pa(k, l) + Pb(k, l)) -
                2.0 * exchange_scale * (Pa(i, k) * Pa(j, l) + Pb(i, k) * Pb(j, l));
     };
     return eri_hessian_from_gamma(shell_pairs, natoms, ao_atom, static_cast<std::size_t>(Pa.rows()), gamma,
-                                  tol_eri);
+                                  tol_eri, kernel, omega);
 }
 
 // ─── Derivative Fock matrices (docs/ANALYTIC_HESSIAN.md step 7) ────────
@@ -2488,7 +2507,7 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
 std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
     const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t natoms,
     const std::vector<int> &ao_atom, const std::vector<HartreeFock::Integrals::FockChannel> &channel,
-    double tol_eri)
+    double tol_eri, HartreeFock::ERIKernel eri_kernel, double omega)
 {
     using HartreeFock::Integrals::BlockEriRequest;
     using HartreeFock::Integrals::FockChannel;
@@ -2550,8 +2569,11 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
 #pragma omp parallel
     {
         auto kernel = HartreeFock::Integrals::auto_deriv_kernel();
+        kernel.second.allow_attenuated = true; // HGP takes erf/erfc; Rys declines them
         BlockEriRequest r;
         r.norm_ratio = norm_ratio.data();
+        r.kernel = eri_kernel;
+        r.omega = omega;
         std::array<double, 12> dI{};
 #pragma omp for schedule(dynamic, 1)
         for (std::size_t bin = 0; bin < n_bins; ++bin)
@@ -2596,7 +2618,8 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
                                     if (block_ok)
                                         kernel.deriv(ca, cb, cc, cd, dI);
                                     else
-                                        dI = _compute_eri_deriv_elem(*pair_of[i * nb + j], *pair_of[k * nb + l]);
+                                        dI = _compute_eri_deriv_elem(*pair_of[i * nb + j], *pair_of[k * nb + l],
+                                                                     eri_kernel, omega);
                                     // A derivative integral keeps the ERI's 8-fold
                                     // index symmetry, so each of the 12 values goes
                                     // through the orbit accumulator into the

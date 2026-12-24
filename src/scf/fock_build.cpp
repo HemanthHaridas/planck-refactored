@@ -56,11 +56,14 @@ std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> HartreeF
 std::expected<std::vector<Eigen::MatrixXd>, std::string> HartreeFock::SCF::fock_batch(
     const HartreeFock::Calculator &calc,
     const std::vector<HartreeFock::ShellPair> &shell_pairs,
-    std::span<const HartreeFock::Integrals::FockChannel> channels)
+    std::span<const HartreeFock::Integrals::FockChannel> channels,
+    HartreeFock::ERIKernel kernel, double omega)
 {
     const std::size_t nw = calc.working_nbasis();
     if (calc._scf._ri_jk)
     {
+        if (kernel != HartreeFock::ERIKernel::Coulomb)
+            return std::unexpected("fock_batch: RI-JK has no attenuated batch build.");
         // ponytail: one fitted J and K per channel; no shared pass. The fitted
         // build is already cheap; batch it if a profile says so.
         if (calc._ri_pair_factors.size() == 0)
@@ -110,8 +113,7 @@ std::expected<std::vector<Eigen::MatrixXd>, std::string> HartreeFock::SCF::fock_
         c.Pk = *Pk;
     }
     auto G = _compute_2e_fock_batch(shell_pairs, cart, calc._shells.nbasis(), calc._integral._engine,
-                                    HartreeFock::ERIKernel::Coulomb, 0.0, calc._integral._tol_eri,
-                                    integral_ops(calc));
+                                    kernel, omega, calc._integral._tol_eri, integral_ops(calc));
     for (auto &M : G)
     {
         auto W = HartreeFock::BasisFunctions::to_working(calc._shells, M);

@@ -31,6 +31,11 @@
 //     shells; cc-pVTZ one block in 41). The error is relative to the sweep's
 //     largest second derivative, not per block: a block that vanishes by
 //     symmetry gives O(1) relative roundoff.
+//     With allow_attenuated, the same on the erfc kernel (6-31G*).
+//  6. The short-range (erfc, ω = 0.33) exchange of a range-separated hybrid:
+//     K^x_SR (_compute_derivative_fock with the kernel) against FD of the
+//     batched erfc Fock build, and the exchange-only ERI Hessian against FD of
+//     the erfc 2e gradient (_compute_eri_deriv_elem on the kernel).
 //
 // Every displaced geometry re-reads the basis, so the shells move with their
 // atom. HESSIAN_FD_H overrides the step (default 1e-3 Bohr).
@@ -70,7 +75,8 @@ namespace
     void report(const std::string &what, double worst, double scale, double tol);
 
     // 4. Block kernel against the per-component kernel, one basis.
-    void check_block_kernel(const std::string &basis_name, std::size_t stride)
+    void check_block_kernel(const std::string &basis_name, std::size_t stride,
+                            HartreeFock::ERIKernel eri_kernel = HartreeFock::ERIKernel::Coulomb, double omega = 0.0)
     {
         HartreeFock::Molecule mol;
         mol.natoms = 3;
@@ -104,8 +110,11 @@ namespace
                 norm_ratio[groups[g].first_ao + c] = views[groups[g].first_ao + c]->_component_norm / first._component_norm;
         }
         HartreeFock::Integrals::HgpDeriv2BlockKernel kernel;
+        kernel.allow_attenuated = eri_kernel != HartreeFock::ERIKernel::Coulomb;
         HartreeFock::Integrals::BlockEriRequest r;
         r.norm_ratio = norm_ratio.data();
+        r.kernel = eri_kernel;
+        r.omega = omega;
         std::array<double, 81> blk{};
         double worst = 0.0, scale = 0.0;
         std::size_t nblocks = 0, declined = 0, ncomp = 0, counter = 0;
@@ -143,7 +152,7 @@ namespace
                                             continue;
                                         kernel.deriv2(ca, cb, cc, cd, blk);
                                         const auto ref = HartreeFock::ObaraSaika::_compute_eri_deriv2_elem(
-                                            *pair_of[i * nb + j], *pair_of[k * nb + l]);
+                                            *pair_of[i * nb + j], *pair_of[k * nb + l], eri_kernel, omega);
                                         for (int x = 0; x < 81; ++x)
                                         {
                                             worst = std::max(worst, std::abs(blk[x] - ref[x]));
@@ -152,7 +161,8 @@ namespace
                                         ++ncomp;
                                     }
                     }
-        report(std::format("block vs per-component, water/{} ({} blocks, {} components, {} declined)", basis_name,
+        report(std::format("block vs per-component{}, water/{} ({} blocks, {} components, {} declined)",
+                           eri_kernel == HartreeFock::ERIKernel::Coulomb ? "" : " (erfc)", basis_name,
                            nblocks, ncomp, declined),
                worst, scale, 1e-12);
         g_ok = g_ok && declined == 0;
@@ -229,6 +239,7 @@ int main()
         check_block_kernel("6-31g*", 1);
         check_block_kernel("cc-pVDZ", 1);
         check_block_kernel("cc-pVTZ", 41);
+        check_block_kernel("6-31g*", 1, HartreeFock::ERIKernel::ShortRange, 0.33);
     }
     // C1 H2O2 (Angstrom).
     const std::vector<int> z = {8, 8, 1, 1};
@@ -435,8 +446,13 @@ int main()
     constexpr double tol_eri = 1e-14;
     const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
     { return 2.0 * P(i, j) * P(k, l) - P(i, k) * P(j, l); };
-    // The 2e gradient ¼ Σ Γ ∂(pq|rs) per component, serial, for any Γ.
-    const auto g2_with = [&](const auto &gamma_fn, const Eigen::MatrixXd &Rd) -> Eigen::VectorXd
+    // The 2e gradient ¼ Σ Γ ∂(pq|rs) per component, for any Γ. Each bra pair p
+    // sums into its own row and the rows are added in p order, so the result
+    // does not depend on the thread count. Threaded because the five-point FD
+    // calls it 4 × 3N times per check (4 s each serial, the bulk of the test).
+    const auto g2_with = [&](const auto &gamma_fn, const Eigen::MatrixXd &Rd,
+                             HartreeFock::ERIKernel kern = HartreeFock::ERIKernel::Coulomb,
+                             double w = 0.0) -> Eigen::VectorXd
     {
         const auto pair_gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
         {
@@ -447,20 +463,29 @@ int main()
             return g;
         };
         auto f = build(z, Rd);
-        Eigen::VectorXd g = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(ncoord));
         const auto &sp = f->pairs;
-        for (std::size_t p = 0; p < sp.size(); ++p)
+        const auto np = static_cast<std::ptrdiff_t>(sp.size());
+        Eigen::MatrixXd rows = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(ncoord), np);
+#pragma omp parallel for schedule(dynamic, 1)
+        for (std::ptrdiff_t pi = 0; pi < np; ++pi)
+        {
+            const auto p = static_cast<std::size_t>(pi);
+            auto g = rows.col(pi);
             for (std::size_t r = p; r < sp.size(); ++r)
             {
                 const std::size_t i = sp[p].A._index, j = sp[p].B._index, k = sp[r].A._index, l = sp[r].B._index;
                 double gm = pair_gamma(i, j, k, l);
                 if (r != p) gm += pair_gamma(k, l, i, j);
-                const auto dI = HartreeFock::ObaraSaika::_compute_eri_deriv_elem(sp[p], sp[r]);
+                const auto dI = HartreeFock::ObaraSaika::_compute_eri_deriv_elem(sp[p], sp[r], kern, w);
                 const int atom[4] = {f->ao_atom[i], f->ao_atom[j], f->ao_atom[k], f->ao_atom[l]};
                 for (int c = 0; c < 4; ++c)
                     for (int d = 0; d < 3; ++d)
                         g(3 * atom[c] + d) += 0.25 * gm * dI[3 * c + d];
             }
+        }
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(ncoord));
+        for (std::ptrdiff_t pi = 0; pi < np; ++pi)
+            g += rows.col(pi);
         return g;
     };
     const auto g2_at = [&](const Eigen::MatrixXd &Rd) { return g2_with(gamma, Rd); };
@@ -470,7 +495,7 @@ int main()
     const auto t1 = std::chrono::steady_clock::now();
     const Eigen::VectorXd g2_0 = g2_at(R);
     const auto t2 = std::chrono::steady_clock::now();
-    std::cout << std::format("[TIME] ERI Hessian {:.2f} s (threaded); per-component 2e gradient {:.2f} s (serial)\n",
+    std::cout << std::format("[TIME] ERI Hessian {:.2f} s (threaded); per-component 2e gradient {:.2f} s (threaded, fixed-order sum)\n",
                              std::chrono::duration<double>(t1 - t0).count(),
                              std::chrono::duration<double>(t2 - t1).count());
     double w2 = 0, s2 = 0;
@@ -519,6 +544,48 @@ int main()
             }
         report("UHF ERI Hessian vs FD of the UHF 2e gradient", wu, su, 1e-8);
         structure("UHF ERI Hessian", Hu, R.rows());
+    }
+
+    // 6. Short-range exchange (erfc) of a range-separated hybrid.
+    {
+        constexpr auto SR = HartreeFock::ERIKernel::ShortRange;
+        constexpr double omega = 0.33;
+        const std::vector<HartreeFock::Integrals::FockChannel> kch{{nullptr, 0.0, &P, -0.5}};
+        const auto Kx =
+            HartreeFock::ObaraSaika::_compute_derivative_fock(f0->pairs, z.size(), f0->ao_atom, kch, 1e-14, SR, omega);
+        const auto K_at = [&](const Eigen::MatrixXd &Rd) -> Eigen::MatrixXd
+        {
+            auto f = build(z, Rd);
+            return _compute_2e_fock_batch(f->pairs, kch, nb, HartreeFock::IntegralMethod::ObaraSaika, SR, omega,
+                                          1e-14)
+                .front();
+        };
+        double wK = 0, sK = 0;
+        for (Eigen::Index a = 0; a < R.rows(); ++a)
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::MatrixXd fd = five_point(K_at, a, q);
+                wK = std::max(wK, (fd - Kx[static_cast<std::size_t>(3 * a + q)]).cwiseAbs().maxCoeff());
+                sK = std::max(sK, fd.cwiseAbs().maxCoeff());
+            }
+        report("erfc K^x vs FD of the erfc K build", wK, sK, 1e-8);
+
+        // Exchange only: J is never attenuated.
+        const auto gamma_x = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+        { return -P(i, k) * P(j, l); };
+        const auto g2x_at = [&](const Eigen::MatrixXd &Rd) { return g2_with(gamma_x, Rd, SR, omega); };
+        const Eigen::MatrixXd Hx = HartreeFock::ObaraSaika::_compute_eri_hessian(f0->pairs, z.size(), f0->ao_atom, P,
+                                                                                1.0, tol_eri, SR, omega);
+        double wx = 0, sx = 0;
+        for (Eigen::Index a = 0; a < R.rows(); ++a)
+            for (int q = 0; q < 3; ++q)
+            {
+                const Eigen::VectorXd col = five_point(g2x_at, a, q);
+                wx = std::max(wx, (col - Hx.col(3 * a + q)).cwiseAbs().maxCoeff());
+                sx = std::max(sx, col.cwiseAbs().maxCoeff());
+            }
+        report("erfc exchange ERI Hessian vs FD of the erfc 2e gradient", wx, sx, 1e-8);
+        structure("erfc exchange ERI Hessian", Hx, R.rows());
     }
     return g_ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -23,10 +23,13 @@ namespace HartreeFock::Freq
     // derivative Fock V_xc^x (working basis) at fixed density, the exact
     // exchange fraction c, and f_xc, which maps symmetric AO density
     // perturbations (working basis) to their δV_xc in one grid pass. Every
-    // two-electron response build is then J − ½cK + f_xc.
+    // two-electron response build is then J − ½cK + f_xc. A range-separated
+    // hybrid adds − ½ c_sr K_SR(ω) (erfc kernel) wherever K enters: the
+    // response, the derivative Fock and the explicit ERI Hessian.
     struct KSHessianTerms
     {
         double exact_exchange = 1.0;
+        double short_range_exchange = 0.0, omega = 0.0;
         Eigen::MatrixXd xc_hessian;
         std::vector<Eigen::MatrixXd> xc_fock;
         std::function<std::expected<std::vector<Eigen::MatrixXd>, std::string>(const std::vector<Eigen::MatrixXd> &)> fxc;
