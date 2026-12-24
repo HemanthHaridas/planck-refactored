@@ -104,6 +104,10 @@ namespace HartreeFock::Correlation
         Eigen::MatrixXd P_beta_corr_ao;
         Eigen::MatrixXd P_total_ao;
         Eigen::MatrixXd W_ao;
+        // build_romp2_gradient_intermediates only: max |Y − Yᵀ| of the full
+        // orbital Lagrangian, which the Z-vector (nonredundant rotations) and
+        // the functional's invariance (redundant ones) make zero.
+        double lagrangian_asymmetry = 0.0;
     };
 
     // Optionally hand build_rmp2_gradient_intermediates a Lagrangian + Z-vector
@@ -133,6 +137,22 @@ namespace HartreeFock::Correlation
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         const UMP2Result &result);
+
+    // ROMP2 gradient intermediates (docs/ROHF_CORRELATION_SCOPE.md step 2b),
+    // from romp2_kernel's semicanonical result. Every one-particle term
+    // (doubles γ¹, singles t_ia = f_ia / (ε_i − ε_a), the Z-vector, HF) is
+    // Σ_σ tr(F_σ Γ_σ); per spin, with γ_σ, f_σ = Cᵀ F_σ C and n_σ in that
+    // spin's MO basis, its orbital Lagrangian is Y_σ = 2(γ_σ f_σ + n_σ g_σ),
+    // g_σ = Cᵀ G_σ[Γ] C, plus 2 Cᵀ S Imat_σᵀ C from the pair density.
+    // The antisymmetric part of Σ_σ Y_σ in the common ROHF basis is the
+    // right-hand side of solve_rohf_cphf; the symmetric part is the overlap
+    // term. A UHF reference takes solve_uhf_cphf instead and no singles: the
+    // UMP2 gradient by a second route, which checks this one. All-electron
+    // only.
+    std::expected<UMP2GradientIntermediates, std::string> build_romp2_gradient_intermediates(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const UMP2Result &result);
 } // namespace HartreeFock::Correlation
 
 // MP2 gradient workflows: the MP2 kernel, its gradient intermediates and the
@@ -152,6 +172,13 @@ namespace HartreeFock::Gradient
         // Returns natoms×3 matrix in Ha/Bohr.
         // Requires a converged UHF reference and correlation = UMP2.
         std::expected<Eigen::MatrixXd, std::string> compute_ump2_gradient(
+            HartreeFock::Calculator &calc,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs);
+
+        // Analytic ROMP2 (semicanonical ROHF-MP2) nuclear gradient
+        // (build_romp2_gradient_intermediates). Requires a converged ROHF
+        // reference and either MP2 keyword; all-electron.
+        std::expected<Eigen::MatrixXd, std::string> compute_romp2_gradient(
             HartreeFock::Calculator &calc,
             const std::vector<HartreeFock::ShellPair> &shell_pairs);
 

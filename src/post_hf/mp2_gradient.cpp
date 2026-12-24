@@ -10,6 +10,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "base/rotation_block.h"
 #include "basis/spherical.h"
 #include "scf/scf.h"
 
@@ -871,25 +872,233 @@ namespace HartreeFock::Correlation
         return out;
     }
 
+    namespace
+    {
+        // The pair-density half of the UMP2/ROMP2 gradient, on result's own
+        // orbitals: γ¹ (doo, dvv), the orbital Lagrangians
+        // Imat_σ(q,v) = ½ Σ_{p,r,s} (pq|rs) D_σ[p,v,r,s] (raw, working AO), the
+        // dense per-spin AO separable densities D_σ (empty under RI), and under
+        // RI the fitted two-electron derivative term.
+        struct UMP2PairTerms
+        {
+            Eigen::MatrixXd dooa, doob, dvva, dvvb;
+            Eigen::MatrixXd imat_a, imat_b;
+            std::vector<double> Da, Db;
+            Eigen::MatrixXd ri_two_e;
+        };
+
+        std::expected<UMP2PairTerms, std::string> ump2_pair_terms(
+            HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const UMP2Result &result)
+        {
+            if (result.t2_aa.empty() || result.t2_ab.empty() || result.t2_bb.empty())
+                return std::unexpected("build_ump2_gradient_intermediates: T2 amplitudes are required.");
+
+            auto gamma_res = ump2_gamma1_intermediates(result);
+            if (!gamma_res)
+                return std::unexpected(gamma_res.error());
+            UMP2PairTerms pt;
+            std::tie(pt.dooa, pt.doob) = gamma_res->first;
+            std::tie(pt.dvva, pt.dvvb) = gamma_res->second;
+
+            const int nao = static_cast<int>(calculator.working_nbasis());
+            pt.ri_two_e = Eigen::MatrixXd::Zero(calculator._molecule.natoms, 3);
+
+            // Per-spin AO separable densities D_σ[p,v,r,s], built once. They feed
+            // the Lagrangians Imat_σ, and their sum D_α + D_β at (p,q,r,s) is the
+            // pair coefficient of the 2e derivative term. (They used to be rebuilt
+            // inside a per-atom derivative sweep, once per q for every v: N^7.)
+            // Built in the working basis here (ump2_pair_densities); the 2e term
+            // uses a Cartesian copy in spherical mode.
+            // Dense path only: RI keeps them factored (ump2_pair_blocks).
+            if (!calculator._mp2.use_ri)
+                std::tie(pt.Da, pt.Db) = ump2_pair_densities(result, result.mo_coeff_alpha, result.mo_coeff_beta);
+
+            // Lagrangians Imat_σ(q,v) = ½ Σ_{p,r,s} (pq|rs) D_σ[p,v,r,s]: the dense
+            // nao⁴ ERI, or under RI the 3-center factors (Step RG4.3, the dense
+            // tensor is then not built at all).
+            pt.imat_a = Eigen::MatrixXd::Zero(nao, nao);
+            pt.imat_b = Eigen::MatrixXd::Zero(nao, nao);
+            if (calculator._mp2.use_ri)
+            {
+                auto [blocks_a, blocks_b] =
+                    ump2_pair_blocks(result, result.mo_coeff_alpha, result.mo_coeff_beta);
+                pt.imat_a = 0.5 * HartreeFock::Correlation::RI::build_ri_imat_from_pair_blocks(calculator, blocks_a);
+                pt.imat_b = 0.5 * HartreeFock::Correlation::RI::build_ri_imat_from_pair_blocks(calculator, blocks_b);
+
+                // RI 2e-gradient term (Step RG4.3): contract the fitted 3-index
+                // density built from the spin-summed AO separable density (Da + Db)
+                // against the RG1 derivative tensors. Same bra_prefolded=true
+                // convention as the RHF path -- the packing sums both (μν) and (νμ)
+                // orderings.
+                //
+                // The ½ is a CONVENTION bridge, not physics. build_ri_two_electron_
+                // gradient reproduces the RHF dense convention, whose 2e term carries
+                // an explicit `2.0 * dm2buf` (PySCF grad/mp2.py: de -= ... * 2). The
+                // UMP2 dense term contracts `Da + Db` with NO factor 2, so feeding it
+                // straight in double-counts by exactly 2 -- measured RI/dense =
+                // 2.0000 on every non-zero component, uniform across atoms and axes.
+                // Halving restores the UMP2 convention.
+                // D_α + D_β as one block list.
+                for (auto &b : blocks_b)
+                    blocks_a.push_back(std::move(b));
+                auto [gamma3, x_proj] =
+                    HartreeFock::Correlation::RI::build_ri_gamma3_from_pair_blocks(calculator, blocks_a);
+                auto ri_two_e = HartreeFock::Correlation::RI::build_ri_two_electron_gradient(
+                    calculator, gamma3, x_proj, /*bra_prefolded=*/true);
+                if (!ri_two_e)
+                    return std::unexpected("UMP2 RI gradient: " + ri_two_e.error());
+                pt.ri_two_e = 0.5 * *ri_two_e;
+            }
+            else
+            {
+                std::vector<double> eri_local;
+                const std::vector<double> &eri =
+                    ensure_eri(calculator, shell_pairs, eri_local, "UMP2 Gradient :");
+                const std::vector<double> &Da = pt.Da, &Db = pt.Db;
+                // Each thread owns rows q of Imat_σ.
+#pragma omp parallel for schedule(static)
+                for (int q = 0; q < nao; ++q)
+                    for (int p = 0; p < nao; ++p)
+                        for (int r = 0; r < nao; ++r)
+                            for (int s = 0; s < nao; ++s)
+                            {
+                                const double e = 0.5 * eri[idx_dm2(p, q, r, s, nao)];
+                                for (int v = 0; v < nao; ++v)
+                                {
+                                    pt.imat_a(q, v) += e * Da[idx_dm2(p, v, r, s, nao)];
+                                    pt.imat_b(q, v) += e * Db[idx_dm2(p, v, r, s, nao)];
+                                }
+                            }
+            }
+            return pt;
+        }
+
+        // The derivative-integral half: the one-electron, overlap and
+        // two-electron terms of the relaxed spin densities hf_σ + P_σ,corr
+        // (working AO, P_σ,corr the density each spin Fock is contracted with),
+        // the pair densities in pt, and the overlap coefficient M: the overlap
+        // term is Σ_μν S^x_μν M_μν. Releases pt's working-basis pair densities
+        // in spherical mode.
+        std::expected<Eigen::MatrixXd, std::string> ump2_density_gradient(
+            HartreeFock::Calculator &calculator,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const UMP2Result &result,
+            const Eigen::MatrixXd &Pa_corr,
+            const Eigen::MatrixXd &Pb_corr,
+            const Eigen::MatrixXd &M,
+            UMP2PairTerms &pt)
+        {
+            const int nao_cart = static_cast<int>(calculator._shells.nbasis());
+            const Eigen::MatrixXd &hf_dm1a = calculator._info._scf.alpha.density;
+            const Eigen::MatrixXd &hf_dm1b = calculator._info._scf.beta.density;
+            const Eigen::MatrixXd hf_dm1 = hf_dm1a + hf_dm1b;
+            const std::vector<std::vector<int>> atom_aos = build_atom_ao_lists(calculator);
+            Eigen::MatrixXd electronic = pt.ri_two_e;
+
+            const Eigen::MatrixXd dm1pa = hf_dm1a + 2.0 * Pa_corr;
+            const Eigen::MatrixXd dm1pb = hf_dm1b + 2.0 * Pb_corr;
+            const Eigen::MatrixXd dm1tot = hf_dm1 + Pa_corr + Pb_corr;
+
+            // Skin: everything the Cartesian derivative kernels contract is lifted
+            // once (identity in Cartesian mode).
+            auto cart = lift_to_cartesian(calculator._shells, {&dm1tot, &M, &hf_dm1, &hf_dm1a, &hf_dm1b, &dm1pa, &dm1pb});
+            if (!cart)
+                return std::unexpected("UMP2 gradient: " + cart.error());
+            const Eigen::MatrixXd &dm1tot_c = (*cart)[0];
+            const Eigen::MatrixXd &M_c = (*cart)[1];
+            const Eigen::MatrixXd &hf_dm1_c = (*cart)[2];
+            const Eigen::MatrixXd &hf_dm1a_c = (*cart)[3];
+            const Eigen::MatrixXd &hf_dm1b_c = (*cart)[4];
+            const Eigen::MatrixXd &dm1pa_c = (*cart)[5];
+            const Eigen::MatrixXd &dm1pb_c = (*cart)[6];
+
+            const auto one_e = HartreeFock::Gradient::one_electron_gradient(calculator, shell_pairs, dm1tot_c);
+            if (!one_e)
+                return std::unexpected(one_e.error());
+            electronic += one_e->core();
+
+            const auto &bfs = calculator._shells._basis_functions;
+            Eigen::MatrixXd overlap_terms = Eigen::MatrixXd::Zero(calculator._molecule.natoms, 3);
+            for (std::size_t atom = 0; atom < atom_aos.size(); ++atom)
+                for (int p : atom_aos[atom])
+                    for (int nu = 0; nu < nao_cart; ++nu)
+                    {
+                        const HartreeFock::ShellPair sp(bfs[p], bfs[nu]);
+                        const auto dST = HartreeFock::ObaraSaika::_compute_1e_deriv_A(sp);
+                        for (int q = 0; q < 3; ++q)
+                            overlap_terms(atom, q) += dST[q] * (M_c(p, nu) + M_c(nu, p));
+                    }
+            electronic += overlap_terms;
+
+            // Two-electron derivative term: one call to the shared SCF gradient loop,
+            // as in RHF. Γ is the coefficient the old per-atom sweep contracted with
+            // ∂_p(pq|rs): the pair density D_α + D_β (dense path only; RI handled it
+            // in ump2_pair_terms) plus the separable HF x relaxed-density term, per
+            // spin. Γ is indexed over the Cartesian basis: separable factors lifted
+            // (exact for an outer product), pair densities rebuilt from Tᵀ C in
+            // spherical mode.
+            const bool dense_pair = !calculator._mp2.use_ri;
+            std::vector<double> Da_cart_local, Db_cart_local;
+            if (dense_pair && calculator._shells._spherical)
+            {
+                pt.Da = {};
+                pt.Db = {}; // the working copies are done (Lagrangians)
+                std::tie(Da_cart_local, Db_cart_local) = ump2_pair_densities(
+                    result, HartreeFock::BasisFunctions::mos_to_cartesian(calculator._shells, result.mo_coeff_alpha),
+                    HartreeFock::BasisFunctions::mos_to_cartesian(calculator._shells, result.mo_coeff_beta));
+            }
+            const std::vector<double> &Da_c = calculator._shells._spherical ? Da_cart_local : pt.Da;
+            const std::vector<double> &Db_c = calculator._shells._spherical ? Db_cart_local : pt.Db;
+            const auto gamma_u = [&](std::size_t p, std::size_t q, std::size_t r, std::size_t s) -> double
+            {
+                double g = hf_dm1_c(p, q) * (dm1pa_c(r, s) + dm1pb_c(r, s)) -
+                           hf_dm1a_c(p, s) * dm1pa_c(r, q) - hf_dm1b_c(p, s) * dm1pb_c(r, q) +
+                           hf_dm1_c(r, s) * (dm1pa_c(p, q) + dm1pb_c(p, q)) -
+                           hf_dm1a_c(q, r) * dm1pa_c(p, s) - hf_dm1b_c(q, r) * dm1pb_c(p, s);
+                if (dense_pair)
+                {
+                    const std::size_t k = idx_dm2(static_cast<int>(p), static_cast<int>(q),
+                                                  static_cast<int>(r), static_cast<int>(s), nao_cart);
+                    g += Da_c[k] + Db_c[k];
+                }
+                return g;
+            };
+            auto two_e = HartreeFock::Gradient::two_electron_gradient(calculator, shell_pairs, gamma_u);
+            if (!two_e)
+                return std::unexpected("UMP2 gradient: " + two_e.error());
+            electronic += *two_e;
+            return electronic;
+        }
+
+        UMP2GradientIntermediates ump2_intermediates(const HartreeFock::Calculator &calculator, Eigen::MatrixXd electronic,
+                                                     const Eigen::MatrixXd &Pa_corr, const Eigen::MatrixXd &Pb_corr,
+                                                     Eigen::MatrixXd W)
+        {
+            UMP2GradientIntermediates out;
+            out.electronic_gradient = std::move(electronic);
+            out.P_alpha_corr_ao = Pa_corr;
+            out.P_beta_corr_ao = Pb_corr;
+            out.P_alpha_ao = calculator._info._scf.alpha.density + Pa_corr;
+            out.P_beta_ao = calculator._info._scf.beta.density + Pb_corr;
+            out.P_total_ao = out.P_alpha_ao + out.P_beta_ao;
+            out.W_ao = std::move(W);
+            return out;
+        }
+    } // namespace
+
     std::expected<UMP2GradientIntermediates, std::string> build_ump2_gradient_intermediates(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         const UMP2Result &result)
     {
-        if (result.t2_aa.empty() || result.t2_ab.empty() || result.t2_bb.empty())
-            return std::unexpected("build_ump2_gradient_intermediates: T2 amplitudes are required.");
+        auto pt_res = ump2_pair_terms(calculator, shell_pairs, result);
+        if (!pt_res)
+            return std::unexpected(pt_res.error());
+        UMP2PairTerms &pt = *pt_res;
+        const auto &dooa = pt.dooa, &doob = pt.doob, &dvva = pt.dvva, &dvvb = pt.dvvb;
 
-        auto gamma_res = ump2_gamma1_intermediates(result);
-        if (!gamma_res)
-            return std::unexpected(gamma_res.error());
-        const auto &[doo, dvv] = *gamma_res;
-        const auto &[dooa, doob] = doo;
-        const auto &[dvva, dvvb] = dvv;
-
-        // nao: the working basis (Lagrangian, densities); nao_cart: the
-        // Cartesian basis the derivative kernels contract over.
-        const int nao = static_cast<int>(calculator.working_nbasis());
-        const int nao_cart = static_cast<int>(calculator._shells.nbasis());
         // The response runs over each spin's full SCF orbital space; T2 and the
         // pair densities live on the active orbitals inside it (mp2_frozen).
         const auto &mol = calculator._molecule;
@@ -909,85 +1118,8 @@ namespace HartreeFock::Correlation
         const Eigen::MatrixXd Cb_occ = Cb.leftCols(noccb);
         const Eigen::MatrixXd Cb_virt = Cb.middleCols(noccb, nvirb);
 
-        const Eigen::MatrixXd hf_dm1a = calculator._info._scf.alpha.density;
-        const Eigen::MatrixXd hf_dm1b = calculator._info._scf.beta.density;
-        const Eigen::MatrixXd hf_dm1 = hf_dm1a + hf_dm1b;
-        std::vector<std::vector<int>> atom_aos = build_atom_ao_lists(calculator);
-        Eigen::MatrixXd electronic = Eigen::MatrixXd::Zero(calculator._molecule.natoms, 3);
-
-        // Per-spin AO separable densities D_σ[p,v,r,s], built once. They feed
-        // the Lagrangians Imat_σ, and their sum D_α + D_β at (p,q,r,s) is the
-        // pair coefficient of the 2e derivative term. (They used to be rebuilt
-        // inside a per-atom derivative sweep, once per q for every v: N^7.)
-        // Built in the working basis here (ump2_pair_densities); the 2e term
-        // below uses a Cartesian copy in spherical mode.
-        // Dense path only: RI keeps them factored (ump2_pair_blocks).
-        auto pair_densities = calculator._mp2.use_ri
-                                  ? std::pair<std::vector<double>, std::vector<double>>{}
-                                  : ump2_pair_densities(result, result.mo_coeff_alpha, result.mo_coeff_beta);
-        std::vector<double> &Da = pair_densities.first;
-        std::vector<double> &Db = pair_densities.second;
-
-        // Lagrangians Imat_σ(q,v) = ½ Σ_{p,r,s} (pq|rs) D_σ[p,v,r,s]: the dense
-        // nao⁴ ERI, or under RI the 3-center factors (Step RG4.3, the dense
-        // tensor is then not built at all).
-        Eigen::MatrixXd Imata = Eigen::MatrixXd::Zero(nao, nao);
-        Eigen::MatrixXd Imatb = Eigen::MatrixXd::Zero(nao, nao);
-        if (calculator._mp2.use_ri)
-        {
-            auto [blocks_a, blocks_b] =
-                ump2_pair_blocks(result, result.mo_coeff_alpha, result.mo_coeff_beta);
-            Imata = 0.5 * HartreeFock::Correlation::RI::build_ri_imat_from_pair_blocks(calculator, blocks_a);
-            Imatb = 0.5 * HartreeFock::Correlation::RI::build_ri_imat_from_pair_blocks(calculator, blocks_b);
-
-            // RI 2e-gradient term (Step RG4.3): contract the fitted 3-index
-            // density built from the spin-summed AO separable density (Da + Db)
-            // against the RG1 derivative tensors. Same bra_prefolded=true
-            // convention as the RHF path -- the packing sums both (μν) and (νμ)
-            // orderings.
-            //
-            // The ½ is a CONVENTION bridge, not physics. build_ri_two_electron_
-            // gradient reproduces the RHF dense convention, whose 2e term carries
-            // an explicit `2.0 * dm2buf` (PySCF grad/mp2.py: de -= ... * 2). The
-            // UMP2 dense term contracts `Da + Db` with NO factor 2, so feeding it
-            // straight in double-counts by exactly 2 -- measured RI/dense =
-            // 2.0000 on every non-zero component, uniform across atoms and axes.
-            // Halving restores the UMP2 convention.
-            // D_α + D_β as one block list.
-            for (auto &b : blocks_b)
-                blocks_a.push_back(std::move(b));
-            auto [gamma3, x_proj] =
-                HartreeFock::Correlation::RI::build_ri_gamma3_from_pair_blocks(calculator, blocks_a);
-            auto ri_two_e = HartreeFock::Correlation::RI::build_ri_two_electron_gradient(
-                calculator, gamma3, x_proj, /*bra_prefolded=*/true);
-            if (!ri_two_e)
-                return std::unexpected("UMP2 RI gradient: " + ri_two_e.error());
-            electronic += 0.5 * *ri_two_e;
-        }
-        else
-        {
-            std::vector<double> eri_local;
-            const std::vector<double> &eri =
-                ensure_eri(calculator, shell_pairs, eri_local, "UMP2 Gradient :");
-            // Each thread owns rows q of Imat_σ.
-#pragma omp parallel for schedule(static)
-            for (int q = 0; q < nao; ++q)
-                for (int p = 0; p < nao; ++p)
-                    for (int r = 0; r < nao; ++r)
-                        for (int s = 0; s < nao; ++s)
-                        {
-                            const double e = 0.5 * eri[idx_dm2(p, q, r, s, nao)];
-                            for (int v = 0; v < nao; ++v)
-                            {
-                                Imata(q, v) += e * Da[idx_dm2(p, v, r, s, nao)];
-                                Imatb(q, v) += e * Db[idx_dm2(p, v, r, s, nao)];
-                            }
-                        }
-        }
-        const auto &bfs = calculator._shells._basis_functions;
-
-        Imata = -Ca.transpose() * Imata * calculator._overlap * Ca;
-        Imatb = -Cb.transpose() * Imatb * calculator._overlap * Cb;
+        Eigen::MatrixXd Imata = -Ca.transpose() * pt.imat_a * calculator._overlap * Ca;
+        Eigen::MatrixXd Imatb = -Cb.transpose() * pt.imat_b * calculator._overlap * Cb;
 
         // Per spin over the full space, frozen-active blocks from the Lagrangian.
         Eigen::MatrixXd dm1a_mo = relaxed_dm1(sa, 0.5 * (dooa + dooa.transpose()), 0.5 * (dvva + dvva.transpose()), Imata);
@@ -1069,95 +1201,173 @@ namespace HartreeFock::Correlation
         const Eigen::MatrixXd vhf_s1occ =
             0.5 * (p1a * vs1a * p1a + p1b * vs1b * p1b);
 
-        const Eigen::MatrixXd dm1pa = hf_dm1a + 2.0 * Pa_corr;
-        const Eigen::MatrixXd dm1pb = hf_dm1b + 2.0 * Pb_corr;
-        const Eigen::MatrixXd dm1tot = hf_dm1a + hf_dm1b + Pa_corr + Pb_corr;
-        const Eigen::MatrixXd zeta_total = zeta;
+        auto electronic = ump2_density_gradient(calculator, shell_pairs, result, Pa_corr, Pb_corr,
+                                                im1_ao - zeta - vhf_s1occ, pt);
+        if (!electronic)
+            return std::unexpected(electronic.error());
+        return ump2_intermediates(calculator, std::move(*electronic), Pa_corr, Pb_corr, zeta);
+    }
 
-        // Skin: everything the Cartesian derivative kernels contract is lifted
-        // once (identity in Cartesian mode).
-        auto cart = lift_to_cartesian(calculator._shells, {&dm1tot, &im1_ao, &zeta_total, &vhf_s1occ,
-                                                           &hf_dm1, &hf_dm1a, &hf_dm1b, &dm1pa, &dm1pb});
-        if (!cart)
-            return std::unexpected("UMP2 gradient: " + cart.error());
-        const Eigen::MatrixXd &dm1tot_c = (*cart)[0];
-        const Eigen::MatrixXd &im1_c = (*cart)[1];
-        const Eigen::MatrixXd &zeta_c = (*cart)[2];
-        const Eigen::MatrixXd &vhf_s1occ_c = (*cart)[3];
-        const Eigen::MatrixXd &hf_dm1_c = (*cart)[4];
-        const Eigen::MatrixXd &hf_dm1a_c = (*cart)[5];
-        const Eigen::MatrixXd &hf_dm1b_c = (*cart)[6];
-        const Eigen::MatrixXd &dm1pa_c = (*cart)[7];
-        const Eigen::MatrixXd &dm1pb_c = (*cart)[8];
+    std::expected<UMP2GradientIntermediates, std::string> build_romp2_gradient_intermediates(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const UMP2Result &result)
+    {
+        const bool rohf = calculator._scf._scf == HartreeFock::SCFType::ROHF;
+        if (!rohf && calculator._scf._scf != HartreeFock::SCFType::UHF)
+            return std::unexpected("build_romp2_gradient_intermediates: ROHF or UHF reference required.");
+        const auto &scf = calculator._info._scf;
+        const Eigen::MatrixXd &S = calculator._overlap;
+        const Eigen::Index nmo = result.mo_coeff_alpha.cols();
+        if (result.nocca + result.nvira != nmo || result.noccb + result.nvirb != nmo)
+            return std::unexpected("build_romp2_gradient_intermediates: frozen orbitals are not supported.");
 
-        const auto one_e = HartreeFock::Gradient::one_electron_gradient(calculator, shell_pairs, dm1tot_c);
-        if (!one_e)
-            return std::unexpected(one_e.error());
-        electronic += one_e->core();
+        auto pt_res = ump2_pair_terms(calculator, shell_pairs, result);
+        if (!pt_res)
+            return std::unexpected(pt_res.error());
+        UMP2PairTerms &pt = *pt_res;
 
-        Eigen::MatrixXd overlap_terms = Eigen::MatrixXd::Zero(calculator._molecule.natoms, 3);
-        for (std::size_t atom = 0; atom < atom_aos.size(); ++atom)
-            for (int p : atom_aos[atom])
-                for (int nu = 0; nu < nao_cart; ++nu)
-                {
-                    const HartreeFock::ShellPair sp(bfs[p], bfs[nu]);
-                    const auto dST = HartreeFock::ObaraSaika::_compute_1e_deriv_A(sp);
-                    for (int q = 0; q < 3; ++q)
-                    {
-                        overlap_terms(atom, q) += dST[q] * im1_c(p, nu);
-                        overlap_terms(atom, q) += dST[q] * im1_c(nu, p);
-                        overlap_terms(atom, q) -= dST[q] * zeta_c(p, nu);
-                        overlap_terms(atom, q) -= dST[q] * zeta_c(nu, p);
-                        overlap_terms(atom, q) -= 2.0 * dST[q] * vhf_s1occ_c(p, nu);
-                    }
-                }
-        electronic += overlap_terms;
-
-        // Two-electron derivative term: one call to the shared SCF gradient loop,
-        // as in RHF. Γ is the coefficient the old per-atom sweep contracted with
-        // ∂_p(pq|rs): the pair density D_α + D_β (dense path only; RI handled it
-        // above) plus the separable HF x relaxed-density term, per spin. Γ is
-        // indexed over the Cartesian basis: separable factors lifted (exact for
-        // an outer product), pair densities rebuilt from Tᵀ C in spherical mode.
-        const bool dense_pair = !calculator._mp2.use_ri;
-        std::vector<double> Da_cart_local, Db_cart_local;
-        if (dense_pair && calculator._shells._spherical)
+        // One spin in its own MO basis (semicanonical for ROHF, canonical UHF).
+        struct Spin
         {
-            Da = {};
-            Db = {}; // the working copies are done (Lagrangians above)
-            std::tie(Da_cart_local, Db_cart_local) = ump2_pair_densities(
-                result, HartreeFock::BasisFunctions::mos_to_cartesian(calculator._shells, result.mo_coeff_alpha),
-                HartreeFock::BasisFunctions::mos_to_cartesian(calculator._shells, result.mo_coeff_beta));
-        }
-        const std::vector<double> &Da_c = calculator._shells._spherical ? Da_cart_local : Da;
-        const std::vector<double> &Db_c = calculator._shells._spherical ? Db_cart_local : Db;
-        const auto gamma_u = [&](std::size_t p, std::size_t q, std::size_t r, std::size_t s) -> double
-        {
-            double g = hf_dm1_c(p, q) * (dm1pa_c(r, s) + dm1pb_c(r, s)) -
-                       hf_dm1a_c(p, s) * dm1pa_c(r, q) - hf_dm1b_c(p, s) * dm1pb_c(r, q) +
-                       hf_dm1_c(r, s) * (dm1pa_c(p, q) + dm1pb_c(p, q)) -
-                       hf_dm1a_c(q, r) * dm1pa_c(p, s) - hf_dm1b_c(q, r) * dm1pb_c(p, s);
-            if (dense_pair)
-            {
-                const std::size_t k = idx_dm2(static_cast<int>(p), static_cast<int>(q),
-                                              static_cast<int>(r), static_cast<int>(s), nao_cart);
-                g += Da_c[k] + Db_c[k];
-            }
-            return g;
+            const Eigen::MatrixXd &C;
+            int nocc;
+            Eigen::MatrixXd f, n, gamma, Y;
         };
-        auto two_e = HartreeFock::Gradient::two_electron_gradient(calculator, shell_pairs, gamma_u);
-        if (!two_e)
-            return std::unexpected("UMP2 gradient: " + two_e.error());
-        electronic += *two_e;
+        Spin sp[2] = {{result.mo_coeff_alpha, result.nocca, {}, {}, {}, {}},
+                      {result.mo_coeff_beta, result.noccb, {}, {}, {}, {}}};
+        const Eigen::MatrixXd *F_ao[2] = {&scf.alpha.fock, &scf.beta.fock};
+        const Eigen::MatrixXd *doo[2] = {&pt.dooa, &pt.doob}, *dvv[2] = {&pt.dvva, &pt.dvvb};
+        const Eigen::MatrixXd *imat[2] = {&pt.imat_a, &pt.imat_b};
+        const auto occupation = [nmo](int nocc)
+        { return Eigen::MatrixXd((Eigen::VectorXd::LinSpaced(nmo, 0, nmo - 1).array() < nocc).cast<double>().matrix().asDiagonal()); };
+        for (int s = 0; s < 2; ++s)
+        {
+            Spin &x = sp[s];
+            const int no = x.nocc, nv = static_cast<int>(nmo) - no;
+            x.f = x.C.transpose() * *F_ao[s] * x.C;
+            x.n = occupation(no);
+            x.gamma = Eigen::MatrixXd::Zero(nmo, nmo);
+            x.gamma.topLeftCorner(no, no) = 0.5 * (*doo[s] + doo[s]->transpose());
+            x.gamma.bottomRightCorner(nv, nv) = 0.5 * (*dvv[s] + dvv[s]->transpose());
+            if (rohf) // singles, stationary in t: γ_ia = t_ia, γ_ab = Σ_i t_ia t_ib, γ_ij = −Σ_a t_ia t_ja
+            {
+                Eigen::MatrixXd t = x.f.topRightCorner(no, nv);
+                for (int i = 0; i < no; ++i)
+                    for (int a = 0; a < nv; ++a)
+                        t(i, a) /= x.f(i, i) - x.f(no + a, no + a);
+                x.gamma.topRightCorner(no, nv) += t;
+                x.gamma.bottomLeftCorner(nv, no) += t.transpose();
+                x.gamma.topLeftCorner(no, no) -= t * t.transpose();
+                x.gamma.bottomRightCorner(nv, nv) += t.transpose() * t;
+            }
+        }
+        // Y_σ += 2(γ_σ f_σ + n_σ g_σ[Γ]) for the MO densities gam[σ].
+        const auto add_fock_terms = [&](const Eigen::MatrixXd (&gam)[2]) -> std::expected<void, std::string>
+        {
+            const Eigen::MatrixXd Ga = sp[0].C * gam[0] * sp[0].C.transpose();
+            const Eigen::MatrixXd Gb = sp[1].C * gam[1] * sp[1].C.transpose();
+            auto G = build_veff_from_spin_densities(calculator, shell_pairs, Ga, Gb);
+            if (!G)
+                return std::unexpected("ROMP2 gradient: " + G.error());
+            const Eigen::MatrixXd *Gs[2] = {&G->first, &G->second};
+            for (int s = 0; s < 2; ++s)
+                sp[s].Y += 2.0 * (gam[s] * sp[s].f + sp[s].n * (sp[s].C.transpose() * *Gs[s] * sp[s].C));
+            return {};
+        };
+        for (int s = 0; s < 2; ++s)
+            sp[s].Y = 2.0 * sp[s].C.transpose() * S * imat[s]->transpose() * sp[s].C;
+        {
+            const Eigen::MatrixXd gam[2] = {sp[0].gamma, sp[1].gamma};
+            if (auto r = add_fock_terms(gam); !r)
+                return std::unexpected(r.error());
+        }
 
-        UMP2GradientIntermediates out;
-        out.electronic_gradient = std::move(electronic);
-        out.P_alpha_corr_ao = Pa_corr;
-        out.P_beta_corr_ao = Pb_corr;
-        out.P_alpha_ao = hf_dm1a + Pa_corr;
-        out.P_beta_ao = hf_dm1b + Pb_corr;
-        out.P_total_ao = out.P_alpha_ao + out.P_beta_ao;
-        out.W_ao = zeta_total;
+        // Z-vector against the reference's own orbital Hessian.
+        Eigen::MatrixXd gz[2];
+        if (rohf)
+        {
+            const Eigen::MatrixXd &C0 = scf.alpha.mo_coefficients;
+            const int nc = result.noccb, no = result.nocca - result.noccb;
+            const RotationBlock alpha{nc + no, nmo - nc - no};
+            const RotationBlock open{nc, no, alpha.size()};
+            Eigen::MatrixXd V[2], Ysum = Eigen::MatrixXd::Zero(nmo, nmo);
+            for (int s = 0; s < 2; ++s)
+            {
+                V[s] = C0.transpose() * S * sp[s].C;
+                Ysum += V[s] * sp[s].Y * V[s].transpose();
+            }
+            const Eigen::MatrixXd R = 0.5 * (Ysum.transpose() - Ysum);
+            Eigen::VectorXd rhs(open.end());
+            rhs << alpha.pack(R.bottomLeftCorner(nmo - nc - no, nc + no)), open.pack(R.block(nc, 0, no, nc));
+            auto z = solve_rohf_cphf(calculator, shell_pairs, C0, scf.alpha.fock, scf.beta.fock, nc, no, rhs);
+            if (!z)
+                return std::unexpected(z.error());
+            Eigen::MatrixXd Z = alpha.generator(*z);
+            Z.topLeftCorner(nc + no, nc + no) += open.generator(*z);
+            for (int s = 0; s < 2; ++s)
+            {
+                const Eigen::MatrixXd n0 = occupation(sp[s].nocc); // ROHF basis
+                gz[s] = V[s].transpose() * (Z * n0 - n0 * Z) * V[s];
+            }
+        }
+        else
+        {
+            Eigen::MatrixXd rhs[2];
+            for (int s = 0; s < 2; ++s)
+            {
+                const int no = sp[s].nocc;
+                rhs[s] = 0.5 * (sp[s].Y.transpose() - sp[s].Y).bottomLeftCorner(nmo - no, no);
+            }
+            auto z = solve_uhf_cphf(calculator, shell_pairs, sp[0].C, sp[1].C, result.mo_energy_alpha,
+                                    result.mo_energy_beta, sp[0].nocc, sp[1].nocc, rhs[0], rhs[1]);
+            if (!z)
+                return std::unexpected(z.error());
+            const Eigen::MatrixXd *zs[2] = {&z->alpha, &z->beta};
+            for (int s = 0; s < 2; ++s)
+            {
+                const int no = sp[s].nocc;
+                gz[s] = Eigen::MatrixXd::Zero(nmo, nmo);
+                gz[s].bottomLeftCorner(nmo - no, no) = *zs[s];
+                gz[s].topRightCorner(no, nmo - no) = zs[s]->transpose();
+            }
+        }
+        if (auto r = add_fock_terms(gz); !r)
+            return std::unexpected(r.error());
+        for (int s = 0; s < 2; ++s)
+        {
+            sp[s].Y += 2.0 * sp[s].n * sp[s].f; // the HF energy
+            sp[s].gamma += gz[s];
+        }
+
+        // Y − Yᵀ vanishes over the rotations the reference shares.
+        double asym = 0.0;
+        if (rohf)
+        {
+            const Eigen::MatrixXd &C0 = scf.alpha.mo_coefficients;
+            Eigen::MatrixXd Ysum = Eigen::MatrixXd::Zero(nmo, nmo);
+            for (const Spin &x : sp)
+            {
+                const Eigen::MatrixXd V = C0.transpose() * S * x.C;
+                Ysum += V * x.Y * V.transpose();
+            }
+            asym = (Ysum - Ysum.transpose()).cwiseAbs().maxCoeff();
+        }
+        else
+            for (const Spin &x : sp)
+                asym = std::max(asym, (x.Y - x.Y.transpose()).cwiseAbs().maxCoeff());
+
+        Eigen::MatrixXd M = Eigen::MatrixXd::Zero(S.rows(), S.cols());
+        for (const Spin &x : sp)
+            M -= 0.25 * x.C * (x.Y + x.Y.transpose()) * x.C.transpose();
+        const Eigen::MatrixXd Pa_corr = sp[0].C * sp[0].gamma * sp[0].C.transpose();
+        const Eigen::MatrixXd Pb_corr = sp[1].C * sp[1].gamma * sp[1].C.transpose();
+        auto electronic = ump2_density_gradient(calculator, shell_pairs, result, Pa_corr, Pb_corr, M, pt);
+        if (!electronic)
+            return std::unexpected(electronic.error());
+        // W as Σ_μν S^x W enters with −1: W = −M.
+        auto out = ump2_intermediates(calculator, std::move(*electronic), Pa_corr, Pb_corr, -M);
+        out.lagrangian_asymmetry = asym;
         return out;
     }
 } // namespace HartreeFock::Correlation
@@ -1195,5 +1405,23 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_ump2_
     auto grad_res = HartreeFock::Correlation::build_ump2_gradient_intermediates(calc, shell_pairs, *mp2_res);
     if (!grad_res)
         return std::unexpected(std::string("UMP2 gradient build failed: ") + grad_res.error());
+    return grad_res->electronic_gradient + compute_nuclear_repulsion_gradient(calc);
+}
+
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_romp2_gradient(
+    HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs)
+{
+    if (calc._correlation != HartreeFock::PostHF::RMP2 && calc._correlation != HartreeFock::PostHF::UMP2)
+        return std::unexpected(std::string("ROMP2 gradient requested without an MP2 correlation keyword"));
+    if (calc._scf._scf != HartreeFock::SCFType::ROHF)
+        return std::unexpected(std::string("ROMP2 gradient requires an ROHF reference"));
+
+    auto mp2_res = HartreeFock::Correlation::romp2_kernel(calc, shell_pairs, calc._mp2);
+    if (!mp2_res)
+        return std::unexpected(std::string("ROMP2 gradient MP2 kernel failed: ") + mp2_res.error());
+    auto grad_res = HartreeFock::Correlation::build_romp2_gradient_intermediates(calc, shell_pairs, *mp2_res);
+    if (!grad_res)
+        return std::unexpected(std::string("ROMP2 gradient build failed: ") + grad_res.error());
     return grad_res->electronic_gradient + compute_nuclear_repulsion_gradient(calc);
 }

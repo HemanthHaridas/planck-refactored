@@ -12521,13 +12521,89 @@
    ]
   },
   {
-   "id": "oh_romp2_gradient_rejected_631gd",
-   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_gradient_rejected_631gd.hfinp",
+   "id": "oh_romp2_frozen_gradient_rejected_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_frozen_gradient_rejected_631gd.hfinp",
    "executable": "hartree-fock",
    "tags": ["core"],
-   "_note": "Boundary marker: ROMP2 runs single points only; its gradient (scope step 2b) needs the ROHF Z-vector, so a gradient is refused by name.",
+   "_note": "Boundary marker: the ROMP2 gradient (scope step 2b) is all-electron; a frozen-core gradient is refused by name before the SCF.",
    "expected_exit_code": 1,
-   "contains": ["ROHF-MP2 is currently available only for single-point energies"]
+   "contains": ["Frozen-core ROHF-MP2 (mp2_frozen) has no nuclear gradient"]
+  },
+  {
+   "id": "water_cation_romp2_gradient_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_gradient_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "_note": "ROMP2 analytic gradient (docs/ROHF_CORRELATION_SCOPE.md step 2b). Reference: fourth-order FD (h = 0.005 A) of PySCF 2.15.0 ROMP2 energies (mp.RMP2 on ROHF), C1 water cation, cart=True, Planck's GBS and Bohr, internally stable ROHF (tests/pyscf/romp2_gradient_references.py); PySCF has no ROMP2 gradient. atol covers the 8-decimal Atom lines plus the FD error.",
+   "expected_exit_code": 0,
+   "contains": ["Using analytic ROMP2 gradient", "Nuclear Gradient (Ha/Bohr) :"],
+   "checks": [
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7518733088, "atol": 1e-09},
+    {"type": "gradient_close", "expected": [
+     [0.0346268224, 0.0234677257, 0.0000027800],
+     [-0.0564025531, 0.0065448193, -0.0023805415],
+     [0.0217757309, -0.0300125447, 0.0023777615]
+    ], "atol": 3e-08}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_spherical_gradient_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_spherical_gradient_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "_note": "ROMP2 analytic gradient (docs/ROHF_CORRELATION_SCOPE.md step 2b). Reference: fourth-order FD (h = 0.005 A) of PySCF 2.15.0 ROMP2 energies (mp.RMP2 on ROHF), C1 water cation, cart=False, the ump2 keyword, Planck's GBS and Bohr, internally stable ROHF (tests/pyscf/romp2_gradient_references.py); PySCF has no ROMP2 gradient. atol covers the 8-decimal Atom lines plus the FD error.",
+   "expected_exit_code": 0,
+   "contains": ["Using analytic ROMP2 gradient", "Nuclear Gradient (Ha/Bohr) :"],
+   "checks": [
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.747899174, "atol": 1e-09},
+    {"type": "gradient_close", "expected": [
+     [0.0350538669, 0.0242368610, -0.0000226445],
+     [-0.0571690918, 0.0065548031, -0.0024087036],
+     [0.0221152250, -0.0307916638, 0.0024313481]
+    ], "atol": 3e-08}
+   ]
+  },
+  {
+   "id": "ch3_radical_romp2_spherical_gradient_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/ch3_radical_romp2_spherical_gradient_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "_note": "ROMP2 analytic gradient (docs/ROHF_CORRELATION_SCOPE.md step 2b). Reference: fourth-order FD (h = 0.005 A) of PySCF 2.15.0 ROMP2 energies (mp.RMP2 on ROHF), C1 CH3 radical, cart=False, Planck's GBS and Bohr, internally stable ROHF (tests/pyscf/romp2_gradient_references.py); PySCF has no ROMP2 gradient. atol covers the 8-decimal Atom lines plus the FD error.",
+   "expected_exit_code": 0,
+   "contains": ["Using analytic ROMP2 gradient", "Nuclear Gradient (Ha/Bohr) :"],
+   "checks": [
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -39.6574984548, "atol": 1e-09},
+    {"type": "gradient_close", "expected": [
+     [0.0278110667, -0.0255374064, -0.0391852597],
+     [-0.0253472309, 0.0136242347, 0.0078388903],
+     [0.0060298879, 0.0005816988, 0.0160971597],
+     [-0.0084937238, 0.0113314730, 0.0152492099]
+    ], "atol": 3e-08}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_geomopt_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_geomopt_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "timeout_s": 300,
+   "_note": "ROMP2 geometry optimization from a C1 water cation, Cartesian 6-31G* (docs/ROHF_CORRELATION_SCOPE.md). Reference: geomeTRIC 1.1 GAU_TIGHT minimum of PySCF 2.15.0 ROMP2, driven by the fourth-order FD of its energies (PySCF has no ROMP2 gradient), Planck's GBS and Bohr (tests/pyscf/romp2_geomopt_freq_references.py): E_opt -75.7568923337, max|g| there 4.9e-7. Planck (geomopt_grad_tol 1.5e-5): the same to every printed digit.",
+   "expected_exit_code": 0,
+   "contains": ["Geometry Optimization", "Final Energy"],
+   "checks": [
+    {"type": "metric_close", "metric": "geomopt_final_energy", "expected": -75.7568923337, "atol": 1e-09},
+    {"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_spherical_freq_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_spherical_freq_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "timeout_s": 300,
+   "_note": "ROMP2 frequencies, C1 water cation at the input geometry, spherical 6-31G* (docs/ROHF_CORRELATION_SCOPE.md). Reference: central differences (h = 5e-3 Bohr, Planck's default step) of the fourth-order FD gradient of PySCF 2.15.0 ROMP2 energies, symmetrized, + thermo.harmonic_analysis (tests/pyscf/romp2_geomopt_freq_references.py): 1495.64/3840.87/4100.39 cm-1. Planck: the same to every printed digit.",
+   "expected_exit_code": 0,
+   "contains": ["Vibrational Frequencies", "Frequency (cm"],
+   "checks": [
+    {"type": "metric_close", "metric": "vib_freq_1", "expected": 1495.64, "atol": 0.1},
+    {"type": "metric_close", "metric": "vib_freq_2", "expected": 3840.87, "atol": 0.1},
+    {"type": "metric_close", "metric": "vib_freq_3", "expected": 4100.39, "atol": 0.1}
+   ]
   },
   {
    "id": "water_cation_romp2_frozen_631gd",
