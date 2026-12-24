@@ -98,6 +98,18 @@ fully new:
     orbital gradient;
   - the ROHF energy's second derivative along a random rotation.
 
+  **Operator done (2026-12-24):** `OrbitalHessian::rohf`
+  (`src/post_hf/orbital_hessian.{h,cpp}`), one rotation of the common
+  orbitals for both spins, packed [alpha virtual←occupied | open←closed],
+  ½ ∂²E/∂x∂x like the UHF operator, the full spin Focks (off-diagonal
+  blocks included) in its Fock part. Gate `planck-rohf-orbital-hessian`
+  (C1 H2O⁺ doublet and C1 CH2 triplet, 6-31G): five-point d²E/dt² equals
+  2 xᵀAx to ≤ 8.5e-10 relative, five-point dg/dt equals 2 A x to
+  ≤ 1.1e-12, A symmetric, the reference stationary in this
+  parameterization (max|g| 5e-13), and on a closed shell it equals the UHF
+  operator on [x, x] to 7e-16. No (A − B) yet (`apply_pair` gives NaN).
+  Next: the ROHF Z-vector solve on it, then the ROMP2 Lagrangian.
+
 Gates:
 - Planck's analytic gradient against central differences of PySCF ROMP2
   energies, ≤ 1e-7 Ha/Bohr. Use a C1 open-shell fixture (a distorted
