@@ -4831,12 +4831,12 @@
     "open_shell"
    ],
    "timeout_s": 600,
-   "_pyscf_reference": "From hcore, UKS HSE06 converges to the 2A1 saddle, -75.8470063038 (PySCF 2A1 with pinned irrep occupations: -75.8469990888, grid floor 7e-6). Lowest UKS orbital-Hessian eigenvalue: Planck -6.385299e-02, PySCF gen_g_hop_uhf -6.380856e-02 (same convention; uhf_internal prints twice this). The follow re-converges to the 2B1 ground state, -75.9126471254 (Planck from guess sad gives the same; PySCF 2B1 -75.9126406581), and the re-check is stable (+6.65e-02).",
+   "_pyscf_reference": "From hcore, UKS HSE06 converges to the 2A1 saddle, -75.8470063038 (PySCF 2A1 with pinned irrep occupations: -75.8469990888, grid floor 7e-6). Lowest UKS orbital-Hessian eigenvalue: Planck -6.385299e-02, PySCF gen_g_hop_uhf -6.380856e-02 (same convention; uhf_internal prints twice this). The follow re-converges to the 2B1 ground state, -75.9126471254 (Planck from guess sad gives the same; PySCF 2B1 -75.9126406581), and the re-check is stable (+6.65e-02). The printed energy moved -1e-10 Eh with libxc 7.1.2 (its wPBEh EGscut fix, docs/LIBXC_MIGRATION_SCOPE.md step 1).",
    "expected_exit_code": 0,
    "contains": [
     "UKS -> UKS (spin-conserving, internal)",
     "[UNSTABLE]",
-    "Re-converged after follow: E = -75.9126406581 Eh",
+    "Re-converged after follow: E = -75.9126406582 Eh",
     "[stable]"
    ],
    "checks": [
@@ -5556,6 +5556,59 @@
     }
    ],
    "_pyscf_reference": "PySCF 2.12.1 RKS B2PLYP/STO-3G D2h grid level=3 (0.53*HF + 0.47*B88, 0.73*LYP + 0.27*MP2): SCF+PT2=-1.1490390569 Eh. Planck UltraFine matches to 1.1e-7 Eh."
+  },
+  {
+   "id": "water_rks_b2plyp_energy_spherical_631gd",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_energy_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "spherical"
+   ],
+   "_note": "RKS double-hybrid single point on the default grid (docs/LIBXC_MIGRATION_SCOPE.md step 1): B2PLYP is defined on the Planck side since libxc 7, as PySCF defines it (0.53 HF + 0.47 B88, 0.73 LYP + 0.27 MP2). Pinned to PySCF 2.15 (libxc 7.1.2) on the same grid, tests/pyscf/default_grid_references.py: -76.3333495363 Eh; Planck -76.33334953628.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.33334953627588,
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "ch3_radical_uks_b2plyp_energy_spherical_631gd",
+   "input": "tests/inputs/regression/dft/ch3_radical_uks_b2plyp_energy_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "spherical",
+    "open_shell"
+   ],
+   "_note": "UKS double-hybrid single point on the default grid (docs/LIBXC_MIGRATION_SCOPE.md step 1): B2PLYP is defined on the Planck side since libxc 7, as PySCF defines it (0.53 HF + 0.47 B88, 0.73 LYP + 0.27 UMP2). Pinned to PySCF 2.15 (libxc 7.1.2) on the same grid, tests/pyscf/default_grid_references.py: -39.7642323375 Eh; Planck -39.76423233745.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.764232337447,
+     "atol": 1e-08
+    }
+   ]
   },
   {
    "id": "water_triplet_uks_pbe_sto3g",

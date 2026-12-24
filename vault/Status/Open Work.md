@@ -191,8 +191,7 @@ above):
 - `mp2_level_shift` wired in or deleted (§1);
 - refusing `ccN` and migrating the seven inputs (§2);
 - the RASSCF gradient route (order 5);
-- whether the libxc migration stops at 7.1.2 or goes to 7.2.2 (§3; step 1
-  can start before the decision).
+- whether libxc stays at 7.1.2 or goes to 7.2.2 (§3).
 
 Why this order:
 
@@ -345,21 +344,14 @@ Why this order:
 - **Doc renames.** 18 answers are still named `_SCOPE`, `_HANDOFF` or
   `_PLAN`, with 228 references. `build/cp-1/resume/rename_docs.py` does the
   rename; a rehearsal passed. Build and smoke after applying it.
-- **The libxc migration** (`docs/LIBXC_MIGRATION_SCOPE.md`, scoped
-  2026-12-24). Planck pins `4bd0e1e3`, an unreleased 2023 master commit
-  whose multi-term hybrid API and double-hybrid definitions no release has.
-  The latest release is 7.2.2 (2026-12-23); 7.3 keeps the 7.x API, and there
-  is no 8.0.0 to wait for. PySCF 2.15 runs 7.1.2.
-  - Step 1: port the wrapper at 7.1.2. A `Functional` becomes weighted libxc
-    terms plus α/β/ω and a PT2 coefficient; the double hybrids become rows of
-    a Planck table. `-DMAXORDER=3`; drop `ENABLE_XHOST`.
-  - Step 2: bump to 7.2.2 and attribute each moved value to a changelog item.
-    Decision at step 2: widen the PySCF gates for the functionals that moved,
-    or stay on 7.1.2 until PySCF moves.
-
-  The HSE06 analytic Hessian differs from PySCF's (libxc 7.1.2) by up to
-  4.8e-7 Ha/Bohr², which is why no HSE06 Hessian is pinned yet; step 1 should
-  close it. Avoid 7.1.0 and 7.2.0.
+- **libxc 7.1.2 → 7.2.2** (`docs/LIBXC_MIGRATION_SCOPE.md` step 2). Planck
+  runs 7.1.2, the version PySCF 2.15 runs, since 2026-12-24 (step 1). 7.2.2 is
+  a version bump with no code change; it moves VWN, wPBEh, the TPSS/SCAN/M06
+  meta-GGAs and ωB97M-V, and changes the default density threshold. Decision
+  first: widen the PySCF gates for the functionals that move, or stay on 7.1.2
+  until PySCF moves. Avoid 7.2.0.
+  The HSE06 analytic Hessian differed from PySCF by up to 4.8e-7 Ha/Bohr² on the
+  old pin, which is why no HSE06 Hessian is pinned yet; recheck it on 7.1.2.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still
   disabled.
 
