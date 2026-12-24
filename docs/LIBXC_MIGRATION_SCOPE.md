@@ -8,8 +8,8 @@ released libxc, and which release?
 runs (step 1, done 2026-12-24). The double hybrids, which no libxc release
 defines, are Planck's own: a functional is a list of weighted libxc terms plus
 its exact-exchange and PT2 fractions (`src/dft/base/wrapper.h`). Every value
-moved by at most 2.9e-10 Eh. Going on to 7.2.2 is step 2. It waits on a
-decision about the PySCF gates.
+moved by at most 2.9e-10 Eh. 7.2.2 was measured (step 2) and gains nothing
+measurable, so Planck stays on 7.1.2 with PySCF.
 
 ## What changed upstream
 
@@ -135,37 +135,30 @@ comparison script lacked, and all of them pass their pins. Largest changes:
   one and at four threads, the MPI smoke cases on the 7.1.2 `planck-mpi`
   included.
 
-## Step 2: 7.1.2 → 7.2.2, open
+## Step 2: 7.1.2 → 7.2.2, measured and declined (2026-12-24)
 
-A version bump with no code change. 7.2.x changes values that Planck pins:
-- the default density threshold is 1e-15 for every functional;
-- FMA contraction is off by default;
-- VWN (B3LYP, SVWN) loses less precision at high density;
-- wPBEh (HSE06, LC-ωPBE) loses less at large ω;
-- TPSS, r2SCAN, rSCAN and the M06 family are fixed at the iso-orbital limit
-  τ = τ_W and at large τ, reached in one-orbital regions (H2, H, the density
-  tail);
-- B97M-V and ωB97M-V lose less in the density tail;
-- the Fermi-hole-curvature enforcement moved onto τ;
-- correlation derivatives are up to 2.5× faster.
+7.2.2 is a pin change with no code change: the port builds and runs on it
+unmodified. Its changelog moves VWN, wPBEh, the TPSS/SCAN/M06 meta-GGAs and
+ωB97M-V, sets the default density threshold to 1e-15, moves the
+Fermi-hole-curvature enforcement onto τ, and makes correlation derivatives up
+to 2.5× faster. Measured on Planck against 7.1.2:
 
-To measure:
-- Every `planck-dft` case, 7.2.2 against 7.1.2, with the comparison of step 1.
-- Pointwise libxc output on the regression grids for the functionals Planck
-  pins (PBE, B3LYP, B2PLYP, HSE06, r2SCAN, M06-L, M06-2X, TPSS, CAM-B3LYP,
-  CAMY-B3LYP, ωB97, ωB97X-V, ωB97M-V, SVWN), so that each move is attributed
-  to a changelog item. A move with no item behind it is a defect, here or
-  upstream.
+- **Values.** Over 160 `planck-dft` cases: energies within 1.5e-10 Eh (r2SCAN
+  1.3e-11, HSE06 9.5e-11, M06-L/M06-2X/TPSS ≤ 1.1e-13), gradients within
+  2.7e-11 Ha/Bohr (two D3/D4 optimizations 1.6e-10 and 6.8e-10). No PySCF gate
+  would need widening.
+- **Meta-GGA with an ECP**, the case the τ < τ_W fix aims at: r2SCAN on HI /
+  def2-SVP, `grid ultrafine`, moves 9.6e-12 Eh and 2.6e-13 Ha/Bohr.
+- **Speed.** Medians of three alternating runs at four threads, 7.1.2 / 7.2.2:
+  RKS B3LYP analytic Hessian (H2O2) 10.89 / 10.68 s; UKS PBE analytic Hessian
+  (H2O2⁺) 11.77 / 11.74 s; B3LYP TDDFT, 8 states (ethanol) 76.1 / 77.4 s;
+  r2SCAN gradient on `ultrafine` (ethanol) 6.58 / 6.86 s. All within the ±4 %
+  run-to-run noise. libxc is too small a part of these runs for its faster
+  derivatives to show.
 
-**Decision for you.** PySCF stays on 7.1.2, so every PySCF DFT gate whose
-functional moves can no longer equal PySCF to every printed digit. Either:
-- (a) keep PySCF as the reference and widen those gates to the measured
-  7.1.2 → 7.2.2 shift, recorded per functional; or
-- (b) stay on 7.1.2 until PySCF moves. The PySCF sdist does not build here,
-  so a hand-built PySCF on 7.2.2 is not an option.
-
-(a) gains real fixes (VWN, wPBEh, the meta-GGAs) and speed; (b) keeps the
-tightest gates.
+**Decision: stay on 7.1.2**, the version PySCF runs, so the PySCF gates keep
+comparing like with like. Revisit when PySCF moves to 7.2.x or libxc 7.3 is
+released; either is a pin change.
 
 ## Build notes
 

@@ -191,7 +191,6 @@ above):
 - `mp2_level_shift` wired in or deleted (§1);
 - refusing `ccN` and migrating the seven inputs (§2);
 - the RASSCF gradient route (order 5);
-- whether libxc stays at 7.1.2 or goes to 7.2.2 (§3).
 
 Why this order:
 
@@ -344,14 +343,11 @@ Why this order:
 - **Doc renames.** 18 answers are still named `_SCOPE`, `_HANDOFF` or
   `_PLAN`, with 228 references. `build/cp-1/resume/rename_docs.py` does the
   rename; a rehearsal passed. Build and smoke after applying it.
-- **libxc 7.1.2 → 7.2.2** (`docs/LIBXC_MIGRATION_SCOPE.md` step 2). Planck
-  runs 7.1.2, the version PySCF 2.15 runs, since 2026-12-24 (step 1). 7.2.2 is
-  a version bump with no code change; it moves VWN, wPBEh, the TPSS/SCAN/M06
-  meta-GGAs and ωB97M-V, and changes the default density threshold. Decision
-  first: widen the PySCF gates for the functionals that move, or stay on 7.1.2
-  until PySCF moves. Avoid 7.2.0.
-  The HSE06 analytic Hessian differed from PySCF by up to 4.8e-7 Ha/Bohr² on the
-  old pin, which is why no HSE06 Hessian is pinned yet; recheck it on 7.1.2.
+- **libxc 7.2.2 or 7.3: revisit when PySCF moves** (`docs/LIBXC_MIGRATION_SCOPE.md`
+  step 2). Planck runs 7.1.2 with PySCF; 7.2.2 was measured on 2026-12-24 and
+  moves no value past 1.5e-10 Eh and no runtime past noise, so the pin stays.
+  The HSE06 analytic Hessian differed from PySCF by up to 4.8e-7 Ha/Bohr² on
+  the old pin, which is why no HSE06 Hessian is pinned yet; recheck on 7.1.2.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still
   disabled.
 
