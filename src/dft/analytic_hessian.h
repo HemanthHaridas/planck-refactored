@@ -186,6 +186,17 @@ namespace DFT
         const AOGridThird *ao_third, const std::vector<int> &ao_atom, std::size_t natoms,
         const std::vector<Eigen::MatrixXd> &densities, const XC::Functional &exchange,
         const XC::Functional &correlation);
+
+    // The same terms, one AO block of points at a time: each block's AO
+    // Hessian and third derivatives are evaluated for its points and kept AOs
+    // only, so memory is O(block × nbasis), not O(grid × nbasis). Blocks go
+    // into fixed bins (fixed_bin_count) summed in bin order, identical at any
+    // thread count. AOGrid is ScreenedAOGrid (production) or AOGridEvaluation.
+    template <class AOGrid>
+    [[nodiscard]] std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms(
+        const MolecularGrid &grid, const AOGrid &ao, const HartreeFock::Basis &basis,
+        const std::vector<int> &ao_atom, std::size_t natoms, const std::vector<Eigen::MatrixXd> &densities,
+        const XC::Functional &exchange, const XC::Functional &correlation);
 } // namespace DFT
 
 #endif // DFT_ANALYTIC_HESSIAN_H

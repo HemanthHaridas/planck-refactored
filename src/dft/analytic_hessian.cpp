@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <string>
 #include <vector>
 
 #ifdef USE_OPENMP
@@ -973,5 +975,117 @@ namespace DFT
         }
         return out;
     }
+
+    template <class AOGrid>
+    std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms(
+        const MolecularGrid &grid, const AOGrid &ao, const HartreeFock::Basis &basis, const std::vector<int> &ao_atom,
+        std::size_t natoms, const std::vector<Eigen::MatrixXd> &P, const XC::Functional &x, const XC::Functional &c)
+    {
+        const Eigen::Index nb = ao.nbasis(), ncoord = static_cast<Eigen::Index>(3 * natoms);
+        const std::size_t ns = P.size(), nfock = ns * static_cast<std::size_t>(ncoord);
+        if (grid.points.rows() != ao.npoints() || static_cast<Eigen::Index>(ao_atom.size()) != nb ||
+            static_cast<Eigen::Index>(basis.nbasis()) != nb)
+            return std::unexpected("KS XC Hessian terms: inconsistent grid, AO or basis arguments");
+        // The kernel decides LDA/GGA itself; the AO third derivatives are needed
+        // whenever either part is a GGA (as the dense caller did).
+        const bool gga = x.is_gga_like() || c.is_gga_like();
+
+        const Eigen::Index nblocks = ao.nblocks();
+        const double per_bin = 8.0 * (static_cast<double>(nfock) * static_cast<double>(nb) * static_cast<double>(nb) +
+                                      static_cast<double>(ncoord) * static_cast<double>(ncoord));
+        const Eigen::Index nbins = fixed_bin_count(per_bin, nblocks);
+        const Eigen::Index blocks_per_bin = (nblocks + nbins - 1) / nbins;
+        std::vector<KSXCNuclearTerms> bins(static_cast<std::size_t>(nbins));
+        std::vector<std::string> err(static_cast<std::size_t>(nbins));
+
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+        for (Eigen::Index bin = 0; bin < nbins; ++bin)
+        {
+            KSXCNuclearTerms &acc = bins[static_cast<std::size_t>(bin)];
+            std::string &e = err[static_cast<std::size_t>(bin)];
+            acc.hessian = Eigen::MatrixXd::Zero(ncoord, ncoord);
+            acc.fock.assign(nfock, Eigen::MatrixXd::Zero(nb, nb));
+            MolecularGrid block_grid;
+            AOGridEvaluation local;
+            std::vector<int> atom_local;
+            std::vector<Eigen::MatrixXd> P_local(ns);
+            const Eigen::Index b_end = std::min(nblocks, (bin + 1) * blocks_per_bin);
+            for (Eigen::Index b = bin * blocks_per_bin; b < b_end && e.empty(); ++b)
+            {
+                // A screened block works on its kept AOs only (blk.cols); the
+                // other AOs are below kAOScreenTolerance on every point of it.
+                const AOBlockView blk = ao.block(b);
+                block_grid.points = grid.points.middleRows(blk.p0, blk.n);
+                local.values = blk.phi;
+                local.grad_x = blk.grad[0];
+                local.grad_y = blk.grad[1];
+                local.grad_z = blk.grad[2];
+                auto aoh = evaluate_ao_hessian_on_grid(basis, block_grid, blk.cols);
+                if (!aoh)
+                {
+                    e = "KS XC Hessian terms: AO Hessian failed: " + aoh.error();
+                    break;
+                }
+                std::optional<AOGridThird> ao3;
+                if (gga)
+                {
+                    auto t = evaluate_ao_third_derivatives_on_grid(basis, block_grid, blk.cols);
+                    if (!t)
+                    {
+                        e = "KS XC Hessian terms: AO third derivatives failed: " + t.error();
+                        break;
+                    }
+                    ao3 = std::move(*t);
+                }
+                if (blk.cols)
+                {
+                    atom_local.resize(blk.cols->size());
+                    for (std::size_t j = 0; j < blk.cols->size(); ++j)
+                        atom_local[j] = ao_atom[static_cast<std::size_t>((*blk.cols)[j])];
+                    for (std::size_t s = 0; s < ns; ++s)
+                        P_local[s] = P[s](*blk.cols, *blk.cols);
+                }
+                const std::vector<int> &atoms = blk.cols ? atom_local : ao_atom;
+                const std::vector<Eigen::MatrixXd> &Ps = blk.cols ? P_local : P;
+                auto t = ks_xc_nuclear_terms(block_grid, local, *aoh, ao3 ? &*ao3 : nullptr, atoms, natoms, Ps, x, c);
+                if (!t)
+                {
+                    e = t.error();
+                    break;
+                }
+                acc.hessian += t->hessian;
+                for (std::size_t k = 0; k < nfock; ++k)
+                {
+                    if (blk.cols)
+                        acc.fock[k](*blk.cols, *blk.cols) += t->fock[k];
+                    else
+                        acc.fock[k] += t->fock[k];
+                }
+            }
+        }
+
+        KSXCNuclearTerms out;
+        out.hessian = Eigen::MatrixXd::Zero(ncoord, ncoord);
+        out.fock.assign(nfock, Eigen::MatrixXd::Zero(nb, nb));
+        for (Eigen::Index bin = 0; bin < nbins; ++bin)
+        {
+            const auto i = static_cast<std::size_t>(bin);
+            if (!err[i].empty())
+                return std::unexpected(err[i]);
+            out.hessian += bins[i].hessian;
+            for (std::size_t k = 0; k < nfock; ++k)
+                out.fock[k] += bins[i].fock[k];
+        }
+        return out;
+    }
+
+    template std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms<ScreenedAOGrid>(
+        const MolecularGrid &, const ScreenedAOGrid &, const HartreeFock::Basis &, const std::vector<int> &,
+        std::size_t, const std::vector<Eigen::MatrixXd> &, const XC::Functional &, const XC::Functional &);
+    template std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms<AOGridEvaluation>(
+        const MolecularGrid &, const AOGridEvaluation &, const HartreeFock::Basis &, const std::vector<int> &,
+        std::size_t, const std::vector<Eigen::MatrixXd> &, const XC::Functional &, const XC::Functional &);
 
 } // namespace DFT

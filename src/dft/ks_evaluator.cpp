@@ -726,9 +726,6 @@ namespace DFT::Driver
                 return fail(Pc.error());
             P_cart.push_back(std::move(*Pc));
         }
-        auto aoh = evaluate_ao_hessian_on_grid(shells, grid);
-        if (!aoh)
-            return fail(aoh.error());
         auto atoms_bf = Gradient::atom_bf_lists(mol, shells);
         if (!atoms_bf)
             return fail(atoms_bf.error());
@@ -736,15 +733,9 @@ namespace DFT::Driver
         for (std::size_t a = 0; a < atoms_bf->size(); ++a)
             for (const int mu : (*atoms_bf)[a])
                 ao_atom[static_cast<std::size_t>(mu)] = static_cast<int>(a);
-        std::optional<AOGridThird> ao3;
-        if (functionals.exchange.is_gga_like() || functionals.correlation.is_gga_like())
-        {
-            auto t = evaluate_ao_third_derivatives_on_grid(shells, grid);
-            if (!t)
-                return fail(t.error());
-            ao3 = std::move(*t);
-        }
-        auto xc = ks_xc_nuclear_terms(grid, ao, *aoh, ao3 ? &*ao3 : nullptr, ao_atom, mol.natoms, P_cart,
+        // Per screened AO block: the AO Hessian and third derivatives are never
+        // held for the whole grid (they were 10 GB on 9-atom ethanol / 6-31G*).
+        auto xc = ks_xc_nuclear_terms(grid, prepared->ao_blocks, shells, ao_atom, mol.natoms, P_cart,
                                       functionals.exchange, functionals.correlation);
         if (!xc)
             return fail(xc.error());
