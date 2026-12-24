@@ -145,8 +145,8 @@ namespace
         equal(require(build_udh_lda_complete_xc_ii_gradient(inputs(f,f.p,doubled,x,c))),analytic[2],2);
         const auto z=require(build_udh_lda_complete_xc_ii_gradient(inputs(f,f.p,{zero,zero},x,c)));
         for(const auto *m:channels(z)) near(m->norm(),0);
-        const double cutoff=x.is_combined_exchange_correlation()?x.get()->dens_threshold:
-            std::max(x.get()->dens_threshold,c.get()->dens_threshold);
+        const double cutoff=x.is_combined_exchange_correlation()?x.dens_threshold():
+            std::max(x.dens_threshold(),c.dens_threshold());
         for(double h:{1e-3,2e-4})
         {
             std::array<std::array<double,5>,3> worst{}; std::size_t changed_masks=0;

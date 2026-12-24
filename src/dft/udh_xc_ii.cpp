@@ -13,8 +13,7 @@ namespace DFT::Gradient
         { return m.rows()==n && m.cols()==n && m.allFinite() &&
             (m-m.transpose()).cwiseAbs().maxCoeff()<=1e-12*(1+m.cwiseAbs().maxCoeff()); }
         bool lda(const XC::Functional &f)
-        { return f.is_lda_like() && f.spin()==XC::Spin::Polarized && f.get()->info &&
-            (f.get()->info->flags & XC_FLAGS_HAVE_VXC) && (f.get()->info->flags & XC_FLAGS_HAVE_FXC); }
+        { return f.is_lda_like() && f.spin()==XC::Spin::Polarized && (f.flags() & XC_FLAGS_HAVE_VXC) && (f.flags() & XC_FLAGS_HAVE_FXC); }
         bool finite(const DensityChannelOnGrid &d)
         { return d.rho.allFinite() && d.grad_x.allFinite() && d.grad_y.allFinite() && d.grad_z.allFinite(); }
         double gradient(const DensityChannelOnGrid &d,Eigen::Index p,int k)

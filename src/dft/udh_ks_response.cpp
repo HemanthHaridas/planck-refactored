@@ -142,8 +142,7 @@ namespace DFT::Gradient
         const auto &x = *inputs.exchange_functional;
         const auto &c = *inputs.correlation_functional;
         const auto has_kernel = [](const XC::Functional &f)
-        { return f.get()->info && (f.get()->info->flags & XC_FLAGS_HAVE_FXC) &&
-                                 (f.get()->info->flags & XC_FLAGS_HAVE_VXC); };
+        { return (f.flags() & XC_FLAGS_HAVE_FXC) && (f.flags() & XC_FLAGS_HAVE_VXC); };
         if (x.spin() != XC::Spin::Polarized || c.spin() != XC::Spin::Polarized ||
             x.is_range_separated() || c.is_range_separated() ||
             !has_kernel(x) || !has_kernel(c) ||

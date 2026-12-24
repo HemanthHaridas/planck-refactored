@@ -239,13 +239,6 @@ option(PLANCK_EIGEN_BLAS "Route Eigen's matrix products through BLAS (EIGEN_USE_
 set(MSYM_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/libmsym/install)
 set(LIBXC_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/libxc/install)
 
-# OFF by default so planck-dft runs on any node in a heterogeneous cluster, not
-# just ones as new as the build host. See the ENABLE_XHOST note on the libxc
-# ExternalProject below. Set -DLIBXC_ENABLE_XHOST=ON only when build host == run
-# host and you want libxc tuned for it.
-option(LIBXC_ENABLE_XHOST
-       "Let libxc compile itself with -march=native/-xHost (NOT portable)" OFF)
-
 include(ExternalProject)
 
 # Pinned external commits. The binaries print them at startup
@@ -254,7 +247,7 @@ include(ExternalProject)
 # checkout was on, which declares version 0.2.4 in its CMakeLists.
 set(LIBMSYM_GIT_TAG 85e47232376a8e735c2a7b5283f40b59b3953db1)
 set(LIBMSYM_VERSION 0.2.4)
-set(LIBXC_GIT_TAG 4bd0e1e36347c6d0a4e378a2c8d891ae43f8c951)
+set(LIBXC_GIT_TAG f1eb21e8d6743ed5ba519b8950c1ae02c3f5acd9) # 7.1.2, the version PySCF 2.15 runs
 # Only the binaries' main.cpp files print them, so only they get the
 # definitions (a global definition would rebuild every object on a change).
 set_source_files_properties(
@@ -284,15 +277,10 @@ planck_dependency_source(libxc https://gitlab.com/libxc/libxc.git
 externalproject_add(
     libxc
     PREFIX ${CMAKE_BINARY_DIR}/external/libxc
-    # libxc moved off GitHub; the old ElectronicStructureLibrary/libxc path now
-    # 404s (and git then prompts for HTTPS credentials, since over HTTPS a 404 is
-    # indistinguishable from a private repo needing auth). GitLab is the live
-    # home. Pinned to the EXACT commit the existing validated checkout was on
-    # (5.0.0-799-g4bd0e1e36), which still exists on GitLab — a URL-only fix with
-    # zero version drift, so the DFT wrapper (src/dft/base/wrapper.h) and XC
-    # regressions stay on the libxc they were validated against. The previous
-    # unpinned default-branch fetch is what drifted onto the dead URL. (Bumping
-    # to 6.x/7.x would need a DFT build + regression check first.)
+    # libxc 7.1.2 (docs/LIBXC_MIGRATION_SCOPE.md step 1). The previous pin,
+    # 4bd0e1e3 (5.0.0-799), was an unreleased master commit whose multi-term
+    # hybrid API and double-hybrid definitions no release has; the double
+    # hybrids are now Planck's own (src/dft/base/wrapper.h).
     SOURCE_DIR "${LIBXC_SOURCE_DIR}"
     DOWNLOAD_COMMAND ""
     UPDATE_COMMAND ""
@@ -304,30 +292,12 @@ externalproject_add(
         -DCMAKE_INSTALL_LIBDIR:STRING=lib
         -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY:BOOL=ON
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-        # libxc's DISABLE_KXC defaults ON -- it compiles out ALL third
-        # derivatives (xc_lda_kxc/xc_gga_kxc, XC_FLAGS_HAVE_KXC unset on
-        # every functional), and requesting v3rho3 from such a build is a
-        # hard exit(1) inside libxc, not an error return. The double-hybrid
-        # PT2 gradient's Eq. 33 Term 1 needs f^(3), so turn it on. Additive
-        # only: the vxc/fxc paths every existing DFT regression validated
-        # are untouched.
-        -DDISABLE_KXC:BOOL=OFF
-        # libxc's cmake/xhost.cmake defaults ENABLE_XHOST=ON, which on GCC/Clang
-        # appends -march=native (Intel: -xHost) to ITS OWN build. libxc.a is then
-        # statically linked into planck-dft, so the binary carries whatever
-        # instruction set the BUILD host happened to have. On a heterogeneous
-        # cluster that is a landmine: build on a newer login/compute node, land
-        # on an older one, and planck-dft dies with SIGILL ("Illegal instruction,
-        # core dumped") the moment it first calls into libxc -- before any real
-        # work, so it looks like a silent no-output failure. hartree-fock is
-        # unaffected because it is the one binary that does NOT link libxc, which
-        # is exactly why HF passes and DFT fails on the same node.
-        #
-        # Planck's own build never sets -march (only -O3), so turning this off
-        # makes planck-dft as portable as hartree-fock. Anyone wanting the
-        # host-tuned build back can set -DLIBXC_ENABLE_XHOST=ON, and should only
-        # do so when build host == run host.
-        -DENABLE_XHOST:BOOL=${LIBXC_ENABLE_XHOST}
+        # libxc builds derivatives to MAXORDER (default 2); requesting v3rho3
+        # beyond it is a hard exit(1) inside libxc. The double-hybrid PT2
+        # gradient (Eq. 33 Term 1) and the KS Hessians need f^(3). 7.x has no
+        # ENABLE_XHOST and never adds -march=native, so planck-dft stays
+        # portable across the nodes of a heterogeneous cluster.
+        -DMAXORDER:STRING=3
     BUILD_BYPRODUCTS ${LIBXC_INSTALL_DIR}/lib/libxc.a
 )
 

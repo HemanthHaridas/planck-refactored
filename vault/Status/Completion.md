@@ -339,8 +339,16 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 ## DFT (`planck-dft`)
 
 - **RKS and UKS** with LDA, GGA, global hybrids, range-separated (erf)
-  hybrids and any libxc functional by name or id. Yukawa/Gaussian screened
-  exchange is refused by name.
+  hybrids and any libxc functional by name or id. Yukawa screened exchange is
+  refused by name.
+- **libxc 7.1.2** (`docs/LIBXC_MIGRATION_SCOPE.md` step 1, 2026-12-24), the
+  version PySCF 2.15 runs, in place of an unreleased 2023 commit. The double
+  hybrids, which no libxc release defines, are Planck's own: weighted libxc
+  terms plus the exact-exchange and PT2 fractions, with the old IDs and names.
+  Every value moved by at most 2.9e-10 Eh (HSE06); B2PLYP RKS and UKS energies
+  on the default grid equal PySCF's to every printed digit, and the analytic
+  HSE06 Hessian equals PySCF's to 4.7e-10 Ha/Bohr² (6.3e-7 on the old pin),
+  so it is pinned (`water_rks_hse06_analytic_hessian_631g`).
 - **Meta-GGA single points** (`docs/META_GGA_SCOPE.md` step 1, 2026-12-04):
   τ-dependent meta-GGAs, pure, hybrid, range-separated and combined
   (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh). RKS and UKS,

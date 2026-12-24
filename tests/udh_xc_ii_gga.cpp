@@ -114,16 +114,16 @@ namespace
         {
             for(auto values:{std::pair{a.alpha.rho(k),b.alpha.rho(k)},std::pair{a.beta.rho(k),b.beta.rho(k)},
                              std::pair{a.total.rho(k),b.total.rho(k)}})
-                if((values.first<=f.get()->dens_threshold)!=(values.second<=f.get()->dens_threshold)) { ++count; ++types[0]; }
+                if((values.first<=f.dens_threshold())!=(values.second<=f.dens_threshold())) { ++count; ++types[0]; }
             const auto sigma=[k](const DensityChannelOnGrid &d)
             { return d.grad_x(k)*d.grad_x(k)+d.grad_y(k)*d.grad_y(k)+d.grad_z(k)*d.grad_z(k); };
             for(auto values:{std::pair{sigma(a.alpha),sigma(b.alpha)},std::pair{sigma(a.beta),sigma(b.beta)},
                              std::pair{sigma(a.total),sigma(b.total)}})
-                if((values.first<=f.get()->sigma_threshold)!=(values.second<=f.get()->sigma_threshold)) { ++count; ++types[1]; }
-            if(a.total.rho(k)>f.get()->dens_threshold && b.total.rho(k)>f.get()->dens_threshold)
+                if((values.first<=f.sigma_threshold())!=(values.second<=f.sigma_threshold())) { ++count; ++types[1]; }
+            if(a.total.rho(k)>f.dens_threshold() && b.total.rho(k)>f.dens_threshold())
                 for(auto values:{std::pair{a.alpha.rho(k),b.alpha.rho(k)},std::pair{a.beta.rho(k),b.beta.rho(k)}})
-                    if((2*values.first/a.total.rho(k)<=f.get()->zeta_threshold)!=
-                        (2*values.second/b.total.rho(k)<=f.get()->zeta_threshold)) { ++count; ++types[2]; }
+                    if((2*values.first/a.total.rho(k)<=f.zeta_threshold())!=
+                        (2*values.second/b.total.rho(k)<=f.zeta_threshold())) { ++count; ++types[2]; }
         }
         return count;
     }
