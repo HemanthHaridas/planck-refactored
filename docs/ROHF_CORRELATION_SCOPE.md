@@ -112,7 +112,29 @@ fully new:
   (`src/post_hf/uhf_response.{h,cpp}`), A z = −rhs by the UHF solve's
   preconditioned GMRES at 1e-10, in the operator's packing. Equal to the
   dense solve of the materialized A to ≤ 4.4e-11 relative on both fixtures;
-  a wrong-size rhs is refused. Next: the ROMP2 Lagrangian.
+  a wrong-size rhs is refused.
+
+  **Lagrangian and gradient intermediates done (2026-12-24):**
+  `build_romp2_gradient_intermediates` (`src/post_hf/mp2_gradient.cpp`).
+  Every one-particle term (doubles γ¹, singles, Z-vector, HF) is
+  Σ_σ tr(F_σ Γ_σ), so per spin its orbital Lagrangian is
+  Y_σ = 2(γ_σ f_σ + n_σ g_σ[Γ]) with the full semicanonical f_σ (f_ov
+  included), plus 2 Cᵀ S Imat_σᵀ C from the pair density. Σ_σ Y_σ in the
+  common ROHF basis: its antisymmetric part is the `solve_rohf_cphf`
+  right-hand side, its symmetric part the overlap term. The semicanonical
+  rotations need no response (the functional is invariant within each
+  spin's occupied and virtual spaces). The UMP2 builder was split into its
+  pair-density half (`ump2_pair_terms`) and its derivative-integral half
+  (`ump2_density_gradient`), which both builders call; the 15 UMP2
+  gradient, geomopt and frequency cases are unchanged. Gate
+  `planck-romp2-gradient` (C1 H2O⁺ / 6-31G): on a UHF reference the same
+  builder equals the UMP2 builder to 1.5e-11 Ha/Bohr; on ROHF the analytic
+  ROMP2 gradient equals five-point FD of Planck's ROMP2 energy to
+  1.0e-10 Ha/Bohr on all nine components; Y − Yᵀ ≤ 1.8e-10. The UMP2
+  builder could move onto the Lagrangian route once it carries the
+  frozen–active blocks. Next: `compute_romp2_gradient` in the driver, the
+  capability row, and the PySCF-energy FD regression cases (Cartesian,
+  then spherical 6-31G*).
 
 Gates:
 - Planck's analytic gradient against central differences of PySCF ROMP2
