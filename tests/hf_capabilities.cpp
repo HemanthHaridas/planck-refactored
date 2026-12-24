@@ -82,10 +82,7 @@ int main()
                                                 method == PostHF::UMP2 || method == PostHF::CASSCF;
                     const bool workflow_ok = calculation == CalculationType::SinglePoint ||
                                              (calculation != CalculationType::LinearResponse && every_workflow);
-                    // ROMP2 has energies only.
-                    const bool romp2_gradient = letter == 'O' && calculation != CalculationType::SinglePoint &&
-                                                (method == PostHF::RMP2 || method == PostHF::UMP2);
-                    check(calculation, reference, method, follow, reference_ok && workflow_ok && !romp2_gradient);
+                    check(calculation, reference, method, follow, reference_ok && workflow_ok);
                 }
 
     // The CASSCF gradient is state-specific with exact integrals; the refusal
@@ -133,6 +130,22 @@ int main()
         if (gradient != gradient_ok || !energy)
             ++failures, std::fprintf(stderr, "FAIL: frozen core with %zu entries\n", frozen.size());
     }
+    // The ROMP2 gradient is all-electron (docs/ROHF_CORRELATION_SCOPE.md step 2b).
+    calculator._scf._scf = SCFType::ROHF;
+    for (const auto &[frozen, gradient_ok] : {std::pair{std::vector<int>{}, true}, {std::vector<int>{0}, true},
+                                              {std::vector<int>{1}, false}, {std::vector<int>{0, 1}, false}})
+    {
+        calculator._mp2.frozen = frozen;
+        calculator._calculation = CalculationType::Gradient;
+        const auto gradient = HartreeFock::SCF::validate_method_support(calculator);
+        calculator._calculation = CalculationType::SinglePoint;
+        const bool energy = HartreeFock::SCF::validate_method_support(calculator).has_value();
+        if (gradient.has_value() != gradient_ok || !energy ||
+            (!gradient && !gradient.error().contains("Frozen-core ROHF-MP2")))
+            ++failures, std::fprintf(stderr, "FAIL: ROMP2 frozen core with %zu entries\n", frozen.size());
+    }
+    calculator._scf._scf = SCFType::RHF;
+    calculator._mp2.frozen.clear();
 
     // Requests that exclude each other, whatever the method or functional.
     const auto request = [&](const char *message, auto &&set)

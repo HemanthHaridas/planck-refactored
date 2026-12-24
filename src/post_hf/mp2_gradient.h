@@ -175,6 +175,13 @@ namespace HartreeFock::Gradient
             HartreeFock::Calculator &calc,
             const std::vector<HartreeFock::ShellPair> &shell_pairs);
 
+        // Analytic ROMP2 (semicanonical ROHF-MP2) nuclear gradient
+        // (build_romp2_gradient_intermediates). Requires a converged ROHF
+        // reference and either MP2 keyword; all-electron.
+        std::expected<Eigen::MatrixXd, std::string> compute_romp2_gradient(
+            HartreeFock::Calculator &calc,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs);
+
 } // namespace HartreeFock::Gradient
 
 #endif

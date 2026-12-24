@@ -76,7 +76,22 @@ HartreeFock::Opt::run_scf_gradient(HartreeFock::Calculator &calc, bool warm_star
 
     // Post-HF correction / gradient
     Eigen::MatrixXd grad_mat;
-    if (calc._correlation == HartreeFock::PostHF::RMP2)
+    const bool mp2 = calc._correlation == HartreeFock::PostHF::RMP2 || calc._correlation == HartreeFock::PostHF::UMP2;
+    if (mp2 && calc._scf._scf == HartreeFock::SCFType::ROHF)
+    {
+        auto mp2_res = HartreeFock::Correlation::romp2_kernel(calc, shell_pairs, calc._mp2);
+        if (!mp2_res)
+            return std::unexpected("Gradient step: ROMP2 failed: " + mp2_res.error());
+        if (auto corr_res = HartreeFock::Correlation::apply_ump2_result(calc, *mp2_res); !corr_res)
+            return std::unexpected("Gradient step: ROMP2 failed: " + corr_res.error());
+        calc._results.correlated_total_energy = calc._results.total_energy + calc._results.correlation_energy;
+        calc._results.have_correlated_total_energy = true;
+        auto grad_res = HartreeFock::Gradient::compute_romp2_gradient(calc, shell_pairs);
+        if (!grad_res)
+            return std::unexpected("Gradient step: ROMP2 gradient failed: " + grad_res.error());
+        grad_mat = std::move(*grad_res);
+    }
+    else if (calc._correlation == HartreeFock::PostHF::RMP2)
     {
         auto mp2_res = HartreeFock::Correlation::rmp2_kernel(calc, shell_pairs, calc._mp2);
         if (!mp2_res)

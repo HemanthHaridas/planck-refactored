@@ -51,12 +51,12 @@ Without these the product is broken or misleading.
 ### Expected, with a workaround
 
 4a. **Default-grid leftovers:** folded into item 13.
-6. **ROHF correlation:** the ROMP2 gradient, ROHF-CC and ROHF-(T). ROMP2
-   energies are done. Scope: `docs/ROHF_CORRELATION_SCOPE.md`.
-   - **ROMP2 gradient.** It needs a new ROHF orbital Hessian / Z-vector over
-     the three ROHF blocks. The ROHF analytic Hessian, ROHF stability, SOSCF
-     and polarizability need the same operator. PySCF has no ROMP2 gradient,
-     so the gate is an energy FD.
+6. **ROHF correlation:** ROHF-CC and ROHF-(T), and gates for ROMP2
+   geomopt and frequencies. ROMP2 energies and analytic gradients are done
+   (2026-12-24), on the new ROHF orbital Hessian. Scope:
+   `docs/ROHF_CORRELATION_SCOPE.md`.
+   - **ROMP2 geomopt and frequencies** run but have no PySCF gate (PySCF
+     has no ROMP2 gradient). The frozen-core ROMP2 gradient is refused.
    - **ROHF-CCSD** needs f_ov ≠ 0, which the generated kernels assume is
      zero.
 7. **Cheaper frequencies: only the cluster measurements are left**
@@ -148,8 +148,8 @@ close in, following their dependency chains (re-derived 2026-12-23).
 
 **Dependency edges** (A → B: B cannot close before A):
 
-- ROHF orbital Hessian (item 6) → ROMP2 gradient, the ROHF analytic Hessian
-  (item 12), and ROHF stability, SOSCF and polarizability.
+- ROHF orbital Hessian (done, item 6) → the ROHF analytic Hessian (item 12),
+  and ROHF stability, SOSCF and polarizability.
 - Frozen-core MP2 gradient (done) → a frozen-core ROMP2 gradient. (Frozen-core
   DH PT2, item 8, is done.)
 - B1, the CC references (§3) → ROHF-CCSD (item 6). A semicanonical reference
@@ -165,7 +165,7 @@ close in, following their dependency chains (re-derived 2026-12-23).
 | Order | Item | Blocked by | Chain |
 |---|---|---|---|
 | 1 | 8. DH gradient extensions | nothing | RI-DH (spherical, the cc-pVDZ UKS qualification and frozen-core PT2 are done) |
-| 2 | 6. ROHF correlation, MP2 side | nothing | ROHF orbital Hessian with its own gates (action against FD of the ROHF orbital gradient) → ROMP2 gradient (FD of PySCF ROMP2 energies, C1 fixture) → geomopt and frequencies → the ROHF analytic Hessian, ROHF stability, SOSCF and polarizability |
+| 2 | 6. ROHF correlation, MP2 side | nothing | ~~ROHF orbital Hessian~~ → ~~ROMP2 gradient~~ (done 2026-12-24) → gated geomopt and frequencies → the ROHF analytic Hessian, ROHF stability, SOSCF and polarizability |
 | 3 | B1, the CC references (§3) | nothing | explicit RCC/UCC reference types, results unchanged |
 | 4 | 6. ROHF correlation, CC side | order 3; the determinant-space check is free now | does `solve_determinant_cc` accept f_ov ≠ 0? (decides the size) → ccgen with `canonical_fock=False` → tensor ROHF-CCSD → ROHF-(T) |
 | 5 | CASSCF gradients, steps 3–5 (§2) | step 4 waits on a decision | state-averaged (the CI-relaxed SA Hessian in the shared GMRES; PySCF `sacasscf` gates) → RASSCF (**decide**: optimize the RAS1/2/3 rotations, or add their response) → RI-CASSCF |

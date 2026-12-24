@@ -12468,13 +12468,62 @@
    ]
   },
   {
-   "id": "oh_romp2_gradient_rejected_631gd",
-   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_gradient_rejected_631gd.hfinp",
+   "id": "oh_romp2_frozen_gradient_rejected_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/oh_romp2_frozen_gradient_rejected_631gd.hfinp",
    "executable": "hartree-fock",
    "tags": ["core"],
-   "_note": "Boundary marker: ROMP2 runs single points only; its gradient (scope step 2b) needs the ROHF Z-vector, so a gradient is refused by name.",
+   "_note": "Boundary marker: the ROMP2 gradient (scope step 2b) is all-electron; a frozen-core gradient is refused by name before the SCF.",
    "expected_exit_code": 1,
-   "contains": ["ROHF-MP2 is currently available only for single-point energies"]
+   "contains": ["Frozen-core ROHF-MP2 (mp2_frozen) has no nuclear gradient"]
+  },
+  {
+   "id": "water_cation_romp2_gradient_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_gradient_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "_note": "ROMP2 analytic gradient (docs/ROHF_CORRELATION_SCOPE.md step 2b). Reference: fourth-order FD (h = 0.005 A) of PySCF 2.15.0 ROMP2 energies (mp.RMP2 on ROHF), C1 water cation, cart=True, Planck's GBS and Bohr, internally stable ROHF (tests/pyscf/romp2_gradient_references.py); PySCF has no ROMP2 gradient. atol covers the 8-decimal Atom lines plus the FD error.",
+   "expected_exit_code": 0,
+   "contains": ["Using analytic ROMP2 gradient", "Nuclear Gradient (Ha/Bohr) :"],
+   "checks": [
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7518733088, "atol": 1e-09},
+    {"type": "gradient_close", "expected": [
+     [0.0346268224, 0.0234677257, 0.0000027800],
+     [-0.0564025531, 0.0065448193, -0.0023805415],
+     [0.0217757309, -0.0300125447, 0.0023777615]
+    ], "atol": 3e-08}
+   ]
+  },
+  {
+   "id": "water_cation_romp2_spherical_gradient_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_romp2_spherical_gradient_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "_note": "ROMP2 analytic gradient (docs/ROHF_CORRELATION_SCOPE.md step 2b). Reference: fourth-order FD (h = 0.005 A) of PySCF 2.15.0 ROMP2 energies (mp.RMP2 on ROHF), C1 water cation, cart=False, the ump2 keyword, Planck's GBS and Bohr, internally stable ROHF (tests/pyscf/romp2_gradient_references.py); PySCF has no ROMP2 gradient. atol covers the 8-decimal Atom lines plus the FD error.",
+   "expected_exit_code": 0,
+   "contains": ["Using analytic ROMP2 gradient", "Nuclear Gradient (Ha/Bohr) :"],
+   "checks": [
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.747899174, "atol": 1e-09},
+    {"type": "gradient_close", "expected": [
+     [0.0350538669, 0.0242368610, -0.0000226445],
+     [-0.0571690918, 0.0065548031, -0.0024087036],
+     [0.0221152250, -0.0307916638, 0.0024313481]
+    ], "atol": 3e-08}
+   ]
+  },
+  {
+   "id": "ch3_radical_romp2_spherical_gradient_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/ch3_radical_romp2_spherical_gradient_631gd.hfinp",
+   "tags": ["core", "gradient"],
+   "_note": "ROMP2 analytic gradient (docs/ROHF_CORRELATION_SCOPE.md step 2b). Reference: fourth-order FD (h = 0.005 A) of PySCF 2.15.0 ROMP2 energies (mp.RMP2 on ROHF), C1 CH3 radical, cart=False, Planck's GBS and Bohr, internally stable ROHF (tests/pyscf/romp2_gradient_references.py); PySCF has no ROMP2 gradient. atol covers the 8-decimal Atom lines plus the FD error.",
+   "expected_exit_code": 0,
+   "contains": ["Using analytic ROMP2 gradient", "Nuclear Gradient (Ha/Bohr) :"],
+   "checks": [
+    {"type": "metric_close", "metric": "mp2_total_energy", "expected": -39.6574984548, "atol": 1e-09},
+    {"type": "gradient_close", "expected": [
+     [0.0278110667, -0.0255374064, -0.0391852597],
+     [-0.0253472309, 0.0136242347, 0.0078388903],
+     [0.0060298879, 0.0005816988, 0.0160971597],
+     [-0.0084937238, 0.0113314730, 0.0152492099]
+    ], "atol": 3e-08}
+   ]
   },
   {
    "id": "water_cation_romp2_frozen_631gd",

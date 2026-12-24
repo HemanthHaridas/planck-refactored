@@ -1407,3 +1407,21 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_ump2_
         return std::unexpected(std::string("UMP2 gradient build failed: ") + grad_res.error());
     return grad_res->electronic_gradient + compute_nuclear_repulsion_gradient(calc);
 }
+
+std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_romp2_gradient(
+    HartreeFock::Calculator &calc,
+    const std::vector<HartreeFock::ShellPair> &shell_pairs)
+{
+    if (calc._correlation != HartreeFock::PostHF::RMP2 && calc._correlation != HartreeFock::PostHF::UMP2)
+        return std::unexpected(std::string("ROMP2 gradient requested without an MP2 correlation keyword"));
+    if (calc._scf._scf != HartreeFock::SCFType::ROHF)
+        return std::unexpected(std::string("ROMP2 gradient requires an ROHF reference"));
+
+    auto mp2_res = HartreeFock::Correlation::romp2_kernel(calc, shell_pairs, calc._mp2);
+    if (!mp2_res)
+        return std::unexpected(std::string("ROMP2 gradient MP2 kernel failed: ") + mp2_res.error());
+    auto grad_res = HartreeFock::Correlation::build_romp2_gradient_intermediates(calc, shell_pairs, *mp2_res);
+    if (!grad_res)
+        return std::unexpected(std::string("ROMP2 gradient build failed: ") + grad_res.error());
+    return grad_res->electronic_gradient + compute_nuclear_repulsion_gradient(calc);
+}
