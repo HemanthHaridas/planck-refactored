@@ -1,0 +1,46 @@
+# UKS double-hybrid analytic gradient, larger-basis qualification: B2PLYP, C1 CH3 radical / cc-pVDZ
+# spherical, on the qualified V4 grid (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md, larger-basis qualification). PySCF has no valid DH gradient
+# reference: pinned to Planck's analytic gradient after a fourth-order energy FD passed.
+%begin_control
+    basis       cc-pvdz
+    calculation gradient
+    verbosity   normal
+    basis_type  spherical
+%end_control
+
+%begin_scf
+    scf_type    uhf
+    use_diis    .true.
+    diis_dim    8
+    engine      os
+    tol_eri     1.0e-14
+    guess       sad
+    max_cycles  200
+    scf_soscf_auto_stall 5
+    scf_soscf_cycles 30
+    tol_energy  1.0e-11
+    tol_density 1.0e-11
+%end_scf
+
+%begin_dft
+    grid_policy         g4-3-v4
+    grid_radial_points  135
+    exchange            b2plyp
+    correlation         pbe
+    print_grid_summary  .false.
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+4
+0   2
+C     0.031000    -0.017000     0.022000
+H     1.079000     0.043000    -0.061000
+H    -0.361000     0.998000     0.104000
+H    -0.402000    -0.552000     0.881000
+%end_coords

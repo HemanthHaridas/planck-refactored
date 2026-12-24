@@ -102,6 +102,8 @@ namespace DFT::Driver
             const XC::Functional &correlation_functional,
             double exact_exchange_coefficient,
             const HartreeFock::Correlation::RMP2Result &pt2_result,
+            const Eigen::MatrixXd &mo_coeff_cart,
+            const Eigen::MatrixXd &density_cart,
             double c_pt2,
             const Gradient::DHZVectorOptions &solver_options = {});
 
@@ -371,12 +373,26 @@ namespace DFT::Driver
             const InitializedFunctionals &functionals,
             const HartreeFock::Correlation::RMP2Result &pt2_result)
         {
+            // Every DH term runs on Cartesian AOs: the grid, the direct J/K
+            // response and the derivative integrals. In a spherical basis the
+            // MO coefficients and the KS density are lifted once, here
+            // (C_cart = Tᵀ C, P_cart = Tᵀ P T; the identity in Cartesian mode).
+            // MO-space quantities are invariant, C_cartᵀ X_cart C_cart = Cᵀ X C,
+            // and every AO quantity the PT2 part builds is a product of C
+            // columns, so it is the exact lift (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md
+            // step 1). Only the MO ERI blocks, read from the working-basis AO
+            // tensor, keep the working C.
+            const Eigen::MatrixXd C = HartreeFock::BasisFunctions::mos_to_cartesian(
+                calculator._shells, pt2_result.mo_coeff);
+            auto P = HartreeFock::BasisFunctions::to_cartesian(calculator._shells, calculator._info._scf.alpha.density);
+            if (!P)
+                return std::unexpected("DFT double-hybrid density lift failed: " + P.error());
             // Default options: matrix-free GMRES. The dense backend is a test oracle only.
             const Gradient::DHZVectorOptions z_options;
             auto zvector = build_dh_eq41_response_and_solve_zvector(
                 calculator, prepared, functionals.exchange, functionals.correlation,
                 functionals.implemented_exact_exchange_coefficient,
-                pt2_result, functionals.perturbative_correlation_coefficient, z_options);
+                pt2_result, C, *P, functionals.perturbative_correlation_coefficient, z_options);
             if (!zvector)
                 return std::unexpected("DFT double-hybrid Z-vector construction failed: " + zvector.error());
             auto derivatives = build_dh_eq33_derivative_integrals(calculator);
@@ -388,21 +404,21 @@ namespace DFT::Driver
                 return std::unexpected("DFT double-hybrid XC-II AO Hessian construction failed: " + ao_hessian.error());
             const Gradient::DHEq33XCFixedDensityInputs xc_inputs{
                 &calculator._molecule, &calculator._shells, &prepared.molecular_grid,
-                &prepared.dense_ao(), &*ao_hessian, calculator._info._scf.alpha.density,
+                &prepared.dense_ao(), &*ao_hessian, *P,
                 &functionals.exchange, &functionals.correlation};
             const auto workspace = std::make_shared<const Gradient::DHGradientGeometryWorkspace>(
                 Gradient::DHGradientGeometryWorkspace{{}, std::move(*derivatives)});
             const Gradient::DHGradientDriverInputs contract_inputs{
                 &pt2_result, functionals.perturbative_correlation_coefficient,
-                pt2_result.mo_coeff, pt2_result.mo_energy, workspace,
+                C, pt2_result.mo_energy, workspace,
                 zvector->response_operator, zvector->z_ai, xc_inputs};
             const auto contract = Gradient::build_dh_gradient_driver_contract(contract_inputs,
                 std::move(static_cast<Gradient::DHStationaryProducts &>(*zvector)));
             if (!contract)
                 return std::unexpected("DFT double-hybrid gradient contract failed: " + contract.error());
             const auto contract_action = Gradient::apply_dh_eq27_hessian(
-                zvector->z_ai, pt2_result.mo_coeff.leftCols(pt2_result.n_occ),
-                pt2_result.mo_coeff.rightCols(pt2_result.n_virt), pt2_result.mo_energy,
+                zvector->z_ai, C.leftCols(pt2_result.n_occ),
+                C.rightCols(pt2_result.n_virt), pt2_result.mo_energy,
                 zvector->response_operator);
             if (!contract_action) return std::unexpected(contract_action.error());
             const double contract_residual = (contract_action->total_ai +
@@ -542,6 +558,8 @@ namespace DFT::Driver
         const XC::Functional &correlation_functional,
         double exact_exchange_coefficient,
         const HartreeFock::Correlation::RMP2Result &pt2_result,
+        const Eigen::MatrixXd &mo_coeff_cart,
+        const Eigen::MatrixXd &density_cart,
         double c_pt2,
         const Gradient::DHZVectorOptions &solver_options)
     {
@@ -549,14 +567,22 @@ namespace DFT::Driver
             !calculator._info._is_converged || !std::isfinite(exact_exchange_coefficient) ||
             exact_exchange_coefficient < 0.0 || !std::isfinite(c_pt2))
             return std::unexpected("DH Eq. 41/Z-vector: converged restricted KS inputs are required.");
-        const Eigen::MatrixXd &density = calculator._info._scf.alpha.density;
+        // Cartesian AOs (the caller's lift); the working-basis C only for the
+        // MO ERI blocks below.
+        const Eigen::MatrixXd &density = density_cart;
         const Eigen::Index nao = static_cast<Eigen::Index>(calculator._shells.nbasis());
+        const Eigen::Index nwork = static_cast<Eigen::Index>(calculator.working_nbasis());
         const int nocc = pt2_result.n_occ;
         const int nvirt = pt2_result.n_virt;
         if (nocc <= 0 || nvirt <= 0 || density.rows() != nao || density.cols() != nao ||
-            pt2_result.mo_coeff.rows() != nao || pt2_result.mo_coeff.cols() != nocc + nvirt ||
+            mo_coeff_cart.rows() != nao || mo_coeff_cart.cols() != nocc + nvirt ||
+            pt2_result.mo_coeff.rows() != nwork || pt2_result.mo_coeff.cols() != nocc + nvirt ||
             pt2_result.mo_energy.size() != nocc + nvirt)
-            return std::unexpected("DH Eq. 41/Z-vector: inconsistent KS density or PT2 orbital dimensions.");
+            return std::unexpected(std::format(
+                "DH Eq. 41/Z-vector: inconsistent KS density or PT2 orbital dimensions (nocc {}, nvirt {}, "
+                "density {}x{}, Cartesian C {}x{}, working C {}x{}, eps {}; Cartesian {}, working {}).",
+                nocc, nvirt, density.rows(), density.cols(), mo_coeff_cart.rows(), mo_coeff_cart.cols(),
+                pt2_result.mo_coeff.rows(), pt2_result.mo_coeff.cols(), pt2_result.mo_energy.size(), nao, nwork));
 
         const Gradient::DHEq41XCInputs xc_inputs{
             &prepared.molecular_grid, &prepared.dense_ao(), density,
@@ -578,12 +604,12 @@ namespace DFT::Driver
         std::vector<double> eri_local;
         const std::vector<double> &eri_ao = HartreeFock::Correlation::ensure_eri(
             calculator, prepared.shell_pairs, eri_local, "DH Eq. 40:");
-        auto direct_blocks=build_dh_eq40_mo_eri_blocks_direct(eri_ao,static_cast<std::size_t>(nao),
+        auto direct_blocks=build_dh_eq40_mo_eri_blocks_direct(eri_ao,static_cast<std::size_t>(nwork),
             pt2_result.mo_coeff.leftCols(nocc),pt2_result.mo_coeff.rightCols(nvirt),
             pt2_result.mo_coeff.leftCols(nocc),pt2_result.mo_coeff.rightCols(nvirt));
         if(!direct_blocks) return std::unexpected("DH Eq. 40 direct MO sector construction failed.");
         auto stationary = Gradient::build_dh_stationary_products(
-            pt2_result, c_pt2, pt2_result.mo_coeff, out.response_operator, *direct_blocks);
+            pt2_result, c_pt2, mo_coeff_cart, out.response_operator, *direct_blocks);
         if (!stationary) return std::unexpected(stationary.error());
         // The production compact path must transfer amplitudes through the
         // non-resident canonical tile source. Keep this guard at the driver
@@ -600,8 +626,8 @@ namespace DFT::Driver
         // above returns that literal derivative in `three_external`; adding
         // `three_internal` once more double-counts it. The production call
         // skips that excluded bracket and uses the validated literal RHS.
-        const Eigen::MatrixXd c_occ = pt2_result.mo_coeff.leftCols(nocc);
-        const Eigen::MatrixXd c_virt = pt2_result.mo_coeff.rightCols(nvirt);
+        const Eigen::MatrixXd c_occ = mo_coeff_cart.leftCols(nocc);
+        const Eigen::MatrixXd c_virt = mo_coeff_cart.rightCols(nvirt);
 
         auto solved=Gradient::solve_dh_zvector(out.lagrangian_rhs.total_ai,
             c_occ,c_virt,pt2_result.mo_energy,out.response_operator,solver_options);

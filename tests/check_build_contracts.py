@@ -37,7 +37,9 @@ ORACLES = (
 DFT_TARGETS = ("planck-dft", "planck-udh-validation", "planck-ri-cphf-matrix")
 CORRELATED_SOURCES = ("src/post_hf/casscf", "src/post_hf/ci", "src/post_hf/cc",
                       "src/post_hf/dispatch.cpp", "src/post_hf/fci.cpp", "src/post_hf/fciqmc_driver.cpp")
-CORRELATED_TARGETS = ("planck_cc_generated",)
+# The generated CC kernels and the generator targets that emit them: a DFT
+# target that waits on the generator reruns it after every generator change.
+CORRELATED_TARGETS = ("planck_cc_generated", "ccgen-planck-kernels", "ccgen-planck-ucc-kernels")
 
 # The only src/ sources an executable may compile itself; every other one is
 # owned by a library (docs/BUILD_SHARED_OBJECTS.md, "What stays with the

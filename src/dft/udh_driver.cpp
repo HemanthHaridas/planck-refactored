@@ -4,6 +4,8 @@
 #include "base/mpi_env.h"
 #include "io/logging.h"
 #include "post_hf/integrals.h"
+#include "basis/spherical.h"
+#include "integrals/os.h"
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -30,11 +32,12 @@ namespace DFT
         // Libxc 7 classifies hybrid meta-GGAs as MGGA too; hybrid metadata
         // is separate from the semilocal family. Use the shared wrapper.
         scope.meta_gga=exchange.is_meta_gga_like() || (!combined && correlation.is_meta_gga_like());
-        if(scope.solvent || scope.range_separated || scope.meta_gga ||
-            scope.basis!=HartreeFock::BasisType::Cartesian || !std::isfinite(c) ||
+        if(scope.solvent || scope.range_separated || scope.meta_gga || !std::isfinite(c) ||
             !calc._mp2.frozen.empty() || calc._mp2.use_ri || calc._mp2.level_shift!=0 || !calc._mp2.with_t2)
-            return error("requires global Cartesian LDA/GGA, all-active conventional unshifted PT2 with T2, no solvent");
-        const auto n=static_cast<Eigen::Index>(calc._shells.nbasis());
+            return error("requires global LDA/GGA, all-active conventional unshifted PT2 with T2, no solvent");
+        // Checked in the working basis (n MOs = n working AOs); lifted to
+        // Cartesian AOs below for the terms that run there.
+        const auto n=static_cast<Eigen::Index>(calc.working_nbasis());
         const UDHOrbitalMatrices coeff{r.mo_coeff_alpha,r.mo_coeff_beta};
         const UDHSpinMatrices ground{calc._info._scf.alpha.density,calc._info._scf.beta.density};
         if(n==0 || r.nocca<0 || r.noccb<0 || r.nvira<=0 || r.nvirb<=0 ||
@@ -61,6 +64,24 @@ namespace DFT
         if(!std::isfinite(out.physical_fock_error) || out.physical_fock_error>1e-8)
             return error(std::format("physical unshifted canonical Fock does not match PT2 snapshot (max error {:.6e}, limit 1e-8)",
                 out.physical_fock_error));
+
+        // Every term below except the MO ERI blocks and the energy contract runs
+        // on Cartesian AOs: the grid, the direct J/K response and the derivative
+        // integrals. In a spherical basis C and the ground densities are lifted
+        // once (C_cart = Tᵀ C, P_cart = Tᵀ P T) and S is the Cartesian overlap,
+        // so C_cartᵀ S_cart C_cart = Cᵀ S C = 1. MO-space quantities are
+        // invariant and every AO quantity is a product of C columns, so the
+        // lift is exact (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 1). In a
+        // Cartesian basis all three are the working ones.
+        const bool spherical=calc._basis._basis==HartreeFock::BasisType::Spherical;
+        const UDHOrbitalMatrices coeff_c{HartreeFock::BasisFunctions::mos_to_cartesian(calc._shells,coeff.alpha),
+            HartreeFock::BasisFunctions::mos_to_cartesian(calc._shells,coeff.beta)};
+        auto pa=HartreeFock::BasisFunctions::to_cartesian(calc._shells,ground.alpha);
+        auto pb=HartreeFock::BasisFunctions::to_cartesian(calc._shells,ground.beta);
+        if(!pa || !pb) return error(pa?pb.error():pa.error());
+        const UDHSpinMatrices ground_c{std::move(*pa),std::move(*pb)};
+        const M overlap_c=spherical?HartreeFock::ObaraSaika::_compute_1e(prepared.shell_pairs,calc._shells.nbasis()).first
+                                   :M(calc._overlap);
 
         std::vector<double> storage;
         const auto &eri=HartreeFock::Correlation::ensure_eri(calc,prepared.shell_pairs,storage,"UDH Eq. 22:");
@@ -93,11 +114,11 @@ namespace DFT
         const UDHPT2Amplitudes t{r.nocca,r.noccb,r.nvira,r.nvirb,r.t2_aa,r.t2_ab,r.t2_bb};
         const double ax=exchange.fock_exchange_coefficient();
         auto response=make_udh_direct_ks_response_operator({&prepared.shell_pairs,&prepared.molecular_grid,
-            &prepared.dense_ao(),ground,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri});
+            &prepared.dense_ao(),ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri});
         if(!response) return error(response.error());
-        auto rhs=build_udh_orbital_rhs(t,blocks,c,coeff,calc._overlap,f,*response);
+        auto rhs=build_udh_orbital_rhs(t,blocks,c,coeff_c,overlap_c,f,*response);
         if(!rhs) return error(rhs.error());
-        auto z=solve_udh_zvector({coeff,f,calc._overlap,r.nocca,r.noccb,*response},rhs->total_ai);
+        auto z=solve_udh_zvector({coeff_c,f,overlap_c,r.nocca,r.noccb,*response},rhs->total_ai);
         if(!z) return error(z.error());
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info,"UDH Z-vector :",
             std::format("GMRES pairs={} iterations={} actions={} restarts={} residual={:.3e} seconds={:.6f}",
@@ -111,18 +132,18 @@ namespace DFT
             return error("scaled Z residual exceeds 1e-10");
         auto relaxed=build_udh_relaxed_difference_density(rhs->dprime,z->z_ai);
         if(!relaxed) return error(relaxed.error());
-        auto w=build_udh_overlap_density(rhs->pair,*relaxed,coeff,f,calc._overlap,*response);
+        auto w=build_udh_overlap_density(rhs->pair,*relaxed,coeff_c,f,overlap_c,*response);
         if(!w) return error(w.error());
-        auto gamma=build_udh_two_particle_density(t,c,*relaxed,coeff,calc._overlap,ax);
+        auto gamma=build_udh_two_particle_density(t,c,*relaxed,coeff_c,overlap_c,ax);
         if(!gamma) return error(gamma.error());
         auto dx=build_dh_eq33_derivative_integrals(calc);
         if(!dx) return error(dx.error());
         auto nonxc=build_dh_eq33_direct_non_xc_gradient(gamma->relaxed_ao.total,w->total_ao,
-            make_udh_two_particle_source(*gamma,t,coeff),*dx);
+            make_udh_two_particle_source(*gamma,t,coeff_c),*dx);
         if(!nonxc) return error(nonxc.error());
         out.non_xc=std::move(*nonxc);
         const UDHXCIIInputs xci{&calc._molecule,&calc._shells,&prepared.molecular_grid,&prepared.dense_ao(),
-            ground,gamma->relaxed_ao.spin,&exchange,&correlation};
+            ground_c,gamma->relaxed_ao.spin,&exchange,&correlation};
         if(exchange.is_lda_like() && (combined || correlation.is_lda_like()))
         {
             auto xc=build_udh_lda_complete_xc_ii_gradient(xci);

@@ -977,10 +977,9 @@ target_include_directories(planck-dft PUBLIC
     ${CMAKE_BINARY_DIR}
 )
 
-if(Python3_Interpreter_FOUND)
-    add_dependencies(planck-dft ccgen-planck-kernels)
-endif()
-target_compile_definitions(planck-dft PRIVATE USING_Libxc PLANCK_CC_MAXORDER=${PLANCK_CC_MAXORDER} PLANCK_CC_ARBITRARY_LOWER_RANKS=${_planck_cc_arb_lower} PLANCK_CC_DRESS_OPERATORS=${_planck_cc_dressed})
+# planck-dft runs no coupled cluster: it neither waits on the kernel generator
+# nor sees the CC build options (check_dft_boundary).
+target_compile_definitions(planck-dft PRIVATE USING_Libxc)
 
 # Install executable
 install(TARGETS hartree-fock DESTINATION bin)
@@ -1069,10 +1068,8 @@ if(BUILD_TESTING)
     target_include_directories(planck-udh-validation PRIVATE ${SRC_DIR} ${CMAKE_BINARY_DIR}
          )
 
-    target_compile_definitions(planck-udh-validation PRIVATE USING_Libxc PLANCK_CC_MAXORDER=${PLANCK_CC_MAXORDER}
-        PLANCK_CC_ARBITRARY_LOWER_RANKS=${_planck_cc_arb_lower} PLANCK_CC_DRESS_OPERATORS=${_planck_cc_dressed})
+    target_compile_definitions(planck-udh-validation PRIVATE USING_Libxc)
     if(Python3_Interpreter_FOUND)
-        add_dependencies(planck-udh-validation ccgen-planck-kernels)
         add_test(NAME planck-udh-molecular-runner
             COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tests -p test_udh_molecular_audit.py -v)
     endif()

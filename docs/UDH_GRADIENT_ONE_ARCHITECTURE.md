@@ -202,4 +202,5 @@ belong together. Design kept for that work:
   gradient they would call passes FD).
 - The per-AO-element `_compute_eri_deriv_elem` traversal and its hardcoded
   Obara-Saika call, which both spins share.
-- Spherical, solvent, range-separated and RI double-hybrid gradients.
+- Solvent, range-separated and RI double-hybrid gradients. (Spherical runs since
+  2026-12-23: docs/DH_GRADIENT_EXTENSIONS_SCOPE.md step 1.)
