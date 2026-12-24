@@ -446,7 +446,10 @@ int main()
     constexpr double tol_eri = 1e-14;
     const auto gamma = [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
     { return 2.0 * P(i, j) * P(k, l) - P(i, k) * P(j, l); };
-    // The 2e gradient ¼ Σ Γ ∂(pq|rs) per component, serial, for any Γ.
+    // The 2e gradient ¼ Σ Γ ∂(pq|rs) per component, for any Γ. Each bra pair p
+    // sums into its own row and the rows are added in p order, so the result
+    // does not depend on the thread count. Threaded because the five-point FD
+    // calls it 4 × 3N times per check (4 s each serial, the bulk of the test).
     const auto g2_with = [&](const auto &gamma_fn, const Eigen::MatrixXd &Rd,
                              HartreeFock::ERIKernel kern = HartreeFock::ERIKernel::Coulomb,
                              double w = 0.0) -> Eigen::VectorXd
@@ -460,9 +463,14 @@ int main()
             return g;
         };
         auto f = build(z, Rd);
-        Eigen::VectorXd g = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(ncoord));
         const auto &sp = f->pairs;
-        for (std::size_t p = 0; p < sp.size(); ++p)
+        const auto np = static_cast<std::ptrdiff_t>(sp.size());
+        Eigen::MatrixXd rows = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(ncoord), np);
+#pragma omp parallel for schedule(dynamic, 1)
+        for (std::ptrdiff_t pi = 0; pi < np; ++pi)
+        {
+            const auto p = static_cast<std::size_t>(pi);
+            auto g = rows.col(pi);
             for (std::size_t r = p; r < sp.size(); ++r)
             {
                 const std::size_t i = sp[p].A._index, j = sp[p].B._index, k = sp[r].A._index, l = sp[r].B._index;
@@ -474,6 +482,10 @@ int main()
                     for (int d = 0; d < 3; ++d)
                         g(3 * atom[c] + d) += 0.25 * gm * dI[3 * c + d];
             }
+        }
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(ncoord));
+        for (std::ptrdiff_t pi = 0; pi < np; ++pi)
+            g += rows.col(pi);
         return g;
     };
     const auto g2_at = [&](const Eigen::MatrixXd &Rd) { return g2_with(gamma, Rd); };
@@ -483,7 +495,7 @@ int main()
     const auto t1 = std::chrono::steady_clock::now();
     const Eigen::VectorXd g2_0 = g2_at(R);
     const auto t2 = std::chrono::steady_clock::now();
-    std::cout << std::format("[TIME] ERI Hessian {:.2f} s (threaded); per-component 2e gradient {:.2f} s (serial)\n",
+    std::cout << std::format("[TIME] ERI Hessian {:.2f} s (threaded); per-component 2e gradient {:.2f} s (threaded, fixed-order sum)\n",
                              std::chrono::duration<double>(t1 - t0).count(),
                              std::chrono::duration<double>(t2 - t1).count());
     double w2 = 0, s2 = 0;
