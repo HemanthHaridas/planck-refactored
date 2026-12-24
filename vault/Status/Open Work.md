@@ -75,9 +75,9 @@ Without these the product is broken or misleading.
     semi-numerical Hessian, which is the workaround. Answer:
     `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`. Left, most-used first:
     - **Closed:** 12a, dispersion (D3, D4), #263; 12b, range-separated (erf)
-      exchange, RKS and UKS (`hessian/range-separated`). HSE06 runs analytically
-      but is not pinned: its wPBEh exchange differs from PySCF's libxc 7.1.2 by
-      4.8e-7 Ha/Bohr² (the libxc bump, §3, should close it).
+      exchange, RKS and UKS (#267); HSE06 pinned since libxc 7.1.2 (equal to
+      PySCF to 4.7e-10 Ha/Bohr²; its IR is checked externally only to ~3e-3
+      km/mol, PySCF's finite differences of HSE06 not converging with the step).
     - **Meta-GGAs:** τ's second derivative, on `grid ultrafine` as their
       gradients are.
     - **KS Raman:** ∂α/∂x needs the third functional derivative of E_xc and
@@ -346,8 +346,6 @@ Why this order:
 - **libxc 7.2.2 or 7.3: revisit when PySCF moves** (`docs/LIBXC_MIGRATION_SCOPE.md`
   step 2). Planck runs 7.1.2 with PySCF; 7.2.2 was measured on 2026-12-24 and
   moves no value past 1.5e-10 Eh and no runtime past noise, so the pin stays.
-  The HSE06 analytic Hessian differed from PySCF by up to 4.8e-7 Ha/Bohr² on
-  the old pin, which is why no HSE06 Hessian is pinned yet; recheck on 7.1.2.
 - **Callgraph Profiling** (`.github/workflows/callgraph.yml`) is still
   disabled.
 

@@ -131,6 +131,12 @@ comparison script lacked, and all of them pass their pins. Largest changes:
   `ch3_radical_uks_b2plyp_energy_spherical_631gd` (−39.7642323375 Eh). Planck
   equals PySCF to every printed digit on both. Before, the only PySCF
   double-hybrid energy was H2/STO-3G at 1e-6.
+- The analytic HSE06 Hessian now equals PySCF's to 4.7e-10 Ha/Bohr² (C1 water
+  / 6-31G); on the old pin its wPBEh left 6.3e-7. It is pinned as
+  `water_rks_hse06_analytic_hessian_631g`, which fails on the old pin. Its IR
+  intensities are pinned to Planck's analytic values: PySCF's five-point
+  dipole derivatives of HSE06 scatter by 1.4e-3 km/mol with the step and do
+  not converge.
 - All 109 CTests (the suite wrappers aside) and the `core` suite, 386/386, at
   one and at four threads, the MPI smoke cases on the 7.1.2 `planck-mpi`
   included.
