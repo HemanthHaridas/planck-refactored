@@ -447,10 +447,32 @@ None of these blocks correctness. Take each up only with a current profile.
   (`docs/CCGEN_INTERMEDIATE_MEMORY_LOCALITY.md`), one Y built and freed per
   group, with a rewritten-vs-unrewritten value gate.
 - **Contraction DAG leftovers.** Shared sub-builders are built once per
-  `build_*_residual_ops` (`0f8d511a`). Still open: `factored_builder_steps`
-  recomputes, in private scratch, a node that is itself an operator, and no
-  intermediate is freed after its last reader, so peak memory is a sum of
-  footprints, not the live set.
+  `build_*_residual_ops` (`0f8d511a`). Open: no intermediate is freed after
+  its last reader, so peak memory is a sum of footprints, not the live set.
+  - **Not worth doing: recursive operator definitions.** An operator is
+    defined over its subtree's leaves (`node_to_term`), so
+    `factored_builder_steps` recomputes, in private scratch, a node that is
+    itself an operator or another builder's scratch. Nothing is left n-ary:
+    every residual term is one pairwise step (75 of 76 at CCSD, 220/221
+    CCSDT, 8,745/8,746 CCSDTQ; the last is one factor) and every builder
+    body is factored. Measured 2026-12-27 on the production RCC emit, every
+    node built once in one table keyed by transpose-canonical shape (loop
+    volume at o = 10, v = 50; v = 106 saves less):
+
+    | | Builder steps | Builder volume saved | Whole evaluation saved |
+    | --- | --- | ---: | ---: |
+    | CCSD | 122 → 107 | 3.1 % | 1.2 % |
+    | CCSDT | 423 → 386 | 0.2 % | 0.05 % |
+    | CCSDTQ | 3,077 → 2,979 | 0.2 % | ~0 |
+    | Λ-CCSD | 267 → 236 | 6.9 % | 2.4 % |
+    | Λ-CCSDT | 1,105 → 962 | 8.5 % | 1.4 % |
+
+    The residual's own pairwise steps are 62 % / 77 % / 97 % of the
+    evaluation at CCSD / CCSDT / CCSDTQ, so the levers are the residual
+    entries above (quadruples fold, rank-4 `t2` merges) and R2c. #206's
+    larger figures (CCSD builders 19.5 %) predate `54da0a50` and
+    `0f8d511a`. Not measured: choosing the contraction trees jointly across
+    terms for more sharing, rather than one term at a time.
 - **UCC** (`docs/CCGEN_UNRESTRICTED_CC.md`, `docs/CCGEN_UCC_ORBIT_FOLD.md`):
   `wick`-engine coverage and a durable amplitude-antisymmetry gate; a
   dressed-vs-undressed UCC timing; the order-576 symmetrize pass on a larger
