@@ -24,7 +24,7 @@ Both binaries were run on 1,359 inputs (LiH, or LiH⁺ for open shells, STO-3G):
 | `hartree-fock` accepted `calculation tddft`, ran the SCF and reported success | 31 | refused |
 | Method and reference that do not fit (RMP2 on UHF, CCSD on ROHF, ...), and coupled-cluster gradients, failed after the SCF | 159 | refused before it |
 | `hessian analytic` on UHF, ROHF or MP2, and frozen-core MP2 gradients, failed after the SCF | 14 | refused before it |
-| ROHF silently ignored SOSCF and `stability_check` | 14 | still ignored, with a warning |
+| ROHF silently ignored SOSCF and `stability_check` | 14 | SOSCF still ignored, with a warning; stability runs since #275 |
 | `planck-dft` silently ignored a post-HF method in `%begin_scf` (PBE with `correlation ccsd` gave PBE) | 4 | refused |
 
 The MCSCF and ROHF rows leave out `tddft` runs, which the second row counts.

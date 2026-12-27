@@ -21,7 +21,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 | Area | Status |
 |---|---|
-| SCF | RHF, UHF, ROHF; DIIS, SOSCF (not ROHF), level shift; stability analysis and following (not ROHF); SAD and H_core guesses; checkpoint restart and cross-basis projection |
+| SCF | RHF, UHF, ROHF; DIIS, SOSCF (not ROHF), level shift; stability analysis and following; SAD and H_core guesses; checkpoint restart and cross-basis projection |
 | Integrals | OS, HGP, Rys and Auto engines, direct and conventional; full point-group ERI reduction; ECPs through libecpint; deterministic at any thread count |
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |

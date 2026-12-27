@@ -102,8 +102,9 @@ Wired into the driver (`src/hf_driver.cpp`), the geomopt inner loop
 (`src/opt/geomopt.cpp`), and the semi-numerical Hessian
 (`src/freq/hessian.cpp`), so `scf_type rohf` with `calculation
 gradient`/`geomopt`/`tsopt`/`frequency`/`geomoptfreq`/`imaginaryfollow` runs in **both**
-the Cartesian and the spherical basis. ROHF-MP2 gradients, ROHF stability, and
-ROHF PCM remain out of scope.
+the Cartesian and the spherical basis. The ROMP2 gradient (#273) is its own
+builder on the ROHF orbital Hessian (`docs/ROHF_CORRELATION_SCOPE.md`); ROHF PCM
+remains out of scope.
 
 ### Spherical ROHF (build-then-lift W)
 
