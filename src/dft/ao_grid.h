@@ -257,6 +257,18 @@ namespace DFT
         return (npoints + kAOBlock - 1) / kAOBlock;
     }
 
+    // Bins of contiguous point blocks for a fixed-order reduction: as many as
+    // a 256 MB budget for the per-bin partials allows, at least 8 and at most
+    // 64, never more than the blocks. The count never depends on the thread
+    // count, so a sum in bin order is identical at any number of threads.
+    inline Eigen::Index fixed_bin_count(double bytes_per_bin, Eigen::Index nblocks) noexcept
+    {
+        constexpr Eigen::Index max_bins = 64;
+        constexpr double budget_bytes = 256.0e6;
+        const auto cap = static_cast<Eigen::Index>(budget_bytes / std::max(bytes_per_bin, 1.0));
+        return std::max<Eigen::Index>(1, std::min({max_bins, std::max<Eigen::Index>(cap, 8), nblocks}));
+    }
+
     struct AOGridEvaluation
     {
         Eigen::MatrixXd values; // [npoints x nbasis] AO values phi_mu(r_p)

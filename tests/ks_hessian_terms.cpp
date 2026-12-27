@@ -141,6 +141,37 @@ int main()
         const int ns = static_cast<int>(Ps.size());
         const auto terms = require(ks_xc_nuclear_terms(grid, ao0, aoh0, &ao3, ao_atom, 3, Ps, x, c));
 
+        // 0. The blocked evaluation (production) equals the whole-grid one: on
+        // the dense AO blocks, and on the screened ones the driver passes. The
+        // Hessian terms are sums over ~1e5 points of cancelling contributions,
+        // so summing per 128-point block instead of in one GEMM moves them by
+        // 2-4e-12 relative (measured, LDA and GGA, RKS and UKS); the screened
+        // blocks move them by the same, so screening adds nothing. 1e-11.
+        {
+            const std::string L = fn.label;
+            const auto blocked_dense = require(ks_xc_nuclear_terms(grid, ao0, basis0, ao_atom, 3, Ps, x, c));
+            const auto screened_ao = require(evaluate_screened_ao_basis_on_grid(basis0, grid));
+            const auto blocked_screened = require(ks_xc_nuclear_terms(grid, screened_ao, basis0, ao_atom, 3, Ps, x, c));
+            const auto diff = [&](const KSXCNuclearTerms &t, double &wh, double &wf, double &sf)
+            {
+                wh = (t.hessian - terms.hessian).cwiseAbs().maxCoeff();
+                wf = sf = 0.0;
+                for (std::size_t k = 0; k < terms.fock.size(); ++k)
+                {
+                    wf = std::max(wf, (t.fock[k] - terms.fock[k]).cwiseAbs().maxCoeff());
+                    sf = std::max(sf, terms.fock[k].cwiseAbs().maxCoeff());
+                }
+            };
+            const double sh = terms.hessian.cwiseAbs().maxCoeff();
+            double wh, wf, sf;
+            diff(blocked_dense, wh, wf, sf);
+            report(L + " blocked XC Hessian terms (dense blocks) vs whole grid", wh, sh, 1e-11);
+            report(L + " blocked V_xc^x (dense blocks) vs whole grid", wf, sf, 1e-12);
+            diff(blocked_screened, wh, wf, sf);
+            report(L + " blocked XC Hessian terms (screened blocks) vs whole grid", wh, sh, 1e-11);
+            report(L + " blocked V_xc^x (screened blocks) vs whole grid", wf, sf, 1e-12);
+        }
+
         // The fixed-grid XC gradient Σ w Σ_s [v_ρs ρ_s^x + ∂E/∂∇ρ_s·∇ρ_s^x] and V_xc per
         // spin at Rd (basis moved only).
         const auto at = [&](const M &Rd)

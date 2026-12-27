@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <string>
 #include <vector>
 
 #ifdef USE_OPENMP
@@ -114,66 +116,105 @@ namespace DFT
     std::expected<Eigen::MatrixXd,std::string> RKSXCKernel::apply(
         const Eigen::Ref<const Eigen::MatrixXd> &density) const
     {
+        auto out=apply_batch({Eigen::MatrixXd(density)});
+        if (!out) return std::unexpected(out.error());
+        return std::move(out->front());
+    }
+
+    std::expected<std::vector<Eigen::MatrixXd>,std::string> RKSXCKernel::apply_batch(
+        const std::vector<Eigen::MatrixXd> &densities) const
+    {
         if (!data_) return std::unexpected("RKS XC cache: moved-from kernel.");
         const auto &d=*data_;
         const auto &ao=d.ao;
-        if (density.rows()!=ao.nbasis() || density.cols()!=ao.nbasis() || !density.allFinite())
-            return std::unexpected("RKS XC cache: invalid trial density.");
-        auto trial=evaluate_density_on_grid(ao,density);
-        if (!trial) return std::unexpected(trial.error());
-        // The XC kernel action is called repeatedly by the DH Z-vector solve.
-        // Keep its temporary storage O(B*N_AO), rather than materializing a
-        // grid-sized weighted AO panel, and reduce point blocks in increasing
-        // grid order.  This is algebraically the scalar rank-one projection
-        // below, but lets Eigen execute each panel contraction as GEMM.
-        constexpr Eigen::Index kPointBlock = 128;
-        const Eigen::Index npoints=ao.npoints();
-        const Eigen::Index nbasis=ao.nbasis();
-        Eigen::MatrixXd out=Eigen::MatrixXd::Zero(nbasis,nbasis);
-        for (Eigen::Index first=0;first<npoints;first+=kPointBlock)
+        const Eigen::Index npoints=ao.npoints(), nbasis=ao.nbasis();
+        const std::size_t k=densities.size();
+        if (k==0) return std::unexpected("RKS XC cache: empty trial batch.");
+        std::vector<DensityOnGrid> trial;
+        trial.reserve(k);
+        for (const auto &D:densities)
         {
-            const Eigen::Index count=std::min(kPointBlock,npoints-first);
-            const auto phi=ao.values.middleRows(first,count);
-            Eigen::VectorXd coefficient=Eigen::VectorXd::Zero(count);
-            if (!d.gga)
-            {
-                for (Eigen::Index local=0;local<count;++local)
-                {
-                    const Eigen::Index p=first+local;
-                    coefficient(local)=d.weights(p)*d.rr[static_cast<std::size_t>(p)]*
-                        trial->total.rho(p);
-                }
-                const Eigen::MatrixXd weighted_phi=phi.array().colwise()*coefficient.array();
-                out.noalias()+=phi.transpose()*weighted_phi;
-                continue;
-            }
-            Eigen::VectorXd term_x(count),term_y(count),term_z(count);
-            for (Eigen::Index local=0;local<count;++local)
-            {
-                const Eigen::Index p=first+local;
-                const std::size_t index=static_cast<std::size_t>(p);
-                const double drho=trial->total.rho(p);
-                const double dot=d.ground.grad_x(p)*trial->total.grad_x(p)+
-                    d.ground.grad_y(p)*trial->total.grad_y(p)+d.ground.grad_z(p)*trial->total.grad_z(p);
-                const double delta_vrho=d.rr[index]*drho+2.0*d.rs[index]*dot;
-                const double delta_vsigma=d.rs[index]*drho+2.0*d.ss[index]*dot;
-                coefficient(local)=d.weights(p)*delta_vrho;
-                term_x(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_x(p)+
-                    2.0*d.vs[index]*trial->total.grad_x(p));
-                term_y(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_y(p)+
-                    2.0*d.vs[index]*trial->total.grad_y(p));
-                term_z(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_z(p)+
-                    2.0*d.vs[index]*trial->total.grad_z(p));
-            }
-            const Eigen::MatrixXd weighted_phi=phi.array().colwise()*coefficient.array();
-            out.noalias()+=phi.transpose()*weighted_phi;
-            const Eigen::MatrixXd projected=
-                ao.grad_x.middleRows(first,count).array().colwise()*term_x.array()+
-                ao.grad_y.middleRows(first,count).array().colwise()*term_y.array()+
-                ao.grad_z.middleRows(first,count).array().colwise()*term_z.array();
-            out.noalias()+=phi.transpose()*projected+projected.transpose()*phi;
+            if (D.rows()!=nbasis || D.cols()!=nbasis || !D.allFinite())
+                return std::unexpected("RKS XC cache: invalid trial density.");
+            auto t=evaluate_density_on_grid(ao,D);
+            if (!t) return std::unexpected(t.error());
+            trial.push_back(std::move(*t));
         }
-        if (!out.allFinite()) return std::unexpected("RKS XC cache: nonfinite action.");
+
+        // Each output is Z + Zᵀ with Z = Σ_blocks φᵀ (½ φ∘c + Σ_k ∂_kφ∘t_k):
+        // φᵀ(φ∘c) is symmetric, and the GGA term φᵀP + Pᵀφ is the transpose
+        // pair. One product φᵀ [·]_{k trials} per 128-point block serves every
+        // trial (the shape of UKSXCKernel::apply_batch). Blocks go into fixed
+        // bins of contiguous blocks (fixed_bin_count), summed in bin order:
+        // the result does not depend on the thread count.
+        const Eigen::Index nblocks=ao_block_count(npoints);
+        const Eigen::Index nch=static_cast<Eigen::Index>(k);
+        const Eigen::Index nbins=fixed_bin_count(8.0*static_cast<double>(nch*nbasis*nbasis),nblocks);
+        const Eigen::Index blocks_per_bin=(nblocks+nbins-1)/nbins;
+        std::vector<Eigen::MatrixXd> partial(static_cast<std::size_t>(nbins));
+
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel())
+#endif
+        for (Eigen::Index bin=0;bin<nbins;++bin)
+        {
+            Eigen::MatrixXd &Z=partial[static_cast<std::size_t>(bin)];
+            Z.setZero(nbasis,nch*nbasis);
+            Eigen::MatrixXd rhs;
+            Eigen::VectorXd coefficient, term_x, term_y, term_z;
+            const Eigen::Index b_end=std::min(nblocks,(bin+1)*blocks_per_bin);
+            for (Eigen::Index blk=bin*blocks_per_bin;blk<b_end;++blk)
+            {
+                const Eigen::Index first=blk*kAOBlock;
+                const Eigen::Index count=std::min(kAOBlock,npoints-first);
+                const auto phi=ao.values.middleRows(first,count);
+                rhs.resize(count,nch*nbasis);
+                coefficient.resize(count);
+                if (d.gga) { term_x.resize(count); term_y.resize(count); term_z.resize(count); }
+                for (std::size_t t=0;t<k;++t)
+                {
+                    const auto &tr=trial[t].total;
+                    for (Eigen::Index local=0;local<count;++local)
+                    {
+                        const Eigen::Index p=first+local;
+                        const std::size_t index=static_cast<std::size_t>(p);
+                        const double drho=tr.rho(p);
+                        if (!d.gga)
+                        {
+                            coefficient(local)=d.weights(p)*d.rr[index]*drho;
+                            continue;
+                        }
+                        const double dot=d.ground.grad_x(p)*tr.grad_x(p)+
+                            d.ground.grad_y(p)*tr.grad_y(p)+d.ground.grad_z(p)*tr.grad_z(p);
+                        const double delta_vrho=d.rr[index]*drho+2.0*d.rs[index]*dot;
+                        const double delta_vsigma=d.rs[index]*drho+2.0*d.ss[index]*dot;
+                        coefficient(local)=d.weights(p)*delta_vrho;
+                        term_x(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_x(p)+2.0*d.vs[index]*tr.grad_x(p));
+                        term_y(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_y(p)+2.0*d.vs[index]*tr.grad_y(p));
+                        term_z(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_z(p)+2.0*d.vs[index]*tr.grad_z(p));
+                    }
+                    auto r=rhs.middleCols(static_cast<Eigen::Index>(t)*nbasis,nbasis);
+                    r=0.5*(phi.array().colwise()*coefficient.array()).matrix();
+                    if (d.gga)
+                        r.array()+=ao.grad_x.middleRows(first,count).array().colwise()*term_x.array()+
+                                   ao.grad_y.middleRows(first,count).array().colwise()*term_y.array()+
+                                   ao.grad_z.middleRows(first,count).array().colwise()*term_z.array();
+                }
+                Z.noalias()+=phi.transpose()*rhs;
+            }
+        }
+        Eigen::MatrixXd Z=Eigen::MatrixXd::Zero(nbasis,nch*nbasis);
+        for (const auto &part:partial)
+            Z+=part;
+        std::vector<Eigen::MatrixXd> out;
+        out.reserve(k);
+        for (std::size_t t=0;t<k;++t)
+        {
+            const auto z=Z.middleCols(static_cast<Eigen::Index>(t)*nbasis,nbasis);
+            Eigen::MatrixXd o=z+z.transpose();
+            if (!o.allFinite()) return std::unexpected("RKS XC cache: nonfinite action.");
+            out.push_back(std::move(o));
+        }
         return out;
     }
 
@@ -973,5 +1014,117 @@ namespace DFT
         }
         return out;
     }
+
+    template <class AOGrid>
+    std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms(
+        const MolecularGrid &grid, const AOGrid &ao, const HartreeFock::Basis &basis, const std::vector<int> &ao_atom,
+        std::size_t natoms, const std::vector<Eigen::MatrixXd> &P, const XC::Functional &x, const XC::Functional &c)
+    {
+        const Eigen::Index nb = ao.nbasis(), ncoord = static_cast<Eigen::Index>(3 * natoms);
+        const std::size_t ns = P.size(), nfock = ns * static_cast<std::size_t>(ncoord);
+        if (grid.points.rows() != ao.npoints() || static_cast<Eigen::Index>(ao_atom.size()) != nb ||
+            static_cast<Eigen::Index>(basis.nbasis()) != nb)
+            return std::unexpected("KS XC Hessian terms: inconsistent grid, AO or basis arguments");
+        // The kernel decides LDA/GGA itself; the AO third derivatives are needed
+        // whenever either part is a GGA (as the dense caller did).
+        const bool gga = x.is_gga_like() || c.is_gga_like();
+
+        const Eigen::Index nblocks = ao.nblocks();
+        const double per_bin = 8.0 * (static_cast<double>(nfock) * static_cast<double>(nb) * static_cast<double>(nb) +
+                                      static_cast<double>(ncoord) * static_cast<double>(ncoord));
+        const Eigen::Index nbins = fixed_bin_count(per_bin, nblocks);
+        const Eigen::Index blocks_per_bin = (nblocks + nbins - 1) / nbins;
+        std::vector<KSXCNuclearTerms> bins(static_cast<std::size_t>(nbins));
+        std::vector<std::string> err(static_cast<std::size_t>(nbins));
+
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+        for (Eigen::Index bin = 0; bin < nbins; ++bin)
+        {
+            KSXCNuclearTerms &acc = bins[static_cast<std::size_t>(bin)];
+            std::string &e = err[static_cast<std::size_t>(bin)];
+            acc.hessian = Eigen::MatrixXd::Zero(ncoord, ncoord);
+            acc.fock.assign(nfock, Eigen::MatrixXd::Zero(nb, nb));
+            MolecularGrid block_grid;
+            AOGridEvaluation local;
+            std::vector<int> atom_local;
+            std::vector<Eigen::MatrixXd> P_local(ns);
+            const Eigen::Index b_end = std::min(nblocks, (bin + 1) * blocks_per_bin);
+            for (Eigen::Index b = bin * blocks_per_bin; b < b_end && e.empty(); ++b)
+            {
+                // A screened block works on its kept AOs only (blk.cols); the
+                // other AOs are below kAOScreenTolerance on every point of it.
+                const AOBlockView blk = ao.block(b);
+                block_grid.points = grid.points.middleRows(blk.p0, blk.n);
+                local.values = blk.phi;
+                local.grad_x = blk.grad[0];
+                local.grad_y = blk.grad[1];
+                local.grad_z = blk.grad[2];
+                auto aoh = evaluate_ao_hessian_on_grid(basis, block_grid, blk.cols);
+                if (!aoh)
+                {
+                    e = "KS XC Hessian terms: AO Hessian failed: " + aoh.error();
+                    break;
+                }
+                std::optional<AOGridThird> ao3;
+                if (gga)
+                {
+                    auto t = evaluate_ao_third_derivatives_on_grid(basis, block_grid, blk.cols);
+                    if (!t)
+                    {
+                        e = "KS XC Hessian terms: AO third derivatives failed: " + t.error();
+                        break;
+                    }
+                    ao3 = std::move(*t);
+                }
+                if (blk.cols)
+                {
+                    atom_local.resize(blk.cols->size());
+                    for (std::size_t j = 0; j < blk.cols->size(); ++j)
+                        atom_local[j] = ao_atom[static_cast<std::size_t>((*blk.cols)[j])];
+                    for (std::size_t s = 0; s < ns; ++s)
+                        P_local[s] = P[s](*blk.cols, *blk.cols);
+                }
+                const std::vector<int> &atoms = blk.cols ? atom_local : ao_atom;
+                const std::vector<Eigen::MatrixXd> &Ps = blk.cols ? P_local : P;
+                auto t = ks_xc_nuclear_terms(block_grid, local, *aoh, ao3 ? &*ao3 : nullptr, atoms, natoms, Ps, x, c);
+                if (!t)
+                {
+                    e = t.error();
+                    break;
+                }
+                acc.hessian += t->hessian;
+                for (std::size_t k = 0; k < nfock; ++k)
+                {
+                    if (blk.cols)
+                        acc.fock[k](*blk.cols, *blk.cols) += t->fock[k];
+                    else
+                        acc.fock[k] += t->fock[k];
+                }
+            }
+        }
+
+        KSXCNuclearTerms out;
+        out.hessian = Eigen::MatrixXd::Zero(ncoord, ncoord);
+        out.fock.assign(nfock, Eigen::MatrixXd::Zero(nb, nb));
+        for (Eigen::Index bin = 0; bin < nbins; ++bin)
+        {
+            const auto i = static_cast<std::size_t>(bin);
+            if (!err[i].empty())
+                return std::unexpected(err[i]);
+            out.hessian += bins[i].hessian;
+            for (std::size_t k = 0; k < nfock; ++k)
+                out.fock[k] += bins[i].fock[k];
+        }
+        return out;
+    }
+
+    template std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms<ScreenedAOGrid>(
+        const MolecularGrid &, const ScreenedAOGrid &, const HartreeFock::Basis &, const std::vector<int> &,
+        std::size_t, const std::vector<Eigen::MatrixXd> &, const XC::Functional &, const XC::Functional &);
+    template std::expected<KSXCNuclearTerms, std::string> ks_xc_nuclear_terms<AOGridEvaluation>(
+        const MolecularGrid &, const AOGridEvaluation &, const HartreeFock::Basis &, const std::vector<int> &,
+        std::size_t, const std::vector<Eigen::MatrixXd> &, const XC::Functional &, const XC::Functional &);
 
 } // namespace DFT

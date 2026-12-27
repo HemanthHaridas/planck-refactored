@@ -55,18 +55,10 @@ namespace DFT
             return {};
         }
 
-        constexpr Eigen::Index kXCMatrixMaxBins = 64;
-        constexpr double kXCMatrixBinBudgetBytes = 256.0e6;
-
-        // Bins of contiguous point blocks. The count depends on nb and the spin
-        // count (a 256 MB cap on the nb x nb partials, at least 8 bins) and on
-        // the block count, never on the thread count, so the bin-ordered sum is
-        // identical at any number of threads.
+        // Bins for the nb x nb partials of each spin (fixed_bin_count).
         Eigen::Index xc_matrix_bins(Eigen::Index nbasis, Eigen::Index nblocks, int nspin)
         {
-            const double per_bin = 8.0 * static_cast<double>(nbasis) * static_cast<double>(nbasis) * nspin;
-            const auto cap = static_cast<Eigen::Index>(kXCMatrixBinBudgetBytes / std::max(per_bin, 1.0));
-            return std::max<Eigen::Index>(1, std::min({kXCMatrixMaxBins, std::max<Eigen::Index>(cap, 8), nblocks}));
+            return fixed_bin_count(8.0 * static_cast<double>(nbasis) * static_cast<double>(nbasis) * nspin, nblocks);
         }
 
         // One spin channel of rows [r0, r0 + n) of one AO block:
