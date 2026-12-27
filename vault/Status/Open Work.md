@@ -49,7 +49,7 @@ The order the chains can close in, following their dependency edges
 | Order | Chain | Blocked by | Next step |
 |---|---|---|---|
 | 1 | §2 Double hybrids (item 8) | nothing | RI-DH |
-| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ROHF stability (in progress, `rohf/stability`) → polarizability → analytic Hessian → SOSCF → frozen-core ROMP2 gradient |
+| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ROHF stability (in review, #275) → polarizability → analytic Hessian → SOSCF → frozen-core ROMP2 gradient |
 | 3 | §3 CC references, B1 | nothing | explicit RCC/UCC reference types, results unchanged |
 | 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
@@ -97,10 +97,10 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
 
 **On the ROHF orbital Hessian** (nothing blocks these), in order:
 
-1. **ROHF stability** (in progress, branch `rohf/stability`): the internal
-   channel from `OrbitalHessian::rohf`, reported on Planck's RHF scale
-   (PySCF `rohf_internal` / 4), and the follow. ROHF → UHF is not a
-   stability test.
+1. **ROHF stability** (in review, #275): the internal channel from
+   `OrbitalHessian::rohf`, reported on Planck's RHF scale (PySCF
+   `rohf_internal` / 4), and the follow, which the HF driver now repeats
+   until stable. ROHF → UHF is not a stability test.
 2. **ROHF static polarizability:** `solve_rohf_cphf` with a dipole
    right-hand side. Refused by name today (`src/scf/capabilities.cpp`).
 3. **ROHF analytic Hessian with IR** (item 12's ROHF entry): the UHF
