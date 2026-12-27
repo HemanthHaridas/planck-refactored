@@ -293,8 +293,9 @@ Why this order:
     against FCI where CCSDTQ is exact;
   - ESP and charges from the CC density (unrelaxed; the ESP code accepts any
     AO density);
-  - speed: a Λ iteration costs 2.7–3× a T iteration. The lever is building
-    each merge's sub-builders once; 63 of 170 calls repeat in Λ-CCSD.
+  - speed: a Λ iteration cost 2.7–3× a T iteration before shared
+    sub-builders (`0f8d511a`, repeated calls in Λ-CCSD 63 of 170 → 0;
+    `docs/CCGEN_DRESSING_RESEARCH_SCOPE.md`). Re-measure the ratio.
 - **CC model names** (`docs/CC_APPROXIMATE_MODELS_SCOPE.md`). `ccN` means
   rank N, so `cc3` runs full CCSDT. Left: migrate seven inputs and refuse
   `ccN` (your decision). CC2, CC3 and CCn proper wait for an excited-state CC
@@ -420,6 +421,36 @@ None of these blocks correctness. Take each up only with a current profile.
 
 ## 6. ccgen
 
+- **RCC quadruples are not folded by their block symmetry** (found
+  2026-12-10, #206). The RCC T emit folds only the `aab` triples
+  (`AAB_TRIPLES_GROUP`); UCC folds every block, quadruples included
+  (`docs/CCGEN_UCC_ORBIT_FOLD.md`). Folding the two RCC CCSDTQ sectors by
+  `block_symmetry_group` (order 32 for `aabb`, 36 for `aaab`) before
+  factorizing, as triples are, measured statically on the production route:
+  quadruples terms 11,001 → 1,331 (8.3×), residual loop volume 3.1e16 →
+  6.4e15 (4.8×) at o = 10, v = 50, for a 4.2e12 symmetrizer pass. The fold is
+  exact only if each sector's T residual has that symmetry, measured for
+  triples (4e-15) but not for quadruples. Needed: a value gate like
+  `UCCOrbitFoldTests` for the RCC quadruples sectors, and the amplitude
+  symmetry kept by every RCC seed and restart path.
+- **Retire `PLANCK_CC_INCLUDE_INTERMEDIATES`.** Mandatory spin adaptation
+  (B6) makes it inert: CMake passes `--include-intermediates` and the
+  generator drops it silently. `apply_cse` has no caller outside tests.
+  Refuse the option at configure time, as B6 did for the other retired
+  modes, and delete the dead CSE code.
+- **Merging rank-4 `t2` reads.** `merge_operand_reads` now covers `t2`, `v`,
+  `t3`, `t4`, `l2` and `l1` (`54da0a50`), but its "Y no larger than A" guard
+  (`factorize.py`, written for the rank-2 `t1·t2` case) rejects 6,115 `t2`
+  merges at CCSDTQ (2026-12-10 count, before `54da0a50`); the largest summed
+  partner would be ~19 GiB. Replace the guard with a memory bound against
+  the target residual block or the M1/M2 budgets
+  (`docs/CCGEN_INTERMEDIATE_MEMORY_LOCALITY.md`), one Y built and freed per
+  group, with a rewritten-vs-unrewritten value gate.
+- **Contraction DAG leftovers.** Shared sub-builders are built once per
+  `build_*_residual_ops` (`0f8d511a`). Still open: `factored_builder_steps`
+  recomputes, in private scratch, a node that is itself an operator, and no
+  intermediate is freed after its last reader, so peak memory is a sum of
+  footprints, not the live set.
 - **UCC** (`docs/CCGEN_UNRESTRICTED_CC.md`, `docs/CCGEN_UCC_ORBIT_FOLD.md`):
   `wick`-engine coverage and a durable amplitude-antisymmetry gate; a
   dressed-vs-undressed UCC timing; the order-576 symmetrize pass on a larger
