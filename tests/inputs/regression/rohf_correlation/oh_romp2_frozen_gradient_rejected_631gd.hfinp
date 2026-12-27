@@ -1,5 +1,6 @@
 # Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2).
-# Boundary marker: ROMP2 runs single points only until step 2b lands.
+# Boundary marker: the ROMP2 gradient (step 2b) is all-electron, so a
+# frozen-core gradient is refused by name.
 %begin_control
     basis       6-31g*
     calculation gradient
@@ -9,6 +10,7 @@
 %begin_scf
     scf_type    rohf
     correlation rmp2
+    mp2_frozen  1
     guess       hcore
     max_cycles  200
     tol_energy  1.0e-12

@@ -359,12 +359,13 @@ std::expected<void, std::string> HartreeFock::SCF::validate_method_support(
     }
 
     const bool derivative = calculator._calculation != HartreeFock::CalculationType::SinglePoint;
-    // ROMP2 gradients need a three-block ROHF CPHF solver
-    // (docs/ROHF_CORRELATION_SCOPE.md step 2b).
+    // The ROMP2 gradient (docs/ROHF_CORRELATION_SCOPE.md step 2b) is
+    // all-electron: frozen core needs its frozen–active relaxation blocks.
     if (derivative && reference == HartreeFock::SCFType::ROHF &&
-        (calculator._correlation == PostHF::RMP2 || calculator._correlation == PostHF::UMP2))
-        return std::unexpected("ROHF-MP2 is currently available only for single-point energies; "
-                               "ROHF-MP2 gradients are not implemented.");
+        (calculator._correlation == PostHF::RMP2 || calculator._correlation == PostHF::UMP2) &&
+        !calculator._mp2.frozen.empty() && calculator._mp2.frozen != std::vector<int>{0})
+        return std::unexpected("Frozen-core ROHF-MP2 (mp2_frozen) has no nuclear gradient: "
+                               "the ROMP2 gradient is all-electron.");
     if (derivative && !row->derivatives)
         return std::unexpected(std::string(row->name) + " runs single points only: it has no nuclear gradient, so " +
                                map_enum(calculator._calculation) + " is not available.");

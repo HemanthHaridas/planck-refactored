@@ -35,6 +35,23 @@ namespace HartreeFock::Correlation
                                   const Eigen::MatrixXd &Ca, const Eigen::MatrixXd &Cb,
                                   const Eigen::VectorXd &eps_a, const Eigen::VectorXd &eps_b,
                                   int n_occ_a, int n_occ_b);
+        // ROHF (docs/ROHF_CORRELATION_SCOPE.md step 2b): one real rotation κ of
+        // the common orbitals C (closed | open | virtual) for both spins, over
+        // the three nonredundant blocks. Packed [alpha | closed→open]: alpha is
+        // RotationBlock{n_closed + n_open, n_virt} (virtual ← closed, open),
+        // then RotationBlock{n_closed, n_open, alpha.size()} (open ← closed).
+        // A = ½ ∂²E/∂x∂x of E(C e^κ), the UHF convention. In the MO basis, per
+        // spin (n_σ the occupation, F_σ = Cᵀ F^AO_σ C with all its blocks):
+        //   d_σ = [κ, n_σ],  G_σ = Cᵀ (J(Dα + Dβ) − K(Dσ)) C,  Dσ = C d_σ Cᵀ,
+        //   Y = Σ_σ ½([d_σ, F_σ] + [n_σ, [F_σ, κ]]) + [n_σ, G_σ],
+        //   (A x)_pq = ½ (Y_qp − Y_pq).
+        // With no open shell and diagonal F it is the UHF operator on [x, x],
+        // summed over spins. F_alpha, F_beta: the converged AO spin Focks.
+        // apply_pair has no ROHF (A − B) and returns NaN.
+        static OrbitalHessian rohf(const HartreeFock::Calculator &calculator,
+                                   const std::vector<HartreeFock::ShellPair> &shell_pairs,
+                                   const Eigen::MatrixXd &C, const Eigen::MatrixXd &F_alpha,
+                                   const Eigen::MatrixXd &F_beta, int n_closed, int n_open);
 
         // A x. A failed Fock build returns NaN, which poisons the caller's
         // solve visibly rather than silently.
@@ -62,11 +79,16 @@ namespace HartreeFock::Correlation
                        const std::vector<HartreeFock::ShellPair> &shell_pairs)
             : calculator_(calculator), shell_pairs_(shell_pairs) {}
 
+        Eigen::MatrixXd apply_rohf(const Eigen::MatrixXd &X) const;
+
         const HartreeFock::Calculator &calculator_;
         const std::vector<HartreeFock::ShellPair> &shell_pairs_;
         bool restricted_ = true;
         Eigen::MatrixXd Ca_occ_, Ca_virt_, Cb_occ_, Cb_virt_;
         Eigen::VectorXd diagonal_;
+        // ROHF only (n_closed_ < 0 otherwise).
+        int n_closed_ = -1, n_open_ = 0;
+        Eigen::MatrixXd C_, Fa_mo_, Fb_mo_;
     };
 } // namespace HartreeFock::Correlation
 

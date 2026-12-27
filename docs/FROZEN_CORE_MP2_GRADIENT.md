@@ -82,4 +82,5 @@ DH pair-coefficient gradient as D_fi = −G_fi / (2(ε_f − ε_i)).
 
 ## Not done
 
-- **A frozen-core ROMP2 gradient** waits for the ROMP2 gradient itself (item 6).
+- **A frozen-core ROMP2 gradient.** The all-electron ROMP2 gradient exists
+  (`docs/ROHF_CORRELATION_SCOPE.md`); it needs these frozen–active blocks.

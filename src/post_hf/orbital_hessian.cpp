@@ -54,6 +54,97 @@ namespace HartreeFock::Correlation
         return h;
     }
 
+    OrbitalHessian OrbitalHessian::rohf(const HartreeFock::Calculator &calculator,
+                                        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+                                        const Eigen::MatrixXd &C, const Eigen::MatrixXd &F_alpha,
+                                        const Eigen::MatrixXd &F_beta, int n_closed, int n_open)
+    {
+        OrbitalHessian h(calculator, shell_pairs);
+        const int nocc = n_closed + n_open;
+        const int nv = static_cast<int>(C.cols()) - nocc;
+        h.restricted_ = false;
+        h.n_closed_ = n_closed;
+        h.n_open_ = n_open;
+        h.C_ = C;
+        h.Fa_mo_ = C.transpose() * F_alpha * C;
+        h.Fb_mo_ = C.transpose() * F_beta * C;
+        // The preconditioner: the Fock part of A's diagonal (the gaps of the
+        // spins in which the rotation is occupied→virtual), as for RHF/UHF.
+        const RotationBlock alpha{nocc, nv};
+        const RotationBlock open{n_closed, n_open, alpha.size()};
+        h.diagonal_.resize(open.end());
+        for (int a = 0; a < nv; ++a)
+            for (int i = 0; i < nocc; ++i)
+            {
+                const int p = nocc + a;
+                double d = h.Fa_mo_(p, p) - h.Fa_mo_(i, i);
+                if (i < n_closed)
+                    d += h.Fb_mo_(p, p) - h.Fb_mo_(i, i);
+                h.diagonal_(alpha.index(a, i)) = d;
+            }
+        for (int s = 0; s < n_open; ++s)
+            for (int i = 0; i < n_closed; ++i)
+                h.diagonal_(open.index(s, i)) = h.Fb_mo_(n_closed + s, n_closed + s) - h.Fb_mo_(i, i);
+        return h;
+    }
+
+    Eigen::MatrixXd OrbitalHessian::apply_rohf(const Eigen::MatrixXd &X) const
+    {
+        using Integrals::FockChannel;
+        const Eigen::Index nmo = C_.cols(), k = X.cols();
+        const int nocc = n_closed_ + n_open_;
+        const RotationBlock alpha{nocc, nmo - nocc};
+        const RotationBlock open{n_closed_, n_open_, alpha.size()};
+        const Eigen::VectorXd na = (Eigen::VectorXd::LinSpaced(nmo, 0, nmo - 1).array() < nocc).cast<double>();
+        const Eigen::VectorXd nb = (Eigen::VectorXd::LinSpaced(nmo, 0, nmo - 1).array() < n_closed_).cast<double>();
+        const auto comm = [](const Eigen::MatrixXd &A, const Eigen::MatrixXd &B)
+        { return Eigen::MatrixXd(A * B - B * A); };
+
+        // Per column: κ, the MO rotation densities, and AO Dα, Dβ, Dt.
+        std::vector<Eigen::MatrixXd> kappa, d, D;
+        kappa.reserve(k);
+        d.reserve(2 * k);
+        D.reserve(3 * k); // stable addresses for the channels
+        for (Eigen::Index c = 0; c < k; ++c)
+        {
+            Eigen::MatrixXd kp = alpha.generator(X.col(c));
+            kp.topLeftCorner(nocc, nocc) += open.generator(X.col(c));
+            d.push_back(kp * na.asDiagonal() - na.asDiagonal() * kp);
+            d.push_back(kp * nb.asDiagonal() - nb.asDiagonal() * kp);
+            kappa.push_back(std::move(kp));
+            D.push_back(C_ * d[2 * c] * C_.transpose());
+            D.push_back(C_ * d[2 * c + 1] * C_.transpose());
+            D.push_back(D[3 * c] + D[3 * c + 1]);
+        }
+        std::vector<FockChannel> ch;
+        for (Eigen::Index c = 0; c < k; ++c)
+        {
+            ch.push_back({&D[3 * c + 2], 1.0, &D[3 * c], -1.0});
+            ch.push_back({&D[3 * c + 2], 1.0, &D[3 * c + 1], -1.0});
+        }
+        Eigen::MatrixXd Y(X.rows(), k);
+        if (k == 0)
+            return Y;
+        auto G = SCF::fock_batch(calculator_, shell_pairs_, ch);
+        if (!G)
+            return Eigen::MatrixXd::Constant(X.rows(), k, std::numeric_limits<double>::quiet_NaN());
+        for (Eigen::Index c = 0; c < k; ++c)
+        {
+            Eigen::MatrixXd y = Eigen::MatrixXd::Zero(nmo, nmo);
+            for (int s = 0; s < 2; ++s)
+            {
+                const Eigen::MatrixXd &F = s == 0 ? Fa_mo_ : Fb_mo_;
+                const Eigen::MatrixXd n = (s == 0 ? na : nb).asDiagonal();
+                const Eigen::MatrixXd Gmo = C_.transpose() * (*G)[2 * c + s] * C_;
+                y += 0.5 * (comm(d[2 * c + s], F) + comm(n, comm(F, kappa[c]))) + comm(n, Gmo);
+            }
+            const Eigen::MatrixXd R = 0.5 * (y.transpose() - y); // R_pq = ½(Y_qp − Y_pq)
+            Y.col(c) << alpha.pack(R.bottomLeftCorner(nmo - nocc, nocc)),
+                open.pack(R.block(n_closed_, 0, n_open_, n_closed_));
+        }
+        return Y;
+    }
+
     // (A + B) Xp and (A − B) Xm in one batched Fock build. (A + B), per
     // column: the RHF channel {D, 1, D, −½}, or the UHF pair {Dt, 1, Dσ, −1},
     // D the symmetric rotation density. (A − B), per column and spin: raw K
@@ -64,6 +155,11 @@ namespace HartreeFock::Correlation
     {
         using Integrals::FockChannel;
         const Eigen::Index kp = Xp.cols(), km = Xm.cols();
+        if (n_closed_ >= 0)
+        {
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            return {Eigen::MatrixXd::Constant(Xp.rows(), kp, nan), Eigen::MatrixXd::Constant(Xm.rows(), km, nan)};
+        }
         const Eigen::Index nova = Ca_virt_.cols() * Ca_occ_.cols();
         const std::size_t spins = restricted_ ? 1 : 2;
         const auto density = [](const double *xs, const Eigen::MatrixXd &Co, const Eigen::MatrixXd &Cv, double sign)
@@ -137,6 +233,8 @@ namespace HartreeFock::Correlation
 
     Eigen::MatrixXd OrbitalHessian::apply(const Eigen::MatrixXd &X) const
     {
+        if (n_closed_ >= 0)
+            return apply_rohf(X);
         return apply_pair(X, Eigen::MatrixXd(X.rows(), 0)).first;
     }
 

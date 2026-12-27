@@ -25,7 +25,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Integrals | OS, HGP, Rys and Auto engines, direct and conventional; full point-group ERI reduction; ECPs through libecpint; deterministic at any thread count |
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
-| MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical, frozen core included; ROMP2 energies |
+| MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical, frozen core included; ROMP2 energies and gradients |
 | Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF energies from RHF or ROHF; gradients for single-state CASSCF only; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, single-state CASSCF, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
@@ -181,7 +181,19 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   reference. UMP2 doubles on the semicanonical orbitals plus the singles
   from their f_ov, Cartesian and spherical, frozen core. Equal to PySCF
   `mp.RMP2` on ROHF (`romp2.ROMP2`) to every printed digit on OH and water⁺
-  6-31G\*. Single points only; the gradient is scope step 2b.
+  6-31G\*.
+- **ROMP2 analytic gradient** (2026-12-24, `docs/ROHF_CORRELATION_SCOPE.md`):
+  the ROMP2 orbital Lagrangian from the full semicanonical spin Focks
+  (doubles, singles, Z-vector and HF as Σ_σ tr(F_σ Γ_σ)), solved on a new
+  ROHF orbital Hessian over the three ROHF blocks (`OrbitalHessian::rohf`,
+  `solve_rohf_cphf`), assembled on the UMP2 gradient's pair-density and
+  derivative-integral halves. All-electron, Cartesian and spherical. Equal
+  to fourth-order FD of PySCF ROMP2 energies to every printed digit (C1
+  water⁺ and CH3, 6-31G\*); the same builder on UHF equals the UMP2
+  gradient to 1.5e-11. Geomopt and frequencies through
+  `Opt::run_scf_gradient`, equal to PySCF (geomeTRIC E_opt to every printed
+  digit; frequencies to 0.01 cm⁻¹, both on the FD of PySCF ROMP2 energies).
+  Frozen core is refused.
 
 ## Coupled cluster
 

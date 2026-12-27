@@ -2361,6 +2361,30 @@ if(BUILD_TESTING)
         CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     add_test(NAME planck-uhf-nuclear-response COMMAND planck-uhf-nuclear-response)
 
+    # The ROHF orbital Hessian (docs/ROHF_CORRELATION_SCOPE.md step 2b) against
+    # FD of the ROHF energy and orbital gradient.
+    add_executable(planck-rohf-orbital-hessian
+        ${CMAKE_SOURCE_DIR}/tests/rohf_orbital_hessian.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-rohf-orbital-hessian openmp opt_freq)
+    target_link_libraries(planck-rohf-orbital-hessian planck_eigen planck_lookup)
+    set_target_properties(planck-rohf-orbital-hessian PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    add_test(NAME planck-rohf-orbital-hessian COMMAND planck-rohf-orbital-hessian)
+
+    # The ROMP2 gradient intermediates: the UMP2 gradient by the same route,
+    # and FD of the ROMP2 energy (docs/ROHF_CORRELATION_SCOPE.md step 2b).
+    add_executable(planck-romp2-gradient
+        ${CMAKE_SOURCE_DIR}/tests/romp2_gradient.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-romp2-gradient openmp opt_freq)
+    target_link_libraries(planck-romp2-gradient planck_eigen planck_lookup)
+    set_target_properties(planck-romp2-gradient PROPERTIES
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    add_test(NAME planck-romp2-gradient COMMAND planck-romp2-gradient)
+
     # PCM cavity-gradient terms vs finite differences
     # (docs/PCM_GEOMETRY.md step 4b).
     add_executable(planck-pcm-cavity-gradient-fd

@@ -707,7 +707,21 @@ static PhaseStatus run_gradient(
     HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Gradient :", "Computing analytic nuclear gradient");
 
     Eigen::MatrixXd grad;
-    if (calculator._correlation == HartreeFock::PostHF::RMP2)
+    const bool mp2 = calculator._correlation == HartreeFock::PostHF::RMP2 ||
+                     calculator._correlation == HartreeFock::PostHF::UMP2;
+    if (mp2 && calculator._scf._scf == HartreeFock::SCFType::ROHF)
+    {
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Gradient :",
+                                     "Using analytic ROMP2 gradient (semicanonical orbital Lagrangian + ROHF Z-vector)");
+        auto grad_res = HartreeFock::Gradient::compute_romp2_gradient(calculator, shellpairs);
+        if (!grad_res)
+        {
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Gradient :", grad_res.error());
+            return EXIT_FAILURE;
+        }
+        grad = std::move(*grad_res);
+    }
+    else if (calculator._correlation == HartreeFock::PostHF::RMP2)
     {
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Gradient :",
                                      "Using analytic RMP2 gradient (relaxed density + pair density + Z-vector)");
