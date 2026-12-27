@@ -921,6 +921,31 @@ E(\kappa) - E(0)
 (ai|bj)\)</span> and <span class="math-inline">\(\mathbf A - \mathbf B = 0\)</span>.</p>
 <p><strong>A pitfall worth knowing.</strong> Planck&#x27;s UHF check once used <span class="math-inline">\(\mathbf A -
 \mathbf B\)</span> in the same-spin blocks (the closed-shell complex/triplet form <span class="math-inline">\(-(ab|ij) + (aj|bi)\)</span>) and <span class="math-inline">\(\mathbf A + \mathbf B\)</span> in the cross-spin block. Each block looked plausible on its own, but together they make a matrix that is neither test. It still reported negative eigenvalues, but its lowest mode was not a direction in which the energy falls, so following it rotated the orbitals and the SCF slid straight back to the same saddle. The rule that would have caught it: <strong>every block of one stability matrix must come from the same combination, <span class="math-inline">\(\mathbf A + \mathbf B\)</span> for real rotations or <span class="math-inline">\(\mathbf A - \mathbf B\)</span> for complex ones.</strong></p>
+<h4 id="rohf-stability">ROHF Stability</h4>
+<p>An ROHF determinant has one set of spatial orbitals for both spins, split into closed (doubly occupied), open (singly occupied, <span class="math-inline">\(\alpha\)</span>) and virtual orbitals. A rotation must move both spins together, so there is one generator <span class="math-inline">\(\kappa\)</span> for both, and its nonredundant part has three blocks:</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Block</th>
+<th>Rotates</th>
+<th>Which spins see an occupied→empty change</th>
+</tr></thead>
+<tbody>
+<tr><td>virtual ← closed</td><td><span class="math-inline">\(\kappa_{ai}\)</span></td><td><span class="math-inline">\(\alpha\)</span> and <span class="math-inline">\(\beta\)</span></td></tr>
+<tr><td>virtual ← open</td><td><span class="math-inline">\(\kappa_{at}\)</span></td><td><span class="math-inline">\(\alpha\)</span> only</td></tr>
+<tr><td>open ← closed</td><td><span class="math-inline">\(\kappa_{ti}\)</span></td><td><span class="math-inline">\(\beta\)</span> only</td></tr>
+</tbody></table></div>
+<p>Rotations within the closed, open or virtual space leave the energy unchanged and are dropped. The Hessian of <span class="math-inline">\(E(C e^{\kappa})\)</span> over these three blocks is <code>OrbitalHessian::rohf</code> (<a href="../src/post_hf/orbital_hessian.cpp">src/post_hf/orbital_hessian.cpp</a>), the same operator the ROMP2 gradient&#x27;s Z-vector solves with. Applied to a trial rotation it needs, per spin <span class="math-inline">\(\sigma\)</span> with occupation <span class="math-inline">\(n_\sigma\)</span> and the full MO spin Fock <span class="math-inline">\(F_\sigma = C^{\mathsf T} F^{AO}_\sigma C\)</span> (all blocks, because ROHF orbitals do not diagonalize either spin Fock):</p>
+<p><span class="math-display">\[
+d_\sigma = [\kappa, n_\sigma], \qquad
+G_\sigma = C^{\mathsf T}\bigl(J(D_\alpha + D_\beta) - K(D_\sigma)\bigr) C,
+\quad D_\sigma = C d_\sigma C^{\mathsf T},
+\]</span> <span class="math-display">\[
+Y = \sum_\sigma \tfrac12\bigl([d_\sigma, F_\sigma] + [n_\sigma, [F_\sigma, \kappa]]\bigr)
+    + [n_\sigma, G_\sigma], \qquad (\mathbf A x)_{pq} = \tfrac12 (Y_{qp} - Y_{pq}).
+\]</span></p>
+<p>One J/K build per trial vector, as for RHF and UHF. Stability analysis materializes <span class="math-inline">\(\mathbf A\)</span> column by column and diagonalizes it (<code>analyze_rohf_stability</code> in <a href="../src/scf/stability.cpp">src/scf/stability.cpp</a>).</p>
+<p><strong>The scale.</strong> <span class="math-inline">\(\mathbf A\)</span> is <span class="math-inline">\(\tfrac12 \partial^2 E/\partial x\,\partial x\)</span> for one rotation shared by two spins. On a closed shell that is twice the RHF singlet <span class="math-inline">\(\mathbf A + \mathbf B\)</span>: the shared rotation is the UHF operator on <span class="math-inline">\([x, x]\)</span> summed over spins. Planck reports half its eigenvalue, so a closed-shell ROHF gives exactly the RHF real-internal value (water⁺&#x27;s geometry, neutral, 6-31G: both <span class="math-inline">\(+0.3573571\)</span>). Against PySCF that is <code>rohf_internal</code> / 4, the same factor as RHF.</p>
+<p><strong>No ROHF → UHF channel.</strong> The RHF → UHF triplet test asks whether relaxing a constraint lowers the energy at a point that is stationary for the relaxed problem too. An ROHF determinant is not a stationary point of UHF (its spin Focks have nonzero occupied–virtual blocks), so the UHF energy falls from ROHF at first order, not second, and a Hessian test says nothing. PySCF&#x27;s <code>rohf_external</code> is not implemented for the same reason. To compare, run UHF.</p>
 <h4 id="following-an-unstable-mode">Following an Unstable Mode</h4>
 <p>When a check fires, one can rotate the orbitals along the lowest unstable eigenvector and re-run SCF. Planck exposes this through <code>stability_follow .true.</code> and implements the rotation with the eigenvector <span class="math-inline">\(R_{ai}\)</span> (reshaped <span class="math-inline">\(n_v \times
 n_o\)</span>) by the standard SVD trick: writing <span class="math-inline">\(R = U_R \Sigma V_R^T\)</span>,</p>
@@ -938,10 +963,23 @@ n_o\)</span>) by the standard SVD trick: writing <span class="math-inline">\(R =
 <p>1. <strong>HOMO–LUMO mix on beta only.</strong> Rotate <span class="math-inline">\(\beta_{\text{HOMO}}\)</span> and <span class="math-inline">\(\beta_{\text{LUMO}}\)</span> by <span class="math-inline">\(\pi/8\)</span> (22.5°). This makes the alpha and beta occupied spaces explicitly different along the frontier, <em>regardless of what the unstable eigenvector mostly points at</em>. Without this step, unstable modes that pick up mostly core-orbital character leave the frontier closed-shell, and UHF re-symmetrizes back to the starting RHF. 2. <strong>Apply the eigenvector rotation as a sharpening step.</strong> Alpha gets <span class="math-inline">\(+\,s\,R\)</span>, beta gets <span class="math-inline">\(-\,s\,R\)</span>. This guides the SCF toward the specific lower stationary point identified by the analyzer.</p>
 <p>The step <span class="math-inline">\(s\)</span> is adaptive: <span class="math-inline">\(|\lambda| &lt; 10^{-2}\)</span> uses the user-supplied default of <code>0.05 rad</code>; <span class="math-inline">\(|\lambda| \ge 10^{-2}\)</span> bumps to <span class="math-inline">\(\pi/4 = 0.785 rad\)</span>, the standard &quot;break-symmetry-hard&quot; amplitude.</p>
 <ul>
-<li><strong>Internal RHF→RHF or UHF→UHF</strong> — Planck applies the eigenvector rotation within the same SCF type and re-enters the same <code>run_*</code> entry point. The seeded density is read by SCF via the <code>ReadDensity</code> guess path, so no fresh HCore/SAD step happens. The step follows the same adaptive rule (<code>follow_step</code> in <code>stability.cpp</code>): 0.05 rad, or <span class="math-inline">\(\pi/4\)</span> when <span class="math-inline">\(\lambda &lt; -10^{-2}\)</span>. A fixed 0.05 rad along a normalized mode spread over thousands of <span class="math-inline">\((a,i)\)</span> pairs barely moves any single orbital, and a deep saddle simply pulls the SCF back.</li>
+<li><strong>Internal RHF→RHF or UHF→UHF</strong> — Planck applies the eigenvector rotation within the same SCF type and re-enters the same <code>run_*</code> entry point. The seeded density is read by SCF via the <code>ReadDensity</code> guess path, so no fresh HCore/SAD step happens. The step follows the same adaptive rule (<code>follow_step</code> in <code>stability.cpp</code>): 0.05 rad, or <span class="math-inline">\(\pi/4\)</span> when <span class="math-inline">\(\lambda &lt; -10^{-2}\)</span>. A fixed 0.05 rad along a normalized mode spread over thousands of <span class="math-inline">\((a,i)\)</span> pairs barely moves any single orbital, and a deep saddle simply pulls the SCF back. ROHF rotates its common orbitals by the full three-block generator (<code>apply_orbital_rotation</code>) and rebuilds both spin densities from them.</li>
 </ul>
 <h4 id="what-following-actually-finds">What Following Actually Finds</h4>
 <p>Following an instability is genuinely re-running SCF from a different starting point — it inherits all the convergence behavior of the underlying solver. In particular, if the rotated reference is close to <em>another</em> instability (e.g. ethylene RHF at small basis is itself unstable to UHF in addition to the broken-symmetry RHF), the follow may land on yet another stationary point lower than the original. This is correct behavior and matches every published stability code: the follow finds <em>some</em> lower stationary point, not necessarily the <em>physical</em> ground state. For ethylene/3-21G specifically, the post-follow UHF lands at <span class="math-inline">\(E = -77.5245\)</span> with <span class="math-inline">\(\langle S^2\rangle \approx 1.04\)</span>, which is a deeply spin-broken biradical solution — real, but unphysical for closed-shell ethylene at equilibrium. Larger basis sets and more correlation eliminate this spurious low UHF.</p>
+<p><strong>One follow can land on another saddle, so Planck checks again.</strong> After each follow the HF driver (<code>check_stability</code> in <a href="../src/hf_driver.cpp">src/hf_driver.cpp</a>) re-runs the analysis and follows again while a channel is unstable, up to four times, then warns. ROHF NO2 in STO-3G from the H_core guess shows why one follow is not enough (<code>tests/inputs/regression/rohf_correlation/no2_rohf_stability_follow_sto3g.hfinp</code>):</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Step</th>
+<th>Energy (Eh)</th>
+<th>λ_min</th>
+</tr></thead>
+<tbody>
+<tr><td>H_core ROHF</td><td>−201.1151376894</td><td>−0.0618987 (unstable)</td></tr>
+<tr><td>after follow 1</td><td>−201.2388037869</td><td>−0.0575892 (unstable)</td></tr>
+<tr><td>after follow 2</td><td>−201.2681143176</td><td>+0.0200605 (stable)</td></tr>
+</tbody></table></div>
+<p>PySCF&#x27;s <code>rohf_internal</code> follow takes the same two steps to the same three energies and eigenvalues, every printed digit. Before the repeat was added Planck stopped after the first follow, on the second saddle, and reported nothing more. <code>planck-dft</code> still follows once.</p>
 <h4 id="worked-example-when-rohf-comes-out-below-uhf">Worked Example: When ROHF Comes Out Below UHF</h4>
 <p>A variational argument says UHF can never lie above ROHF for the same state: an ROHF determinant is a UHF determinant with the extra constraint that the <span class="math-inline">\(\alpha\)</span> and <span class="math-inline">\(\beta\)</span> spatial orbitals coincide. So if a run reports <span class="math-inline">\(E_\text{ROHF} &lt; E_\text{UHF}\)</span>, the UHF did not converge to a minimum. Here is a real case: the doublet cation of a four-water chain in cc-pVDZ (Cartesian), started from the core-Hamiltonian guess.</p>
 <div class="table-wrap"><table>
@@ -5872,7 +5910,7 @@ driver.cpp
 </tr></thead>
 <tbody>
 <tr><td>RHF and UHF SCF</td><td>Complete</td></tr>
-<tr><td>ROHF SCF</td><td>Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). Frozen-core ROMP2 gradients, ROHF-CC, stability, and PCM are not yet supported</td></tr>
+<tr><td>ROHF SCF</td><td>Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. Frozen-core ROMP2 gradients, ROHF-CC, SOSCF, polarizability and PCM are not yet supported</td></tr>
 <tr><td>Obara-Saika 1e and 2e integrals</td><td>Complete</td></tr>
 <tr><td>Rys quadrature ERIs</td><td>Complete</td></tr>
 <tr><td>Head-Gordon-Pople (HGP) ERI engine</td><td>Complete (VRR-inside / HRR-outside factorization; Cartesian and full-symmetry direct-Fock variants in <code>src/symmetry/hgp_symm.cpp</code>)</td></tr>

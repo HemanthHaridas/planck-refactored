@@ -1,0 +1,30 @@
+# ROHF stability follow: the H_core ROHF of NO2 is a saddle (PySCF 1e lands on the
+# same one); two follows reach the stable minimum, as PySCF rohf_internal does.
+# Reference: tests/pyscf/rohf_stability_references.py.
+%begin_control
+    basis       sto-3g
+    calculation energy
+    basis_type  cartesian
+%end_control
+%begin_scf
+    scf_type    rohf
+    guess       hcore
+    max_cycles  300
+    tol_energy  1.0e-12
+    tol_density 1.0e-11
+    stability_check  .true.
+    stability_follow .true.
+    save_checkpoint .false.
+%end_scf
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+%begin_coords
+3
+0   2
+N 0 0 0
+O 1.19 0 0
+O -0.50 1.08 0
+%end_coords

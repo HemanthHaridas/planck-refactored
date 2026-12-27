@@ -73,8 +73,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   SAO fall back to DIIS with a warning.
 - **Stability analysis and following** (`docs/KS_STABILITY.md`): RHF
   (internal, complex, RHF→UHF triplet), UHF (spin-conserving internal),
-  RKS (RKS→RKS, RKS→UKS) and UKS, Cartesian and spherical. Eigenvalues match
-  PySCF; follows reach PySCF's broken-symmetry or ground-state solutions.
+  RKS (RKS→RKS, RKS→UKS), UKS, and ROHF (internal, on the ROHF orbital
+  Hessian; 2026-12-27), Cartesian and spherical. Eigenvalues match PySCF;
+  follows reach PySCF's broken-symmetry or ground-state solutions. The HF
+  driver re-analyzes after each follow and follows again while unstable (up
+  to four), since one follow can land on another saddle (NO2 ROHF).
 - **Symmetry:** point-group detection, MO irrep labels, SAO-blocked
   diagonalization. Labels of linear molecules in a spherical basis were
   unreliable before 2026-12-18 (an out-of-bounds read, fixed in #247); energies

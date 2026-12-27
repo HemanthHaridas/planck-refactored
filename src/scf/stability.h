@@ -26,6 +26,9 @@ namespace HartreeFock::SCF
         // For UHF spin-flip: separate alpha→beta and beta→alpha blocks of the
         // mode are stored here; otherwise empty.
         Eigen::MatrixXd lowest_mode_beta;
+        // ROHF: the mode as the full antisymmetric MO rotation generator
+        // [nmo × nmo] over the three nonredundant blocks; lowest_mode is empty.
+        Eigen::MatrixXd generator;
     };
 
     struct StabilityReport
@@ -61,6 +64,18 @@ namespace HartreeFock::SCF
     // lowest eigenvalues for the spin-conserving (internal) and spin-flip
     // (external → GHF) sectors.
     std::expected<StabilityReport, std::string> analyze_uhf_stability(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        double tol = 1e-5);
+
+    // Analyze the stability of a converged ROHF reference: the lowest eigenvalue
+    // of the ROHF orbital Hessian (Correlation::OrbitalHessian::rohf) over the
+    // closed→open, closed→virtual and open→virtual rotations of the common
+    // orbitals. Reported as ½ the eigenvalue of that operator (½ ∂²E/∂x∂x), so
+    // a closed-shell ROHF gives the RHF real-internal value, and it equals
+    // PySCF's rohf_internal / 4, the RHF factor (docs/KS_STABILITY.md). ROHF →
+    // UHF is not a stability test: ROHF is not a stationary point of UHF.
+    std::expected<StabilityReport, std::string> analyze_rohf_stability(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         double tol = 1e-5);
