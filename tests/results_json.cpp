@@ -1,0 +1,116 @@
+// The results JSON contract (io/results_json.h, docs/RESULTS_SCHEMA.md, B8):
+// the non-finite policy, the identity block, string escaping and the failure
+// record. The regression runner parses every json_checks case strictly, which
+// covers the syntax of real records; this covers what real runs rarely emit.
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <string>
+
+#include "io/results_json.h"
+
+namespace
+{
+    int failures = 0;
+
+    void expect(bool ok, const std::string &what)
+    {
+        if (!ok)
+            ++failures, std::fprintf(stderr, "FAIL: %s\n", what.c_str());
+    }
+
+    std::string read(const std::filesystem::path &p)
+    {
+        std::ifstream in(p);
+        std::stringstream s;
+        s << in.rdbuf();
+        return s.str();
+    }
+
+    bool has(const std::string &text, const std::string &needle) { return text.find(needle) != std::string::npos; }
+} // namespace
+
+int main()
+{
+    namespace IO = HartreeFock::IO;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    const auto dir = std::filesystem::temp_directory_path();
+
+    // 1. The non-finite policy: null, never a bare nan/inf token.
+    expect(IO::json_number(nan) == "null", "json_number(NaN) is null");
+    expect(IO::json_number(inf) == "null" && IO::json_number(-inf) == "null", "json_number(±Inf) is null");
+    // Round trip: 17 significant digits give back the same double.
+    for (const double v : {-74.123456789012345, 1.0 / 3.0, 6.02214076e23, -1e-300, 0.1})
+        expect(std::stod(IO::json_number(v)) == v, "json_number round-trips " + IO::json_number(v));
+
+    // 2. A record with non-finite results and a correlated energy.
+    HartreeFock::Calculator calc;
+    calc._calculation = HartreeFock::CalculationType::Gradient;
+    calc._scf._scf = HartreeFock::SCFType::ROHF;
+    calc._correlation = HartreeFock::PostHF::RMP2;
+    calc._basis._basis_name = "6-31g*";
+    calc._results.total_energy = nan;
+    calc._results.have_correlated_total_energy = true;
+    calc._results.correlated_total_energy = -1.0;
+    calc._results.correlation_energy = -inf;
+    calc._results.gradient = Eigen::MatrixXd::Constant(1, 3, inf);
+    const auto path = dir / "planck_results_json_test.json";
+    expect(IO::dump_results_json(calc, path.string(), "hartree-fock").has_value(), "dump_results_json writes");
+    const std::string text = read(path);
+    for (const char *bad : {"nan", "inf", "NaN", "Infinity"})
+        expect(!has(text, bad), std::string("no bare ") + bad + " in the record");
+    expect(has(text, "\"schema_version\": 1,"), "schema_version 1");
+    expect(has(text, "\"status\": \"ok\""), "status ok");
+    expect(has(text, "\"program\": \"hartree-fock\""), "program");
+    expect(has(text, "\"calculation\": \"gradient\""), "calculation token");
+    expect(has(text, "\"reference\": \"rohf\""), "reference token");
+    expect(has(text, "\"method\": \"rmp2\""), "method token");
+    expect(has(text, "\"basis\": \"6-31g*\""), "basis");
+    expect(has(text, "\"basis_type\": \"cartesian\""), "basis_type");
+    expect(has(text, "\"scf_converged\": false"), "scf_converged false when not converged");
+    expect(has(text, "\"correlation_energy\": null"), "a non-finite correlation energy is null");
+    expect(has(text, "\"gradient\": [[null,null,null]]"), "a non-finite gradient is null element-wise");
+
+    // 3. planck-dft names the functional and the KS reference.
+    calc._scf._scf = HartreeFock::SCFType::UHF;
+    calc._dft._exchange = HartreeFock::XCExchangeFunctional::B3LYP;
+    expect(IO::dump_results_json(calc, path.string(), "planck-dft").has_value(), "dump_results_json writes (dft)");
+    const std::string dft = read(path);
+    expect(has(dft, "\"reference\": \"uks\""), "UKS reference");
+    expect(has(dft, "\"functional\": {\"exchange\": \"b3lyp\""), "functional block");
+    expect(!has(dft, "\"method\":"), "planck-dft has no method field");
+
+    // 4. The failure record escapes its error text.
+    const auto fail_path = dir / "planck_results_json_failure.json";
+    expect(IO::dump_failure_json(fail_path.string(), "hartree-fock", 1, "Method : \"x\"\\y\nz").has_value(),
+           "dump_failure_json writes");
+    const std::string fail = read(fail_path);
+    expect(has(fail, "\"status\": \"failed\""), "failure status");
+    expect(has(fail, "\"exit_code\": 1"), "failure exit code");
+    expect(has(fail, R"("error": "Method : \"x\"\\y\nz")"), "error text escaped");
+
+    // 5. The guard: a failure record unless the run finished.
+    std::filesystem::remove(fail_path);
+    {
+        IO::FailureRecord record(fail_path.string(), "planck-dft");
+        HartreeFock::Logger::ScopedSilence quiet;
+        HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Input Error :", "Failed to open input file");
+    }
+    const std::string guarded = read(fail_path);
+    expect(has(guarded, "\"status\": \"failed\"") && has(guarded, "Input Error : Failed to open input file"),
+           "an exit without results leaves a failure record with the last error");
+    std::filesystem::remove(fail_path);
+    {
+        IO::FailureRecord record(fail_path.string(), "planck-dft");
+        (void)record.exit(0);
+    }
+    expect(!std::filesystem::exists(fail_path), "a successful exit leaves no failure record");
+
+    std::filesystem::remove(path);
+    std::printf(failures == 0 ? "PASS: results_json\n" : "FAIL: results_json\n");
+    return failures == 0 ? 0 : 1;
+}

@@ -4,6 +4,7 @@
 #include <expected>
 #include <functional>
 #include <string>
+#include <string_view>
 
 #include "base/types.h"
 
@@ -55,9 +56,11 @@ namespace HartreeFock
 
         // The results JSON of a counterpoise run (--json): every energy above,
         // the reference part with an _scf suffix and, for BSSE and the
-        // interactions, the correlation part with a _correlation suffix.
-        std::expected<void, std::string> dump_counterpoise_json(const CounterpoiseResult &result,
-                                                                const std::string &path);
+        // interactions, the correlation part with a _correlation suffix. It
+        // opens with the calculation's identity (io/results_json.h, B8).
+        std::expected<void, std::string> dump_counterpoise_json(const HartreeFock::Calculator &calculator,
+                                                                const CounterpoiseResult &result,
+                                                                const std::string &path, std::string_view program);
     } // namespace BSSE
 } // namespace HartreeFock
 

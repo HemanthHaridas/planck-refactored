@@ -446,9 +446,12 @@ complete; B1 (§3) and B2 have their first slices merged. Open:
   immutable configuration, and merging the RKS/UKS SCF loops with shared HF
   convergence (which also takes in the per-loop final-check bodies). Each
   needs its own scope and numerical gates.
-- **B8:** structured results from `Calculator::Results`. It inherits the
-  older `_cas_*` fields on `Calculator`, which the checkpoint reads, and the
-  non-finite policy of `num` in `results_json.h`.
+- **B8:** structured results ([answer](../../docs/RESULTS_SCHEMA.md)).
+  Slice 1 (2026-12-28) added the schema version, identity, status and failure
+  record, and the null policy for non-finite numbers. Left: the omitted
+  results (TDDFT roots, FCIQMC uncertainties, CC density; the older `_cas_*`
+  fields on `Calculator`, which the checkpoint reads, move into
+  `Calculator::Results`), then the migration of `checks` to `json_checks`.
 - **B5:** exercise a real fork PR (needs a second GitHub account) and any
   macOS or alternate-compiler runs. **B7:** runtime provisioning.
 - **A4 follow-up:** public tensor fields and raw-pointer view lifetimes still

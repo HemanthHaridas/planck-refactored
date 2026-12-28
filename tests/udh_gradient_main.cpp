@@ -437,7 +437,7 @@ int main(int argc,const char **argv)
         auto result=DFT::Driver::run(c,options);
         if(!result) throw std::runtime_error(result.error());
         if(!result->converged) throw std::runtime_error("UKS/RKS did not converge");
-        auto saved=HartreeFock::IO::dump_results_json(c,json);
+        auto saved=HartreeFock::IO::dump_results_json(c,json,"planck-dft");
         if(!saved) throw std::runtime_error(saved.error());
         const bool uks=c._scf._scf==HartreeFock::SCFType::UHF;
         int electrons=-c._molecule.charge;

@@ -32,7 +32,7 @@ delivered milestone's design and evidence live in its own document.
 | 1 | **B1** tensor layout and spin types: the CC references (slice 1, orbital rotations, is merged) | — | CC and response interfaces |
 | 2 | **B2** capability representation: slices 1 (methods, #249) and 2 (functionals and the parser's rules, #253) are merged; slice 3 (the spherical, RI-MP2 and RI-JK checks, 2026-12-28) is in review | — | Input acceptance and method dispatch |
 | — | **B7** runtime provisioning | independent | Startup, caches, offline and MPI use |
-| — | **B8** structured results | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
+| — | **B8** structured results: slice 1 (schema version, identity, status and failure record, non-finite policy; [RESULTS_SCHEMA.md](RESULTS_SCHEMA.md)) is 2026-12-28 | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
 | — | **A4** remaining caller obligations | independent | Tensor writers and view consumers |
 | — | **B5** leftovers: a real fork PR, other platforms | a second GitHub account; support commitments | Contributor feedback, CI cost |
 | always | **C1–C6** preservation | — | Numerical and architectural validation |
@@ -325,6 +325,19 @@ values breaking parsing, unit changes silently altering comparisons.
 fields, convergence/failure semantics, the non-finite policy. During migration,
 compare JSON-derived and log-derived metrics on representative cases; a log
 formatting change must not break a migrated check.
+
+**Slice 1 (the schema's foundation; 2026-12-28,
+[RESULTS_SCHEMA.md](RESULTS_SCHEMA.md)).** Every record now carries
+`schema_version`, `program` and `status`:
+- an `"ok"` record names the calculation (workflow, reference, method or
+  functional, basis, SCF convergence) and its units;
+- a `"failed"` record carries the exit code and the error. Both binaries
+  write it on any exit without results.
+
+Non-finite numbers are `null`, and `correlation_energy` is added.
+`planck.py` and the regression runner parse strictly. Still open: the omitted
+results (TDDFT roots, FCIQMC uncertainties, CC density, the `_cas_*` fields)
+and the migration of `checks` to `json_checks`.
 
 ### A4 Remaining caller obligations
 

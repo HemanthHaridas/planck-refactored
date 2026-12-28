@@ -714,7 +714,7 @@ namespace DFT::Driver
             if (!cp)
                 return std::unexpected("counterpoise failed: " + cp.error());
             if (!json_path.empty())
-                if (auto written = HartreeFock::BSSE::dump_counterpoise_json(*cp, json_path); !written)
+                if (auto written = HartreeFock::BSSE::dump_counterpoise_json(calculator, *cp, json_path, "planck-dft"); !written)
                     return std::unexpected(written.error());
             return EXIT_SUCCESS;
         }
@@ -789,7 +789,7 @@ namespace DFT::Driver
             // _dispersion_energy and _solvation_energy are set by the KS SCF
             // itself, so they belong to the last SCF (the optimized geometry
             // after geomopt, the reference after frequencies).
-            if (auto res = HartreeFock::IO::dump_results_json(calculator, json_path); !res)
+            if (auto res = HartreeFock::IO::dump_results_json(calculator, json_path, "planck-dft"); !res)
             {
                 HartreeFock::Logger::logging(
                     HartreeFock::LogLevel::Error, "JSON Output Failed :", res.error());
