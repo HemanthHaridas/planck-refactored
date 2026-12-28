@@ -12757,10 +12757,10 @@
         "core",
         "ri"
       ],
-      "_note": "Boundary marker: RI-JK needs an auxiliary basis (validate_ri_jk_support).",
+      "_note": "Boundary marker: RI-JK needs an auxiliary basis (validate_method_support, a precondition beside the method table; B2 slice 3).",
       "expected_exit_code": 1,
       "contains": [
-        "RI-JK :",
+        "Method :",
         "RI-JK SCF (scf_ri_jk) needs an auxiliary basis"
       ]
     },
@@ -12772,11 +12772,11 @@
         "core",
         "ri"
       ],
-      "_note": "Boundary marker: RI-JK refuses correlated gradients: their reference terms assume exact integrals (validate_ri_jk_support).",
+      "_note": "Boundary marker: RI-JK refuses correlated gradients, whose reference terms assume exact integrals (METHOD_SUPPORT's RI-JK column; B2 slice 3).",
       "expected_exit_code": 1,
       "contains": [
-        "RI-JK :",
-        "frequencies with a correlated gradient"
+        "Method :",
+        "RI-JK SCF (scf_ri_jk) has no RMP2 gradient"
       ]
     },
     {
@@ -12787,11 +12787,11 @@
         "core",
         "ri"
       ],
-      "_note": "Boundary marker: RI-MP2 workflows need an RHF or UHF reference (validate_ri_mp2_support).",
+      "_note": "Boundary marker: derivatives under mp2_use_ri need an RHF or UHF reference (METHOD_SUPPORT's RI-MP2 column; B2 slice 3). The input asks for no correlated method: the old RI-MP2 check refused any derivative with mp2_use_ri on ROHF, Hartree-Fock included, and the table keeps that rule.",
       "expected_exit_code": 1,
       "contains": [
-        "RI-MP2 :",
-        "Use an RHF or UHF reference"
+        "Method :",
+        "Hartree-Fock with RI (mp2_use_ri) has no nuclear gradient on scf_type ROHF"
       ]
     },
     {
@@ -12802,11 +12802,11 @@
         "core",
         "spherical"
       ],
-      "_note": "Boundary marker: The HF spherical gate refuses TDDFT, which only planck-dft runs (validate_spherical_support).",
+      "_note": "Boundary marker: hartree-fock refuses TDDFT, which only planck-dft runs. Until B2 slice 3 the spherical gate refused it (its one remaining refusal); the method table refuses it for every basis.",
       "expected_exit_code": 1,
       "contains": [
-        "Spherical Basis :",
-        "is not yet supported with a spherical basis"
+        "Method :",
+        "Linear response (TDDFT) needs a density functional"
       ]
     },
     {
@@ -12836,7 +12836,7 @@
       "expected_exit_code": 1,
       "contains": [
         "Method :",
-        "RI-CASSCF has no nuclear gradient"
+        "CASSCF with RI (mp2_use_ri) has no nuclear gradient"
       ]
     },
     {

@@ -438,8 +438,10 @@ shows.
 complete; B1 (§3) and B2 have their first slices merged. Open:
 
 - **B2** ([answer](../../docs/CAPABILITIES.md)): slices 1 and 2 merged (#249,
-  #253). The spherical, RI-MP2 and RI-JK checks of `hartree-fock` could
-  become columns of `METHOD_SUPPORT`.
+  #253); slice 3 (2026-12-28) moved the spherical, RI-MP2 and RI-JK checks of
+  `hartree-fock` into `METHOD_SUPPORT`, with no change in what is accepted
+  (99,840 combinations compared). Left: whether `mp2_use_ri` should keep
+  refusing a Hartree-Fock ROHF gradient.
 - **After A3:** the `WorkingState` grouping (A2 2c, about 300 references),
   immutable configuration, and merging the RKS/UKS SCF loops with shared HF
   convergence (which also takes in the per-loop final-check bodies). Each
