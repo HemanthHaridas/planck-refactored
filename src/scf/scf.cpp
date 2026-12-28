@@ -393,7 +393,18 @@ namespace
     {
         const auto g_op = [&g]() -> Eigen::VectorXd { return g; };
         HartreeFock::SCF::AugHessianOptions ah_opts;
-        ah_opts.ah_start_tol = std::max(1e-8, 0.1 * g.norm());
+        // Both exits are relative to |g|, never absolute (water/6-31g RHF,
+        // pure SOSCF: 84 iterations with either absolute floor, see below).
+        //  - The early exit at a residual of 0.1 |g|. A floor (it was 1e-8)
+        //    is met by one Krylov vector once |g| < 1e-7, which turns the
+        //    step into steepest descent: |g| then zigzags near 1e-9.
+        //  - The eigenvalue-change exit. The bordered eigenvalue scales as
+        //    |g|^2 (≈ -½ gᵀ H⁻¹ g), so the solver's absolute 1e-12 fires after
+        //    two vectors once |g| < ~1e-6, whatever the residual, and each
+        //    step removes only ~40 % of the gradient. Scaled with |g|^2 below
+        //    |g| = 1e-3, unchanged above.
+        ah_opts.ah_start_tol = 0.1 * g.norm();
+        ah_opts.ah_conv_tol = std::min(ah_opts.ah_conv_tol, 1e-6 * g.squaredNorm());
         Eigen::VectorXd x0 = -g;
         const double x0_norm = x0.norm();
         if (std::isfinite(x0_norm) && x0_norm > 0.0)

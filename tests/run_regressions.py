@@ -200,7 +200,8 @@ COUNT_PATTERNS: dict[str, re.Pattern[str]] = {
 }
 
 ITER_PATTERNS: dict[str, re.Pattern[str]] = {
-    "scf_converged_iterations": re.compile(r"SCF Converged after\s+(\d+)\s+iterations"),
+    # RHF "SCF Converged after N iterations"; UHF/ROHF "UHF Converged : E = ... after N iterations".
+    "scf_converged_iterations": re.compile(r"(?:SCF|UHF|ROHF) Converged\b.*?after\s+(\d+)\s+iterations"),
     "lambda_iterations": re.compile(r"Λ converged in (\d+) iterations"),
 }
 

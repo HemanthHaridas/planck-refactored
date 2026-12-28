@@ -43,9 +43,16 @@ Design rule:
 
 `aug_hessian.h`'s `ah_start_tol` default (`2.5`) is a fixed absolute residual threshold tuned for CASSCF's orbital gradients, which run `O(1–10)`. RHF SOSCF's gradient is typically `O(0.001–1)` — two to three orders of magnitude smaller — so the same constant is satisfied after exactly one Krylov iteration on every single call, regardless of how far from converged the run actually is. The AH solver never gets to refine its subspace into a genuine multi-vector Newton direction, so what looks like "the Newton method" is actually a sequence of single-vector Krylov approximations — correct in direction, but converging only linearly rather than the superlinear rate a real Newton step gives near the minimum. Measured directly: pure SOSCF took roughly 290 iterations to reach machine precision on water/6-31G before this was found and fixed; 8 iterations after.
 
+The same trap came back twice more, near convergence (2026-12-28). Both of the solver's exits must be relative to ‖g‖, never absolute:
+
+- **The start tolerance's floor.** It was `max(1e-8, 0.1·‖g‖)`. Below ‖g‖ = 1e-7 the floor is met by one Krylov vector, the step is near steepest descent, and ‖g‖ zigzags near 1e-9. Now it is `0.1·‖g‖`.
+- **The eigenvalue-change exit.** The bordered eigenvalue scales as ‖g‖² (≈ −½ gᵀ H⁻¹ g), so the solver's absolute `ah_conv_tol = 1e-12` fired after two vectors once ‖g‖ < ~1e-6, whatever the residual, and each step removed only ~40 % of the gradient. It is now `min(1e-12, 1e-6·‖g‖²)`, which is unchanged above ‖g‖ = 1e-3.
+
+With both, pure SOSCF on water/6-31G RHF went from 84 to 13 iterations (‖g‖ quadratic to ~5e-6, then linear at ~0.6 per iteration); UHF and ROHF on the C1 water cation from 195 and 115 to 12. ‖g‖ now falls ~15× per iteration down to 1e-12. The default window is unchanged: the seven windowed RHF/UHF/ROHF SOSCF cases give identical logs and results JSON (`tests/log_gate.py`). Gated by `water_rhf_soscf_pure_631g`, `water_cation_uhf_soscf_pure_631g` and `water_cation_rohf_soscf_pure_631g` (≤ 20 iterations; the old code takes 84, 195 and 115). Both exits live in `soscf_step`, the one SOSCF step all three HF loops use; the generic solver, which CASSCF also drives, is unchanged.
+
 Design rule:
 
-- Scale a reused solver's own internal tolerances to the caller's actual problem scale (here, `max(1e-8, 0.1·‖g‖)`) rather than trusting a default tuned for a different caller. A generic solver's callback interface being reusable does not mean its tuning constants are.
+- Scale a reused solver's own internal tolerances to the caller's actual problem scale (here, `0.1·‖g‖` and `1e-6·‖g‖²`) rather than trusting a default tuned for a different caller. That includes floors: an absolute floor on a relative tolerance brings back the same failure at the end of the run. A generic solver's callback interface being reusable does not mean its tuning constants are.
 
 ### 4. A missing trust-region cap lets an early, unreliable Newton step diverge
 
@@ -69,7 +76,7 @@ The three defects above were each confirmed by an actual divergent or slowly-con
 
 1. SOSCF was originally layered on top of DIIS's own diagonalization every iteration (double-stepping the orbitals) instead of replacing it for the duration of the window.
 2. The orbital gradient/Hessian pairing was corrected from `g = 2·F_mo` (paired with an unscaled Hessian, a 2×-too-large step) to `g = F_mo` paired with the same unscaled Hessian — settled by the finite-difference check in invariant 2, not by re-deriving from a reference implementation a third time.
-3. `aug_hessian.h`'s `ah_start_tol` is now scaled to `max(1e-8, 0.1·‖g‖)` for the SOSCF caller specifically, rather than left at the CASSCF-tuned fixed default.
+3. `aug_hessian.h`'s `ah_start_tol` is now scaled to `0.1·‖g‖` for the SOSCF caller specifically, rather than left at the CASSCF-tuned fixed default, and its eigenvalue-change exit to `min(1e-12, 1e-6·‖g‖²)` (invariant 3; the first version, `max(1e-8, 0.1·‖g‖)` with the absolute 1e-12, left pure SOSCF linear below ‖g‖ ~1e-6).
 4. The original dense `build_rhf_cphf_matrix` path was replaced by the matrix-free `Correlation::OrbitalHessian` operator (`docs/SCF_ORBITAL_HESSIAN_OPERATOR.md`), keeping the exact same mathematical Hessian and scaling convention while avoiding an AO ERI tensor build during direct SCF.
 
 ## Validation strategy that should remain in place
@@ -82,8 +89,6 @@ The three defects above were each confirmed by an actual divergent or slowly-con
 ## What was measured but not resolved
 
 **The full `scale.json` baseline ladder (`nb ∈ {104, 156, 208, 312, 416}`, serial, water chains) was not reproduced** — the source data came from a 32-core cluster node (`notch386`), and the largest points are not reproducible on a laptop in reasonable time. Correctness was instead verified directly against finite differences of the true energy (invariant 2) and against exact energy agreement with DIIS. The DIIS-error switch criterion was verified on small systems only: water/6-31G (14 vs 15 DIIS iterations) and H2/6-31G (5 vs 11).
-
-**Pure SOSCF converges linearly once |g| falls below about 1e-6.** It was measured 2026-12-28 on the C1 water cation / 6-31G with a 200-iteration window. |g| falls quadratically to about 5e-6 (0.48 → 0.040 → 1.2e-3 → 8.7e-5 → 4.2e-6), then by about 0.6 per iteration, with two Krylov vectors per step: ROHF took 115 iterations, UHF on the same molecule 195. Conventional ERIs give the same counts, so it is not incremental-Fock screening noise. The cause is not found; the |g|-scaled start tolerance (0.1 |g|) is the first suspect. The default transient window, which hands back to DIIS, is not affected.
 
 ## Extensions beyond RHF
 
