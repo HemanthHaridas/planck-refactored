@@ -12903,22 +12903,10 @@
         "planck-dft runs no post-HF method"
       ]
     },
-    {
-      "id": "lih_cation_rohf_ignored_options",
-      "input": "tests/inputs/regression/capabilities/lih_cation_rohf_ignored_options.hfinp",
-      "executable": "hartree-fock",
-      "tags": [
-        "core",
-        "open_shell"
-      ],
-      "_note": "ROHF SOSCF is not implemented: the request is reported as ignored. ROHF stability runs on the ROHF orbital Hessian (2026-12-27); its value is gated by the rohf_correlation stability cases.",
-      "expected_exit_code": 0,
-      "contains": [
-        "ROHF Converged",
-        "ROHF -> ROHF (internal)",
-        "Not implemented for ROHF references; running DIIS"
-      ]
-    },
+    {"id": "lih_cation_rohf_soscf_stability", "input": "tests/inputs/regression/capabilities/lih_cation_rohf_soscf_stability.hfinp", "executable": "hartree-fock", "tags": ["core", "open_shell"], "_note": "ROHF SOSCF (window from iteration 3) and ROHF stability in one run. Until 2026-12-28 this case (lih_cation_rohf_ignored_options) checked that ROHF SOSCF was reported as ignored. The stability value is gated by the rohf_correlation stability cases.", "expected_exit_code": 0, "contains": ["ROHF Converged", "ROHF -> ROHF (internal)", "(ROHF)"], "checks": [{"type": "metric_le", "metric": "soscf_last_gradient", "value": 0.01}]},
+    {"id": "water_cation_rohf_soscf_631g", "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_soscf_631g.hfinp", "executable": "hartree-fock", "tags": ["core", "open_shell"], "_note": "ROHF SOSCF (docs/SOSCF.md): three steps on OrbitalHessian::rohf from iteration 3, then DIIS. |g| 0.48 -> 0.040 -> 1.2e-3. Energy equals the DIIS run and PySCF's ROHF (tests/pyscf/rohf_hessian_references.py: -75.5784451535).", "expected_exit_code": 0, "contains": ["(ROHF)", "ROHF Converged"], "checks": [{"type": "metric_le", "metric": "soscf_last_gradient", "value": 0.01}, {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.5784451535, "atol": 1e-08}]},
+    {"id": "water_cation_rohf_soscf_spherical_631gd", "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_soscf_spherical_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "open_shell", "spherical"], "_note": "ROHF SOSCF opened by the DIIS-error criterion (scf_soscf_diis_tol 1e-2), spherical 6-31G*. Energy equals the DIIS run and PySCF's ROHF (-75.6062169851, tests/pyscf/rohf_hessian_references.py).", "expected_exit_code": 0, "contains": ["(ROHF)", "ROHF Converged"], "checks": [{"type": "metric_le", "metric": "soscf_last_gradient", "value": 0.01}, {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.6062169851, "atol": 1e-08}]},
+    {"id": "o2_rohf_soscf_sto3g", "input": "tests/inputs/regression/rohf_correlation/o2_rohf_soscf_sto3g.hfinp", "executable": "hartree-fock", "tags": ["core", "open_shell"], "_note": "Pure ROHF SOSCF on triplet O2 / STO-3G (window from iteration 2 for 60 iterations, so no DIIS hand-off): converges in 5 iterations against DIIS's 11, at DIIS's energy to every printed digit (-147.6321910362). With the gradient sign flipped it does not converge in 50 iterations.", "expected_exit_code": 0, "contains": ["(ROHF)", "ROHF Converged"], "checks": [{"type": "metric_le", "metric": "soscf_last_gradient", "value": 0.01}, {"type": "metric_close", "metric": "rhf_total_energy", "expected": -147.6321910362, "atol": 1e-08}]},
     {
       "id": "lih_sa_casscf_frequency_rejected",
       "input": "tests/inputs/regression/capabilities/lih_sa_casscf_frequency_rejected.hfinp",

@@ -12085,14 +12085,14 @@ driver.cpp
 | Feature | Status |
 |---|---|
 | RHF and UHF SCF | Complete |
-| ROHF SCF | Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So do the static polarizability and the analytic Hessian with IR (`hessian auto`). Frozen-core ROMP2 gradients, ROHF-CC, SOSCF and PCM are not yet supported |
+| ROHF SCF | Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So do the static polarizability, the analytic Hessian with IR (`hessian auto`) and SOSCF. Frozen-core ROMP2 gradients, ROHF-CC and PCM are not yet supported |
 | Obara-Saika 1e and 2e integrals | Complete |
 | Rys quadrature ERIs | Complete |
 | Head-Gordon-Pople (HGP) ERI engine | Complete (VRR-inside / HRR-outside factorization; Cartesian and full-symmetry direct-Fock variants in `src/symmetry/hgp_symm.cpp`) |
 | Conventional and direct SCF | Complete |
 | Schwarz screening | Complete |
 | DIIS acceleration | Complete |
-| SOSCF (RHF/UHF, augmented-Hessian orbital step) | Complete. Runs as a transient window (default 3 iterations, `scf_soscf_cycles`) that hands back to DIIS; trigger by fixed iteration (`scf_soscf_start`) or DIIS-error threshold (`scf_soscf_diis_tol`/`scf_soscf_min_iter`). Reuses the CASSCF augmented-Hessian solver and applies the matrix-free RHF/UHF orbital Hessian (`OrbitalHessian`) that the MP2 Z-vector uses (UHF: per-spin Cayley step). Off by default. ROHF, SAO, and PCM not yet covered; UHF and an active level shift are mutually exclusive |
+| SOSCF (RHF/UHF/ROHF, augmented-Hessian orbital step) | Complete. Runs as a transient window (default 3 iterations, `scf_soscf_cycles`) that hands back to DIIS; trigger by fixed iteration (`scf_soscf_start`) or DIIS-error threshold (`scf_soscf_diis_tol`/`scf_soscf_min_iter`). Reuses the CASSCF augmented-Hessian solver and applies the matrix-free RHF/UHF/ROHF orbital Hessian (`OrbitalHessian`) that the MP2 Z-vector uses (UHF: per-spin Cayley step; ROHF: one common-orbital step over its three blocks). Off by default. SAO and PCM not yet covered; UHF and an active level shift are mutually exclusive |
 | SOSCF (RKS/UKS, analytic-`fxc` orbital step) | Complete for LDA, GGA, meta-GGA, global hybrids (B3LYP, PBE0) and range-separated hybrids (HSE06). Same transient-window machinery. The KS orbital Hessian has no single matrix: `h_op` = orbital-energy diagonal + Coulomb response on the trial density + (hybrids) a direct exact-exchange response + a cached analytic XC second-derivative contraction (`prepare_{rks,uks}_xc_kernel` once per macro-step, `kernel->apply` per GMRES step), wired through libxc's `xc_{lda,gga,mgga}_fxc`. PCM and SAO blocking print a warning and fall back to DIIS. Off by default |
 | Level shifting | Complete |
 | Point group detection and SAO blocking | Complete |

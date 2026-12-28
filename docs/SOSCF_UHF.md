@@ -93,6 +93,6 @@ Design rule:
 
 ## Remaining architecture concern
 
-**ROHF SOSCF is not a port of this one.** ROHF orbitals diagonalize the effective Roothaan Fock, not separate per-spin canonical Focks, so the UHF operator does not transfer. The ROHF operator now exists, `Correlation::OrbitalHessian::rohf` (#273, one rotation of the common orbitals over three blocks), and ROHF stability runs on it (#275). ROHF SOSCF needs its gradient in the same packing and a common-orbital step; see `docs/SOSCF.md`.
+**ROHF SOSCF is not a port of this one.** ROHF orbitals diagonalize the effective Roothaan Fock, not separate per-spin canonical Focks, so the UHF operator does not transfer. ROHF SOSCF runs on its own operator, `Correlation::OrbitalHessian::rohf`, with one common-orbital step; it shares this loop's window and step solve (`SoscfWindow`, `soscf_step`). See `docs/SOSCF.md`.
 
 The original large-`nb` motivation (the `scale.json` iteration-count cliff) is unreproduced — that ladder needs cluster access. Correctness was verified against finite differences and exact DIIS-energy agreement instead.

@@ -21,7 +21,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 | Area | Status |
 |---|---|
-| SCF | RHF, UHF, ROHF; DIIS, SOSCF (not ROHF), level shift; stability analysis and following; SAD and H_core guesses; checkpoint restart and cross-basis projection |
+| SCF | RHF, UHF, ROHF; DIIS, SOSCF, level shift; stability analysis and following; SAD and H_core guesses; checkpoint restart and cross-basis projection |
 | Integrals | OS, HGP, Rys and Auto engines, direct and conventional; full point-group ERI reduction; ECPs through libecpint; deterministic at any thread count |
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
@@ -65,12 +65,13 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Checkpoint restart** (`guess read|density|full`), same-basis and
   cross-basis (Löwdin projection), Cartesian and spherical, with ECP cores
   checked (`SCF::project_checkpoint_density`, checkpoint v9).
-- **SOSCF** for RHF, UHF, RKS and UKS (`docs/SOSCF.md`, `SOSCF_UHF.md`,
+- **SOSCF** for RHF, UHF, ROHF, RKS and UKS (`docs/SOSCF.md`, `SOSCF_UHF.md`,
   `SOSCF_DFT.md`): augmented Hessian on the CASSCF CIAH solver, as a window
   that hands back to DIIS or runs to convergence. HF uses the matrix-free
-  orbital Hessian (`Correlation::OrbitalHessian`); KS uses an analytic f_xc
-  Hessian product (LDA, GGA, all global and range-separated hybrids). PCM and
-  SAO fall back to DIIS with a warning.
+  orbital Hessian (`Correlation::OrbitalHessian`; ROHF its three-block
+  `rohf`, 2026-12-28), with one window and step solve for the three HF
+  loops; KS uses an analytic f_xc Hessian product (LDA, GGA, all global and
+  range-separated hybrids). PCM and SAO fall back to DIIS with a warning.
 - **Stability analysis and following** (`docs/KS_STABILITY.md`): RHF
   (internal, complex, RHF→UHF triplet), UHF (spin-conserving internal),
   RKS (RKS→RKS, RKS→UKS), UKS, and ROHF (internal, on the ROHF orbital
