@@ -109,10 +109,26 @@ Planck reports eigenvalues of A + B, as the HF analysis does. Against PySCF:
 | UKS → UKS | `newton_ah.gen_g_hop_uhf` | ×1 | `uhf_internal` ×2 |
 | RKS/RHF → RKS/RHF | `newton_ah.gen_g_hop_rhf` | **×2** | `rhf_internal` ×4 |
 | RKS/RHF → UKS/UHF | `stability._gen_hop_rhf_external` (2nd) | ×1 | `rhf_external` ×1 |
+| ROHF → ROHF | `newton_ah.gen_g_hop_rohf` | **×2** | `rohf_internal` ×4 |
 
 The ×2 for the singlet was pinned on HF: Planck water/STO-3G internal-real
 gives 0.5607608, PySCF `gen_g_hop_rhf` gives 1.1215215. An earlier draft of
 this doc assumed ×4, which is what `rhf_internal` *prints*.
+
+ROHF (HF only) reports ½ the eigenvalue of `OrbitalHessian::rohf`
+(½ ∂²E/∂x∂x over one common rotation of both spins), which puts it on the
+RHF scale: a closed-shell ROHF gives the RHF real-internal value (water⁺
+geometry, neutral, 6-31G: both +0.3573571). ROHF → UHF has no channel: ROHF
+is not a stationary point of UHF, and PySCF's `rohf_external` is not
+implemented either. Gates: `water_cation_rohf_stability_631g`, its spherical
+twin, and `no2_rohf_stability_follow_sto3g`
+(`tests/pyscf/rohf_stability_references.py`).
+
+**Follow until stable.** A follow can land on another saddle: NO2 / STO-3G
+ROHF from H_core needs two, exactly as PySCF's `rohf_internal` chain does.
+The HF driver (`check_stability`, `src/hf_driver.cpp`) re-runs the analysis
+after each follow and follows again while unstable, up to four times, then
+warns. `planck-dft` still follows once.
 
 ## Cost
 

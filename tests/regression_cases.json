@@ -7405,18 +7405,18 @@
     "spherical",
     "open_shell"
    ],
-   "_pyscf_reference": "From hcore Planck converges a saddle at -75.5250137274 (lambda -8.542422e-02, not reachable in PySCF, whose 1e guess lands on the ground state). The follow reaches -75.6104747910; PySCF cart=False UHF -75.6104747768 with gen_g_hop_uhf lambda +8.4419004e-02 (Planck from guess sad: +8.441901e-02). S0.6 (docs/SPHERICAL_DFT.md): before 100675e4 / this fix the HF stability and CPHF code sized the spherical ERI tensor with the Cartesian nbasis().",
+   "_pyscf_reference": "From hcore Planck converges a saddle at -75.5250137274 (lambda -8.542422e-02, not reachable in PySCF, whose 1e guess lands on the ground state). The follow reaches -75.6104747910; PySCF cart=False UHF -75.6104747768 with gen_g_hop_uhf lambda +8.4419004e-02 (Planck from guess sad: +8.441901e-02). Since 2026-12-27 the driver re-analyzes after the follow, so the gated lambda is the post-follow one, equal to PySCF. S0.6 (docs/SPHERICAL_DFT.md): before 100675e4 / this fix the HF stability and CPHF code sized the spherical ERI tensor with the Cartesian nbasis().",
    "expected_exit_code": 0,
    "contains": [
     "UHF -> UHF (spin-conserving, internal)",
-    "[UNSTABLE]",
+    "λ_min = -8.542422e-02  [UNSTABLE]",
     "Following internal instability"
    ],
    "checks": [
     {
      "type": "metric_close",
      "metric": "stability_uhf_internal",
-     "expected": -0.08542422,
+     "expected": 0.084419004,
      "atol": 1e-06
     },
     {
@@ -12520,6 +12520,9 @@
     {"type": "metric_close", "metric": "mp2_total_energy", "expected": -75.7472140950, "atol": 1e-09}
    ]
   },
+  {"id": "water_cation_rohf_stability_631g", "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_stability_631g.hfinp", "tags": ["core"], "_note": "ROHF internal stability on the ROHF orbital Hessian, C1 water cation, Cartesian; equal to PySCF to every printed digit. Reference: tests/pyscf/rohf_stability_references.py (PySCF 2.15.0 newton_ah.gen_g_hop_rohf, dense, hop*2/4 = rohf_internal/4, Planck's RHF scale; Planck's GBS, init_guess 1e, symmetry off).", "expected_exit_code": 0, "contains": ["ROHF -> ROHF (internal)", "[stable]"], "not_contains": ["Skipped"], "checks": [{"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.5784451535, "atol": 1e-09}, {"type": "metric_close", "metric": "stability_rohf_internal", "expected": 0.0358287, "atol": 2e-07}]},
+  {"id": "water_cation_rohf_stability_spherical_631gd", "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_stability_spherical_631gd.hfinp", "tags": ["core", "spherical"], "_note": "ROHF internal stability, C1 water cation, spherical 6-31G*; equal to PySCF to every printed digit. Reference: tests/pyscf/rohf_stability_references.py (PySCF 2.15.0 newton_ah.gen_g_hop_rohf, dense, hop*2/4 = rohf_internal/4, Planck's RHF scale; Planck's GBS, init_guess 1e, symmetry off).", "expected_exit_code": 0, "contains": ["ROHF -> ROHF (internal)", "[stable]"], "not_contains": ["Skipped"], "checks": [{"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.6062169851, "atol": 1e-09}, {"type": "metric_close", "metric": "stability_rohf_internal", "expected": 0.041092, "atol": 2e-07}]},
+  {"id": "no2_rohf_stability_follow_sto3g", "input": "tests/inputs/regression/rohf_correlation/no2_rohf_stability_follow_sto3g.hfinp", "tags": ["core"], "_note": "ROHF stability follow: the H_core ROHF of NO2 is PySCF's 1e saddle (lambda -0.0618987); the first follow lands on a second saddle (-0.0575892), the second on the stable minimum, each step equal to PySCF's rohf_internal follow chain. Exercises the repeated follow in check_stability. Reference: tests/pyscf/rohf_stability_references.py (PySCF 2.15.0 newton_ah.gen_g_hop_rohf, dense, hop*2/4 = rohf_internal/4, Planck's RHF scale; Planck's GBS, init_guess 1e, symmetry off).", "expected_exit_code": 0, "contains": ["λ_min = -6.189871e-02  [UNSTABLE]", "λ_min = -5.758919e-02  [UNSTABLE]", "Re-converged after follow: E = -201.2681143176 Eh"], "not_contains": ["Skipped"], "checks": [{"type": "metric_close", "metric": "rhf_total_energy", "expected": -201.2681143176, "atol": 1e-09}, {"type": "metric_close", "metric": "stability_rohf_internal", "expected": 0.0200605, "atol": 2e-07}]},
   {
    "id": "oh_romp2_frozen_gradient_rejected_631gd",
    "input": "tests/inputs/regression/rohf_correlation/oh_romp2_frozen_gradient_rejected_631gd.hfinp",
@@ -12878,11 +12881,11 @@
         "core",
         "open_shell"
       ],
-      "_note": "ROHF has no orbital Hessian: stability and SOSCF requests are reported as ignored.",
+      "_note": "ROHF SOSCF is not implemented: the request is reported as ignored. ROHF stability runs on the ROHF orbital Hessian (2026-12-27); its value is gated by the rohf_correlation stability cases.",
       "expected_exit_code": 0,
       "contains": [
         "ROHF Converged",
-        "Skipped: not implemented for ROHF references",
+        "ROHF -> ROHF (internal)",
         "Not implemented for ROHF references; running DIIS"
       ]
     },

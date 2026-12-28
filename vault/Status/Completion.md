@@ -21,7 +21,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 
 | Area | Status |
 |---|---|
-| SCF | RHF, UHF, ROHF; DIIS, SOSCF (not ROHF), level shift; stability analysis and following (not ROHF); SAD and H_core guesses; checkpoint restart and cross-basis projection |
+| SCF | RHF, UHF, ROHF; DIIS, SOSCF (not ROHF), level shift; stability analysis and following; SAD and H_core guesses; checkpoint restart and cross-basis projection |
 | Integrals | OS, HGP, Rys and Auto engines, direct and conventional; full point-group ERI reduction; ECPs through libecpint; deterministic at any thread count |
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
@@ -73,8 +73,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   SAO fall back to DIIS with a warning.
 - **Stability analysis and following** (`docs/KS_STABILITY.md`): RHF
   (internal, complex, RHF→UHF triplet), UHF (spin-conserving internal),
-  RKS (RKS→RKS, RKS→UKS) and UKS, Cartesian and spherical. Eigenvalues match
-  PySCF; follows reach PySCF's broken-symmetry or ground-state solutions.
+  RKS (RKS→RKS, RKS→UKS), UKS, and ROHF (internal, on the ROHF orbital
+  Hessian; 2026-12-27), Cartesian and spherical. Eigenvalues match PySCF;
+  follows reach PySCF's broken-symmetry or ground-state solutions. The HF
+  driver re-analyzes after each follow and follows again while unstable (up
+  to four), since one follow can land on another saddle (NO2 ROHF).
 - **Symmetry:** point-group detection, MO irrep labels, SAO-blocked
   diagonalization. Labels of linear molecules in a spherical basis were
   unreliable before 2026-12-18 (an out-of-bounds read, fixed in #247); energies

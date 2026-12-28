@@ -7,7 +7,10 @@
 #include <format>
 
 #include "io/logging.h"
+#include "base/rotation_block.h"
 #include "post_hf/integrals.h"
+#include "post_hf/orbital_hessian.h"
+#include "scf/orbital_rotation.h"
 #include "scf/scf.h"
 
 namespace HartreeFock::SCF
@@ -553,6 +556,55 @@ namespace HartreeFock::SCF
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // ROHF stability
+    // ─────────────────────────────────────────────────────────────────────────
+    std::expected<StabilityReport, std::string> analyze_rohf_stability(
+        HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        double tol)
+    {
+        if (!calculator._info._is_converged)
+            return std::unexpected("analyze_rohf_stability: SCF not converged.");
+        if (calculator._scf._scf != HartreeFock::SCFType::ROHF)
+            return std::unexpected("analyze_rohf_stability: ROHF reference required.");
+
+        const int n_electrons = total_electrons(calculator);
+        const int n_open = static_cast<int>(calculator._molecule.multiplicity) - 1;
+        if (n_open < 0 || n_electrons - n_open < 0 || (n_electrons - n_open) % 2 != 0)
+            return std::unexpected("analyze_rohf_stability: invalid multiplicity.");
+        const int n_closed = (n_electrons - n_open) / 2;
+        const auto &scf = calculator._info._scf;
+        const Eigen::MatrixXd &C = scf.alpha.mo_coefficients;
+        const int nmo = static_cast<int>(C.cols());
+        if (n_closed + n_open <= 0 || nmo - n_closed - n_open <= 0)
+            return std::unexpected("analyze_rohf_stability: no occupied or virtual orbitals.");
+
+        const auto hessian = HartreeFock::Correlation::OrbitalHessian::rohf(
+            calculator, shell_pairs, C, scf.alpha.fock, scf.beta.fock, n_closed, n_open);
+        Eigen::MatrixXd H = hessian.materialize();
+        if (!H.allFinite())
+            return std::unexpected("analyze_rohf_stability: the orbital Hessian build failed.");
+        auto eig = lowest_symmetric_eig(0.25 * (H + H.transpose()));
+        if (!eig)
+            return std::unexpected(eig.error());
+
+        // The vector packs [virtual ← closed, open | open ← closed].
+        const HartreeFock::RotationBlock alpha{n_closed + n_open, nmo - n_closed - n_open};
+        const HartreeFock::RotationBlock open{n_closed, n_open, alpha.size()};
+        StabilityChannel sc;
+        sc.label = "ROHF -> ROHF (internal)";
+        sc.lowest_eigenvalue = eig->value;
+        sc.is_unstable = eig->value < -tol;
+        sc.generator = alpha.generator(eig->vector);
+        sc.generator.topLeftCorner(n_closed + n_open, n_closed + n_open) += open.generator(eig->vector);
+
+        StabilityReport report;
+        report.any_unstable = sc.is_unstable;
+        report.channels.push_back(std::move(sc));
+        return report;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Rotate the MOs along an internal unstable mode and seed the densities
     // for a re-run. Shared by the HF follow below and the UKS follow in
     // planck-dft, which re-runs its own KS SCF afterwards.
@@ -562,6 +614,29 @@ namespace HartreeFock::SCF
         const StabilityChannel &channel,
         double step_scale)
     {
+        if (channel.generator.size() != 0)
+        {
+            // ROHF: one rotation of the common orbitals, both spin densities
+            // rebuilt from them (closed | open | virtual order).
+            auto &scf = calculator._info._scf;
+            const int n_electrons = total_electrons(calculator);
+            const int n_open = static_cast<int>(calculator._molecule.multiplicity) - 1;
+            const int n_closed = (n_electrons - n_open) / 2;
+            const double step = follow_step(channel, step_scale);
+            const Eigen::MatrixXd C =
+                apply_orbital_rotation(scf.alpha.mo_coefficients, step * channel.generator, calculator._overlap);
+            scf.alpha.mo_coefficients = C;
+            scf.beta.mo_coefficients = C;
+            scf.alpha.density = C.leftCols(n_closed + n_open) * C.leftCols(n_closed + n_open).transpose();
+            scf.beta.density = C.leftCols(n_closed) * C.leftCols(n_closed).transpose();
+            reset_for_rerun(calculator);
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, "Stability :",
+                std::format("Following internal instability '{}' (λ={:.6e}, step={:.3f}); "
+                            "re-running SCF.",
+                            channel.label, channel.lowest_eigenvalue, step));
+            return {};
+        }
         if (channel.lowest_mode.size() == 0)
             return std::unexpected(std::format("no follow-mode available for channel '{}'.", channel.label));
         // For UHF this rotates the alpha block with lowest_mode and the beta
@@ -723,7 +798,7 @@ namespace HartreeFock::SCF
     {
         if (!channel.is_unstable)
             return std::unexpected("follow_instability_and_rerun: channel is not flagged unstable.");
-        if (channel.lowest_mode.size() == 0)
+        if (channel.lowest_mode.size() == 0 && channel.generator.size() == 0)
             return std::unexpected(std::format(
                 "follow_instability_and_rerun: no follow-mode available for channel '{}'.",
                 channel.label));

@@ -93,6 +93,6 @@ Design rule:
 
 ## Remaining architecture concern
 
-**ROHF SOSCF needs new theory, not a port.** There is no ROHF orbital-response or CPHF machinery anywhere in this codebase — the same gap behind ROHF stability, ROHF PCM, and the ROMP2 analytic gradient remaining open (ROMP2 *energies* landed on 2026-11-29 via semicanonical orbitals, which do not require an orbital Hessian). ROHF orbitals diagonalize the effective Roothaan Fock, not separate per-spin canonical Focks, the same subtlety that forced the ROHF analytic gradient to use its own `W = P^α F^α P^α + P^β F^β P^β`. Nothing here transfers directly.
+**ROHF SOSCF is not a port of this one.** ROHF orbitals diagonalize the effective Roothaan Fock, not separate per-spin canonical Focks, so the UHF operator does not transfer. The ROHF operator now exists, `Correlation::OrbitalHessian::rohf` (#273, one rotation of the common orbitals over three blocks), and ROHF stability runs on it (#275). ROHF SOSCF needs its gradient in the same packing and a common-orbital step; see `docs/SOSCF.md`.
 
 The original large-`nb` motivation (the `scale.json` iteration-count cliff) is unreproduced — that ladder needs cluster access. Correctness was verified against finite differences and exact DIIS-energy agreement instead.

@@ -1,4 +1,4 @@
-# ROHF has no orbital Hessian: stability and SOSCF requests are reported as ignored.
+# ROHF SOSCF is not implemented: the request is reported as ignored. ROHF stability runs.
 %begin_control
     basis       sto-3g
     calculation energy

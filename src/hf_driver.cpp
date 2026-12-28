@@ -284,13 +284,10 @@ static PhaseStatus check_capabilities(
             return EXIT_FAILURE;
         }
 
-    // ROHF has no orbital Hessian: say that these requests do nothing.
+    // ROHF SOSCF is not implemented: say that the request does nothing.
     if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
     {
         const auto &scf = calculator._scf;
-        if (scf._stability_check || scf._stability_follow)
-            HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "Stability :",
-                                         "Skipped: not implemented for ROHF references");
         if (scf._scf_soscf_diis_tol > 0.0 || scf._scf_soscf_start > 0 || scf._scf_soscf_auto_stall > 0)
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "SOSCF :",
                                          "Not implemented for ROHF references; running DIIS");
@@ -549,73 +546,82 @@ static PhaseStatus converge_scf(
 }
 
 // Optional: build the orbital Hessian, look for negative eigenvalues, and
-// optionally rotate along the lowest unstable mode and re-converge SCF.
-// ROHF stability is not implemented, so the check is silently skipped.
+// optionally rotate along the lowest unstable mode and re-converge SCF. A
+// follow can land on another saddle (NO2 / STO-3G ROHF takes two), so the
+// analysis is repeated after each one, up to kMaxFollows.
 static void check_stability(
     HartreeFock::Calculator &calculator,
     const std::vector<HartreeFock::ShellPair> &shellpairs)
 {
-    const bool rhf_ref = (calculator._scf._scf == HartreeFock::SCFType::RHF);
-    auto stab_res = rhf_ref
-                        ? HartreeFock::SCF::analyze_rhf_stability(calculator, shellpairs)
-                        : HartreeFock::SCF::analyze_uhf_stability(calculator, shellpairs);
-
-    if (!stab_res)
+    constexpr int kMaxFollows = 4;
+    for (int follows = 0;; ++follows)
     {
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
-                                     "Stability :", "Skipped: " + stab_res.error());
-    }
-    else
-    {
-        log_stability_report(*stab_res);
-
-        if (stab_res->any_unstable && calculator._scf._stability_follow)
+        const auto reference = calculator._scf._scf; // a triplet follow makes RHF UHF
+        auto stab_res = reference == HartreeFock::SCFType::RHF
+                            ? HartreeFock::SCF::analyze_rhf_stability(calculator, shellpairs)
+                        : reference == HartreeFock::SCFType::ROHF
+                            ? HartreeFock::SCF::analyze_rohf_stability(calculator, shellpairs)
+                            : HartreeFock::SCF::analyze_uhf_stability(calculator, shellpairs);
+        if (!stab_res)
         {
-            // Pick which unstable channel to follow. When the RHF→UHF
-            // (triplet external) channel is unstable, prefer it: the
-            // promotion to UHF is the most general escape and is what
-            // users almost always mean. Otherwise fall back to whichever
-            // unstable channel has the most negative eigenvalue.
-            const auto &channels = stab_res->channels;
-            std::size_t pick = channels.size();
-            for (std::size_t k = 0; k < channels.size(); ++k)
-                if (channels[k].is_unstable &&
-                    channels[k].label.find("RHF -> UHF") != std::string::npos)
-                {
-                    pick = k;
-                    break;
-                }
-            if (pick == channels.size())
-            {
-                pick = 0;
-                for (std::size_t k = 1; k < channels.size(); ++k)
-                    if (channels[k].is_unstable &&
-                        channels[k].lowest_eigenvalue < channels[pick].lowest_eigenvalue)
-                        pick = k;
-            }
-
-            auto follow_res = HartreeFock::SCF::follow_instability_and_rerun(
-                calculator, shellpairs, channels[pick]);
-            if (!follow_res)
-            {
-                HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
-                                             "Stability :",
-                                             "Follow failed: " + follow_res.error());
-            }
-            else
-            {
-                HartreeFock::Logger::logging(
-                    HartreeFock::LogLevel::Info, "Stability :",
-                    std::format("Re-converged after follow: E = {:.10f} Eh", *follow_res));
-            }
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
+                                         "Stability :", "Skipped: " + stab_res.error());
+            return;
         }
-        else if (stab_res->any_unstable)
+        log_stability_report(*stab_res);
+        if (!stab_res->any_unstable)
+            return;
+        if (!calculator._scf._stability_follow)
         {
             HartreeFock::Logger::logging(
                 HartreeFock::LogLevel::Warning, "Stability :",
                 "Wavefunction is unstable. Set 'stability_follow true' to "
                 "rotate and re-converge.");
+            return;
         }
+        if (follows == kMaxFollows)
+        {
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Warning, "Stability :",
+                std::format("Still unstable after {} follows; stopping.", kMaxFollows));
+            return;
+        }
+
+        // Pick which unstable channel to follow. When the RHF→UHF (triplet
+        // external) channel is unstable, prefer it: the promotion to UHF is
+        // the most general escape and is what users almost always mean.
+        // Otherwise follow the unstable channel with the most negative
+        // eigenvalue.
+        const auto &channels = stab_res->channels;
+        std::size_t pick = channels.size();
+        for (std::size_t k = 0; k < channels.size(); ++k)
+            if (channels[k].is_unstable &&
+                channels[k].label.find("RHF -> UHF") != std::string::npos)
+            {
+                pick = k;
+                break;
+            }
+        if (pick == channels.size())
+        {
+            pick = 0;
+            for (std::size_t k = 1; k < channels.size(); ++k)
+                if (channels[k].is_unstable &&
+                    channels[k].lowest_eigenvalue < channels[pick].lowest_eigenvalue)
+                    pick = k;
+        }
+
+        auto follow_res = HartreeFock::SCF::follow_instability_and_rerun(
+            calculator, shellpairs, channels[pick]);
+        if (!follow_res)
+        {
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning,
+                                         "Stability :",
+                                         "Follow failed: " + follow_res.error());
+            return;
+        }
+        HartreeFock::Logger::logging(
+            HartreeFock::LogLevel::Info, "Stability :",
+            std::format("Re-converged after follow: E = {:.10f} Eh", *follow_res));
     }
 }
 
@@ -1338,8 +1344,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
     if (auto status = converge_reference(calculator, shellpairs, pcm_state); stopped(status))
         return status;
 
-    if (calculator._scf._stability_check && calculator._info._is_converged &&
-        calculator._scf._scf != HartreeFock::SCFType::ROHF)
+    if (calculator._scf._stability_check && calculator._info._is_converged)
     {
         check_stability(calculator, shellpairs);
     }

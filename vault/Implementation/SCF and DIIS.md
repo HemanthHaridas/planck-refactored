@@ -50,15 +50,16 @@ Uses two `SpinChannel` objects (alpha, beta). Each has its own Fock matrix, dens
 - a Roothaan effective Fock for DIIS and orbital updates,
 - an orbital reordering helper to keep closed/open/virtual spaces in Aufbau order.
 
-ROHF is available for SCF and checkpoint/restart workflows, but downstream support is narrower than RHF/UHF: FCI, CASSCF, and RASSCF accept ROHF references, and analytic gradients / geomopt / frequencies are implemented in **both** the Cartesian and spherical bases (see Gradients and GeomOpt → ROHF Analytic Gradient). MP2 on an ROHF reference runs as semicanonical ROMP2 (`romp2_kernel`, single points; `SCF::semicanonicalize_rohf` in `src/scf/semicanonical.{h,cpp}`). Coupled cluster, ROHF stability analysis, and ROHF PCM still reject ROHF explicitly.
+ROHF is available for SCF and checkpoint/restart workflows, but downstream support is narrower than RHF/UHF: FCI, CASSCF, and RASSCF accept ROHF references, and analytic gradients / geomopt / frequencies are implemented in **both** the Cartesian and spherical bases (see Gradients and GeomOpt → ROHF Analytic Gradient). MP2 on an ROHF reference runs as semicanonical ROMP2 (`romp2_kernel`, single points; `SCF::semicanonicalize_rohf` in `src/scf/semicanonical.{h,cpp}`). ROHF stability analysis runs on the ROHF orbital Hessian (see below). Coupled cluster and ROHF PCM still reject ROHF explicitly; ROHF SOSCF runs DIIS with a warning.
 
 ## Stability Analysis
 
-`src/scf/stability.{cpp,h}` implements post-SCF orbital-Hessian checks for converged RHF and UHF references:
+`src/scf/stability.{cpp,h}` implements post-SCF orbital-Hessian checks for converged RHF, UHF and ROHF references:
 - RHF: real-internal singlet, complex-internal singlet, and external triplet channels
 - UHF: spin-conserving internal plus a diagonal-approximation external GHF check
+- ROHF: internal, on `Correlation::OrbitalHessian::rohf` over the closed→open, closed→virtual and open→virtual rotations of the common orbitals, reported as half its eigenvalue (the RHF scale; PySCF `rohf_internal` / 4). No ROHF → UHF channel: ROHF is not a stationary point of UHF.
 
-With `stability_follow .true.`, the driver can rotate along the lowest unstable mode and re-run SCF. For RHF external triplet instabilities, the restart promotes the reference to UHF before re-converging.
+With `stability_follow .true.`, the driver rotates along the lowest unstable mode and re-runs SCF. For RHF external triplet instabilities, the restart promotes the reference to UHF before re-converging; ROHF rotates its common orbitals by the full generator. `check_stability` (`src/hf_driver.cpp`) re-runs the analysis after each follow and follows again while unstable, up to four times: one follow can land on another saddle (NO2 / STO-3G ROHF needs two, as PySCF does). `planck-dft` follows once.
 
 ## Key Files
 
