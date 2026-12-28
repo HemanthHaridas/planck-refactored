@@ -140,7 +140,8 @@ the tensor ROHF-CCSD in step 3.
 
 ## Not in this scope
 
-ROHF stability is done on `OrbitalHessian::rohf` (`docs/KS_STABILITY.md`).
-SOSCF, polarizability and PCM (Open Work §1) can build on it too; wiring
-them up is not part of this scope. So can the ROHF analytic Hessian (Open Work item 12). ROHF-CC
+ROHF stability (`docs/KS_STABILITY.md`) and the static polarizability
+(`rohf_polarizability`, `src/populations/polarizability.cpp`) are done on
+`OrbitalHessian::rohf`. SOSCF and PCM can build on it too; wiring them up is
+not part of this scope. So can the ROHF analytic Hessian (Open Work item 12). ROHF-CC
 gradients are out of scope too.

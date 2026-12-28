@@ -2922,6 +2922,30 @@
    ]
   },
   {
+   "id": "water_cation_rohf_polarizability_631g",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_polarizability_631g.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core"],
+   "_note": "Static ROHF polarizability on the ROHF orbital Hessian, C1 water cation. PySCF has no ROHF polarizability: the reference is a five-point central difference of PySCF 2.15.0's ROHF dipole in a finite field (tests/pyscf/rohf_polarizability_references.py, h = 2e-3): isotropic 3.30960250, anisotropy 1.57895582 a.u. Every element agrees to <= 3.1e-7 a.u.; halving h moves the reference by up to 5e-7 (SCF noise / h), hence atol 1e-6.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.30960250, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.57895582, "atol": 1e-6}
+   ]
+  },
+  {
+   "id": "water_cation_rohf_polarizability_spherical_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_polarizability_spherical_631gd.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "spherical"],
+   "_note": "Static ROHF polarizability, spherical 6-31G*, C1 water cation. Reference as for the Cartesian case (five-point finite field of PySCF 2.15.0's ROHF dipole, cart=False): isotropic 3.57756147, anisotropy 1.69980486 a.u.; every element agrees to <= 1.3e-7 a.u.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.57756147, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.69980486, "atol": 1e-6}
+   ]
+  },
+  {
    "id": "water_cation_uhf_631g_polarizability_pyscf",
    "input": "tests/inputs/regression/finite_field/water_cation_uhf_631g_polarizability.hfinp",
    "executable": "hartree-fock",

@@ -95,7 +95,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   spin-conserving KS (A + B) (LDA, GGA, global and range-separated
   hybrids), Cartesian and spherical. Equal to `pyscf-properties` to every
   printed digit (KS on the same grid) and to dipole finite differences.
-  Not ROHF, PCM or double hybrids.
+  ROHF (static only, 2026-12-28) on `OrbitalHessian::rohf`: α = ½ bᵀ A⁻¹ b
+  with the field gradient b_pq = 2(n_q − n_p) D_pq; PySCF has no ROHF
+  polarizability, so it is gated against a five-point finite field of
+  PySCF's ROHF dipole (≤ 3.1e-7 a.u., the reference's own noise; C1
+  water⁺, Cartesian 6-31G and spherical 6-31G\*). Not PCM or double
+  hybrids; no dynamic ROHF α (no ROHF (A − B)).
 - **IR and Raman** (`docs/IR_RAMAN_SPECTRA.md`): IR intensities on every HF and
   KS frequency run; Raman activities and depolarization ratios with
   `raman .true.`; α(ω) from the (A + B)/(A − B) response pair and Stokes
