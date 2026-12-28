@@ -192,6 +192,26 @@ namespace
         report(name + ": batched apply = per-column actions", (A.apply(X) - M * X).cwiseAbs().maxCoeff(),
                (M * X).cwiseAbs().maxCoeff(), 1e-11);
 
+        // (A − B), the imaginary-rotation Hessian (Part B of
+        // docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md): symmetric, and one paired pass
+        // equals the separate actions. Its values are gated by the dynamic α
+        // against tests/pyscf/rohf_dynamic_response_prototype.py.
+        {
+            const Eigen::Index n = A.size();
+            Eigen::MatrixXd Mm(n, n);
+            for (Eigen::Index c = 0; c < n; ++c)
+                Mm.col(c) = A.apply_pair(Eigen::MatrixXd(n, 0), Eigen::VectorXd::Unit(n, c)).second.col(0);
+            report(name + ": A − B is symmetric", (Mm - Mm.transpose()).cwiseAbs().maxCoeff(), Mm.cwiseAbs().maxCoeff(),
+                   1e-10);
+            const auto [Yp, Ym] = A.apply_pair(X, X.leftCols(2));
+            report(name + ": apply_pair = (A + B) X, (A − B) X", std::max((Yp - M * X).cwiseAbs().maxCoeff(),
+                                                                      (Ym - Mm * X.leftCols(2)).cwiseAbs().maxCoeff()),
+                   (M * X).cwiseAbs().maxCoeff(), 1e-11);
+            const Eigen::VectorXd m = A.metric();
+            report(name + ": metric is n_p − n_q (2, 1, 1)",
+                   m.size() == n && (m.array() == 1.0 || m.array() == 2.0).all() ? 0.0 : 1.0, 1.0, 0.5);
+        }
+
         // Z-vector: GMRES against the dense solve of the materialized A.
         {
             const Eigen::VectorXd b = X.col(1);
@@ -287,6 +307,14 @@ int main()
         const Eigen::VectorXd ref = yu.head(x.size()) + yu.tail(x.size());
         report("H2O closed shell: ROHF x = UHF [x, x] summed", (yr - ref).cwiseAbs().maxCoeff(), ref.cwiseAbs().maxCoeff(),
                1e-10);
+        // The same for (A − B), with the closed-shell metric 2 (= the UHF
+        // identity on [x, x], summed over two spins).
+        const Eigen::VectorXd ym = r.apply_pair(Eigen::MatrixXd(x.size(), 0), x).second.col(0);
+        const Eigen::VectorXd yum = u.apply_pair(Eigen::MatrixXd(xx.size(), 0), xx).second.col(0);
+        const Eigen::VectorXd refm = yum.head(x.size()) + yum.tail(x.size());
+        report("H2O closed shell: ROHF (A − B) x = UHF (A − B) [x, x] summed", (ym - refm).cwiseAbs().maxCoeff(),
+               refm.cwiseAbs().maxCoeff(), 1e-10);
+        report("H2O closed shell: ROHF metric = 2", (r.metric().array() - 2.0).abs().maxCoeff(), 1.0, 1e-15);
     }
 
     std::cout << (g_ok ? "PASS: rohf_orbital_hessian\n" : "FAIL: rohf_orbital_hessian\n");

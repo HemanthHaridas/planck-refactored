@@ -12,7 +12,11 @@ Raman activity 45a'² + 7γ'² in Å⁴/amu and the depolarization ratio
 3γ'² / (45a'² + 4γ'²). Planck's GBS and CODATA 2018 Bohr; symmetry off (the
 input frame, as the gated inputs use); KS on Planck's grid (unpruned when the
 input sets grid_radial_points / grid_angular_points); RI-JK inputs through
-density_fit with the input's fitting set.
+density_fit with the input's fitting set. ROHF inputs: PySCF's analytic ROHF
+gradient and dipole, and α from the common-orbital ROHF response of
+tests/pyscf/rohf_dynamic_response_prototype.py (PySCF has no ROHF α; the
+prototype's static limit equals a finite field of PySCF's ROHF dipole, and
+its α(ω) the determinant-space response; docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md).
 
 With laser_wavelength (nm): α at ω = 1e7/λ cm⁻¹ from polarizability_with_freq
 (step 6), and for a frequency run the Stokes cross-section
@@ -69,6 +73,7 @@ def setup(path):
                 aux={e: parse_gaussian.load(str(ROOT / "basis-sets" / aux), e) for e in set(symbols)} if aux else None,
                 calc=field(text, "calculation"),symbols=symbols, xyz=xyz, basis=basis, cart=cart, charge=charge, spin=mult - 1,
                 unrestricted=field(text, "scf_type") == "uhf", xc=xc,
+                rohf=field(text, "scf_type") == "rohf",
                 grid=tuple(map(int, grid)) if all(grid) else None,
                 level=grid_level(field(text, "grid")),
                 raman=field(text, "raman") == ".true." or field(text, "polarizability") == ".true.")
@@ -88,6 +93,9 @@ def evaluate(s, xyz, dm0=None):
             # grid with its default pruning, point for point.
             mf.grids.level = s["level"]
         module = polarizability.uks if s["unrestricted"] else polarizability.rks
+    elif s["rohf"]:
+        mf = scf.ROHF(mol)
+        module = "rohf"
     else:
         mf = (scf.UHF if s["unrestricted"] else scf.RHF)(mol)
         module = polarizability.uhf if s["unrestricted"] else polarizability.rhf
@@ -111,6 +119,9 @@ def evaluate(s, xyz, dm0=None):
 
 
 def alpha_of(mf, module, s):
+    if module == "rohf":
+        from rohf_dynamic_response_prototype import CommonOrbitalResponse
+        return CommonOrbitalResponse(mf.mol, mf, tol=1e-11).build().alpha(s["omega"])
     pol = module.Polarizability(mf)
     pol.max_cycle_cphf = 200
     pol.conv_tol = 1e-11

@@ -2946,6 +2946,136 @@
    ]
   },
   {
+   "id": "nh_rohf_polarizability_hettema_wormer",
+   "input": "tests/inputs/regression/rohf_correlation/nh_rohf_polarizability_hettema_wormer.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "spherical", "open_shell"],
+   "_note": "Static ROHF polarizability, NH X3Sigma-, Hettema & Wormer (J. Chem. Phys. 93, 3389, 1990) basis 1 and geometry: the outside reference for the common-orbital ROHF response (docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md Q2). Pinned to a five-point finite field of PySCF 2.15.0's ROHF dipole (tests/pyscf/hettema_wormer_references.py): isotropic 9.36550187, anisotropy 2.10607034; Planck within 7.7e-7 per component. Also against the paper: E(SCF) -54.9776146 (Planck -4.5e-7, inside the rounding of its 1e-4 Bohr coordinates) and S(-2) 9.3655 (to its five printed digits).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -54.9776150494, "atol": 1e-8},
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -54.9776146, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 9.36550187, "atol": 2e-6},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 2.10607034, "atol": 2e-6},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 9.3655, "atol": 1e-4}
+   ]
+  },
+  {
+   "id": "ohp_rohf_polarizability_hettema_wormer",
+   "input": "tests/inputs/regression/rohf_correlation/ohp_rohf_polarizability_hettema_wormer.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "spherical", "open_shell"],
+   "_note": "Static ROHF polarizability, OH+ X3Sigma-, Hettema & Wormer (1990) basis 1 and geometry (Q2 of docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md). Pinned to a five-point finite field of PySCF 2.15.0's ROHF dipole (tests/pyscf/hettema_wormer_references.py): isotropic 3.75018158, anisotropy 1.10698638; Planck within 3e-8. Against the paper: E(SCF) -75.0013839 (Planck -4.6e-7), S(-2) 3.7501 (Planck +8.2e-5) and alpha_zz 4.488 (Planck 4.48817). The residuals are on the paper's side: Planck and PySCF agree; likely its printed polarization exponents (the N atom's alpha moves 2e-4 per 1% of its most diffuse d), hence the 1e-4 paper tolerance.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.0013843576, "atol": 1e-8},
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -75.0013839, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.75018158, "atol": 2e-6},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.10698638, "atol": 2e-6},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.7501, "atol": 1e-4}
+   ]
+  },
+  {
+   "id": "n_atom_rohf_polarizability_hettema_wormer",
+   "input": "tests/inputs/regression/rohf_correlation/n_atom_rohf_polarizability_hettema_wormer.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "spherical", "open_shell"],
+   "_note": "Static ROHF polarizability, N atom 4S, Hettema & Wormer (1990) basis 1 (their Table IV column N(1); Q2 of docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md). Pinned to a five-point finite field of PySCF 2.15.0's ROHF dipole (tests/pyscf/hettema_wormer_references.py): isotropic 7.08115623; Planck within 1.6e-7. Against the paper: E(SCF) -54.4008112 (to its printed digits; Cartesian d would give -54.4008209, so the paper is spherical) and S(-2) 7.08114 (Planck +1.6e-5, see the OH+ case's note).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -54.4008112060, "atol": 1e-8},
+    {"type": "metric_close", "metric": "rhf_total_energy", "expected": -54.4008112, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 7.08115623, "atol": 2e-6},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 7.08114, "atol": 1e-4}
+   ]
+  },
+  {
+   "id": "water_cation_rohf_alpha_1064nm_sto3g",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_alpha_1064nm_sto3g.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "open_shell"],
+   "_note": "ROHF dynamic polarizability (docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md Part B), C1 water cation / STO-3G, 1064 nm. Pinned to two independent constructions of the common-orbital response: the orbital-space prototype (tests/pyscf/rohf_dynamic_response_prototype.py --references) and the determinant-space single-CSF MCSCF response (tests/pyscf/rohf_response_q1.py): isotropic 2.58903560, anisotropy 2.27742916; Planck equal to every printed digit.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 2.58903560, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 2.27742916, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_rohf_alpha_532nm_sto3g",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_alpha_532nm_sto3g.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "open_shell"],
+   "_note": "As the 1064 nm case, at 532 nm (omega 0.08565 Eh), just above the first pole (0.08413 Eh): the pair system is indefinite and alpha is negative. Prototype and determinant-space response: isotropic -5.23940812, anisotropy 24.61573445.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": -5.23940812, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 24.61573445, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_cation_rohf_alpha_1064nm_spherical_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_cation_rohf_alpha_1064nm_spherical_631gd.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "open_shell", "spherical"],
+   "_note": "ROHF dynamic polarizability, C1 water cation / spherical 6-31G*, 1064 nm. Pinned to the orbital-space prototype (tests/pyscf/rohf_dynamic_response_prototype.py --references): isotropic 3.63936634, anisotropy 1.58035476; Planck equal to every printed digit.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.63936634, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.58035476, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "water_rohf_singlet_alpha_532nm_631gd",
+   "input": "tests/inputs/regression/rohf_correlation/water_rohf_singlet_alpha_532nm_631gd.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "spherical"],
+   "_note": "Closed-shell limit of the ROHF dynamic polarizability: a singlet ROHF (metric 2, A = 2 A_RHF) equals the RHF alpha(omega) of pyscf-properties 0.1.0 (PySCF 2.15.0) at 532 nm, C1 water / spherical 6-31G*: isotropic 4.94372196, anisotropy 3.76831348.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 4.94372196, "atol": 1e-7},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 3.76831348, "atol": 1e-7}
+   ]
+  },
+  {
+   "id": "nh_rohf_alpha_911nm_hettema_wormer",
+   "input": "tests/inputs/regression/rohf_correlation/nh_rohf_alpha_911nm_hettema_wormer.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "open_shell", "spherical"],
+   "_note": "ROHF dynamic polarizability, NH X3Sigma-, Hettema & Wormer (1990) basis 1, omega = 0.05 Eh (911.267 nm). Pinned to the orbital-space prototype: isotropic 9.53760767, anisotropy 1.99302786. Against the paper: its Cauchy series S(-2) + w^2 S(-4) + w^4 S(-6) = 9.53578275, which omits w^6 S(-8) and up (1.8e-3 here, measured on the prototype's own moments); the prototype's S(-4), S(-6) match the paper to 2.7e-5 and 6.5e-5 relative (docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md Q2). A wrong metric (M = 1) would move alpha by about 0.028.",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 9.53760767, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.99302786, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 9.53578275, "atol": 4e-3}
+   ]
+  },
+  {
+   "id": "ohp_rohf_alpha_911nm_hettema_wormer",
+   "input": "tests/inputs/regression/rohf_correlation/ohp_rohf_alpha_911nm_hettema_wormer.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "open_shell", "spherical"],
+   "_note": "ROHF dynamic polarizability, OH+ X3Sigma-, Hettema & Wormer (1990) basis 1, omega = 0.05 Eh. Prototype: isotropic 3.79398470, anisotropy 1.06592714. Paper series through w^4: 3.79331445 (truncation 5.9e-4 on the prototype's moments; paper S(-2) residual 8.2e-5).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.79398470, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_anisotropy", "expected": 1.06592714, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 3.79331445, "atol": 1.5e-3}
+   ]
+  },
+  {
+   "id": "n_atom_rohf_alpha_911nm_hettema_wormer",
+   "input": "tests/inputs/regression/rohf_correlation/n_atom_rohf_alpha_911nm_hettema_wormer.hfinp",
+   "executable": "hartree-fock",
+   "tags": ["core", "open_shell", "spherical"],
+   "_note": "ROHF dynamic polarizability, N atom 4S, Hettema & Wormer (1990) basis 1, omega = 0.05 Eh. Prototype: isotropic 7.14798114. Paper series through w^4: 7.14794751 (truncation 1.6e-5; paper S(-2) residual 1.6e-5).",
+   "expected_exit_code": 0,
+   "checks": [
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 7.14798114, "atol": 1e-6},
+    {"type": "metric_close", "metric": "polarizability_isotropic", "expected": 7.14794751, "atol": 1e-4}
+   ]
+  },
+  {
    "id": "water_cation_uhf_631g_polarizability_pyscf",
    "input": "tests/inputs/regression/finite_field/water_cation_uhf_631g_polarizability.hfinp",
    "executable": "hartree-fock",
@@ -12640,6 +12770,11 @@
   },
   {"id": "water_rhf_ir_raman_631gd", "input": "tests/inputs/regression/spectroscopy/water_rhf_ir_raman_631gd.hfinp", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). RHF. Planck within 1.4e-5 km/mol (IR) and 9e-6 A^4/amu (Raman).", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 131.529185, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 3.749095, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.503711, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 24.620857, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 62.381629, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.198978, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 107.89446, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 27.123647, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
   {"id": "water_cation_uhf_ir_raman_631gd", "input": "tests/inputs/regression/spectroscopy/water_cation_uhf_ir_raman_631gd.hfinp", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). UHF (UHF CPHF alpha). Planck within 1.8e-5 km/mol and 1e-6 A^4/amu.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 211.820964, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 1.506099, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.597644, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 177.91229, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 21.352369, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.200191, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 547.296242, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 8.073101, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
+  {"id": "water_cation_rohf_ir_raman_631gd", "input": "tests/inputs/regression/spectroscopy/water_cation_rohf_ir_raman_631gd.hfinp", "tags": ["core", "extended", "spectroscopy", "open_shell"], "_pyscf_reference": "PySCF 2.15.0, central differences (h = 5e-3 Bohr) of the analytic ROHF gradient and dipole and of the common-orbital ROHF alpha (tests/pyscf/rohf_dynamic_response_prototype.py; its static limit is a finite field of PySCF's ROHF dipole) at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). ROHF, static alpha (docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md Part A). Planck within 8.4e-5 km/mol and 2e-6 A^4/amu.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 212.399182, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 1.503505, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.602099, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 179.906428, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 21.268385, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.201172, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 553.231984, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 8.025008, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
+  {"id": "water_cation_rohf_raman_1064nm_631gd", "input": "tests/inputs/regression/spectroscopy/water_cation_rohf_raman_1064nm_631gd.hfinp", "tags": ["core", "extended", "spectroscopy", "open_shell"], "_pyscf_reference": "PySCF 2.15.0, central differences (h = 5e-3 Bohr) of the analytic ROHF gradient and dipole and of the common-orbital ROHF alpha (tests/pyscf/rohf_dynamic_response_prototype.py; its static limit is a finite field of PySCF's ROHF dipole) at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). ROHF at 1064 nm (alpha(omega) on the ROHF (A - B) and metric, Part B; 532 nm lies past the cation's first pole). Planck within 8.4e-5 km/mol and 2e-6 A^4/amu; Stokes cross-sections to every printed digit.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :", "at the laser frequency"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 212.399182, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 2.848491, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.709686, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 179.906428, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 21.28113, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.234845, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 553.231984, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 8.107769, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
+  {"id": "oh_rohf_ir_raman_631g", "input": "tests/inputs/regression/spectroscopy/oh_rohf_ir_raman_631g.hfinp", "tags": ["core", "extended", "spectroscopy", "open_shell"], "_pyscf_reference": "PySCF 2.15.0, central differences (h = 5e-3 Bohr) of the analytic ROHF gradient and dipole and of the common-orbital ROHF alpha (tests/pyscf/rohf_dynamic_response_prototype.py; its static limit is a finite field of PySCF's ROHF dipole) at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). OH (2Pi), ROHF, static alpha. Planck within 1e-6 km/mol and 1e-6 A^4/amu.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 3.093711, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 71.851796, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.405546, "atol": 1e-05}]},
+  {"id": "h2o2_rohf_singlet_raman_631gd", "input": "tests/inputs/regression/spectroscopy/h2o2_rohf_singlet_raman_631gd.hfinp", "tags": ["core", "extended", "spectroscopy", "spherical"], "_note": "Closed-shell limit of ROHF Raman (docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md Part A): singlet ROHF H2O2 / spherical 6-31G* on the semi-numerical Hessian equals the RHF semi-numerical run of the same molecule (tests/inputs/regression/hessian/h2o2_rhf_analytic_raman_532nm_631gd.hfinp with hessian numerical) to every printed digit (IR within 1e-6 km/mol), static alpha.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 172.955833, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 8.247493, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.749626, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 0.831001, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 32.672252, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.293873, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 76.436032, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 3.635199, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.748928, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 18.57516, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 5.429152, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_4", "expected": 0.738713, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 50.736108, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 77.922499, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_5", "expected": 0.325124, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 55.662158, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 72.977411, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_6", "expected": 0.314999, "atol": 1e-05}]},
+  {"id": "h2o2_rohf_singlet_raman_532nm_631gd", "input": "tests/inputs/regression/spectroscopy/h2o2_rohf_singlet_raman_532nm_631gd.hfinp", "tags": ["core", "extended", "spectroscopy", "spherical"], "_note": "Closed-shell limit of ROHF Raman (docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md Part A): singlet ROHF H2O2 / spherical 6-31G* on the semi-numerical Hessian equals the RHF semi-numerical run of the same molecule (tests/inputs/regression/hessian/h2o2_rhf_analytic_raman_532nm_631gd.hfinp with hessian numerical) to every printed digit (IR within 1e-6 km/mol), alpha at 532 nm.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :", "at the laser frequency"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 172.955833, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 8.636326, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.749651, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 0.831001, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 37.75841, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.296443, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 76.436032, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 3.707486, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.748369, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 18.57516, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 5.591642, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_4", "expected": 0.73546, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 50.736108, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 85.204327, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_5", "expected": 0.326097, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 55.662158, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 79.465579, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_6", "expected": 0.316037, "atol": 1e-05}]},
   {"id": "ch4_rhf_ir_raman_631gd_symm", "input": "tests/inputs/regression/spectroscopy/ch4_rhf_ir_raman_631gd_symm.hfinp", "tags": ["core", "extended", "spectroscopy"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). Td, symmetry on: 2 of 5 atoms displaced, the rest from the symmetry fill (T_R = R for mu, R x R for alpha). A1 depolarization 0, T2/E 0.75, degenerate triplets equal. Planck within 3.6e-5 km/mol and 1.4e-5 A^4/amu. The fill once wrote the alpha block into the dipole columns; symmetry-off runs could not see it.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 9.666413, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 2.747664, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 9.666413, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 2.747664, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 9.666413, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 2.747664, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_4", "expected": 0.0, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_4", "expected": 33.382825, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_4", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_5", "expected": 0.0, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_5", "expected": 33.382825, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_5", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_6", "expected": 0.0, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_6", "expected": 137.007289, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_6", "expected": 0.0, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_7", "expected": 41.128921, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_7", "expected": 66.6243, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_7", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_8", "expected": 41.128921, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_8", "expected": 66.624299, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_8", "expected": 0.75, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_9", "expected": 41.128921, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_9", "expected": 66.6243, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_9", "expected": 0.75, "atol": 1e-05}]},
   {"id": "water_rks_b3lyp_ir_raman_631gd", "input": "tests/inputs/regression/spectroscopy/water_rks_b3lyp_ir_raman_631gd.hfinp", "executable": "planck-dft", "tags": ["extended", "spectroscopy", "dft"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). RKS B3LYP, unpruned 150 x 590 grid on both sides, CPKS alpha per displacement. Planck within 3e-5 km/mol and 1.2e-5 A^4/amu.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 109.827284, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 4.775504, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.484658, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 8.254954, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 64.682664, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.200058, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 63.361087, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 25.941329, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},
   {"id": "water_cation_uks_pbe_ir_raman_631gd_sph", "input": "tests/inputs/regression/spectroscopy/water_cation_uks_pbe_ir_raman_631gd_sph.hfinp", "executable": "planck-dft", "tags": ["extended", "spectroscopy", "dft"], "_pyscf_reference": "PySCF 2.15.0 + pyscf-properties 0.1.0, central differences (h = 5e-3 Bohr) of the analytic gradient, dipole and static alpha at the displaced geometries, Planck's masses and GBS (tests/pyscf/vibrational_spectrum_references.py). UKS PBE, spherical 6-31G*, unpruned 150 x 590. Planck within 5.2e-5 km/mol and 5e-6 A^4/amu.", "expected_exit_code": 0, "contains": ["Vibrational Spectrum :"], "checks": [{"type": "metric_close", "metric": "ir_intensity_1", "expected": 183.482709, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_1", "expected": 1.882088, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_1", "expected": 0.579271, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_2", "expected": 119.492615, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_2", "expected": 23.779121, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_2", "expected": 0.209068, "atol": 1e-05}, {"type": "metric_close", "metric": "ir_intensity_3", "expected": 413.354246, "atol": 0.0002}, {"type": "metric_close", "metric": "raman_activity_3", "expected": 8.801909, "atol": 5e-05}, {"type": "metric_close", "metric": "depolarization_3", "expected": 0.75, "atol": 1e-05}]},

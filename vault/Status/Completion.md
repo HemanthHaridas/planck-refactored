@@ -97,19 +97,34 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   spin-conserving KS (A + B) (LDA, GGA, global and range-separated
   hybrids), Cartesian and spherical. Equal to `pyscf-properties` to every
   printed digit (KS on the same grid) and to dipole finite differences.
-  ROHF (static only, 2026-12-28) on `OrbitalHessian::rohf`: α = ½ bᵀ A⁻¹ b
+  ROHF (static 2026-12-28) on `OrbitalHessian::rohf`: α = ½ bᵀ A⁻¹ b
   with the field gradient b_pq = 2(n_q − n_p) D_pq; PySCF has no ROHF
   polarizability, so it is gated against a five-point finite field of
   PySCF's ROHF dipole (≤ 3.1e-7 a.u., the reference's own noise; C1
-  water⁺, Cartesian 6-31G and spherical 6-31G\*). Not PCM or double
-  hybrids; no dynamic ROHF α (no ROHF (A − B)).
+  water⁺, Cartesian 6-31G and spherical 6-31G\*), and against Hettema and
+  Wormer's published S(−2) on NH, OH⁺ and N (their basis rebuilt,
+  `basis-sets/hettema-wormer-1990`). Dynamic ROHF α (2026-12-28,
+  `docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md` Part B): the ROHF (A − B) along
+  imaginary common-orbital rotations and the metric M = n_p − n_q, the
+  common-orbital (half-open-shell TDCHF) response of Hettema and Wormer
+  (J. Chem. Phys. 93, 3389, 1990). Equal to every printed digit to an
+  independent orbital-space prototype, to a determinant-space single-CSF
+  MCSCF response (water⁺, through 532 nm, above the first pole), and in the
+  closed-shell limit to `pyscf-properties` RHF; the prototype reproduces the
+  paper's S(−4), S(−6) to ≤ 1.4e-4 relative
+  (`docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md` Q2). Not PCM or double
+  hybrids.
 - **IR and Raman** (`docs/IR_RAMAN_SPECTRA.md`): IR intensities on every HF and
   KS frequency run; Raman activities and depolarization ratios with
   `raman .true.`; α(ω) from the (A + B)/(A − B) response pair and Stokes
   cross-sections with `laser_wavelength`. RHF, UHF, RKS, UKS (hybrids,
   range-separated, RI-JK), Cartesian and spherical, symmetry and MPI.
   Equal to the same analysis from PySCF quantities to ≤ 5e-5 km/mol and
-  ≤ 1.4e-5 Å⁴/amu; α(ω) to `pyscf-properties` to 1e-8.
+  ≤ 1.4e-5 Å⁴/amu; α(ω) to `pyscf-properties` to 1e-8. ROHF Raman, static
+  and dynamic (2026-12-28, `docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md` Part A),
+  semi-numerical: equal to the PySCF route with the prototype's ROHF α
+  (water⁺ static and 1064 nm, OH) to ≤ 8.4e-5 km/mol and 2e-6 Å⁴/amu, and
+  a singlet ROHF equals the RHF run to every printed digit.
 
 ## Integrals
 
@@ -324,8 +339,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   and a singlet run equals the RHF Hessian to 7.8e-11. Symmetry-unique
   columns (C2v water⁺ equal to symmetry off to 2e-10 cm⁻¹); `hessian auto`
   takes it, so OH's stretch went 4597.73 → 4597.66 cm⁻¹, PySCF's value.
-  ROHF Raman, RI-JK and PCM are refused; ECPs and MPI share the UHF code but
-  are not gated for ROHF.
+  The analytic ROHF Hessian has no Raman (ROHF Raman runs on the
+  semi-numerical Hessian, see IR and Raman); RI-JK and PCM are refused; ECPs
+  and MPI share the UHF code but are not gated for ROHF.
 - **Analytic RKS Hessian** (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md` steps
   2.1–2.5, 2026-12-23): LDA, GGA and global hybrids on the RHF route, with
   the XC second derivatives at fixed density (AO third derivatives for GGA),

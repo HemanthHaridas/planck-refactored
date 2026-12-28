@@ -42,9 +42,6 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
         // single points.
         if (!single_point)
             return std::unexpected("polarizability is currently available only for single-point calculations.");
-        if (rohf && calculator._output._laser_wavelength_nm > 0.0)
-            return std::unexpected("the dynamic polarizability (laser_wavelength) is not supported for ROHF "
-                                   "(no ROHF (A - B)); the static one is.");
         if (pcm)
             return std::unexpected("polarizability is not supported with PCM (the CPHF operator has no PCM response).");
     }
@@ -55,13 +52,14 @@ std::expected<void, std::string> HartreeFock::SCF::validate_request_support(
 
     if (calculator._output._raman)
     {
-        // docs/IR_RAMAN_SPECTRA.md step 5: the static α (CPHF/CPKS) at every
-        // displaced geometry of a frequency run, so its refusals apply.
+        // docs/IR_RAMAN_SPECTRA.md step 5: α (CPHF/CPKS, or ROHF's own
+        // response, static or at the laser frequency) at every displaced
+        // geometry of a frequency run, so its refusals apply. ROHF Raman is
+        // semi-numerical (analytic_hessian_input_refusal keeps hessian auto
+        // off the analytic Hessian; docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md Part A).
         if (calc != HartreeFock::CalculationType::Frequency &&
             calc != HartreeFock::CalculationType::GeomOptFrequency)
             return std::unexpected("raman needs calculation frequency (or geomoptfreq).");
-        if (rohf)
-            return std::unexpected("raman is not supported for ROHF (no ROHF orbital Hessian for the polarizability).");
         if (pcm)
             return std::unexpected("raman is not supported with PCM (the CPHF operator has no PCM response).");
         if (correlated)
