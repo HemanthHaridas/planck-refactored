@@ -116,11 +116,24 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    reference turned linear below |g| ≈ 1e-6, from two absolute exits in the
    CIAH solve (`docs/SOSCF.md` invariant 3).
 5. **Frozen-core ROMP2 gradient** (refused by name,
-   `oh_romp2_frozen_gradient_rejected_631gd`): the frozen–active relaxation
-   blocks, as the UMP2 frozen-core gradient has
-   (`docs/FROZEN_CORE_MP2_GRADIENT.md`).
-6. **The ROHF (A − B)** (`apply_pair` returns NaN), then **ROHF Raman** and
-   the dynamic polarizability.
+   `oh_romp2_frozen_gradient_rejected_631gd`; scope:
+   `docs/ROMP2_FROZEN_CORE_GRADIENT_SCOPE.md`): per-spin frozen–active blocks
+   in the semicanonical basis, taken from the full Lagrangian, because the
+   active-only singles couple through f_ov ≠ 0. The UMP2 Imat-only blocks are
+   not enough.
+6. **ROHF Raman and the ROHF (A − B)** (scope:
+   `docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md`):
+   - 6a. Static ROHF Raman needs no new theory: the semi-numerical Raman
+     already takes the static ROHF α. Lift the refusal and gate it.
+   - 6b. The ROHF (A − B), for the dynamic α and dynamic Raman: **declined**
+     (2026-12-28), pending the research investigation
+     `docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md`. Its Q1 is answered:
+     the common-orbital response is spin-pure, it is single-CSF MCSCF linear
+     response, and it reaches one of the two spin couplings of each
+     closed→virtual excitation. A determinant-space prototype
+     (`tests/pyscf/rohf_response_q1.py`) is a small-system reference for it.
+     Still open (Q2): an outside check of the open-shell dynamic α. UHF
+     remains the supported route, though not a spin-clean one.
 
 **CC side** (after B1, §3):
 
