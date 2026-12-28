@@ -202,10 +202,11 @@ The default for closed-shell RHF and RHF RI-JK frequency runs (`hessian auto`):
 - Explicit 1e and ERI second derivatives (ERI via `HgpDeriv2BlockKernel`, or fitted 3c/2c second derivatives under RI-JK), derivative Fock matrices, and a 3N block CPHF solve.
 - Supports Cartesian and spherical bases, ECPs, point-group symmetry (solving response only for symmetry-unique atoms), and MPI.
 - Computes IR intensities and both static and dynamic (laser-wavelength) Raman activities from analytic dipole and polarizability derivatives (`docs/ANALYTIC_HESSIAN.md`, `docs/RI_JK_HESSIAN.md`, `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`, `docs/ANALYTIC_DYNAMIC_RAMAN.md`).
+- UHF, RKS and UKS follow the same route per spin (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`). ROHF has its own assembly, `analytic_rohf_hessian`: the derivative of the ROHF gradient with W = Σσ Pσ Fσ Pσ, the response on `OrbitalHessian::rohf`, and no orbital energies (`docs/ROHF_ANALYTIC_HESSIAN.md`). All of these take IR; Raman is RHF only.
 
 ### Semi-numerical Hessian (`src/freq/hessian.cpp`)
 
-Used for UHF, ROHF, KS, correlated methods, and PCM (or when `hessian seminumerical` is requested):
+Used for correlated methods, PCM, Raman outside RHF, and whatever `analytic_hessian_refusal` names (or when `hessian numerical` is requested):
 1. Displace only symmetry-unique atoms in ±x, ±y, ±z (reconstructing symmetry-equivalent columns from point-group operations; split across MPI ranks)
 2. Warm-start each displaced SCF via `SCF::move_to_geometry` and compute the analytic gradient (plus dipole/polarizability for IR and Raman)
 3. Finite-difference second derivative: H_ij = (g_+(δ) - g_-(δ)) / 2δ

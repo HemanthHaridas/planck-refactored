@@ -92,6 +92,8 @@ namespace HartreeFock::Freq
     // e1^y_ij = F^y_ij + [C_oᵀ G(dP^y) C_o]_ij − ½ S^y_ij (ε_i + ε_j).
     // The response is solved only for the columns of symmetry-unique atoms;
     // the images' columns come from H = D_R H D_Rᵀ (step 10).
+    // UHF repeats it per spin; ROHF has its own assembly with no orbital
+    // energies (docs/ROHF_ANALYTIC_HESSIAN.md).
     struct AnalyticHessianExtras
     {
         bool raman = false; // in: also the polarizability derivatives
@@ -101,7 +103,8 @@ namespace HartreeFock::Freq
         // `raman` the static α (6); columns 3N atom-major, a.u. per Bohr.
         Eigen::MatrixXd property_derivatives;
         // ∂μ/∂x two ways: from the nuclear responses U^x and from the field
-        // responses U^k (interchange); their max difference, a check.
+        // responses U^k (interchange); their max difference, a check. −1 when
+        // only the nuclear route is computed (ROHF).
         double dipole_interchange = 0.0;
         double alpha_asymmetry = 0.0; // max |∂α_ab/∂x − ∂α_ba/∂x|, a check
     };

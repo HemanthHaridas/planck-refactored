@@ -49,7 +49,7 @@ The order the chains can close in, following their dependency edges
 | Order | Chain | Blocked by | Next step |
 |---|---|---|---|
 | 1 | §2 Double hybrids (item 8) | nothing | RI-DH |
-| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → analytic Hessian → SOSCF → frozen-core ROMP2 gradient |
+| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → SOSCF → frozen-core ROMP2 gradient |
 | 3 | §3 CC references, B1 | nothing | explicit RCC/UCC reference types, results unchanged |
 | 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
@@ -106,11 +106,10 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    (`rohf_polarizability`, `src/populations/polarizability.cpp`); gated
    against a finite field of PySCF's ROHF dipole. The dynamic α is refused
    by name until item 6 below.
-3. **ROHF analytic Hessian with IR** (item 12's ROHF entry; scope:
-   `docs/ROHF_ANALYTIC_HESSIAN.md`): the derivative of the ROHF gradient,
-   with no orbital energies. The UHF explicit terms take the ROHF W, and the
-   response is solved on `OrbitalHessian::rohf`. Gated against finite
-   differences of PySCF's ROHF gradient.
+3. **ROHF analytic Hessian with IR** (done, 2026-12-28,
+   `docs/ROHF_ANALYTIC_HESSIAN.md`): the derivative of the ROHF gradient on
+   `OrbitalHessian::rohf`, gated against finite differences of PySCF's ROHF
+   gradient. Left: an ECP radical and an MPI smoke case.
 4. **ROHF SOSCF:** gradient and Hessian inside the ROHF SCF loop (DIIS runs
    with a warning today).
 5. **Frozen-core ROMP2 gradient** (refused by name,
@@ -283,13 +282,13 @@ last reader, so peak memory is a sum of footprints, not the live set.
 
 ## 4. Analytic Hessians and frequencies (items 12 and 7) — expected
 
-The UHF (#257), RKS (#260) and UKS (#261) Hessians run under `hessian auto`
+The UHF (#257), ROHF, RKS (#260) and UKS (#261) Hessians run under `hessian auto`
 with IR, for LDA, GGA, global and range-separated hybrids, with D3/D4, on the
 default grid or finer. Every element equals PySCF. Everything else takes the
 semi-numerical Hessian, which is the workaround. Answer:
 `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`. Left, most-used first:
 
-- **ROHF:** §1 step 3.
+- **ROHF:** done (§1 step 3); ROHF Raman waits on the ROHF (A − B).
 - **KS Raman:** ∂α/∂x needs the third functional derivative of E_xc and the
   nuclear derivative of f_xc.
 - **UHF Raman,** and **RI-JK for UHF and KS**. The fitted ERI Hessian twin is
