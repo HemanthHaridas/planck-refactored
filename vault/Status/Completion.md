@@ -289,8 +289,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   the integral passes split over MPI ranks (frequencies equal to serial at
   atol 0). 6.7× faster than semi-numerical on 18-atom C1 cyclohexane / 6-31G,
   6.3× at equal ranks (2 × 4 threads), so it is the default (`hessian auto`;
-  ROHF, KS Raman, correlated and PCM fall back to the semi-numerical
-  Hessian). IR intensities and Raman activities from analytic dipole and
+  Raman outside RHF, correlated methods and PCM fall back to the
+  semi-numerical Hessian). IR intensities and Raman activities from analytic dipole and
   polarizability derivatives (2n+1, no second-order solve;
   `docs/ANALYTIC_PROPERTY_DERIVATIVES.md`): equal to the semi-numerical
   values within its step error; ∂μ/∂x by the nuclear and field routes
@@ -306,6 +306,19 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   five-point dipole derivatives. Symmetry-unique columns and the spherical
   basis included; `hessian auto` takes it. UHF Raman and UHF with RI-JK are
   refused by name. The RHF Hessian, IR and Raman are bitwise unchanged.
+- **Analytic ROHF Hessian** (`docs/ROHF_ANALYTIC_HESSIAN.md`, 2026-12-28):
+  the derivative of the ROHF gradient, with no orbital energies (ROHF
+  orbitals do not diagonalize their spin Focks). The UHF explicit terms take
+  the ROHF W = Σσ Pσ Fσ Pσ, and the response κ^y is solved on
+  `OrbitalHessian::rohf` (A κ = −½ b) for all columns in one block solve; IR
+  by the nuclear route. PySCF has no ROHF Hessian: every element equals
+  five-point differences of PySCF's analytic ROHF gradient within their own
+  noise (≤ 1.6e-7 Ha/Bohr²; OH, C1 water⁺ Cartesian and spherical, C1 CH3),
+  and a singlet run equals the RHF Hessian to 7.8e-11. Symmetry-unique
+  columns (C2v water⁺ equal to symmetry off to 2e-10 cm⁻¹); `hessian auto`
+  takes it, so OH's stretch went 4597.73 → 4597.66 cm⁻¹, PySCF's value.
+  ROHF Raman, RI-JK and PCM are refused; ECPs and MPI share the UHF code but
+  are not gated for ROHF.
 - **Analytic RKS Hessian** (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md` steps
   2.1–2.5, 2026-12-23): LDA, GGA and global hybrids on the RHF route, with
   the XC second derivatives at fixed density (AO third derivatives for GGA),

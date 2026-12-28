@@ -1,107 +1,138 @@
 # The analytic ROHF Hessian
 
-Open Work §1 step 3 (item 12's ROHF entry). Status: scoped 2026-12-28, not
-started. ROHF frequencies run on the semi-numerical Hessian today
-(`analytic_hessian_input_refusal`: "it is RHF and UHF only").
+How does Planck compute the analytic ROHF Hessian, and how do we know it is
+right? (Open Work §1 step 3, item 12's ROHF entry; landed 2026-12-28.)
 
 ## Short answer
 
-Differentiate the ROHF gradient, which is already exact and PySCF-gated:
+It is the derivative of the ROHF gradient, which Planck already computes
+exactly and pins to PySCF:
 
     E^x = tr(h^x P) + ½ (μν|λσ)^x Γ − tr(S^x W),   W = Pα Fα Pα + Pβ Fβ Pβ.
 
-Along y the stationary ROHF solution moves by the common-orbital response
-C^y = C U^y, where U^y = κ^y − ½ S^y_mo. Here κ^y is antisymmetric and nonzero
-only in the three nonredundant blocks (closed→open, closed→virtual,
-open→virtual). Rotations inside the closed, open or virtual spaces change
-neither Pσ nor W, so the −½ S^y choice for them is free. Then
+Along a nuclear coordinate y the stationary ROHF solution moves by the
+common-orbital response C^y = C U^y, with U^y = κ^y − ½ S^y_mo. κ^y is
+antisymmetric and nonzero only in the three nonredundant blocks
+(closed→open, closed→virtual, open→virtual). Rotations inside the closed,
+open or virtual space change neither Pσ nor W, so the −½ S^y choice there is
+free. Then
 
-    H_xy = E^{xy}|_(P, W fixed) + V_nn^{xy}
-         + Σσ tr(F^x_σ dPσ^y) − tr(S^x W^y),
+    H_xy = E^{xy}|_(P, W fixed) + V_nn^{xy} + Σσ tr(F^x_σ dPσ^y) − tr(S^x W^y),
 
-with
-
-    dPσ^y = C (U^y nσ + nσ U^yᵀ) Cᵀ                      (nσ the 0/1 spin occupations)
-    W^y   = Σσ [dPσ^y Fσ Pσ + Pσ Fσ dPσ^y + Pσ (F^y_σ + Gσ[dP^y]) Pσ]
+    dPσ^y  = C (U^y nσ + nσ U^yᵀ) Cᵀ                     (nσ the 0/1 spin occupations)
+    W^y    = Σσ [dPσ^y Fσ Pσ + Pσ Fσ dPσ^y + Pσ (F^y_σ + Gσ[dP^y]) Pσ]
     Gσ[dP] = J[dPα + dPβ] − K[dPσ]
-    F^x_σ = h^x + G^x_σ[P]                               (derivative integrals, fixed P)
+    F^x_σ  = h^x + G^x_σ[P]                              (derivative integrals, fixed P)
 
-No orbital energies appear. That matters because ROHF orbitals do not
-diagonalize their spin Focks, which is why the canonical UHF assembly
-(`analytic_rhf_hessian`, `e_occ`, `esum`, the ε-weighted `D1e`) cannot be
-reused for ROHF.
+**κ^y.** The ROHF orbital gradient is g_pq = Σσ 2(nσ_q − nσ_p) F̃σ_pq,
+with F̃σ = Cᵀ Fσ C (the static ROHF polarizability uses the same rule with
+Fσ → D). Its total y-derivative at κ = 0, in the frame C(1 − ½ S^y), is
 
-**κ^y.** The ROHF orbital gradient is g_pq = Σσ 2(nσ_q − nσ_p) F̃σ_pq, with
-F̃σ = Cᵀ Fσ C (the rule the polarizability uses with Fσ → D). Its total
-y-derivative at κ = 0, in the frame C(1 − ½ S^y), is
-
-    b^y_pq = Σσ 2(nσ_q − nσ_p) [Cᵀ (F^y_σ + Gσ[dPσ^{S,y}]) C − ½ (S^y Fσ + Fσ S^y)]_pq,
+    b^y_pq    = Σσ 2(nσ_q − nσ_p) [Cᵀ (F^y_σ + Gσ[dPσ^{S,y}]) C − ½ (S^y F̃σ + F̃σ S^y)]_pq,
     dPσ^{S,y} = −½ C (S^y nσ + nσ S^y) Cᵀ.
 
-Stationarity, 2A κ^y + b^y = 0, gives **A κ^y = −½ b^y**, with A =
-`OrbitalHessian::rohf` (½ ∂²E). The factor ½ is where a sign or scale error
-would most likely creep in; gate 1 below catches it.
+Stationarity, 2A κ^y + b^y = 0, gives **A κ^y = −½ b^y**, where A is
+`OrbitalHessian::rohf` (½ ∂²E/∂κ²). All 3N right-hand sides go through one
+block solve.
 
-## What carries over unchanged
+No orbital energies appear anywhere.
 
-- Explicit terms (`analytic_rhf_hessian`, the block ending at the ECP term):
+## Why the UHF assembly could not be reused
+
+The RHF/UHF response in `analytic_rhf_hessian` is PySCF's `hess_elec`. It is
+built on orbital energies: the ε-weighted density `D1e`, the `esum` term of
+`e1`, and the `−e_i S^x_ai` right-hand side. These are only correct when the
+orbitals diagonalize their own spin Fock. ROHF orbitals diagonalize the
+effective Roothaan Fock, so Cᵀ Fσ C has off-diagonal blocks. Forcing ROHF
+into that assembly would need a non-canonical rewrite of every ε term. The
+gradient-derivative form above needs none of them, so ROHF has its own
+assembly.
+
+## Where it lives
+
+All of it is in `src/freq/analytic_hessian.cpp`.
+
+- `analytic_rohf_hessian`: the right-hand sides (one batched G pass on
+  dPσ^{S,y}), the block solve on `OrbitalHessian::rohf`, the full U^y and
+  dPσ^y (one more batched G pass), the explicit terms, the response sum, and
+  IR. `analytic_rhf_hessian` calls it for an ROHF reference, after it has
+  chosen the symmetry-unique columns.
+- `spin_derivative_focks`: S^x and the per-spin F^x_σ, taken out of the UHF
+  response so UHF and ROHF share one builder rather than two copies.
+- Explicit terms, the same calls the UHF Hessian makes:
   `_compute_1e_hessian(P, W)`, `_compute_eri_hessian(Pα, Pβ)`,
-  `_compute_ecp_hessian(P)`, `nuclear_repulsion_hessian`. ROHF passes its own
-  W. Build W in the working basis and lift it once, as `compute_rohf_gradient`
-  does (vault "Gradients and GeomOpt", spherical ROHF: lifting the factors
-  separately is wrong in the spherical basis).
-- S^x, F^x_α, F^x_β: the UHF derivative-Fock build inside
-  `solve_uhf_nuclear_response`. Extract it as one function that returns
-  (S1, F1, F1b) and is called by both UHF and ROHF. It must not be copied.
-- Gσ[·]: `response(calc, shell_pairs, dP, /*uhf=*/true)`, one batched pass.
-- The block solve: `solve_cphf_block` on `OrbitalHessian::rohf` (its `apply`
-  is batched; `diagonal()` preconditions).
-- Symmetry-unique columns and `fill_symmetry_images`: every term above is
-  covariant.
-- IR: ∂μ_k/∂y = the explicit dipole-derivative term on P (as now) −
-  tr(d_k Σσ dPσ^y). The field route is a check only: the static ROHF
-  responses already exist (`rohf_polarizability`).
+  `_compute_ecp_hessian(P)`, `nuclear_repulsion_hessian`. W is built in the
+  working basis and lifted to Cartesian once, as `compute_rohf_gradient`
+  does. Lifting its factors separately is wrong in a spherical basis (vault
+  "Gradients and GeomOpt", spherical ROHF).
+- Symmetry: the response is solved only for the symmetry-unique atoms.
+  `fill_symmetry_images` fills in the other columns, which is valid because
+  every term is covariant.
+- IR comes from the nuclear route only:
+  ∂μ_k/∂y = Z_y δ − tr(P d_k^y) − tr(d_k Σσ dPσ^y).
+  There is no field-route cross-check, so `dipole_interchange` is −1 and the
+  log omits that line.
+- Refusals (`analytic_hessian_input_refusal`, `response_refusal`): ROHF Raman
+  (it needs the ROHF (A − B), §1 step 6), ROHF RI-JK (the fitted ERI Hessian
+  twin is RHF only) and ROHF PCM (there is no ROHF PCM SCF). Everything else
+  takes the analytic Hessian under `hessian auto`. Every HF workflow that
+  needs a Hessian gets it through `compute_method_hessian`
+  (`src/hf_driver.cpp`): frequency and geomopt+frequency runs, imaginary-mode
+  following, and the starting Hessian of `tsopt`/`tsirc`.
 
-## Steps
+## How we know it is right
 
-1. Extract the UHF S^x / F^x_σ builder. UHF Hessian bitwise unchanged
-   (`water_cation_uhf_*analytic_hessian*` logs through `tests/log_gate.py`).
-2. `rohf_nuclear_response`: the RHS b^y for the requested columns (one
-   batched G pass on dPσ^{S,y}), then the block solve for κ^y.
-3. `analytic_rohf_hessian`: explicit terms with the ROHF W, then the response
-   assembly above (one more batched G pass on dPσ^y).
-4. IR from dPσ^y.
-5. Admit ROHF in `analytic_hessian_input_refusal` and in `hessian auto`. Keep
-   refusing ROHF Raman (step 6 of §1), ROHF RI-JK (the fitted ERI Hessian twin
-   is RHF only) and ROHF PCM (no ROHF PCM SCF).
+PySCF 2.15 has no ROHF Hessian (`pyscf.hessian` covers rhf, uhf, rks and
+uks). It does have the ROHF analytic gradient (`pyscf.grad.rohf`), which the
+ROHF gradient gates already pin Planck to. So the reference is five-point
+central differences of that gradient (`tests/pyscf/rohf_hessian_references.py`):
+h = 1e-3 Bohr, init_guess `1e`, conv_tol 1e-13, displaced SCFs warm-started
+from the reference density. The script also checks that PySCF and Planck
+reached the same ROHF energy.
 
-## Validation
+| Gate | max element difference, Ha/Bohr² (reference at h vs h/2) |
+|---|---|
+| Singlet ROHF vs RHF analytic, C1 H2O2 / 6-31G* | 7.8e-11; IR identical to every printed digit |
+| OH / STO-3G vs PySCF FD | 3.1e-8 (3.4e-8) |
+| C1 water⁺ / 6-31G vs PySCF FD | 1.6e-7 (8.6e-8) |
+| C1 water⁺ / spherical 6-31G* vs PySCF FD | 1.1e-7 (1.1e-7) |
+| C1 CH3 / 6-31G* vs PySCF FD | 1.0e-8 (1.1e-8) |
+| Spherical water⁺ vs Planck semi-numerical | 3e-5; frequencies ≤ 0.1 cm⁻¹, IR ≤ 4.3e-3 km/mol |
+| C2v water⁺, symmetry on (2 of 3 atoms solved) vs off | frequencies 1.7e-10 cm⁻¹, IR 1.5e-11 km/mol |
 
-PySCF 2.15 has no ROHF Hessian (`pyscf.hessian`: rhf, uhf, rks, uks). It does
-have the ROHF analytic gradient (`pyscf.grad.rohf`), which the ROHF gradient
-gates already pin Planck to.
+- **The Planck–PySCF difference is the reference's error.** It grows when h
+  shrinks, as the reference's own asymmetry does (SCF noise / h). The gates
+  therefore sit at atol 5e-7 per element.
+- **The singlet limit tests the scale.** It reduces the ROHF code to the RHF
+  Hessian, which checks the ½ in A κ = −½ b and the occupations.
+- **A mutation of that ½ is caught.** Changing it to ¼ fails both the OH and
+  the CH3 gates.
+- **The semi-numerical gap is its own step error.** The RHF semi-numerical
+  Hessian is 8e-6 to 2e-5 off PySCF's analytic one in the same way.
 
-1. **Closed-shell limit:** a singlet run through the ROHF code equals the RHF
-   analytic Hessian to ≤ 1e-10 Ha/Bohr². This checks the ½ in A κ = −½ b and
-   the occupations. With every nσ_open empty the RHS is the RHF one with
-   f = 2.
-2. **Against PySCF:** five-point central differences (h = 1e-3 Bohr) of
-   PySCF's analytic ROHF gradient, every element. Fixtures: OH / STO-3G (the
-   existing `oh_rohf_freq_sto3g` geometry), the C1 water cation in Cartesian
-   6-31G and spherical 6-31G\*, and CH3 / 6-31G\* (C1). Expected ~1e-7
-   Ha/Bohr², which is the finite differences' own noise. Measure the noise by
-   halving h, as for the ROHF polarizability.
-3. **Against Planck's semi-numerical ROHF Hessian:** frequencies to ≤ 0.1 cm⁻¹
-   and IR intensities to the semi-numerical step error. The existing
-   `oh_rohf_freq_sto3g` and `h2o_cation_rohf_spherical_freq_631gd` move to
-   `hessian auto` = analytic and keep their PySCF pins. Add a
-   `hessian numerical` twin so the semi-numerical path stays covered.
-4. One symmetry-on case (OH, C∞v → its abelian subgroup) to exercise the
-   images, and an ECP radical if one converges cleanly. Open Work lists that
-   gate as missing for KS too.
+Regression cases:
+- `{oh,water_cation,ch3}_rohf_analytic_hessian_*`: every element against the
+  PySCF differences; the spherical water cation also checks IR against the
+  semi-numerical run.
+- `water_cation_rohf_analytic_hessian_spherical_631gd_symm`: symmetry on.
+- `oh_rohf_freq_sto3g` and `h2o_cation_rohf_spherical_freq_631gd`: they now
+  run analytic and keep their PySCF pins. OH's stretch moved from 4597.73 to
+  4597.66 cm⁻¹, PySCF's value.
+- `oh_rohf_freq_sto3g_seminumerical`: keeps the semi-numerical ROHF path
+  covered.
 
-## Not in scope
+The UHF, RKS and UKS Hessian gates pass unchanged at their 5e-9 tolerance
+after the `spin_derivative_focks` extraction, which moved code without
+changing its operations. They were not log-gated bitwise.
 
-ROHF Raman and the dynamic α (they need the ROHF (A − B), §1 step 6); ROHF
-RI-JK (needs the fitted UHF-type ERI Hessian, which UHF lacks too); ROMP2
-Hessians.
+**Not gated:** an ECP radical, and MPI. Both run through code the UHF Hessian
+shares (`_compute_ecp_hessian`, the batched Fock builds), which is gated for
+UHF.
+
+## Not covered
+
+- ROHF Raman and the dynamic polarizability: they need the ROHF (A − B), §1
+  step 6.
+- ROHF with RI-JK: it needs a fitted open-shell ERI Hessian, which UHF lacks
+  too.
+- ROMP2 Hessians: correlated frequencies stay semi-numerical.

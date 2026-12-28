@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "base/response_gmres.h"
+#include "base/rotation_block.h"
 #include "gradient/two_electron_gradient.h"
 #include "integrals/os.h"
 #include "integrals/shellpair.h"
@@ -239,9 +240,7 @@ namespace HartreeFock::Freq
     {
         if (calc._correlation != HartreeFock::PostHF::None)
             return "it is SCF only (MP2 and CC frequencies are semi-numerical)";
-        if (calc._scf._scf == HartreeFock::SCFType::ROHF)
-            return "it is RHF and UHF only (ROHF is not implemented)";
-        if (calc._scf._scf == HartreeFock::SCFType::UHF && calc._output._raman)
+        if (calc._scf._scf != HartreeFock::SCFType::RHF && calc._output._raman)
             return "Raman activities are RHF only";
         return std::nullopt;
     }
@@ -255,11 +254,10 @@ namespace HartreeFock::Freq
             const auto &mol = calc._molecule;
             if (calc._correlation != HartreeFock::PostHF::None)
                 return "it is SCF only (MP2 and CC frequencies are semi-numerical)";
-            if (calc._scf._scf == HartreeFock::SCFType::ROHF)
-                return "it is RHF and UHF only (ROHF is not implemented)";
-            if (calc._info._scf.is_uhf && calc._scf._ri_jk)
-                return "UHF with RI-JK is not implemented";
-            if (!calc._info._scf.is_uhf && (mol.total_nuclear_charge() - mol.charge) % 2 != 0)
+            const bool rohf = calc._scf._scf == HartreeFock::SCFType::ROHF;
+            if ((calc._info._scf.is_uhf || rohf) && calc._scf._ri_jk)
+                return rohf ? "ROHF with RI-JK is not implemented" : "UHF with RI-JK is not implemented";
+            if (!rohf && !calc._info._scf.is_uhf && (mol.total_nuclear_charge() - mol.charge) % 2 != 0)
                 return "it needs a closed-shell reference";
         if (calc._scf._ri_jk)
         {
@@ -330,25 +328,16 @@ namespace HartreeFock::Freq
         // M_τ = C_oτ S^x_oo,τ C_oτᵀ, F^x_σ = h^x + J^x[Pt] − K^x[Pσ], and
         // U^σ_oo = −½ S^x_oo,σ. PySCF hessian/uhf.py solve_mo1, scf/ucphf.solve.
         // UKS (step 3): c K for K, V_xc^x in F^x, f_xc in every response.
-        std::expected<NuclearResponse, std::string> solve_uhf_nuclear_response(
+        // S^x and the per-spin F^x_σ = h^x + J^x[Pα + Pβ] − cK^x[Pσ] (+ V_xc^x)
+        // at the reference's spin densities, working basis, every coordinate:
+        // the derivative matrices of the UHF and ROHF responses (columns,
+        // U and Ub left empty).
+        std::expected<NuclearResponse, std::string> spin_derivative_focks(
             const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
-            const std::vector<int> &ao_atom, const std::vector<std::size_t> &columns, const KSHessianTerms *ks)
+            const std::vector<int> &ao_atom, const KSHessianTerms *ks)
         {
             const auto &scf = calc._info._scf;
-            const auto &mol = calc._molecule;
-            const int nelec = mol.total_nuclear_charge() - mol.charge;
-            const int mult = static_cast<int>(mol.multiplicity);
-            const int no[2] = {(nelec + mult - 1) / 2, (nelec - mult + 1) / 2};
-            const Eigen::MatrixXd *C[2] = {&scf.alpha.mo_coefficients, &scf.beta.mo_coefficients};
-            const Eigen::VectorXd *eps[2] = {&scf.alpha.mo_energies, &scf.beta.mo_energies};
-            const int nmo = static_cast<int>(C[0]->cols());
-            const int nv[2] = {nmo - no[0], nmo - no[1]};
-            if (nv[0] <= 0 || nv[1] <= 0)
-                return std::unexpected("analytic Hessian: no virtual orbitals.");
-            const Eigen::MatrixXd Co[2] = {C[0]->leftCols(no[0]), C[1]->leftCols(no[1])};
-            const Eigen::MatrixXd Cv[2] = {C[0]->rightCols(nv[0]), C[1]->rightCols(nv[1])};
-            const std::size_t ncoord = 3 * mol.natoms, ncol = columns.size();
-
+            const std::size_t ncoord = 3 * calc._molecule.natoms;
             auto Pa = HartreeFock::BasisFunctions::to_cartesian(calc._shells, scf.alpha.density);
             auto Pb = HartreeFock::BasisFunctions::to_cartesian(calc._shells, scf.beta.density);
             if (!Pa || !Pb)
@@ -385,6 +374,33 @@ namespace HartreeFock::Freq
                         (*F1[s])[x] += ks->xc_fock[2 * x + static_cast<std::size_t>(s)];
                 }
             }
+            return out;
+        }
+
+        std::expected<NuclearResponse, std::string> solve_uhf_nuclear_response(
+            const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const std::vector<int> &ao_atom, const std::vector<std::size_t> &columns, const KSHessianTerms *ks)
+        {
+            const auto &scf = calc._info._scf;
+            const auto &mol = calc._molecule;
+            const int nelec = mol.total_nuclear_charge() - mol.charge;
+            const int mult = static_cast<int>(mol.multiplicity);
+            const int no[2] = {(nelec + mult - 1) / 2, (nelec - mult + 1) / 2};
+            const Eigen::MatrixXd *C[2] = {&scf.alpha.mo_coefficients, &scf.beta.mo_coefficients};
+            const Eigen::VectorXd *eps[2] = {&scf.alpha.mo_energies, &scf.beta.mo_energies};
+            const int nmo = static_cast<int>(C[0]->cols());
+            const int nv[2] = {nmo - no[0], nmo - no[1]};
+            if (nv[0] <= 0 || nv[1] <= 0)
+                return std::unexpected("analytic Hessian: no virtual orbitals.");
+            const Eigen::MatrixXd Co[2] = {C[0]->leftCols(no[0]), C[1]->leftCols(no[1])};
+            const Eigen::MatrixXd Cv[2] = {C[0]->rightCols(nv[0]), C[1]->rightCols(nv[1])};
+            const std::size_t ncol = columns.size();
+
+            auto focks = spin_derivative_focks(calc, shell_pairs, ao_atom, ks);
+            if (!focks)
+                return std::unexpected(focks.error());
+            NuclearResponse out = std::move(*focks);
+            std::vector<Eigen::MatrixXd> *F1[2] = {&out.F1, &out.F1b};
 
             // The oo blocks' response, every column in one batched pass.
             std::vector<Eigen::MatrixXd> M(2 * ncol);
@@ -469,6 +485,8 @@ namespace HartreeFock::Freq
             for (std::size_t x = 0; x < ncoord; ++x)
                 columns.push_back(x);
         const std::size_t ncol = columns.size();
+        if (calc._scf._scf == HartreeFock::SCFType::ROHF)
+            return std::unexpected("analytic Hessian: the ROHF response is solved inside analytic_rhf_hessian.");
         if (scf.is_uhf)
             return solve_uhf_nuclear_response(calc, shell_pairs, *ao_atom, columns, ks);
 
@@ -872,6 +890,185 @@ namespace HartreeFock::Freq
             out.property_derivatives = std::move(Pd);
             return {};
         }
+
+        // The analytic ROHF Hessian (docs/ROHF_ANALYTIC_HESSIAN.md): the
+        // y-derivative of the ROHF gradient tr(h^x P) + ½ (μν|λσ)^x Γ − tr(S^x W),
+        // W = Σσ Pσ Fσ Pσ, along C^y = C U^y with U^y = κ^y − ½ S^y_mo:
+        //   H_xy = E^{xy}|_{P,W} + V_nn^{xy} + Σσ tr(F^x_σ dPσ^y) − tr(S^x W^y),
+        //   dPσ = C (U nσ + nσ Uᵀ) Cᵀ,
+        //   W^y = Σσ [dPσ Fσ Pσ + Pσ Fσ dPσ + Pσ (F^y_σ + Gσ[dP]) Pσ].
+        // κ^y lives on the three nonredundant blocks and solves A κ = −½ b^y on
+        // OrbitalHessian::rohf (A = ½ ∂²E), b^y the y-derivative of the orbital
+        // gradient g_pq = Σσ 2 (nσ_q − nσ_p) F̃σ_pq in the frame C (1 − ½ S^y).
+        // No orbital energies: ROHF orbitals do not diagonalize their spin Focks.
+        std::expected<Eigen::MatrixXd, std::string> analytic_rohf_hessian(
+            const HartreeFock::Calculator &calc, const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const SymmetryOrbits &orbits, const std::vector<std::size_t> &columns, AnalyticHessianExtras *extras)
+        {
+            const auto fail = [](const std::string &e) { return std::unexpected("analytic ROHF Hessian: " + e); };
+            if (auto why = response_refusal(calc))
+                return fail(*why);
+            const auto &scf = calc._info._scf;
+            const auto &mol = calc._molecule;
+            const int nelec = mol.total_nuclear_charge() - mol.charge;
+            const int n_open = static_cast<int>(mol.multiplicity) - 1;
+            const int n_closed = (nelec - n_open) / 2, n_occ = n_closed + n_open;
+            const Eigen::MatrixXd &C = scf.alpha.mo_coefficients;
+            const int nmo = static_cast<int>(C.cols()), n_virt = nmo - n_occ;
+            if (n_open < 0 || (nelec - n_open) % 2 != 0 || n_virt <= 0)
+                return fail("invalid occupations or no virtual orbitals.");
+            const HartreeFock::RotationBlock vo{n_occ, n_virt};
+            const HartreeFock::RotationBlock oc{n_closed, n_open, vo.size()};
+            const std::size_t ncoord = 3 * mol.natoms, ncol = columns.size();
+
+            // α occupies closed and open, β closed; g_pq = Σσ (Nσ ∘ M_σ)_pq with
+            // Nσ_pq = 2 (nσ_q − nσ_p).
+            const Eigen::MatrixXd *Pao[2] = {&scf.alpha.density, &scf.beta.density};
+            const Eigen::MatrixXd *Fao[2] = {&scf.alpha.fock, &scf.beta.fock};
+            Eigen::VectorXd n[2] = {Eigen::VectorXd::Zero(nmo), Eigen::VectorXd::Zero(nmo)};
+            n[0].head(n_occ).setOnes();
+            n[1].head(n_closed).setOnes();
+            Eigen::MatrixXd N[2], Fmo[2];
+            for (int s = 0; s < 2; ++s)
+            {
+                N[s] = 2.0 * (n[s].transpose().replicate(nmo, 1) - n[s].replicate(1, nmo));
+                Fmo[s] = C.transpose() * *Fao[s] * C;
+            }
+            const auto pack = [&](const Eigen::MatrixXd &g)
+            {
+                Eigen::VectorXd x(oc.end());
+                x.head(vo.size()) = vo.pack(g.bottomLeftCorner(n_virt, n_occ));
+                x.tail(oc.size()) = oc.pack(g.block(n_closed, 0, n_open, n_closed));
+                return x;
+            };
+            const auto density = [&](const Eigen::MatrixXd &U, int s)
+            {
+                const Eigen::MatrixXd D = C * U * n[s].asDiagonal() * C.transpose();
+                return Eigen::MatrixXd(D + D.transpose());
+            };
+
+            auto ao_atom = HartreeFock::Gradient::detail::build_ao_atom_map(calc);
+            if (!ao_atom)
+                return fail(ao_atom.error());
+            auto d = spin_derivative_focks(calc, shell_pairs, *ao_atom, nullptr);
+            if (!d)
+                return fail(d.error());
+            const std::vector<Eigen::MatrixXd> *F1[2] = {&d->F1, &d->F1b};
+
+            // Right-hand sides: the response of the orthonormalization alone,
+            // dPσ^S = −½ C (S^y nσ + nσ S^y) Cᵀ, in one batched pass.
+            std::vector<Eigen::MatrixXd> Smo(ncol), dPS(2 * ncol);
+            for (std::size_t c = 0; c < ncol; ++c)
+            {
+                Smo[c] = C.transpose() * d->S1[columns[c]] * C;
+                for (int s = 0; s < 2; ++s)
+                    dPS[2 * c + s] = density(-0.5 * Smo[c], s);
+            }
+            auto GS = response(calc, shell_pairs, dPS, true, nullptr);
+            if (!GS)
+                return fail(GS.error());
+            Eigen::MatrixXd B(oc.end(), static_cast<Eigen::Index>(ncol));
+            for (std::size_t c = 0; c < ncol; ++c)
+            {
+                Eigen::MatrixXd g = Eigen::MatrixXd::Zero(nmo, nmo);
+                for (int s = 0; s < 2; ++s)
+                {
+                    const Eigen::MatrixXd M = C.transpose() * ((*F1[s])[columns[c]] + (*GS)[2 * c + s]) * C -
+                                              0.5 * (Smo[c] * Fmo[s] + Fmo[s] * Smo[c]);
+                    g += N[s].cwiseProduct(M);
+                }
+                B.col(static_cast<Eigen::Index>(c)) = -0.5 * pack(g);
+            }
+            auto X = solve_cphf_block(HartreeFock::Correlation::OrbitalHessian::rohf(
+                                          calc, shell_pairs, C, *Fao[0], *Fao[1], n_closed, n_open),
+                                      B);
+            if (!X)
+                return fail("CPHF: " + X.error());
+
+            // The full response U^y = κ^y − ½ S^y, its densities and their G.
+            std::vector<Eigen::MatrixXd> dP(2 * ncol);
+            for (std::size_t c = 0; c < ncol; ++c)
+            {
+                const Eigen::VectorXd x = X->col(static_cast<Eigen::Index>(c));
+                Eigen::MatrixXd U = vo.generator(x) - 0.5 * Smo[c];
+                U.topLeftCorner(n_occ, n_occ) += oc.generator(x);
+                for (int s = 0; s < 2; ++s)
+                    dP[2 * c + s] = density(U, s);
+            }
+            auto Gd = response(calc, shell_pairs, dP, true, nullptr);
+            if (!Gd)
+                return fail(Gd.error());
+
+            // Explicit terms at fixed Pσ and W (W built in the working basis
+            // and lifted once, as compute_rohf_gradient), nuclear repulsion.
+            const Eigen::MatrixXd W = *Pao[0] * *Fao[0] * *Pao[0] + *Pao[1] * *Fao[1] * *Pao[1];
+            auto P_cart = HartreeFock::BasisFunctions::to_cartesian(calc._shells, *Pao[0] + *Pao[1]);
+            auto W_cart = HartreeFock::BasisFunctions::to_cartesian(calc._shells, W);
+            auto Pa = HartreeFock::BasisFunctions::to_cartesian(calc._shells, *Pao[0]);
+            auto Pb = HartreeFock::BasisFunctions::to_cartesian(calc._shells, *Pao[1]);
+            if (!P_cart || !W_cart || !Pa || !Pb)
+                return fail("the Cartesian lift failed.");
+            Eigen::MatrixXd H = HartreeFock::ObaraSaika::_compute_1e_hessian(shell_pairs, mol, *ao_atom, *P_cart, *W_cart);
+            H += HartreeFock::ObaraSaika::_compute_eri_hessian(shell_pairs, mol.natoms, *ao_atom, *Pa, *Pb, 1.0,
+                                                              calc._integral._tol_eri);
+            if (!calc._shells._ecps.empty())
+            {
+                auto shell_atom = HartreeFock::Gradient::detail::build_shell_atom_map(calc);
+                if (!shell_atom)
+                    return fail(shell_atom.error());
+                H += HartreeFock::ECP::_compute_ecp_hessian(calc._shells, *shell_atom, mol.natoms, *P_cart);
+            }
+            H += nuclear_repulsion_hessian(mol);
+
+            // The response: rows x (F^x_σ, S^x), columns y.
+            for (std::size_t c = 0; c < ncol; ++c)
+            {
+                Eigen::MatrixXd Wy = Eigen::MatrixXd::Zero(W.rows(), W.cols());
+                for (int s = 0; s < 2; ++s)
+                {
+                    const Eigen::MatrixXd &P = *Pao[s], &F = *Fao[s], &D = dP[2 * c + s];
+                    const Eigen::MatrixXd DFP = D * F * P;
+                    Wy += DFP + DFP.transpose() + P * ((*F1[s])[columns[c]] + (*Gd)[2 * c + s]) * P;
+                }
+                const auto y = static_cast<Eigen::Index>(columns[c]);
+                for (std::size_t x = 0; x < ncoord; ++x)
+                    H(static_cast<Eigen::Index>(x), y) += d->F1[x].cwiseProduct(dP[2 * c]).sum() +
+                                                          d->F1b[x].cwiseProduct(dP[2 * c + 1]).sum() -
+                                                          d->S1[x].cwiseProduct(Wy).sum();
+            }
+            fill_symmetry_images(H, orbits, [](const Eigen::MatrixXd &D, const Eigen::Matrix3d &) { return D; });
+
+            if (extras)
+            {
+                extras->asymmetry = (H - H.transpose()).cwiseAbs().maxCoeff();
+                // IR by the nuclear route: ∂μ_k/∂y = Z_y δ − tr(P d_k^y) − tr(dP^y d_k).
+                const std::size_t nb_cart = calc._shells.nbasis();
+                auto dip = HartreeFock::ObaraSaika::_compute_multipole_matrices(shell_pairs, nb_cart);
+                const auto dD = HartreeFock::ObaraSaika::_compute_dipole_first_derivatives(shell_pairs, nb_cart,
+                                                                                           mol.natoms, *ao_atom);
+                Eigen::MatrixXd Pd = Eigen::MatrixXd::Zero(HartreeFock::Freq::kDipoleProperties,
+                                                           static_cast<Eigen::Index>(ncoord));
+                for (std::size_t k = 0; k < 3; ++k)
+                {
+                    auto d_w = HartreeFock::BasisFunctions::to_working(calc._shells, dip.dipole[k]);
+                    if (!d_w)
+                        return fail(d_w.error());
+                    for (std::size_t c = 0; c < ncol; ++c)
+                    {
+                        const std::size_t y = columns[c];
+                        const double nuclear = y % 3 == k ? mol.nuclear_charge(y / 3) : 0.0;
+                        Pd(static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(y)) =
+                            nuclear - P_cart->cwiseProduct(dD[k][y]).sum() -
+                            (dP[2 * c] + dP[2 * c + 1]).cwiseProduct(*d_w).sum();
+                    }
+                }
+                fill_symmetry_images(Pd, orbits, [](const Eigen::MatrixXd &, const Eigen::Matrix3d &R)
+                                     { return Eigen::MatrixXd(R); });
+                extras->property_derivatives = std::move(Pd);
+                extras->dipole_interchange = -1.0; // no field route for ROHF (not computed)
+            }
+            return (0.5 * (H + H.transpose())).eval();
+        }
     } // namespace
 
     std::expected<Eigen::MatrixXd, std::string> analytic_rhf_hessian(
@@ -890,6 +1087,12 @@ namespace HartreeFock::Freq
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
                                      std::format("response for {} of {} atoms symmetry-unique ({} CPHF columns)",
                                                  orbits.unique_atoms.size(), calc._molecule.natoms, columns.size()));
+        if (calc._scf._scf == HartreeFock::SCFType::ROHF)
+        {
+            if (ks)
+                return std::unexpected("analytic Hessian: ROHF is a Hartree-Fock reference.");
+            return analytic_rohf_hessian(calc, shell_pairs, orbits, columns, extras);
+        }
         auto resp = solve_nuclear_response(calc, shell_pairs, columns, ks);
         if (!resp)
             return std::unexpected(resp.error());
@@ -1044,9 +1247,10 @@ namespace HartreeFock::Freq
             return std::unexpected(H.error());
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
                                      std::format("max |H - H^T| before symmetrizing {:.3e} Ha/Bohr^2", extras.asymmetry));
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
-                                     std::format("dipole derivatives, nuclear vs field response: max diff {:.3e} a.u.",
-                                                 extras.dipole_interchange));
+        if (extras.dipole_interchange >= 0.0) // ROHF has the nuclear route only
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
+                                         std::format("dipole derivatives, nuclear vs field response: max diff {:.3e} a.u.",
+                                                     extras.dipole_interchange));
         if (extras.raman)
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
                                          std::format("polarizability derivatives: max |d alpha_ab - d alpha_ba| {:.3e} a.u.",
