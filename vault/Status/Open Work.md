@@ -49,7 +49,7 @@ The order the chains can close in, following their dependency edges
 | Order | Chain | Blocked by | Next step |
 |---|---|---|---|
 | 1 | §2 Double hybrids (item 8) | nothing | RI-DH |
-| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ROHF stability (in review, #275) → polarizability → analytic Hessian → SOSCF → frozen-core ROMP2 gradient |
+| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → analytic Hessian → SOSCF → frozen-core ROMP2 gradient |
 | 3 | §3 CC references, B1 | nothing | explicit RCC/UCC reference types, results unchanged |
 | 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
@@ -97,15 +97,20 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
 
 **On the ROHF orbital Hessian** (nothing blocks these), in order:
 
-1. **ROHF stability** (in review, #275): the internal channel from
+1. **ROHF stability** (done, #275): the internal channel from
    `OrbitalHessian::rohf`, reported on Planck's RHF scale (PySCF
    `rohf_internal` / 4), and the follow, which the HF driver now repeats
    until stable. ROHF → UHF is not a stability test.
-2. **ROHF static polarizability:** `solve_rohf_cphf` with a dipole
-   right-hand side. Refused by name today (`src/scf/capabilities.cpp`).
-3. **ROHF analytic Hessian with IR** (item 12's ROHF entry): the UHF
-   Hessian's explicit terms on ROHF densities, the ROHF CPHF, the ROHF
-   energy-weighted density.
+2. **ROHF static polarizability** (done, 2026-12-28): α = ½ bᵀ A⁻¹ b on
+   `OrbitalHessian::rohf`, all three fields in one GMRES solve
+   (`rohf_polarizability`, `src/populations/polarizability.cpp`); gated
+   against a finite field of PySCF's ROHF dipole. The dynamic α is refused
+   by name until item 6 below.
+3. **ROHF analytic Hessian with IR** (item 12's ROHF entry; scope:
+   `docs/ROHF_ANALYTIC_HESSIAN.md`): the derivative of the ROHF gradient,
+   with no orbital energies. The UHF explicit terms take the ROHF W, and the
+   response is solved on `OrbitalHessian::rohf`. Gated against finite
+   differences of PySCF's ROHF gradient.
 4. **ROHF SOSCF:** gradient and Hessian inside the ROHF SCF loop (DIIS runs
    with a warning today).
 5. **Frozen-core ROMP2 gradient** (refused by name,

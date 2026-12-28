@@ -205,7 +205,8 @@ int main()
     const auto polar = [](Calc &c) { c._output._polarizability = true; };
     request(nullptr, polar);
     request("only for single-point", [&](Calc &c) { polar(c); c._calculation = CalculationType::Gradient; });
-    request("not supported for ROHF", [&](Calc &c) { polar(c); c._scf._scf = SCFType::ROHF; });
+    request(nullptr, [&](Calc &c) { polar(c); c._scf._scf = SCFType::ROHF; });
+    request("not supported for ROHF", [&](Calc &c) { polar(c); c._scf._scf = SCFType::ROHF; c._output._laser_wavelength_nm = 532.0; });
     request("not supported with PCM", [&](Calc &c) { polar(c); pcm(c); });
     request("laser_wavelength applies", [](Calc &c) { c._output._laser_wavelength_nm = 532.0; });
 

@@ -229,10 +229,72 @@ HartreeFock::Properties::ResponsePair HartreeFock::Properties::scf_response_pair
     return pair;
 }
 
+namespace
+{
+    // ROHF static α on OrbitalHessian::rohf (A = ½ ∂²E/∂κ², the real
+    // rotations of the common orbitals, packed [virtual ← closed, open |
+    // open ← closed]). The field's orbital gradient is b_pq = 2(n_q − n_p)
+    // (D_l)_pq, n the spin-summed occupation, so A U = −b gives
+    //   α_kl = ½ b_kᵀ A⁻¹ b_l = −½ b_k · U_l,
+    // which is the RHF formula with no open shell (A = 2 A_RHF, b = 4 D).
+    // ROHF has no (A − B), so there is no dynamic α.
+    std::expected<Eigen::Matrix3d, std::string> rohf_polarizability(
+        HartreeFock::Calculator &calculator, const std::vector<HartreeFock::ShellPair> &shell_pairs)
+    {
+        if (!calculator._info._is_converged)
+            return std::unexpected("polarizability: the SCF did not converge.");
+        if (HartreeFock::Properties::laser_frequency(calculator) > 0.0)
+            return std::unexpected("polarizability: ROHF has no dynamic response (no ROHF (A - B)).");
+        const int n_electrons = calculator._molecule.total_nuclear_charge() - calculator._molecule.charge;
+        const int n_open = static_cast<int>(calculator._molecule.multiplicity) - 1;
+        const int n_closed = (n_electrons - n_open) / 2;
+        const auto &scf = calculator._info._scf;
+        const Eigen::MatrixXd &C = scf.alpha.mo_coefficients;
+        const int n_occ = n_closed + n_open;
+        const int n_virt = static_cast<int>(C.cols()) - n_occ;
+        const HartreeFock::RotationBlock vo{n_occ, n_virt};
+        const HartreeFock::RotationBlock oc{n_closed, n_open, vo.size()};
+
+        const auto hessian = HartreeFock::Correlation::OrbitalHessian::rohf(
+            calculator, shell_pairs, C, scf.alpha.fock, scf.beta.fock, n_closed, n_open);
+        const auto cart =
+            HartreeFock::ObaraSaika::_compute_multipole_matrices(shell_pairs, calculator._shells.nbasis());
+        Eigen::VectorXd n_i = Eigen::VectorXd::Constant(n_occ, 2.0);
+        n_i.tail(n_open).setOnes();
+        Eigen::MatrixXd b(oc.end(), 3);
+        for (int k = 0; k < 3; ++k)
+        {
+            auto w = HartreeFock::BasisFunctions::to_working(calculator._shells, cart.dipole[static_cast<std::size_t>(k)]);
+            if (!w)
+                return std::unexpected("polarizability: " + w.error());
+            const Eigen::MatrixXd D = C.transpose() * *w * C;
+            b.col(k).head(vo.size()) = vo.pack(2.0 * D.bottomLeftCorner(n_virt, n_occ) * n_i.asDiagonal());
+            b.col(k).tail(oc.size()) = oc.pack(2.0 * D.block(n_closed, 0, n_open, n_closed));
+        }
+        const HartreeFock::Properties::BatchResponseAction action =
+            [&hessian](const Eigen::MatrixXd &X) -> std::expected<Eigen::MatrixXd, std::string>
+        {
+            Eigen::MatrixXd Y = hessian.apply(X);
+            if (!Y.allFinite())
+                return std::unexpected("orbital Hessian action failed");
+            return Y;
+        };
+        auto solve = DFT::Response::gmres_batch(action, Eigen::MatrixXd(-b), hessian.diagonal(), 1e-10);
+        if (!solve)
+            return std::unexpected("polarizability: " + solve.error());
+        if (!solve->converged)
+            return std::unexpected("polarizability: the ROHF response did not converge.");
+        const Eigen::Matrix3d alpha = -0.5 * b.transpose() * solve->x;
+        return (0.5 * (alpha + alpha.transpose())).eval();
+    }
+} // namespace
+
 std::expected<Eigen::Matrix3d, std::string> HartreeFock::Properties::compute_scf_polarizability(
     HartreeFock::Calculator &calculator,
     const std::vector<HartreeFock::ShellPair> &shell_pairs)
 {
+    if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
+        return rohf_polarizability(calculator, shell_pairs);
     const ResponsePair pair = scf_response_pair(calculator, shell_pairs);
     const double omega = laser_frequency(calculator);
     return polarizability_from_response(

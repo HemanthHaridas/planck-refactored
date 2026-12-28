@@ -9502,7 +9502,7 @@ fill. A symmetry-off fixture cannot test symmetry code; keep a symmetric one.
 What is not covered: IR for correlated gradients (MP2, double hybrids). Their
 dipole is the relaxed correlated one, not the SCF dipole, so those frequency
 runs print no intensities and say why. Raman is refused wherever the
-polarizability is (ROHF, PCM, double hybrids) and for correlated methods.
+polarizability is (PCM, double hybrids), for ROHF, and for correlated methods.
 With `laser_wavelength` the activities use \(\boldsymbol\alpha(\omega)\) at the
 laser frequency (Section 25) and Planck also prints the Stokes cross-section
 at 298.15 K,
@@ -11560,7 +11560,7 @@ The report prints the tensor, the isotropic mean \(\bar\alpha = \tfrac13\mathrm{
 \Delta\alpha = \sqrt{\tfrac12\big[(\alpha_{xx}-\alpha_{yy})^2 + (\alpha_{yy}-\alpha_{zz})^2 + (\alpha_{zz}-\alpha_{xx})^2 + 6(\alpha_{xy}^2+\alpha_{yz}^2+\alpha_{xz}^2)\big]},
 \]
 
-and writes `polarizability_au` to the results JSON. ROHF, PCM, double hybrids (their polarizability needs the PT2 response) and non-single-point runs are refused.
+and writes `polarizability_au` to the results JSON. ROHF gives the static α on its own orbital Hessian (α = ½ bᵀ A⁻¹ b, b_pq = 2(n_q − n_p) D_pq, with n the spin-summed occupations); its dynamic α is refused, as there is no ROHF (A − B). PCM, double hybrids (their polarizability needs the PT2 response) and non-single-point runs are refused.
 
 **How it is checked**
 
@@ -12085,7 +12085,7 @@ driver.cpp
 | Feature | Status |
 |---|---|
 | RHF and UHF SCF | Complete |
-| ROHF SCF | Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. Frozen-core ROMP2 gradients, ROHF-CC, SOSCF, polarizability and PCM are not yet supported |
+| ROHF SCF | Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So does the static polarizability. Frozen-core ROMP2 gradients, ROHF-CC, SOSCF and PCM are not yet supported |
 | Obara-Saika 1e and 2e integrals | Complete |
 | Rys quadrature ERIs | Complete |
 | Head-Gordon-Pople (HGP) ERI engine | Complete (VRR-inside / HRR-outside factorization; Cartesian and full-symmetry direct-Fock variants in `src/symmetry/hgp_symm.cpp`) |
@@ -12133,7 +12133,7 @@ driver.cpp
 | Transition-state search (`calculation tsopt`, P-RFO with Bofill updates) | Complete in both binaries for every method with an analytic gradient (Section 20): the method's Hessian at the start, then a frequency check that refuses anything but one imaginary mode. Equal to PySCF + geomeTRIC on HCN ⇌ HNC and a C1 1,3-H shift (RHF and B3LYP). PCM and constraints refused by name; IRC is the next step (`docs/IRC_SCOPE.md`) |
 | Semi-numerical Hessian | Complete. Every displaced SCF starts from the reference density; only symmetry-unique atoms are displaced (image columns from \(\mathbf H_{:,b} = \mathbf D_R \mathbf H_{:,a}\mathbf R^T\), full point group); under `planck-mpi` the displacements are split across ranks, bitwise equal to serial (Section 21) |
 | Finite electric field (`electric_field`) | Complete for single-point energies in both binaries; symmetry off; \(-\partial E/\partial F\) gated against the analytic dipole for RHF/UHF/RKS/UKS. No field gradients; post-HF energies in a field read the same H_core but are not gated |
-| Static dipole polarizability (`polarizability`) | Complete for RHF/UHF (CPHF) and RKS/UKS (CPKS: LDA, GGA, global and range-separated hybrids), Cartesian and spherical; equal to `pyscf-properties` to every printed digit (KS on the same grid). ROHF, PCM and double hybrids refused (Section 25) |
+| Static dipole polarizability (`polarizability`) | Complete for RHF/UHF (CPHF) and RKS/UKS (CPKS: LDA, GGA, global and range-separated hybrids), Cartesian and spherical; equal to `pyscf-properties` to every printed digit (KS on the same grid). Static ROHF on the ROHF orbital Hessian, equal to a finite field of PySCF's ROHF dipole to ≤ 3.1e-7 a.u. PCM and double hybrids refused (Section 25) |
 | IR intensities and Raman activities | Complete for HF and KS frequency runs (IR always; Raman with `raman .true.`), RHF/UHF/RKS/UKS, Cartesian and spherical, with symmetry and MPI; equal to the same analysis from PySCF quantities to ≤ 5e-5 km/mol and ≤ 1.4e-5 Å⁴/amu (Section 21, `docs/IR_RAMAN_SPECTRA.md`). No IR for correlated gradients |
 | Dynamic polarizability α(ω) and Raman at a laser wavelength | Complete: `laser_wavelength` with `polarizability` or `raman`, the (A + B)/(A − B) response pair (HF, pure, hybrid, range-separated, RI-JK; RHF/UHF/RKS/UKS, Cartesian and spherical), Stokes cross-sections; equal to `pyscf-properties` `polarizability_with_freq` to 1e-8 (Sections 21, 25) |
 | Harmonic vibrational analysis | Complete |
