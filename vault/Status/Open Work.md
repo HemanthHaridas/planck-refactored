@@ -106,9 +106,11 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    (`rohf_polarizability`, `src/populations/polarizability.cpp`); gated
    against a finite field of PySCF's ROHF dipole. The dynamic α is refused
    by name until item 6 below.
-3. **ROHF analytic Hessian with IR** (item 12's ROHF entry): the UHF
-   Hessian's explicit terms on ROHF densities, the ROHF CPHF, the ROHF
-   energy-weighted density.
+3. **ROHF analytic Hessian with IR** (item 12's ROHF entry; scope:
+   `docs/ROHF_ANALYTIC_HESSIAN.md`): the derivative of the ROHF gradient,
+   with no orbital energies. The UHF explicit terms take the ROHF W, and the
+   response is solved on `OrbitalHessian::rohf`. Gated against finite
+   differences of PySCF's ROHF gradient.
 4. **ROHF SOSCF:** gradient and Hessian inside the ROHF SCF loop (DIIS runs
    with a warning today).
 5. **Frozen-core ROMP2 gradient** (refused by name,
