@@ -203,7 +203,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   gradient to 1.5e-11. Geomopt and frequencies through
   `Opt::run_scf_gradient`, equal to PySCF (geomeTRIC E_opt to every printed
   digit; frequencies to 0.01 cm⁻¹, both on the FD of PySCF ROMP2 energies).
-  Frozen core is refused.
+  Frozen core (2026-12-28, `docs/ROMP2_FROZEN_CORE_GRADIENT.md`), virtuals
+  included: per-spin frozen–active blocks in the semicanonical basis from the
+  full Lagrangian, so the active-only singles are included. Equal to FD of
+  PySCF frozen-core ROMP2 energies to ≤ 8.7e-9 Ha/Bohr (OH, C1 water⁺
+  Cartesian and spherical, CH3 with a frozen virtual). The UMP2 recipe
+  (pair-density blocks only) misses by up to 6e-6.
 
 ## Coupled cluster
 

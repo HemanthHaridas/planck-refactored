@@ -116,33 +116,24 @@ int main()
     calculator._correlation = PostHF::RASSCF;
     refuses("RASSCF runs single points only");
 
-    // Frozen-core MP2 has energies and gradients (docs/FROZEN_CORE_MP2_GRADIENT.md),
-    // as a count or an orbital list; `mp2_frozen 0` freezes nothing.
+    // Frozen-core MP2 has energies and gradients as a count or an orbital list
+    // (`mp2_frozen 0` freezes nothing), on RHF/UHF (docs/FROZEN_CORE_MP2_GRADIENT.md)
+    // and, since 2026-12-28, on ROHF (ROMP2, docs/ROMP2_FROZEN_CORE_GRADIENT.md).
     calculator._correlation = PostHF::RMP2;
-    for (const auto &[frozen, gradient_ok] : {std::pair{std::vector<int>{}, true}, {std::vector<int>{0}, true},
-                                              {std::vector<int>{1}, true}, {std::vector<int>{0, 1}, true}})
+    for (const SCFType reference : {SCFType::RHF, SCFType::ROHF})
     {
-        calculator._mp2.frozen = frozen;
-        calculator._calculation = CalculationType::Gradient;
-        const bool gradient = HartreeFock::SCF::validate_method_support(calculator).has_value();
-        calculator._calculation = CalculationType::SinglePoint;
-        const bool energy = HartreeFock::SCF::validate_method_support(calculator).has_value();
-        if (gradient != gradient_ok || !energy)
-            ++failures, std::fprintf(stderr, "FAIL: frozen core with %zu entries\n", frozen.size());
-    }
-    // The ROMP2 gradient is all-electron (docs/ROHF_CORRELATION_SCOPE.md step 2b).
-    calculator._scf._scf = SCFType::ROHF;
-    for (const auto &[frozen, gradient_ok] : {std::pair{std::vector<int>{}, true}, {std::vector<int>{0}, true},
-                                              {std::vector<int>{1}, false}, {std::vector<int>{0, 1}, false}})
-    {
-        calculator._mp2.frozen = frozen;
-        calculator._calculation = CalculationType::Gradient;
-        const auto gradient = HartreeFock::SCF::validate_method_support(calculator);
-        calculator._calculation = CalculationType::SinglePoint;
-        const bool energy = HartreeFock::SCF::validate_method_support(calculator).has_value();
-        if (gradient.has_value() != gradient_ok || !energy ||
-            (!gradient && !gradient.error().contains("Frozen-core ROHF-MP2")))
-            ++failures, std::fprintf(stderr, "FAIL: ROMP2 frozen core with %zu entries\n", frozen.size());
+        calculator._scf._scf = reference;
+        for (const auto &frozen : {std::vector<int>{}, std::vector<int>{0}, std::vector<int>{1}, std::vector<int>{0, 1}})
+        {
+            calculator._mp2.frozen = frozen;
+            calculator._calculation = CalculationType::Gradient;
+            const bool gradient = HartreeFock::SCF::validate_method_support(calculator).has_value();
+            calculator._calculation = CalculationType::SinglePoint;
+            const bool energy = HartreeFock::SCF::validate_method_support(calculator).has_value();
+            if (!gradient || !energy)
+                ++failures, std::fprintf(stderr, "FAIL: %s frozen core with %zu entries\n",
+                                         reference == SCFType::ROHF ? "ROMP2" : "RMP2", frozen.size());
+        }
     }
     calculator._scf._scf = SCFType::RHF;
     calculator._mp2.frozen.clear();

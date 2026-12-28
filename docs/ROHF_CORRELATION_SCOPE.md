@@ -18,7 +18,7 @@ ROHF-CC and ROHF-(T) do not exist yet.
 | ROMP2 analytic gradient | done | FD of PySCF ROMP2 energies, every printed digit (atol 3e-8 Ha/Bohr): C1 water⁺ Cartesian and spherical, C1 CH3 spherical; FD of Planck's own energy to 1.0e-10 (`planck-romp2-gradient`) |
 | ROMP2 geomopt | done | E_opt equal to the geomeTRIC GAU_TIGHT minimum of PySCF ROMP2 (driven by its energy FD) to every printed digit, C1 water⁺ Cartesian |
 | ROMP2 frequencies | done | semi-numerical Hessian equal to PySCF's (central differences of its energy-FD gradient, h = 5e-3 Bohr) to 0.01 cm⁻¹, C1 water⁺ spherical |
-| Frozen-core ROMP2 gradient | refused by name | `oh_romp2_frozen_gradient_rejected_631gd` |
+| Frozen-core ROMP2 gradient | done | FD of PySCF frozen-core ROMP2 energies to ≤ 8.7e-9 Ha/Bohr (OH, C1 water⁺ Cartesian and spherical, CH3 with a frozen virtual; `docs/ROMP2_FROZEN_CORE_GRADIENT.md`) |
 | ROHF-CCSD, ROHF-(T) | open | steps 3 and 4 |
 
 Either MP2 keyword on an ROHF reference runs ROMP2, as PySCF's `mp.MP2` /
@@ -28,8 +28,7 @@ references in `tests/pyscf/romp2_references.py` (energies),
 `tests/pyscf/romp2_gradient_references.py` (gradients) and
 `tests/pyscf/romp2_geomopt_freq_references.py` (geomopt, frequencies).
 
-**Next:** the frozen-core ROMP2 gradient, or step 3 (ROHF-CCSD), which waits
-on B1.
+**Next:** step 3 (ROHF-CCSD), which waits on B1.
 
 ## The one constraint that shapes everything
 
@@ -111,13 +110,6 @@ orbitals unchanged, so it neither semicanonicalizes nor adds the singles.
 Its number is not ROMP2.
 
 ## Open
-
-### Frozen-core ROMP2 gradient
-
-It needs the frozen–active relaxation blocks, as the UMP2 frozen-core
-gradient has (`docs/FROZEN_CORE_MP2_GRADIENT.md`). Through the semicanonical
-rotations they are now also frozen–active within each spin. Refused by name
-until then.
 
 ### 3. ROHF-CCSD
 

@@ -49,7 +49,7 @@ The order the chains can close in, following their dependency edges
 | Order | Chain | Blocked by | Next step |
 |---|---|---|---|
 | 1 | §2 Double hybrids (item 8) | nothing | RI-DH |
-| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → frozen-core ROMP2 gradient |
+| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → ~~frozen-core ROMP2 gradient~~ (2026-12-28) → static ROHF Raman (6a) |
 | 3 | §3 CC references, B1 | nothing | explicit RCC/UCC reference types, results unchanged |
 | 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
@@ -115,12 +115,10 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    UHF loops now share. Found on the way and fixed: pure SOSCF on any HF
    reference turned linear below |g| ≈ 1e-6, from two absolute exits in the
    CIAH solve (`docs/SOSCF.md` invariant 3).
-5. **Frozen-core ROMP2 gradient** (refused by name,
-   `oh_romp2_frozen_gradient_rejected_631gd`; scope:
-   `docs/ROMP2_FROZEN_CORE_GRADIENT_SCOPE.md`): per-spin frozen–active blocks
-   in the semicanonical basis, taken from the full Lagrangian, because the
-   active-only singles couple through f_ov ≠ 0. The UMP2 Imat-only blocks are
-   not enough.
+5. **Frozen-core ROMP2 gradient** (done, 2026-12-28,
+   `docs/ROMP2_FROZEN_CORE_GRADIENT.md`): per-spin frozen–active blocks in the
+   semicanonical basis from the full Lagrangian, singles included. Equal to FD
+   of PySCF frozen-core ROMP2 energies to ≤ 8.7e-9 Ha/Bohr.
 6. **ROHF Raman and the ROHF (A − B)** (scope:
    `docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md`):
    - 6a. Static ROHF Raman needs no new theory: the semi-numerical Raman

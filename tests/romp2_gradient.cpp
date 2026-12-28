@@ -158,6 +158,28 @@ int main()
         report("UHF: relaxed densities equal", (lag->P_total_ao - ref->P_total_ao).cwiseAbs().maxCoeff(),
                ref->P_total_ao.cwiseAbs().maxCoeff(), 1e-9);
         report("UHF: orbital Lagrangian symmetric", lag->lagrangian_asymmetry, 1.0, 1e-8);
+
+        // 1b. With mp2_frozen (docs/ROMP2_FROZEN_CORE_GRADIENT_SCOPE.md): the
+        // frozen–active blocks from the full Lagrangian equal the frozen UMP2
+        // gradient's relaxed_dm1 blocks, which PySCF gates. A count, and a
+        // core plus the highest virtual (6-31G water: 13 MOs).
+        for (const std::vector<int> &frozen : {std::vector<int>{1}, std::vector<int>{0, 12}})
+        {
+            calc._mp2.frozen = frozen;
+            auto mp2f = C::ump2_kernel(calc, (*f)->pairs, calc._mp2);
+            if (!mp2f)
+                die("frozen UMP2: " + mp2f.error());
+            auto reff = C::build_ump2_gradient_intermediates(calc, (*f)->pairs, *mp2f);
+            auto lagf = C::build_romp2_gradient_intermediates(calc, (*f)->pairs, *mp2f);
+            if (!reff || !lagf)
+                die("frozen UMP2 gradient: " + (!reff ? reff.error() : lagf.error()));
+            const std::string tag = frozen.size() == 1 ? "frozen core" : "frozen core + virtual";
+            report("UHF, " + tag + ": Lagrangian route = UMP2 builder",
+                   (lagf->electronic_gradient - reff->electronic_gradient).cwiseAbs().maxCoeff(),
+                   reff->electronic_gradient.cwiseAbs().maxCoeff(), 1e-9);
+            report("UHF, " + tag + ": orbital Lagrangian symmetric", lagf->lagrangian_asymmetry, 1.0, 1e-8);
+        }
+        calc._mp2.frozen.clear();
     }
 
     // 2. ROHF: analytic against FD of the ROMP2 energy.
@@ -177,6 +199,17 @@ int main()
                 die("ROMP2 gradient: " + lag.error());
             report("ROHF: orbital Lagrangian symmetric", lag->lagrangian_asymmetry, 1.0, 1e-8);
             grad = lag->electronic_gradient + HartreeFock::Gradient::compute_nuclear_repulsion_gradient(calc);
+
+            // Frozen core: the frozen–active blocks must cancel Y's antisymmetric
+            // part there, so the common-basis Lagrangian is still symmetric.
+            calc._mp2.frozen = {1};
+            auto mp2f = C::romp2_kernel(calc, (*f)->pairs, calc._mp2);
+            auto lagf = mp2f ? C::build_romp2_gradient_intermediates(calc, (*f)->pairs, *mp2f)
+                             : std::expected<C::UMP2GradientIntermediates, std::string>(std::unexpected(mp2f.error()));
+            if (!lagf)
+                die("frozen ROMP2 gradient: " + lagf.error());
+            report("ROHF, frozen core: orbital Lagrangian symmetric", lagf->lagrangian_asymmetry, 1.0, 1e-8);
+            calc._mp2.frozen.clear();
         }
         const double h = 2e-3;
         Eigen::MatrixXd fd(3, 3);

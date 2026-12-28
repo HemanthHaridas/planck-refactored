@@ -1,8 +1,8 @@
-# Semicanonical ROHF-MP2 (docs/ROHF_CORRELATION_SCOPE.md step 2).
-# Boundary marker: the ROMP2 gradient (step 2b) is all-electron, so a
-# frozen-core gradient is refused by name.
+# Frozen-core ROMP2 gradient, C1 water cation / Cartesian 6-31G, O 1s frozen.
+# Reference: fourth-order FD of PySCF frozen-core ROMP2 energies
+# (tests/pyscf/romp2_gradient_references.py; docs/ROMP2_FROZEN_CORE_GRADIENT_SCOPE.md).
 %begin_control
-    basis       6-31g*
+    basis       6-31g
     calculation gradient
     basis_type  cartesian
 %end_control
@@ -25,8 +25,9 @@
 %end_geom
 
 %begin_coords
-2
-0   2
-O    0.000000    0.000000    0.000000
-H    0.000000    0.000000    0.970000
+3
+1   2
+O     0.000000     0.000000     0.000000
+H     0.950000     0.080000     0.030000
+H    -0.310000     0.920000    -0.060000
 %end_coords
