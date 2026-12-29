@@ -21,7 +21,7 @@ namespace DFT
         std::shared_ptr<const RKSXCKernelData> data_;
         explicit RKSXCKernel(std::shared_ptr<const RKSXCKernelData> data) : data_(std::move(data)) {}
         friend std::expected<RKSXCKernel,std::string> prepare_rks_xc_kernel(
-            const MolecularGrid &, const AOGridEvaluation &, const Eigen::Ref<const Eigen::MatrixXd> &,
+            const MolecularGrid &, std::shared_ptr<const ScreenedAOGrid>, const Eigen::Ref<const Eigen::MatrixXd> &,
             const XC::Functional &, const XC::Functional &);
     public:
         // Immutable, owning per-geometry snapshot. Copies share the cache.
@@ -35,6 +35,13 @@ namespace DFT
         [[nodiscard]] std::size_t storage_bytes() const;
     };
 
+    // The kernel shares the screened AO blocks (no copy) and works on each
+    // block's kept AOs (docs/DFT_DENSE_AO_RETIREMENT.md).
+    [[nodiscard]] std::expected<RKSXCKernel,std::string> prepare_rks_xc_kernel(
+        const MolecularGrid &grid, std::shared_ptr<const ScreenedAOGrid> ao,
+        const Eigen::Ref<const Eigen::MatrixXd> &ground_density,
+        const XC::Functional &exchange, const XC::Functional &correlation);
+    // Dense arrays, every AO kept on every block (as_blocks): for tests.
     [[nodiscard]] std::expected<RKSXCKernel,std::string> prepare_rks_xc_kernel(
         const MolecularGrid &grid, const AOGridEvaluation &ao,
         const Eigen::Ref<const Eigen::MatrixXd> &ground_density,
@@ -50,7 +57,7 @@ namespace DFT
         std::shared_ptr<const UKSXCKernelData> data_;
         explicit UKSXCKernel(std::shared_ptr<const UKSXCKernelData> data) : data_(std::move(data)) {}
         friend std::expected<UKSXCKernel,std::string> prepare_uks_xc_kernel(
-            const MolecularGrid &, const AOGridEvaluation &, const Eigen::Ref<const Eigen::MatrixXd> &,
+            const MolecularGrid &, std::shared_ptr<const ScreenedAOGrid>, const Eigen::Ref<const Eigen::MatrixXd> &,
             const Eigen::Ref<const Eigen::MatrixXd> &, const XC::Functional &, const XC::Functional &);
     public:
         // (delta_V_xc^a, delta_V_xc^b) for trial (dP^a, dP^b).
@@ -65,6 +72,11 @@ namespace DFT
                     const std::vector<Eigen::MatrixXd> &trial_beta) const;
     };
 
+    [[nodiscard]] std::expected<UKSXCKernel,std::string> prepare_uks_xc_kernel(
+        const MolecularGrid &grid, std::shared_ptr<const ScreenedAOGrid> ao,
+        const Eigen::Ref<const Eigen::MatrixXd> &ground_alpha,
+        const Eigen::Ref<const Eigen::MatrixXd> &ground_beta,
+        const XC::Functional &exchange, const XC::Functional &correlation);
     [[nodiscard]] std::expected<UKSXCKernel,std::string> prepare_uks_xc_kernel(
         const MolecularGrid &grid, const AOGridEvaluation &ao,
         const Eigen::Ref<const Eigen::MatrixXd> &ground_alpha,

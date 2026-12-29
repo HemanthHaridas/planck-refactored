@@ -89,36 +89,21 @@ namespace
         shape[axis]=nao;
         return output;
     }
-    // Sums body(p, partial) over the grid points in fixed 256-point blocks,
-    // the blocks in parallel and their partials added in block order, so the
-    // result does not depend on the thread count (per-thread partials would
-    // change the rounding with OMP_NUM_THREADS).
-    template <class Body>
-    Eigen::MatrixXd sum_points_fixed_order(Eigen::Index npts, Eigen::Index natoms, Body &&body)
-    {
-        constexpr Eigen::Index kBlock = 256;
-        const Eigen::Index nblocks = (npts + kBlock - 1) / kBlock;
-        std::vector<Eigen::MatrixXd> partial(
-            static_cast<std::size_t>(nblocks), Eigen::MatrixXd::Zero(natoms, 3));
-#ifdef USE_OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-        for (Eigen::Index b = 0; b < nblocks; ++b)
-        {
-            Eigen::MatrixXd &lg = partial[static_cast<std::size_t>(b)];
-            const Eigen::Index end = std::min(npts, (b + 1) * kBlock);
-            for (Eigen::Index p = b * kBlock; p < end; ++p)
-                body(p, lg);
-        }
-        Eigen::MatrixXd total = Eigen::MatrixXd::Zero(natoms, 3);
-        for (const Eigen::MatrixXd &lg : partial)
-            total.noalias() += lg;
-        return total;
-    }
 }
 
 namespace DFT::Gradient
 {
+    namespace
+    {
+        // The (a, b) spatial component of an AO Hessian, symmetric in a and b.
+        const Eigen::MatrixXd &hessian_component(const AOGridHessian &h, int a, int b)
+        {
+            const Eigen::MatrixXd *m[3][3] = {
+                {&h.h_xx, &h.h_xy, &h.h_xz}, {&h.h_xy, &h.h_yy, &h.h_yz}, {&h.h_xz, &h.h_yz, &h.h_zz}};
+            return *m[a][b];
+        }
+    }
+
     double DHTildeAmplitudePairTile::at(int i, int j, int a, int b) const
     {
         if (n_virt<=0 || i<0 || j<0 || a<0 || b<0)
@@ -278,7 +263,7 @@ namespace DFT::Gradient
             inputs.ground_density.rows() != inputs.ao_grid->nbasis())
             return std::unexpected("DH Eq. 41 XC response: invalid fixed-geometry inputs.");
         auto kernel = DFT::prepare_rks_xc_kernel(
-            *inputs.molecular_grid, *inputs.ao_grid, inputs.ground_density,
+            *inputs.molecular_grid, inputs.ao_grid, inputs.ground_density,
             *inputs.exchange_functional, *inputs.correlation_functional);
         if (!kernel) return std::unexpected(kernel.error());
         return DHResponseFn{[kernel = std::move(*kernel)](const Eigen::Ref<const Eigen::MatrixXd> &trial_density)
@@ -1172,7 +1157,7 @@ namespace DFT::Gradient
         const DHEq33XCFixedDensityInputs &inputs)
     {
         if (inputs.molecule == nullptr || inputs.basis == nullptr || inputs.molecular_grid == nullptr ||
-            inputs.ao_grid == nullptr || inputs.ao_hessian == nullptr ||
+            inputs.ao_grid == nullptr ||
             inputs.exchange_functional == nullptr || inputs.correlation_functional == nullptr ||
             inputs.exchange_functional->is_lda_like() != inputs.correlation_functional->is_lda_like() ||
             inputs.exchange_functional->is_gga_like() != inputs.correlation_functional->is_gga_like())
@@ -1183,12 +1168,10 @@ namespace DFT::Gradient
         const auto &mol = *inputs.molecule;
         const auto &grid = *inputs.molecular_grid;
         const auto &ao = *inputs.ao_grid;
-        const auto &hess = *inputs.ao_hessian;
         if (nao == 0 || relaxed.symmetric_mo.rows() != nmo || relaxed.symmetric_mo.cols() != nmo ||
             inputs.ground_density_ao.rows() != nao || inputs.ground_density_ao.cols() != nao ||
-            ao.nbasis() != nao || grid.points.rows() != ao.npoints() || grid.points.cols() != 4 ||
-            hess.nbasis() != nao || hess.npoints() != ao.npoints())
-            return std::unexpected("DH Eq. 33 XC-II: inconsistent density, AO grid, or Hessian dimensions.");
+            ao.nbasis() != nao || grid.points.rows() != ao.npoints() || grid.points.cols() != 4)
+            return std::unexpected("DH Eq. 33 XC-II: inconsistent density or AO grid dimensions.");
 
         const Eigen::MatrixXd d_ao = mo_coeff * relaxed.symmetric_mo * mo_coeff.transpose();
         auto ground = evaluate_density_on_grid(ao, inputs.ground_density_ao);
@@ -1252,75 +1235,77 @@ namespace DFT::Gradient
         out.gradient = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3);
         const bool gga = inputs.exchange_functional->is_gga_like();
 
-        // Precompute P_phi = ao.values * P_sym (and P_grad[0..2] for GGA) once
-        // via BLAS3 DGEMM so each grid point runs in O(natoms * nao_atom)
-        // instead of O(natoms * nao^2).
+        // Per AO block: P_phi = phi P_sym (and P_grad for GGA) by one GEMM, so
+        // each point runs in O(natoms * nao_atom), and the block's own AO
+        // Hessian; no array spans the grid.
         const Eigen::MatrixXd P_sym = 0.5 * (inputs.ground_density_ao + inputs.ground_density_ao.transpose());
-        const Eigen::MatrixXd P_phi = ao.values * P_sym;
-        Eigen::MatrixXd P_gx, P_gy, P_gz;
-        if (gga)
-        {
-            P_gx.noalias() = ao.grad_x * P_sym;
-            P_gy.noalias() = ao.grad_y * P_sym;
-            P_gz.noalias() = ao.grad_z * P_sym;
-        }
-        const Eigen::MatrixXd *ao_g[3] = {&ao.grad_x, &ao.grad_y, &ao.grad_z};
-        const Eigen::MatrixXd *P_g[3] = {&P_gx, &P_gy, &P_gz};
-        const Eigen::MatrixXd *hess_m[3][3] = {
-            {&hess.h_xx, &hess.h_xy, &hess.h_xz},
-            {&hess.h_xy, &hess.h_yy, &hess.h_yz},
-            {&hess.h_xz, &hess.h_yz, &hess.h_zz},
-        };
-
-        out.gradient = sum_points_fixed_order(
-            npts, static_cast<Eigen::Index>(mol.natoms),
-            [&](Eigen::Index p, Eigen::MatrixXd &lg)
+        auto summed = sum_dense_ao_blocks(
+            ao, grid, gga ? inputs.basis : nullptr, static_cast<Eigen::Index>(mol.natoms), 3,
+            [&](Eigen::Index p0, const AOGridEvaluation &blk, const AOGridHessian *hess, Eigen::MatrixXd &lg)
+                -> std::expected<void, std::string>
             {
-                const double weight = grid.points(p, 3);
-                if (weight == 0.0) return;
-                const std::size_t pi = static_cast<std::size_t>(p);
-                const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
-                const Eigen::Vector3d grad_d{difference->total.grad_x(p), difference->total.grad_y(p), difference->total.grad_z(p)};
-                const double frr = frr_x[pi] + frr_c[pi];
-                const double frs = gga ? (frs_x[pi] + frs_c[pi]) : 0.0;
-                const double fss = gga ? (fss_x[pi] + fss_c[pi]) : 0.0;
-                const double fs = gga ? (fs_x[pi] + fs_c[pi]) : 0.0;
-                const double rho_d = difference->total.rho(p);
-                const double dot_pd = gga ? grad_p.dot(grad_d) : 0.0;
-
-                for (std::size_t atom = 0; atom < mol.natoms; ++atom)
+                const Eigen::MatrixXd P_phi = blk.values * P_sym;
+                Eigen::MatrixXd P_gx, P_gy, P_gz;
+                if (gga)
                 {
-                    const auto &bfs = (*atoms_bf)[atom];
-                    for (int q = 0; q < 3; ++q)
+                    P_gx.noalias() = blk.grad_x * P_sym;
+                    P_gy.noalias() = blk.grad_y * P_sym;
+                    P_gz.noalias() = blk.grad_z * P_sym;
+                }
+                const Eigen::MatrixXd *ao_g[3] = {&blk.grad_x, &blk.grad_y, &blk.grad_z};
+                const Eigen::MatrixXd *P_g[3] = {&P_gx, &P_gy, &P_gz};
+                for (Eigen::Index l = 0; l < blk.npoints(); ++l)
+                {
+                    const Eigen::Index p = p0 + l;
+                    const double weight = grid.points(p, 3);
+                    if (weight == 0.0) continue;
+                    const std::size_t pi = static_cast<std::size_t>(p);
+                    const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
+                    const Eigen::Vector3d grad_d{difference->total.grad_x(p), difference->total.grad_y(p), difference->total.grad_z(p)};
+                    const double frr = frr_x[pi] + frr_c[pi];
+                    const double frs = gga ? (frs_x[pi] + frs_c[pi]) : 0.0;
+                    const double fss = gga ? (fss_x[pi] + fss_c[pi]) : 0.0;
+                    const double fs = gga ? (fs_x[pi] + fs_c[pi]) : 0.0;
+                    const double rho_d = difference->total.rho(p);
+                    const double dot_pd = gga ? grad_p.dot(grad_d) : 0.0;
+
+                    for (std::size_t atom = 0; atom < mol.natoms; ++atom)
                     {
-                        const Eigen::MatrixXd &gq = *ao_g[q];
-                        double r = 0.0;
-                        for (int mu : bfs)
-                            r += gq(p, mu) * P_phi(p, mu);
-                        r *= -2.0;
-                        if (!gga)
+                        const auto &bfs = (*atoms_bf)[atom];
+                        for (int q = 0; q < 3; ++q)
                         {
-                            lg(static_cast<Eigen::Index>(atom), q) += weight * frr * r * rho_d;
-                            continue;
-                        }
-                        Eigen::Vector3d g = Eigen::Vector3d::Zero();
-                        for (int axis_g = 0; axis_g < 3; ++axis_g)
-                        {
-                            const Eigen::MatrixXd &hqg = *hess_m[q][axis_g];
-                            const Eigen::MatrixXd &Pg = *P_g[axis_g];
-                            double sum = 0.0;
+                            const Eigen::MatrixXd &gq = *ao_g[q];
+                            double r = 0.0;
                             for (int mu : bfs)
-                                sum += hqg(p, mu) * P_phi(p, mu) + gq(p, mu) * Pg(p, mu);
-                            g(axis_g) = -2.0 * sum;
+                                r += gq(l, mu) * P_phi(l, mu);
+                            r *= -2.0;
+                            if (!gga)
+                            {
+                                lg(static_cast<Eigen::Index>(atom), q) += weight * frr * r * rho_d;
+                                continue;
+                            }
+                            Eigen::Vector3d g = Eigen::Vector3d::Zero();
+                            for (int axis_g = 0; axis_g < 3; ++axis_g)
+                            {
+                                const Eigen::MatrixXd &hqg = hessian_component(*hess, q, axis_g);
+                                const Eigen::MatrixXd &Pg = *P_g[axis_g];
+                                double sum = 0.0;
+                                for (int mu : bfs)
+                                    sum += hqg(l, mu) * P_phi(l, mu) + gq(l, mu) * Pg(l, mu);
+                                g(axis_g) = -2.0 * sum;
+                            }
+                            const double dot_pg = grad_p.dot(g);
+                            lg(static_cast<Eigen::Index>(atom), q) += weight * (
+                                (frr * r + 2.0 * frs * dot_pg) * rho_d +
+                                2.0 * (frs * r + 2.0 * fss * dot_pg) * dot_pd +
+                                2.0 * fs * g.dot(grad_d));
                         }
-                        const double dot_pg = grad_p.dot(g);
-                        lg(static_cast<Eigen::Index>(atom), q) += weight * (
-                            (frr * r + 2.0 * frs * dot_pg) * rho_d +
-                            2.0 * (frs * r + 2.0 * fss * dot_pg) * dot_pd +
-                            2.0 * fs * g.dot(grad_d));
                     }
                 }
+                return {};
             });
+        if (!summed) return std::unexpected("DH Eq. 33 XC-II: " + summed.error());
+        out.gradient = std::move(*summed);
         return out;
     }
 
@@ -1449,28 +1434,36 @@ namespace DFT::Gradient
         DHEq33XCLDADifferenceAOGradient out;
         out.gradient = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3);
         const Eigen::MatrixXd D_sym = 0.5 * (d_ao + d_ao.transpose());
-        const Eigen::MatrixXd D_phi = ao.values * D_sym;
-        const Eigen::MatrixXd *ao_g[3] = {&ao.grad_x, &ao.grad_y, &ao.grad_z};
-        out.gradient = sum_points_fixed_order(
-            npts, static_cast<Eigen::Index>(mol.natoms),
-            [&](Eigen::Index p, Eigen::MatrixXd &lg)
+        auto summed = sum_dense_ao_blocks(
+            ao, grid, nullptr, static_cast<Eigen::Index>(mol.natoms), 3,
+            [&](Eigen::Index p0, const AOGridEvaluation &blk, const AOGridHessian *, Eigen::MatrixXd &lg)
+                -> std::expected<void, std::string>
             {
-                const double weight = grid.points(p, 3);
-                if (weight == 0.0) return;
-                const double vrho = vrho_x[static_cast<std::size_t>(p)] + vrho_c[static_cast<std::size_t>(p)];
-                for (std::size_t atom = 0; atom < mol.natoms; ++atom)
+                const Eigen::MatrixXd D_phi = blk.values * D_sym;
+                const Eigen::MatrixXd *ao_g[3] = {&blk.grad_x, &blk.grad_y, &blk.grad_z};
+                for (Eigen::Index l = 0; l < blk.npoints(); ++l)
                 {
-                    const auto &bfs = (*atoms_bf)[atom];
-                    for (int q = 0; q < 3; ++q)
+                    const Eigen::Index p = p0 + l;
+                    const double weight = grid.points(p, 3);
+                    if (weight == 0.0) continue;
+                    const double vrho = vrho_x[static_cast<std::size_t>(p)] + vrho_c[static_cast<std::size_t>(p)];
+                    for (std::size_t atom = 0; atom < mol.natoms; ++atom)
                     {
-                        const Eigen::MatrixXd &gq = *ao_g[q];
-                        double r = 0.0;
-                        for (int mu : bfs)
-                            r += gq(p, mu) * D_phi(p, mu);
-                        lg(static_cast<Eigen::Index>(atom), q) += weight * vrho * (-2.0 * r);
+                        const auto &bfs = (*atoms_bf)[atom];
+                        for (int q = 0; q < 3; ++q)
+                        {
+                            const Eigen::MatrixXd &gq = *ao_g[q];
+                            double r = 0.0;
+                            for (int mu : bfs)
+                                r += gq(l, mu) * D_phi(l, mu);
+                            lg(static_cast<Eigen::Index>(atom), q) += weight * vrho * (-2.0 * r);
+                        }
                     }
                 }
+                return {};
             });
+        if (!summed) return std::unexpected("DH Eq. 33 LDA D-AO XC-II: " + summed.error());
+        out.gradient = std::move(*summed);
         return out;
     }
 
@@ -1480,8 +1473,8 @@ namespace DFT::Gradient
         const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff,
         const DHEq33XCFixedDensityInputs &inputs)
     {
-        if (inputs.molecule == nullptr || inputs.molecular_grid == nullptr || inputs.ao_grid == nullptr ||
-            inputs.ao_hessian == nullptr || inputs.exchange_functional == nullptr ||
+        if (inputs.molecule == nullptr || inputs.basis == nullptr || inputs.molecular_grid == nullptr ||
+            inputs.ao_grid == nullptr || inputs.exchange_functional == nullptr ||
             inputs.correlation_functional == nullptr || !inputs.exchange_functional->is_gga_like() ||
             !inputs.correlation_functional->is_gga_like())
             return std::unexpected("DH Eq. 33 GGA moving-grid XC-II: invalid GGA grid or functional inputs.");
@@ -1491,13 +1484,12 @@ namespace DFT::Gradient
         const auto &mol = *inputs.molecule;
         const auto &grid = *inputs.molecular_grid;
         const auto &ao = *inputs.ao_grid;
-        const auto &hess = *inputs.ao_hessian;
         if (nao == 0 || relaxed.symmetric_mo.rows() != nmo || relaxed.symmetric_mo.cols() != nmo ||
             inputs.ground_density_ao.rows() != nao || inputs.ground_density_ao.cols() != nao ||
-            ao.nbasis() != nao || hess.nbasis() != nao || hess.npoints() != ao.npoints() ||
+            ao.nbasis() != nao ||
             grid.points.rows() != ao.npoints() || grid.points.cols() != 4 ||
             grid.owner.size() != ao.npoints() || grid.atomic_weights.size() != ao.npoints())
-            return std::unexpected("DH Eq. 33 GGA moving-grid XC-II: inconsistent density, AO grid, or Hessian dimensions.");
+            return std::unexpected("DH Eq. 33 GGA moving-grid XC-II: inconsistent density or AO grid dimensions.");
 
         const Eigen::MatrixXd d_ao = mo_coeff * relaxed.symmetric_mo * mo_coeff.transpose();
         const auto ground = evaluate_density_on_grid(ao, inputs.ground_density_ao);
@@ -1538,64 +1530,72 @@ namespace DFT::Gradient
 
         const Eigen::MatrixXd p_symmetric = 0.5 * (inputs.ground_density_ao + inputs.ground_density_ao.transpose());
         const Eigen::MatrixXd d_symmetric = 0.5 * (d_ao + d_ao.transpose());
-        const auto spatial_hessian_column = [&ao, &hess](const Eigen::MatrixXd &density,
-                                                Eigen::Index p, int q) -> Eigen::Vector3d
+        // Spatial derivative of grad(rho) at a point of one AO block, from that
+        // block's AO values, gradients and Hessian (local row l).
+        const auto spatial_hessian_column = [](const AOGridEvaluation &blk, const AOGridHessian &hess,
+                                               const Eigen::MatrixXd &density, Eigen::Index l, int q) -> Eigen::Vector3d
         {
-            const Eigen::VectorXd phi = ao.values.row(p).transpose();
+            const Eigen::VectorXd phi = blk.values.row(l).transpose();
             const std::array<Eigen::VectorXd, 3> grad = {
-                ao.grad_x.row(p).transpose(), ao.grad_y.row(p).transpose(), ao.grad_z.row(p).transpose()};
-            const std::array<Eigen::VectorXd, 3> h_column = {
-                q == 0 ? hess.h_xx.row(p).transpose() : (q == 1 ? hess.h_xy.row(p).transpose() : hess.h_xz.row(p).transpose()),
-                q == 0 ? hess.h_xy.row(p).transpose() : (q == 1 ? hess.h_yy.row(p).transpose() : hess.h_yz.row(p).transpose()),
-                q == 0 ? hess.h_xz.row(p).transpose() : (q == 1 ? hess.h_yz.row(p).transpose() : hess.h_zz.row(p).transpose())};
+                blk.grad_x.row(l).transpose(), blk.grad_y.row(l).transpose(), blk.grad_z.row(l).transpose()};
             const Eigen::VectorXd density_phi = density * phi;
             const Eigen::VectorXd density_grad_q = density * grad[static_cast<std::size_t>(q)];
             Eigen::Vector3d out;
             for (int axis = 0; axis < 3; ++axis)
-                out(axis) = 2.0 * (h_column[static_cast<std::size_t>(axis)].dot(density_phi) +
+                out(axis) = 2.0 * (hessian_component(hess, axis, q).row(l).dot(density_phi) +
                                    grad[static_cast<std::size_t>(axis)].dot(density_grad_q));
             return out;
         };
 
-        DHEq33XCGGAMovingGridGradient out;
-        out.becke_partition = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3);
-        out.point_translation = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3);
-        for (Eigen::Index p = 0; p < npts; ++p)
-        {
-            const double weight = grid.points(p, 3);
-            if (weight == 0.0) continue;
-            const int owner = grid.owner(p);
-            if (owner < 0 || owner >= static_cast<int>(mol.natoms))
-                return std::unexpected("DH Eq. 33 GGA moving-grid XC-II: grid owner is out of range.");
-            const std::size_t pi = static_cast<std::size_t>(p);
-            const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
-            const Eigen::Vector3d grad_d{difference->total.grad_x(p), difference->total.grad_y(p), difference->total.grad_z(p)};
-            const double vrho = vrho_x[pi] + vrho_c[pi];
-            const double fs = fs_x[pi] + fs_c[pi];
-            const double frr = frr_x[pi] + frr_c[pi];
-            const double frs = frs_x[pi] + frs_c[pi];
-            const double fss = fss_x[pi] + fss_c[pi];
-            const double rho_d = difference->total.rho(p);
-            const double dot_pd = grad_p.dot(grad_d);
-            const auto dpartition = becke_partition_owner_derivatives(grid, mol, p);
-            if (!dpartition) return std::unexpected(dpartition.error());
-            const double integrand = vrho * rho_d + 2.0 * fs * dot_pd;
-            for (std::size_t atom = 0; atom < mol.natoms; ++atom)
-                for (int q = 0; q < 3; ++q)
-                    out.becke_partition(static_cast<Eigen::Index>(atom), q) +=
-                        grid.atomic_weights(p) * (*dpartition)(static_cast<Eigen::Index>(atom), q) * integrand;
-            for (int q = 0; q < 3; ++q)
+        // Columns 0-2 the Becke-partition channel, 3-5 the point translation.
+        auto summed = sum_dense_ao_blocks(
+            ao, grid, inputs.basis, static_cast<Eigen::Index>(mol.natoms), 6,
+            [&](Eigen::Index p0, const AOGridEvaluation &blk, const AOGridHessian *hess, Eigen::MatrixXd &lg)
+                -> std::expected<void, std::string>
             {
-                const Eigen::Vector3d h_p_q = spatial_hessian_column(p_symmetric, p, q);
-                const Eigen::Vector3d h_d_q = spatial_hessian_column(d_symmetric, p, q);
-                const double dp_sigma = 2.0 * grad_p.dot(h_p_q);
-                const double derivative =
-                    (frr * grad_p(q) + frs * dp_sigma) * rho_d + vrho * grad_d(q) +
-                    2.0 * (frs * grad_p(q) + fss * dp_sigma) * dot_pd +
-                    2.0 * fs * (h_p_q.dot(grad_d) + grad_p.dot(h_d_q));
-                out.point_translation(owner, q) += weight * derivative;
-            }
-        }
+                for (Eigen::Index l = 0; l < blk.npoints(); ++l)
+                {
+                    const Eigen::Index p = p0 + l;
+                    const double weight = grid.points(p, 3);
+                    if (weight == 0.0) continue;
+                    const int owner = grid.owner(p);
+                    if (owner < 0 || owner >= static_cast<int>(mol.natoms))
+                        return std::unexpected("DH Eq. 33 GGA moving-grid XC-II: grid owner is out of range.");
+                    const std::size_t pi = static_cast<std::size_t>(p);
+                    const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
+                    const Eigen::Vector3d grad_d{difference->total.grad_x(p), difference->total.grad_y(p), difference->total.grad_z(p)};
+                    const double vrho = vrho_x[pi] + vrho_c[pi];
+                    const double fs = fs_x[pi] + fs_c[pi];
+                    const double frr = frr_x[pi] + frr_c[pi];
+                    const double frs = frs_x[pi] + frs_c[pi];
+                    const double fss = fss_x[pi] + fss_c[pi];
+                    const double rho_d = difference->total.rho(p);
+                    const double dot_pd = grad_p.dot(grad_d);
+                    const auto dpartition = becke_partition_owner_derivatives(grid, mol, p);
+                    if (!dpartition) return std::unexpected(dpartition.error());
+                    const double integrand = vrho * rho_d + 2.0 * fs * dot_pd;
+                    for (std::size_t atom = 0; atom < mol.natoms; ++atom)
+                        for (int q = 0; q < 3; ++q)
+                            lg(static_cast<Eigen::Index>(atom), q) +=
+                                grid.atomic_weights(p) * (*dpartition)(static_cast<Eigen::Index>(atom), q) * integrand;
+                    for (int q = 0; q < 3; ++q)
+                    {
+                        const Eigen::Vector3d h_p_q = spatial_hessian_column(blk, *hess, p_symmetric, l, q);
+                        const Eigen::Vector3d h_d_q = spatial_hessian_column(blk, *hess, d_symmetric, l, q);
+                        const double dp_sigma = 2.0 * grad_p.dot(h_p_q);
+                        const double derivative =
+                            (frr * grad_p(q) + frs * dp_sigma) * rho_d + vrho * grad_d(q) +
+                            2.0 * (frs * grad_p(q) + fss * dp_sigma) * dot_pd +
+                            2.0 * fs * (h_p_q.dot(grad_d) + grad_p.dot(h_d_q));
+                        lg(owner, 3 + q) += weight * derivative;
+                    }
+                }
+                return {};
+            });
+        if (!summed) return std::unexpected("DH Eq. 33 GGA moving-grid XC-II: " + summed.error());
+        DHEq33XCGGAMovingGridGradient out;
+        out.becke_partition = summed->leftCols(3);
+        out.point_translation = summed->rightCols(3);
         out.total = out.becke_partition + out.point_translation;
         return out;
     }
@@ -1607,7 +1607,7 @@ namespace DFT::Gradient
         const DHEq33XCFixedDensityInputs &inputs)
     {
         if (inputs.molecule == nullptr || inputs.basis == nullptr || inputs.molecular_grid == nullptr ||
-            inputs.ao_grid == nullptr || inputs.ao_hessian == nullptr || inputs.exchange_functional == nullptr ||
+            inputs.ao_grid == nullptr || inputs.exchange_functional == nullptr ||
             inputs.correlation_functional == nullptr || !inputs.exchange_functional->is_gga_like() ||
             !inputs.correlation_functional->is_gga_like())
             return std::unexpected("DH Eq. 33 GGA D-AO XC-II: invalid GGA grid or functional inputs.");
@@ -1616,12 +1616,10 @@ namespace DFT::Gradient
         const auto &mol = *inputs.molecule;
         const auto &grid = *inputs.molecular_grid;
         const auto &ao = *inputs.ao_grid;
-        const auto &hess = *inputs.ao_hessian;
         if (nao == 0 || relaxed.symmetric_mo.rows() != nmo || relaxed.symmetric_mo.cols() != nmo ||
             inputs.ground_density_ao.rows() != nao || inputs.ground_density_ao.cols() != nao ||
-            ao.nbasis() != nao || hess.nbasis() != nao || hess.npoints() != ao.npoints() ||
-            grid.points.rows() != ao.npoints() || grid.points.cols() != 4)
-            return std::unexpected("DH Eq. 33 GGA D-AO XC-II: inconsistent density, AO grid, or Hessian dimensions.");
+            ao.nbasis() != nao || grid.points.rows() != ao.npoints() || grid.points.cols() != 4)
+            return std::unexpected("DH Eq. 33 GGA D-AO XC-II: inconsistent density or AO grid dimensions.");
         const Eigen::MatrixXd d_ao = mo_coeff * relaxed.symmetric_mo * mo_coeff.transpose();
         const auto ground = evaluate_density_on_grid(ao, inputs.ground_density_ao);
         if (!ground)
@@ -1653,51 +1651,54 @@ namespace DFT::Gradient
         DHEq33XCGGADifferenceAOGradient out;
         out.gradient = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(mol.natoms), 3);
         const Eigen::MatrixXd D_sym = 0.5 * (d_ao + d_ao.transpose());
-        const Eigen::MatrixXd D_phi = ao.values * D_sym;
-        const Eigen::MatrixXd D_gx = ao.grad_x * D_sym;
-        const Eigen::MatrixXd D_gy = ao.grad_y * D_sym;
-        const Eigen::MatrixXd D_gz = ao.grad_z * D_sym;
-        const Eigen::MatrixXd *ao_g[3] = {&ao.grad_x, &ao.grad_y, &ao.grad_z};
-        const Eigen::MatrixXd *D_g[3] = {&D_gx, &D_gy, &D_gz};
-        const Eigen::MatrixXd *hess_m[3][3] = {
-            {&hess.h_xx, &hess.h_xy, &hess.h_xz},
-            {&hess.h_xy, &hess.h_yy, &hess.h_yz},
-            {&hess.h_xz, &hess.h_yz, &hess.h_zz},
-        };
-        out.gradient = sum_points_fixed_order(
-            npts, static_cast<Eigen::Index>(mol.natoms),
-            [&](Eigen::Index p, Eigen::MatrixXd &lg)
+        auto summed = sum_dense_ao_blocks(
+            ao, grid, inputs.basis, static_cast<Eigen::Index>(mol.natoms), 3,
+            [&](Eigen::Index p0, const AOGridEvaluation &blk, const AOGridHessian *hess, Eigen::MatrixXd &lg)
+                -> std::expected<void, std::string>
             {
-                const double weight = grid.points(p, 3);
-                if (weight == 0.0) return;
-                const std::size_t pi = static_cast<std::size_t>(p);
-                const double vrho = vrho_x[pi] + vrho_c[pi];
-                const double fs = fs_x[pi] + fs_c[pi];
-                const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
-                for (std::size_t atom = 0; atom < mol.natoms; ++atom)
+                const Eigen::MatrixXd D_phi = blk.values * D_sym;
+                const Eigen::MatrixXd D_gx = blk.grad_x * D_sym;
+                const Eigen::MatrixXd D_gy = blk.grad_y * D_sym;
+                const Eigen::MatrixXd D_gz = blk.grad_z * D_sym;
+                const Eigen::MatrixXd *ao_g[3] = {&blk.grad_x, &blk.grad_y, &blk.grad_z};
+                const Eigen::MatrixXd *D_g[3] = {&D_gx, &D_gy, &D_gz};
+                for (Eigen::Index l = 0; l < blk.npoints(); ++l)
                 {
-                    const auto &bfs = (*atoms_bf)[atom];
-                    for (int q = 0; q < 3; ++q)
+                    const Eigen::Index p = p0 + l;
+                    const double weight = grid.points(p, 3);
+                    if (weight == 0.0) continue;
+                    const std::size_t pi = static_cast<std::size_t>(p);
+                    const double vrho = vrho_x[pi] + vrho_c[pi];
+                    const double fs = fs_x[pi] + fs_c[pi];
+                    const Eigen::Vector3d grad_p{ground->total.grad_x(p), ground->total.grad_y(p), ground->total.grad_z(p)};
+                    for (std::size_t atom = 0; atom < mol.natoms; ++atom)
                     {
-                        const Eigen::MatrixXd &gq = *ao_g[q];
-                        double r = 0.0;
-                        for (int mu : bfs)
-                            r += gq(p, mu) * D_phi(p, mu);
-                        Eigen::Vector3d dgrad = Eigen::Vector3d::Zero();
-                        for (int axis_g = 0; axis_g < 3; ++axis_g)
+                        const auto &bfs = (*atoms_bf)[atom];
+                        for (int q = 0; q < 3; ++q)
                         {
-                            const Eigen::MatrixXd &hqg = *hess_m[q][axis_g];
-                            const Eigen::MatrixXd &Dg = *D_g[axis_g];
-                            double sum = 0.0;
+                            const Eigen::MatrixXd &gq = *ao_g[q];
+                            double r = 0.0;
                             for (int mu : bfs)
-                                sum += hqg(p, mu) * D_phi(p, mu) + gq(p, mu) * Dg(p, mu);
-                            dgrad(axis_g) = -2.0 * sum;
+                                r += gq(l, mu) * D_phi(l, mu);
+                            Eigen::Vector3d dgrad = Eigen::Vector3d::Zero();
+                            for (int axis_g = 0; axis_g < 3; ++axis_g)
+                            {
+                                const Eigen::MatrixXd &hqg = hessian_component(*hess, q, axis_g);
+                                const Eigen::MatrixXd &Dg = *D_g[axis_g];
+                                double sum = 0.0;
+                                for (int mu : bfs)
+                                    sum += hqg(l, mu) * D_phi(l, mu) + gq(l, mu) * Dg(l, mu);
+                                dgrad(axis_g) = -2.0 * sum;
+                            }
+                            lg(static_cast<Eigen::Index>(atom), q) += weight * (
+                                vrho * (-2.0 * r) + 2.0 * fs * grad_p.dot(dgrad));
                         }
-                        lg(static_cast<Eigen::Index>(atom), q) += weight * (
-                            vrho * (-2.0 * r) + 2.0 * fs * grad_p.dot(dgrad));
                     }
                 }
+                return {};
             });
+        if (!summed) return std::unexpected("DH Eq. 33 GGA D-AO XC-II: " + summed.error());
+        out.gradient = std::move(*summed);
         return out;
     }
 

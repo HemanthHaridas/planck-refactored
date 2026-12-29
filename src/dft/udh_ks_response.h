@@ -62,7 +62,7 @@ namespace DFT::Gradient
     {
         const std::vector<HartreeFock::ShellPair> *shell_pairs = nullptr;
         const MolecularGrid *molecular_grid = nullptr;
-        const AOGridEvaluation *ao_grid = nullptr;
+        std::shared_ptr<const ScreenedAOGrid> ao_grid; // shared screened AO blocks
         UDHSpinMatrices ground_density;
         const XC::Functional *exchange_functional = nullptr;
         const XC::Functional *correlation_functional = nullptr;

@@ -608,14 +608,14 @@ namespace DFT
                 std::format(
                     "{} points, {} basis functions, {} shell pairs",
                     prepared.molecular_grid.points.rows(),
-                    prepared.ao_blocks.nbasis(),
+                    prepared.ao_blocks().nbasis(),
                     prepared.shell_pairs.size()));
-            const double dense = static_cast<double>(prepared.ao_blocks.npoints()) * prepared.ao_blocks.nbasis();
+            const double dense = static_cast<double>(prepared.ao_blocks().npoints()) * prepared.ao_blocks().nbasis();
             HartreeFock::Logger::logging(
                 HartreeFock::LogLevel::Info,
                 "DFT AO screening :",
                 std::format("{:.1f} % of point x AO entries kept (tolerance {:.0e}, {}-point blocks)",
-                            dense > 0 ? 100.0 * prepared.ao_blocks.stored_entries() / dense : 100.0,
+                            dense > 0 ? 100.0 * prepared.ao_blocks().stored_entries() / dense : 100.0,
                             kAOScreenTolerance, kAOBlock));
         }
 

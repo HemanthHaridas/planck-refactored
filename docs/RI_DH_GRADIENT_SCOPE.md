@@ -62,7 +62,8 @@ Sampling the cc-pVDZ run (`sample`, four 5 s windows after the SCF):
   on every call and then seeks and reads one `double` at a time.
 - The peak RSS is not the ERI tensor (40⁴ × 8 B = 20 MB). It is the dense
   AO grid and its Hessian, which the DH paths still take from
-  `PreparedSystem::dense_ao()` (Open Work §13, AO screening stage 2).
+  `PreparedSystem::dense_ao()`. Fixed 2026-12-29
+  (`docs/DFT_DENSE_AO_RETIREMENT.md`): the same gradient peaks at 402 MB.
 
 The four-centre tensor grows as nb⁴: 1.4 GB at 116 AOs (water dimer
 cc-pVTZ), 65 GB at 300.
@@ -169,6 +170,5 @@ integral anywhere.
   (Open Work §2, nice to have).
 - RI-DH under MPI: the RI pieces split over ranks (`docs/RI_MPI_SCOPE.md`),
   but the DH Z-vector and XC terms are not gated under MPI.
-- Porting the DH grid consumers off `dense_ao()`. It is what sets the peak
-  memory, but it is not an integral question:
-  `docs/DFT_DENSE_AO_RETIREMENT_SCOPE.md`.
+- The DH grid memory, which set the peak: done separately,
+  `docs/DFT_DENSE_AO_RETIREMENT.md`.

@@ -281,7 +281,7 @@ namespace DFT::Driver
                           calculator._molecule,
                           calculator._shells,
                           prepared.molecular_grid,
-                          prepared.ao_blocks,
+                          prepared.ao_blocks(),
                           *xc_grid,
                           *P_alpha,
                           *P_beta)
@@ -289,7 +289,7 @@ namespace DFT::Driver
                           calculator._molecule,
                           calculator._shells,
                           prepared.molecular_grid,
-                          prepared.ao_blocks,
+                          prepared.ao_blocks(),
                           *xc_grid,
                           *P_alpha);
             if (!xc_grad)
@@ -414,13 +414,10 @@ namespace DFT::Driver
             auto derivatives = build_dh_eq33_derivative_integrals(calculator);
             if (!derivatives)
                 return std::unexpected("DFT double-hybrid derivative-integral construction failed: " + derivatives.error());
-            const auto ao_hessian = evaluate_ao_hessian_on_grid(
-                calculator._shells, prepared.molecular_grid);
-            if (!ao_hessian)
-                return std::unexpected("DFT double-hybrid XC-II AO Hessian construction failed: " + ao_hessian.error());
+            // XC-II runs per AO block, each with its own AO Hessian.
             const Gradient::DHEq33XCFixedDensityInputs xc_inputs{
                 &calculator._molecule, &calculator._shells, &prepared.molecular_grid,
-                &prepared.dense_ao(), &*ao_hessian, *P,
+                &prepared.ao_blocks(), *P,
                 &functionals.exchange, &functionals.correlation};
             const auto workspace = std::make_shared<const Gradient::DHGradientGeometryWorkspace>(
                 Gradient::DHGradientGeometryWorkspace{{}, std::move(*derivatives)});
@@ -601,7 +598,7 @@ namespace DFT::Driver
                 pt2_result.mo_coeff.rows(), pt2_result.mo_coeff.cols(), pt2_result.mo_energy.size(), nao, nwork));
 
         const Gradient::DHEq41XCInputs xc_inputs{
-            &prepared.molecular_grid, &prepared.dense_ao(), density,
+            &prepared.molecular_grid, prepared.ao_blocks_shared(), density,
             &exchange_functional, &correlation_functional};
         const auto xc_response = Gradient::make_dh_eq41_xc_response_callback(xc_inputs);
         if (!xc_response)
@@ -711,7 +708,7 @@ namespace DFT::Driver
         const auto &shells = calculator._shells;
         const auto &mol = calculator._molecule;
         const auto &grid = prepared->molecular_grid;
-        const AOGridEvaluation &ao = prepared->dense_ao();
+        const auto &ao = prepared->ao_blocks_shared();
         const auto fail = [](const std::string &e) { return std::unexpected("analytic KS Hessian: " + e); };
         // RKS: the total density with unpolarized functionals; UKS: α and β
         // with polarized ones (steps 2.2 and 3.2).
@@ -729,13 +726,13 @@ namespace DFT::Driver
         auto atoms_bf = Gradient::atom_bf_lists(mol, shells);
         if (!atoms_bf)
             return fail(atoms_bf.error());
-        std::vector<int> ao_atom(static_cast<std::size_t>(ao.nbasis()));
+        std::vector<int> ao_atom(static_cast<std::size_t>(ao->nbasis()));
         for (std::size_t a = 0; a < atoms_bf->size(); ++a)
             for (const int mu : (*atoms_bf)[a])
                 ao_atom[static_cast<std::size_t>(mu)] = static_cast<int>(a);
         // Per screened AO block: the AO Hessian and third derivatives are never
         // held for the whole grid (they were 10 GB on 9-atom ethanol / 6-31G*).
-        auto xc = ks_xc_nuclear_terms(grid, prepared->ao_blocks, shells, ao_atom, mol.natoms, P_cart,
+        auto xc = ks_xc_nuclear_terms(grid, prepared->ao_blocks(), shells, ao_atom, mol.natoms, P_cart,
                                       functionals.exchange, functionals.correlation);
         if (!xc)
             return fail(xc.error());

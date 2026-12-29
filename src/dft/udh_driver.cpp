@@ -203,7 +203,7 @@ namespace DFT
         const UDHPT2Amplitudes t{r.nocca,r.noccb,r.nvira,r.nvirb,r.t2_aa,r.t2_ab,r.t2_bb};
         const double ax=exchange.fock_exchange_coefficient();
         auto response=make_udh_direct_ks_response_operator({&prepared.shell_pairs,&prepared.molecular_grid,
-            &prepared.dense_ao(),ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri});
+            prepared.ao_blocks_shared(),ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri});
         if(!response) return error(response.error());
         auto rhs=build_udh_orbital_rhs(t,blocks,c,coeff_c,overlap_c,f,*response,frame?&frame->frozen:nullptr);
         if(!rhs) return error(rhs.error());
@@ -231,7 +231,7 @@ namespace DFT
             make_udh_two_particle_source(*gamma,t,coeff_c),*dx);
         if(!nonxc) return error(nonxc.error());
         out.non_xc=std::move(*nonxc);
-        const UDHXCIIInputs xci{&calc._molecule,&calc._shells,&prepared.molecular_grid,&prepared.dense_ao(),
+        const UDHXCIIInputs xci{&calc._molecule,&calc._shells,&prepared.molecular_grid,&prepared.ao_blocks(),
             ground_c,gamma->relaxed_ao.spin,&exchange,&correlation};
         if(exchange.is_lda_like() && (combined || correlation.is_lda_like()))
         {
@@ -241,9 +241,8 @@ namespace DFT
         }
         else
         {
-            auto hessian=evaluate_ao_hessian_on_grid(calc._shells,prepared.molecular_grid);
-            if(!hessian) return error(hessian.error());
-            auto xc=build_udh_gga_complete_xc_ii_gradient({xci,&*hessian});
+            // Per AO block, each with its own AO Hessian.
+            auto xc=build_udh_gga_complete_xc_ii_gradient({xci});
             if(!xc) return error(xc.error());
             out.xc=std::move(*xc);
         }

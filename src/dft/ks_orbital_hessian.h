@@ -28,7 +28,7 @@ namespace DFT
         const HartreeFock::Basis *basis = nullptr;
         const std::vector<HartreeFock::ShellPair> *shell_pairs = nullptr;
         const MolecularGrid *molecular_grid = nullptr;
-        const AOGridEvaluation *ao_grid = nullptr;
+        std::shared_ptr<const ScreenedAOGrid> ao_grid; // shared screened AO blocks
         Eigen::MatrixXd density, C_occ, C_virt;
         Eigen::VectorXd eps;
         const XC::Functional *x_functional = nullptr;
@@ -61,7 +61,7 @@ namespace DFT
         const HartreeFock::Basis *basis = nullptr;
         const std::vector<HartreeFock::ShellPair> *shell_pairs = nullptr;
         const MolecularGrid *molecular_grid = nullptr;
-        const AOGridEvaluation *ao_grid = nullptr;
+        std::shared_ptr<const ScreenedAOGrid> ao_grid; // shared screened AO blocks
         Eigen::MatrixXd alpha_density, beta_density;
         Eigen::MatrixXd Ca_occ, Ca_virt, Cb_occ, Cb_virt;
         Eigen::VectorXd eps_a, eps_b;

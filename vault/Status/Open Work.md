@@ -532,11 +532,10 @@ None of these blocks correctness. Take each up only with a current profile.
 CC and ccgen speed is §3; CASSCF is §6.
 
 - **DFT:**
-  - AO screening stage 2. Porting the dense consumers is scoped
-    (`docs/DFT_DENSE_AO_RETIREMENT_SCOPE.md`): the f_xc kernels copy the
-    dense AO arrays and the DH XC-II term builds a whole-grid AO Hessian,
-    ~600 MB of the 967 MB peak of a 40-AO H2O2 B2PLYP gradient. Spatial
-    sorting and shell prescreening stay with `docs/DFT_DEFAULT_GRID_SCOPE.md`.
+  - AO screening stage 2, what is left after the dense consumers were
+    ported (`docs/DFT_DENSE_AO_RETIREMENT.md`): spatial point sorting, shell
+    prescreening (`docs/DFT_DEFAULT_GRID_SCOPE.md`), and running the DH
+    XC-II blocks on their kept AOs (speed, not memory).
   - A joint J+K pass. J and K are ~41 % of a naphthalene B3LYP gradient run.
 - **SCF and ERI kernels** (`docs/ERI_KERNEL_VS_LIBCINT.md`,
   `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md`, `docs/SCF_VS_PYSCF.md`): rerun the

@@ -132,10 +132,7 @@ namespace DFT::Gradient
                 return std::unexpected("UDH U2: shell-pair indices do not match the AO basis.");
         const auto &ao = *inputs.ao_grid;
         const auto g = ao.npoints();
-        const auto valid_ao = [g, n](const Eigen::MatrixXd &m)
-        { return m.rows() == g && m.cols() == n && m.allFinite(); };
-        if (g == 0 || !valid_ao(ao.values) || !valid_ao(ao.grad_x) ||
-            !valid_ao(ao.grad_y) || !valid_ao(ao.grad_z) ||
+        if (g == 0 || ao.nbasis() != n ||
             inputs.molecular_grid->points.rows() != g || inputs.molecular_grid->points.cols() != 4 ||
             !inputs.molecular_grid->points.allFinite())
             return std::unexpected("UDH U2: invalid AO/grid dimensions or values.");
@@ -152,7 +149,7 @@ namespace DFT::Gradient
         // re-evaluating the ground-state densities and LibXC f_xc on every
         // iterative solver call.
         auto kernel = prepare_uks_xc_kernel(
-            *inputs.molecular_grid, *inputs.ao_grid,
+            *inputs.molecular_grid, inputs.ao_grid,
             inputs.ground_density.alpha, inputs.ground_density.beta, x, c);
         if (!kernel)
             return std::unexpected(kernel.error());

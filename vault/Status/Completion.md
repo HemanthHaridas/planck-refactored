@@ -445,6 +445,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   (`tests/pyscf/default_grid_references.py`).
 - **AO screening per 128-point block** cuts the AO arrays to what each block
   needs (water12: 27 % kept).
+- **No whole-grid dense AO arrays** (`docs/DFT_DENSE_AO_RETIREMENT.md`,
+  2026-12-29): the f_xc kernels share the screened blocks instead of copying
+  dense arrays, and the DH XC-II term runs one block at a time with that
+  block's AO Hessian. H2O2 B2PLYP / cc-pVDZ gradient 805–1103 → 402 MB peak,
+  the B3LYP floor, at equal time and identical printed results.
 - **D3 dispersion** (`docs/DISPERSION_D3.md`): BJ and zero damping, with
   ATM, through simple-dftd3; energies, gradients and every geometry workflow.
 - **D4 dispersion** (`docs/DISPERSION_D4.md`, 2026-12-04): `dispersion d4`

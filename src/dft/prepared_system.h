@@ -2,6 +2,7 @@
 #define DFT_PREPARED_SYSTEM_H
 
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -36,23 +37,18 @@ namespace DFT
     {
         std::vector<HartreeFock::ShellPair> shell_pairs;
         MolecularGrid molecular_grid;
-        // AO values/gradients, screened per point block. The SCF density, XC
-        // matrix and XC gradient run on it directly.
-        ScreenedAOGrid ao_blocks;
-        // Dense arrays for the consumers not yet ported to blocks (Hessian-
-        // vector products, double hybrids, TDDFT), built from ao_blocks on
-        // first use. Set ao_blocks only through set_ao_blocks.
-        mutable std::optional<AOGridEvaluation> ao_dense;
-        [[nodiscard]] const AOGridEvaluation &dense_ao() const
-        {
-            if (!ao_dense)
-                ao_dense = to_dense(ao_blocks);
-            return *ao_dense;
-        }
+        // AO values/gradients, screened per point block. Every grid consumer
+        // runs on it: the SCF density, XC matrix and XC gradient directly, the
+        // f_xc kernels by sharing it (ao_blocks_shared), never copying, and
+        // the DH XC-II term one dense block at a time (sum_dense_ao_blocks).
+        // Set it only through set_ao_blocks.
+        std::shared_ptr<const ScreenedAOGrid> ao_shared = std::make_shared<const ScreenedAOGrid>();
+        [[nodiscard]] const ScreenedAOGrid &ao_blocks() const { return *ao_shared; }
+        [[nodiscard]] const std::shared_ptr<const ScreenedAOGrid> &ao_blocks_shared() const { return ao_shared; }
+        // No whole-grid dense AO arrays exist (docs/DFT_DENSE_AO_RETIREMENT.md).
         void set_ao_blocks(ScreenedAOGrid blocks)
         {
-            ao_blocks = std::move(blocks);
-            ao_dense.reset();
+            ao_shared = std::make_shared<const ScreenedAOGrid>(std::move(blocks));
         }
         GridPreset grid_preset;
         // The immutable quadrature policy used to build molecular_grid.  Keep

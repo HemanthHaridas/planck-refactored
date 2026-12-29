@@ -118,7 +118,7 @@ namespace
                     auto lc=functional(std::string(name)=="lda_x"?"lda_c_vwn":"gga_c_pbe");
                     if (!lx || !lc) return std::unexpected("local functional");
                     auto fn=DFT::Gradient::make_dh_eq41_xc_response_callback(
-                        {&local_grid,&local_ao,local_density,&*lx,&*lc});
+                        {&local_grid,std::make_shared<const DFT::ScreenedAOGrid>(DFT::as_blocks(local_ao)),local_density,&*lx,&*lc});
                     local_grid.points.setZero(); local_ao.values.setZero(); local_density.setZero();
                     return fn;
                 }();
@@ -159,7 +159,7 @@ int main()
     // The same LDA functional in both slots deliberately exercises the exact
     // additive x+c convention used by the production KS potential and HVP.
     auto callback = DFT::Gradient::make_dh_eq41_xc_response_callback(
-        {&grid, &ao, p, &*x, &*x});
+        {&grid, std::make_shared<const DFT::ScreenedAOGrid>(DFT::as_blocks(ao)), p, &*x, &*x});
     if (!callback) { std::fprintf(stderr, "Eq. 41 XC callback setup failed: %s\n", callback.error().c_str()); return 1; }
     auto analytic = (*callback)(d);
     if (!analytic) { std::fprintf(stderr, "Eq. 41 XC callback failed: %s\n", analytic.error().c_str()); return 1; }

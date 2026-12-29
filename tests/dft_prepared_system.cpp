@@ -89,10 +89,10 @@ int main()
 
     const auto npoints = prepared->molecular_grid.points.rows();
     std::printf("grid points %lld, AO entries kept %zu\n", static_cast<long long>(npoints),
-                static_cast<std::size_t>(prepared->ao_blocks.stored_entries()));
+                static_cast<std::size_t>(prepared->ao_blocks().stored_entries()));
     check(static_cast<long long>(npoints) == kExpectedGridPoints, "grid size");
-    check(prepared->ao_blocks.npoints() == npoints, "AO blocks cover the grid");
-    check(prepared->ao_blocks.nbasis() == 7, "AO blocks span the basis");
+    check(prepared->ao_blocks().npoints() == npoints, "AO blocks cover the grid");
+    check(prepared->ao_blocks().nbasis() == 7, "AO blocks span the basis");
     check(prepared->grid_spec.fingerprint().find("pyscf-nwchem-2.13") != std::string::npos,
           "default grid policy");
     check(!prepared->vv10 && !prepared->pcm, "no VV10 grid or PCM state");

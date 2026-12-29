@@ -209,7 +209,7 @@ namespace DFT
         // straddling it put a spurious jump/(2 step) into the kernel, shifting
         // spherical water/6-31G* HSE06 roots by up to 4.4e-4 eV
         // (docs/WPBEH_S_SCALING_SCOPE.md).
-        auto kernel = prepare_uks_xc_kernel(prepared.molecular_grid, prepared.dense_ao(), ground_alpha_density,
+        auto kernel = prepare_uks_xc_kernel(prepared.molecular_grid, prepared.ao_blocks_shared(), ground_alpha_density,
                                             ground_beta_density, exchange_functional, correlation_functional);
         if (!kernel)
             return std::unexpected("TDDFT XC kernel: " + kernel.error());

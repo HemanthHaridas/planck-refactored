@@ -59,10 +59,13 @@ or gradient exceeds `kAOScreenTolerance` (1e-12) somewhere in the block, in
 one contiguous buffer. Density, XC matrix and XC nuclear gradient read these
 blocks through `AOBlockView`; a screened block gathers P(s, s) and scatters
 its result back to its kept AOs. On a 3 Å water chain 27 % of the entries
-are kept, on naphthalene 83 %. The consumers not yet ported (SOSCF and
-stability Hessian products, TDDFT, the DH paths) get dense
-`AOGridEvaluation` arrays from `PreparedSystem::dense_ao()`, built from the
-blocks on first use (`docs/DFT_DEFAULT_GRID_SCOPE.md`, per-block AO screening).
+are kept, on naphthalene 83 %. No production path holds whole-grid dense AO
+arrays (`docs/DFT_DENSE_AO_RETIREMENT.md`, 2026-12-29): the f_xc kernels
+(SOSCF, stability, polarizability, TDDFT, the analytic KS Hessian, the DH
+responses) share `PreparedSystem::ao_blocks_shared()` and gather/scatter per
+block, and the DH XC-II term visits one block at a time as dense arrays over
+its points, with that block's AO Hessian (`sum_dense_ao_blocks`). A new grid
+consumer takes the screened blocks; `to_dense` and `as_blocks` are for tests.
 
 ## Density and XC
 

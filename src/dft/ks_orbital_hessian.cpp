@@ -119,7 +119,7 @@ namespace DFT
                 return std::unexpected(x_pol ? c_pol.error() : x_pol.error());
             const Eigen::MatrixXd half_ground = 0.5 * in.density;
             auto k = prepare_uks_xc_kernel(
-                *in.molecular_grid, *in.ao_grid, half_ground, half_ground, *x_pol, *c_pol);
+                *in.molecular_grid, in.ao_grid, half_ground, half_ground, *x_pol, *c_pol);
             if (!k)
                 return std::unexpected(k.error());
             uks_kernel = std::move(*k);
@@ -127,7 +127,7 @@ namespace DFT
         else
         {
             auto k = prepare_rks_xc_kernel(
-                *in.molecular_grid, *in.ao_grid, in.density, *in.x_functional, *in.c_functional);
+                *in.molecular_grid, in.ao_grid, in.density, *in.x_functional, *in.c_functional);
             if (!k)
                 return std::unexpected(k.error());
             rks_kernel = std::move(*k);
@@ -218,7 +218,7 @@ namespace DFT
             for (Eigen::MatrixXd *C : {&in.Ca_occ, &in.Ca_virt, &in.Cb_occ, &in.Cb_virt})
                 *C = mos_to_cartesian(*in.basis, *C);
         }
-        auto kernel = prepare_uks_xc_kernel(*in.molecular_grid, *in.ao_grid, in.alpha_density, in.beta_density,
+        auto kernel = prepare_uks_xc_kernel(*in.molecular_grid, in.ao_grid, in.alpha_density, in.beta_density,
                                             *in.x_functional, *in.c_functional);
         if (!kernel)
             return std::unexpected(kernel.error());

@@ -10,7 +10,7 @@ namespace DFT::Gradient
         const HartreeFock::Molecule *molecule=nullptr;
         const HartreeFock::Basis *basis=nullptr;
         const MolecularGrid *molecular_grid=nullptr;
-        const AOGridEvaluation *ao_grid=nullptr;
+        const ScreenedAOGrid *ao_grid=nullptr; // AO Hessians are built per block from basis
         UDHSpinMatrices ground_density,relaxed_density; // physical spin AO matrices
         const XC::Functional *exchange_functional=nullptr;
         const XC::Functional *correlation_functional=nullptr;
@@ -39,7 +39,6 @@ namespace DFT::Gradient
     struct UDHGGAXCIIInputs
     {
         UDHXCIIInputs fixed;
-        const AOGridHessian *ao_hessian=nullptr;
     };
 
     // U8b: Q=f_y.s_D, y=(rho_a,rho_b,sigma_aa,sigma_ab,sigma_bb),
@@ -47,7 +46,7 @@ namespace DFT::Gradient
     // Both f_yy y^(x) and f_y s_D^(x) are retained. The ab invariant
     // appears once; differentiating its s_D entry produces four terms.
     // GGA functionals only (combined hybrid GGA is a semilocal GGA slot).
-    // Requires all six spatial AO Hessian components from the same grid.
+    // The six spatial AO Hessian components are built per AO block.
     // Same fixed-coefficient, scaling, lifetime and output contract as U8a.
     [[nodiscard]] std::expected<UDHCompleteXCIIGradient,std::string>
     build_udh_gga_complete_xc_ii_gradient(const UDHGGAXCIIInputs &inputs);

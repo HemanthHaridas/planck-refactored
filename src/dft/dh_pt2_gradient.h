@@ -86,7 +86,7 @@ namespace DFT::Gradient
     struct DHEq41XCInputs
     {
         const MolecularGrid *molecular_grid = nullptr;
-        const AOGridEvaluation *ao_grid = nullptr;
+        std::shared_ptr<const ScreenedAOGrid> ao_grid; // shared screened AO blocks
         Eigen::MatrixXd ground_density;
         const XC::Functional *exchange_functional = nullptr;
         const XC::Functional *correlation_functional = nullptr;
@@ -636,8 +636,9 @@ namespace DFT::Gradient
         const HartreeFock::Molecule *molecule = nullptr;
         const HartreeFock::Basis *basis = nullptr;
         const MolecularGrid *molecular_grid = nullptr;
-        const AOGridEvaluation *ao_grid = nullptr;
-        const AOGridHessian *ao_hessian = nullptr;
+        // Screened AO blocks; each block's AO Hessian is built from `basis`
+        // as it is visited, never for the whole grid.
+        const ScreenedAOGrid *ao_grid = nullptr;
         Eigen::MatrixXd ground_density_ao;
         const XC::Functional *exchange_functional = nullptr;
         const XC::Functional *correlation_functional = nullptr;
