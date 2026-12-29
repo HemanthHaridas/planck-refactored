@@ -5,6 +5,7 @@
 // and UKS DH gradients (A3 S1, docs/DRIVER_SERVICES_SCOPE.md).
 
 #include <cstddef>
+#include <memory>
 #include <expected>
 #include <string>
 #include <vector>
@@ -16,6 +17,45 @@
 
 namespace DFT
 {
+
+    // Fitted J and K under scf_ri_jk (docs/RI_DH_GRADIENT.md step 6) on the
+    // Cartesian AO matrices the DH response and Eq. 33 work on, every one of
+    // them lifted from the working basis, M_cart = C^T M_w C (C the working
+    // transform; the identity in a Cartesian basis). With G = C C^T,
+    // D_w = G^-1 C D_cart C^T G^-1 recovers the working matrix exactly, and a
+    // working result maps back as C^T G^-1 M_w G^-1 C: every contraction with a
+    // lifted matrix then sees the fitted working-basis operator, the one the
+    // RI-JK SCF used. Global hybrids (one Coulomb-kernel exchange fit). Needs
+    // the RI caches the RI-JK SCF primed at this geometry.
+    class DHFittedJK
+    {
+    public:
+        [[nodiscard]] static std::expected<DHFittedJK, std::string> make(const HartreeFock::Calculator &calculator);
+        [[nodiscard]] Eigen::MatrixXd working(const Eigen::MatrixXd &cartesian) const;
+        [[nodiscard]] Eigen::MatrixXd cartesian(const Eigen::MatrixXd &working) const;
+        // J and unscaled K of a lifted density, as lifted matrices.
+        [[nodiscard]] Eigen::MatrixXd coulomb(const Eigen::MatrixXd &density_cartesian) const;
+        [[nodiscard]] Eigen::MatrixXd exchange(const Eigen::MatrixXd &density_cartesian) const;
+        // Eq. (46) on the fitted derivative: sum over ordered AO quartets of
+        // D_c(mu nu) P_c(kappa tau) + sum_x f_x D_x(mu kappa) P_x(nu tau), atom-major.
+        [[nodiscard]] std::expected<Eigen::VectorXd, std::string>
+        separable_gradient(const Gradient::DHEq33TwoParticleSource &source) const;
+
+    private:
+        const HartreeFock::Calculator *calculator_ = nullptr;
+        Eigen::MatrixXd to_working_; // G^-1 C; empty in a Cartesian basis
+        std::shared_ptr<const std::vector<Eigen::MatrixXd>> unpacked_;
+    };
+
+    // The fitted J and unscaled K as the response callbacks the RKS and UKS DH
+    // response operators take (fitted_coulomb, fitted_exchange); they share one
+    // DHFittedJK. Both empty unless scf_ri_jk.
+    struct DHFittedResponse
+    {
+        Gradient::DHResponseFn coulomb, exchange;
+    };
+    [[nodiscard]] std::expected<DHFittedResponse, std::string>
+    make_dh_fitted_response(const HartreeFock::Calculator &calculator);
 
     // Correction-only Eq. (33) derivative producer. The normal production
     // result supplies direct h/S and ERI contractions rather than retaining

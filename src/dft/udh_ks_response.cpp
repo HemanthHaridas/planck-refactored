@@ -170,6 +170,13 @@ namespace DFT::Gradient
             if (!value) return std::unexpected(value.error());
             return UDHSpinMatrices{std::move(value->first), std::move(value->second)};
         };
+        if (static_cast<bool>(inputs.fitted_coulomb) != static_cast<bool>(inputs.fitted_exchange))
+            return std::unexpected("UDH U2: fitted J and K must be given together.");
+        if (inputs.fitted_coulomb)
+        {
+            j = inputs.fitted_coulomb;
+            k = inputs.fitted_exchange;
+        }
         return make_udh_ks_response_operator(n, inputs.exact_exchange, std::move(j), std::move(k), std::move(xc));
     }
 }

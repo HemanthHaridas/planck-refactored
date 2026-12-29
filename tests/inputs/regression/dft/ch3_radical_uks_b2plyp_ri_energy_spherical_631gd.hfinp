@@ -2,7 +2,7 @@
 # C1 CH3 radical / spherical 6-31G*, cc-pVDZ-RIFIT. PySCF-gated on Planck's
 # default grid (pyscf-nwchem-2.13@fine, PySCF level 5 point for point):
 # the KS energy plus 0.27 x DF-UMP2 on the KS orbitals, same auxiliary basis
-# from Planck's GBS file (docs/RI_DH_GRADIENT_SCOPE.md step 2).
+# from Planck's GBS file (docs/RI_DH_GRADIENT.md step 2).
 %begin_control
     basis       6-31g*
     calculation energy

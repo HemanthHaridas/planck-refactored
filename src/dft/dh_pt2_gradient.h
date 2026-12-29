@@ -74,6 +74,9 @@ namespace DFT::Gradient
         const std::vector<HartreeFock::SignedAOSymOp> *sym_ops = nullptr;
         double exact_exchange = 0.0;
         DHResponseFn xc;
+        // Under scf_ri_jk: the fitted J and unscaled K of the SCF's operator
+        // (DFT::DHFittedJK), in place of the direct builds. Both or neither.
+        DHResponseFn fitted_coulomb, fitted_exchange;
     };
 
     [[nodiscard]] std::expected<DHEq41ResponseOperator, std::string>

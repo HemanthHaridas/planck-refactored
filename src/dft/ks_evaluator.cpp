@@ -603,11 +603,15 @@ namespace DFT::Driver
         const auto xc_response = Gradient::make_dh_eq41_xc_response_callback(xc_inputs);
         if (!xc_response)
             return std::unexpected("DH Eq. 41/Z-vector: XC response construction failed: " + xc_response.error());
+        // Under RI-JK the fitted operator the SCF used.
+        auto fitted = make_dh_fitted_response(calculator);
+        if (!fitted)
+            return std::unexpected("DH Eq. 41/Z-vector: " + fitted.error());
         const auto response = Gradient::make_dh_eq41_direct_eri_response_operator({
             &prepared.shell_pairs, static_cast<std::size_t>(nao), calculator._integral._engine,
             calculator._integral._tol_eri,
             calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr,
-            exact_exchange_coefficient, *xc_response});
+            exact_exchange_coefficient, *xc_response, fitted->coulomb, fitted->exchange});
         if (!response)
             return std::unexpected("DH Eq. 41/Z-vector: direct response construction failed: " + response.error());
 

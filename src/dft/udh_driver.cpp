@@ -205,8 +205,12 @@ namespace DFT
         out.energy=stationary->energy;
         const UDHPT2Amplitudes t{r.nocca,r.noccb,r.nvira,r.nvirb,r.t2_aa,r.t2_ab,r.t2_bb};
         const double ax=exchange.fock_exchange_coefficient();
+        // Under RI-JK the fitted operator the SCF used.
+        auto fitted=make_dh_fitted_response(calc);
+        if(!fitted) return error(fitted.error());
         auto response=make_udh_direct_ks_response_operator({&prepared.shell_pairs,&prepared.molecular_grid,
-            prepared.ao_blocks_shared(),ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri});
+            prepared.ao_blocks_shared(),ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri,
+            fitted->coulomb,fitted->exchange});
         if(!response) return error(response.error());
         auto rhs=build_udh_orbital_rhs(t,blocks,c,coeff_c,overlap_c,f,*response,frame?&frame->frozen:nullptr);
         if(!rhs) return error(rhs.error());

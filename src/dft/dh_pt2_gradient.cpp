@@ -212,8 +212,26 @@ namespace DFT::Gradient
     make_dh_eq41_direct_eri_response_operator(const DHEq41DirectERIInputs &inputs)
     {
         if (inputs.shell_pairs == nullptr || inputs.nbasis == 0 ||
-            !std::isfinite(inputs.tol_eri) || inputs.tol_eri < 0.0)
+            !std::isfinite(inputs.tol_eri) || inputs.tol_eri < 0.0 ||
+            static_cast<bool>(inputs.fitted_coulomb) != static_cast<bool>(inputs.fitted_exchange))
             return std::unexpected("DH Eq. 41 response: invalid direct-ERI inputs.");
+        if (inputs.fitted_coulomb)
+        {
+            // RI-JK: the fitted operator the SCF used; paired J/K is two builds.
+            auto response = make_dh_eq41_response_operator(inputs.exact_exchange,
+                inputs.fitted_coulomb, inputs.fitted_exchange, inputs.xc);
+            if (!response) return std::unexpected(response.error());
+            response->paired_coulomb_exchange = [j = inputs.fitted_coulomb, k = inputs.fitted_exchange](
+                const Eigen::Ref<const Eigen::MatrixXd> &density)
+                -> std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
+            {
+                auto jj = j(density);
+                auto kk = k(density);
+                if (!jj || !kk) return std::unexpected(!jj ? jj.error() : kk.error());
+                return std::pair{std::move(*jj), std::move(*kk)};
+            };
+            return response;
+        }
 
         const auto direct = inputs;
         DHResponseFn coulomb = [direct](const Eigen::Ref<const Eigen::MatrixXd> &density)

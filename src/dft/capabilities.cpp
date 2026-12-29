@@ -184,7 +184,7 @@ namespace DFT::Driver
         // by 6.2e-5 Ha/Bohr and RI by 4.8e-7 on water/STO-3G B2PLYP). Frozen
         // core runs in the full KS frame (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md
         // step 2); RI PT2 on fitted integrals throughout the PT2 Lagrangian
-        // (docs/RI_DH_GRADIENT_SCOPE.md steps 3-5).
+        // (docs/RI_DH_GRADIENT.md steps 3-5).
         std::expected<void, std::string> validate_dh_gradient_pt2_options(
             const HartreeFock::Calculator &calculator)
         {
@@ -226,7 +226,7 @@ namespace DFT::Driver
              "the response kernels have no VV10 term"},
             {"Global double-hybrid",
              [](const InitializedFunctionals &f) { return f.has_double_hybrid_pt2 && !f.has_range_separation; },
-             true, false, true, false, true, false, false,
+             true, false, true, false, true, false, true,
              "the PT2 part is not implemented there"},
             {"Range-separated double-hybrid",
              [](const InitializedFunctionals &f) { return f.has_double_hybrid_pt2 && f.has_range_separation; },

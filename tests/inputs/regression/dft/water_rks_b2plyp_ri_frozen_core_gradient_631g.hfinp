@@ -1,5 +1,5 @@
 # Frozen-core RKS double-hybrid analytic gradient with RI PT2 (mp2_use_ri, cc-pVDZ-RIFIT), B2PLYP,
-# C1 water / Cartesian 6-31G, O 1s frozen (docs/RI_DH_GRADIENT_SCOPE.md step 5). RI twin of
+# C1 water / Cartesian 6-31G, O 1s frozen (docs/RI_DH_GRADIENT.md step 5). RI twin of
 # water_rks_b2plyp_frozen_core_gradient_631g. Pinned to Planck's analytic gradient after the
 # central energy FD of tests/dh_cartesian_fd_audit.py passed.
 %begin_control

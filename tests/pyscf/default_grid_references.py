@@ -195,6 +195,13 @@ def run(case: dict) -> tuple[dict[str, float], list[str]]:
     mf.grids.level = grid_level(dft_section.get("grid", dft_section.get("grid_level")))
     mf.init_guess = "minao" if scf_section.get("guess", "hcore") == "sad" else "1e"
     mf.conv_tol, mf.conv_tol_grad = 1e-12, 1e-8
+    aux_elements = {mol.atom_symbol(i) for i in range(mol.natm)}
+    def planck_aux():
+        aux = str(planck_basis_file(scf_section["mp2_ri_basis"]))
+        return {e: parse_gaussian.load(aux, e) for e in aux_elements}
+    if parse_bool(scf_section.get("scf_ri_jk", ".false.")):
+        # RI-JK with Planck's auxiliary basis (mp2_ri_basis serves both fits).
+        mf = mf.density_fit(auxbasis=planck_aux())
     solvation = sections.get("solvation", sections.get("pcm", {}))
     if solvation.get("model", "").lower() == "pcm":
         mf = mf.PCM()
@@ -226,12 +233,11 @@ def run(case: dict) -> tuple[dict[str, float], list[str]]:
         if parse_bool(scf_section.get("mp2_use_ri", ".false.")):
             # RI PT2 on the KS orbitals, the auxiliary basis from Planck's GBS
             # file; it follows mol.cart, as Planck's follows basis_type.
-            aux = str(planck_basis_file(scf_section["mp2_ri_basis"]))
-            auxbasis = {e: parse_gaussian.load(aux, e) for e in {mol.atom_symbol(i) for i in range(mol.natm)}}
             pt2 = (dfump2.DFUMP2 if unrestricted else dfmp2.DFMP2)(mf)
-            pt2.with_df = df.DF(mol, auxbasis=auxbasis)  # else PySCF's own mp2fit set
+            pt2.with_df = df.DF(mol, auxbasis=planck_aux())  # else PySCF's own mp2fit set
         else:
-            pt2 = (mp.UMP2 if unrestricted else mp.MP2)(mf)
+            # Conventional PT2 even on a density-fitted mf (scf_ri_jk).
+            pt2 = (mp.ump2.UMP2 if unrestricted else mp.mp2.RMP2)(mf)
         energy += pt2_scale * float(pt2.kernel()[0])
     metrics["dft_total_energy"] = float(energy)
 

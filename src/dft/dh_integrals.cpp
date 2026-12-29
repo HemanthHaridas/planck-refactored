@@ -139,9 +139,20 @@ namespace DFT
             Gradient::DHEq33TwoElectronGradient out{
                 Eigen::VectorXd::Zero(ncoord), Eigen::VectorXd::Zero(ncoord)};
 
-            // Eq. (46), separable: Σ over ordered AO quartets of Γ d(μν|κτ),
-            // through the shared screened, threaded SCF gradient loop, which
-            // returns ¼ of that sum.
+            // Eq. (46), separable. Under RI-JK on the fitted derivative, the
+            // operator the SCF and the response used.
+            if (calculator._scf._ri_jk)
+            {
+                auto fitted = DHFittedJK::make(calculator);
+                if (!fitted) return std::unexpected(fitted.error());
+                auto sep = fitted->separable_gradient(source);
+                if (!sep) return std::unexpected(sep.error());
+                out.separable = std::move(*sep);
+            }
+            else
+            {
+            // Σ over ordered AO quartets of Γ d(μν|κτ), through the shared
+            // screened, threaded SCF gradient loop, which returns ¼ of that sum.
             const auto separable = HartreeFock::Gradient::two_electron_gradient(
                 calculator, build_shellpairs(calculator._shells),
                 [&source](std::size_t mu, std::size_t nu, std::size_t ka, std::size_t ta)
@@ -153,6 +164,7 @@ namespace DFT
             for (Eigen::Index atom = 0; atom < separable->rows(); ++atom)
                 for (int q = 0; q < 3; ++q)
                     out.separable(3 * atom + q) = (*separable)(atom, q);
+            }
 
             // Eq. (47), the pair density, streamed in AO tiles from the
             // amplitudes (no AO four-index tensor).
@@ -212,6 +224,104 @@ namespace DFT
             if (!tiled) return std::unexpected(tiled.error());
             return out;
         }
+    }
+
+    std::expected<DHFittedJK, std::string> DHFittedJK::make(const HartreeFock::Calculator &calculator)
+    {
+        namespace RI = HartreeFock::Correlation::RI;
+        const auto n = static_cast<Eigen::Index>(calculator.working_nbasis());
+        if (!calculator._ri_metric_factor || calculator._ri_pair_factors.rows() != n * (n + 1) / 2)
+            return std::unexpected("DH fitted J/K: the RI-JK cache is not ready at this geometry.");
+        DHFittedJK out;
+        out.calculator_ = &calculator;
+        if (calculator._shells._spherical)
+        {
+            const Eigen::MatrixXd &c = calculator._shells._cart_to_sph; // working x Cartesian
+            if (c.rows() != n || c.cols() != static_cast<Eigen::Index>(calculator._shells.nbasis()))
+                return std::unexpected("DH fitted J/K: the spherical transform does not match the basis.");
+            const Eigen::MatrixXd g = c * c.transpose();
+            out.to_working_ = g.llt().solve(c);
+        }
+        out.unpacked_ = std::make_shared<const std::vector<Eigen::MatrixXd>>(RI::build_ri_3index_unpacked(calculator));
+        return out;
+    }
+
+    Eigen::MatrixXd DHFittedJK::working(const Eigen::MatrixXd &m) const
+    {
+        return to_working_.size() ? Eigen::MatrixXd(to_working_ * m * to_working_.transpose()) : m;
+    }
+
+    Eigen::MatrixXd DHFittedJK::cartesian(const Eigen::MatrixXd &m) const
+    {
+        return to_working_.size() ? Eigen::MatrixXd(to_working_.transpose() * m * to_working_) : m;
+    }
+
+    Eigen::MatrixXd DHFittedJK::coulomb(const Eigen::MatrixXd &d) const
+    {
+        // J depends on the symmetric part only; build_ri_j reads a symmetric D.
+        const Eigen::MatrixXd w = working(d);
+        return cartesian(HartreeFock::Correlation::RI::build_ri_j(*calculator_, 0.5 * (w + w.transpose())));
+    }
+
+    Eigen::MatrixXd DHFittedJK::exchange(const Eigen::MatrixXd &d) const
+    {
+        // K = sum_Q B[Q] D B[Q], valid for any D.
+        return cartesian(HartreeFock::Correlation::RI::build_ri_k(*calculator_, working(d), unpacked_.get()));
+    }
+
+    std::expected<Eigen::VectorXd, std::string>
+    DHFittedJK::separable_gradient(const Gradient::DHEq33TwoParticleSource &source) const
+    {
+        namespace RI = HartreeFock::Correlation::RI;
+        // f(X, terms) = build_ri_scf_two_electron_gradient(X, 0, terms) is
+        // 1/4 sum over ordered quartets of Gamma(X) d with
+        // Gamma = 2 X(mu nu)X(kappa tau) - 2k X(mu kappa)X(nu tau): quadratic in
+        // X, so its bilinear part gives each Eq. (46) piece,
+        //   sum D(mu nu)P(kappa tau) d = C(D+P) - C(D) - C(P),  C = f(., {}),
+        //   sum D(mu kappa)P(nu tau) d = -[E(D+P) - E(D) - E(P)],  E = f(., {K}) - C.
+        // ponytail: 3 + 6 RI gradient passes per exchange term; a bilinear
+        // three-index density would take one, if this ever shows in a profile.
+        const auto zero = [&](const Eigen::MatrixXd &w) { return Eigen::MatrixXd::Zero(w.rows(), w.cols()); };
+        const std::vector<RI::RIExchangeTerm> none, unit{{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}};
+        const auto f = [&](const Eigen::MatrixXd &w, const std::vector<RI::RIExchangeTerm> &terms)
+        { return RI::build_ri_scf_two_electron_gradient(*calculator_, w, zero(w), terms); };
+        const auto bilinear = [&](const Eigen::MatrixXd &d, const Eigen::MatrixXd &p,
+                                  const std::vector<RI::RIExchangeTerm> &terms)
+            -> std::expected<Eigen::MatrixXd, std::string>
+        {
+            const Eigen::MatrixXd dw = working(d), pw = working(p);
+            auto a = f(dw + pw, terms), b = f(dw, terms), c = f(pw, terms);
+            if (!a || !b || !c) return std::unexpected(!a ? a.error() : !b ? b.error() : c.error());
+            return Eigen::MatrixXd(*a - *b - *c);
+        };
+        auto total = bilinear(source.coulomb_d, source.coulomb_p, none);
+        if (!total) return std::unexpected("DH Eq. 46 RI: " + total.error());
+        for (const auto &x : source.exchange)
+        {
+            auto with_k = bilinear(x.d, x.p, unit), without = bilinear(x.d, x.p, none);
+            if (!with_k || !without)
+                return std::unexpected("DH Eq. 46 RI: " + (!with_k ? with_k.error() : without.error()));
+            *total -= x.factor * (*with_k - *without);
+        }
+        Eigen::VectorXd out(3 * total->rows());
+        for (Eigen::Index atom = 0; atom < total->rows(); ++atom)
+            for (int q = 0; q < 3; ++q)
+                out(3 * atom + q) = (*total)(atom, q);
+        return out;
+    }
+
+    std::expected<DHFittedResponse, std::string> make_dh_fitted_response(const HartreeFock::Calculator &calculator)
+    {
+        if (!calculator._scf._ri_jk)
+            return DHFittedResponse{};
+        auto fitted = DHFittedJK::make(calculator);
+        if (!fitted) return std::unexpected(fitted.error());
+        const auto shared = std::make_shared<const DHFittedJK>(std::move(*fitted));
+        return DHFittedResponse{
+            [shared](const Eigen::Ref<const Eigen::MatrixXd> &d) -> std::expected<Eigen::MatrixXd, std::string>
+            { return shared->coulomb(Eigen::MatrixXd(d)); },
+            [shared](const Eigen::Ref<const Eigen::MatrixXd> &d) -> std::expected<Eigen::MatrixXd, std::string>
+            { return shared->exchange(Eigen::MatrixXd(d)); }};
     }
 
     std::expected<Gradient::DHEq33NonXCDerivatives, std::string>

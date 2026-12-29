@@ -1,7 +1,7 @@
 # RKS double-hybrid analytic gradient with RI PT2 (mp2_use_ri), B2PLYP, water / STO-3G.
 # Until 2026-11-20 this ran with the conventional Lagrangian and missed its own energy FD
 # by 4.8e-7 Ha/Bohr; it was then refused by name. Since RI-DH step 5 the PT2 Lagrangian is
-# fitted throughout (docs/RI_DH_GRADIENT_SCOPE.md) and it equals its energy FD to 2.0e-9.
+# fitted throughout (docs/RI_DH_GRADIENT.md) and it equals its energy FD to 2.0e-9.
 %begin_control
     basis       sto-3g
     calculation gradient

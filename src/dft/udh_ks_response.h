@@ -69,6 +69,9 @@ namespace DFT::Gradient
         double exact_exchange = 0.0;
         HartreeFock::IntegralMethod engine = HartreeFock::IntegralMethod::ObaraSaika;
         double tol_eri = 1e-10;
+        // Under scf_ri_jk: the fitted J and unscaled K of the SCF's operator
+        // (DFT::DHFittedJK), in place of the direct builds. Both or neither.
+        UDHMatrixResponseFn fitted_coulomb, fitted_exchange;
     };
 
     [[nodiscard]] std::expected<UDHKSResponseOperator, std::string>

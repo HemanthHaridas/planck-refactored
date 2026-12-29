@@ -1,5 +1,5 @@
 # Spherical RKS double-hybrid analytic gradient with RI PT2 (mp2_use_ri, cc-pVDZ-RIFIT), B2PLYP,
-# C1 H2O2 / 6-31G* spherical, default grid (docs/RI_DH_GRADIENT_SCOPE.md step 5). RI twin of
+# C1 H2O2 / 6-31G* spherical, default grid (docs/RI_DH_GRADIENT.md step 5). RI twin of
 # h2o2_rks_b2plyp_gradient_spherical_631gd. PySCF has no DF-DH gradient: pinned to Planck's
 # analytic gradient after the central energy FD of tests/dh_cartesian_fd_audit.py passed.
 %begin_control

@@ -270,7 +270,7 @@ int main()
         if (kind==2) options.level_shift=0.1;
         if (kind==3) options.with_t2=false;
         if (kind==4) options.level_shift=std::numeric_limits<double>::quiet_NaN();
-        // RI PT2 is in scope since RI-DH step 5 (docs/RI_DH_GRADIENT_SCOPE.md):
+        // RI PT2 is in scope since RI-DH step 5 (docs/RI_DH_GRADIENT.md):
         // the direct ovov integrals are then the fitted ones.
         const bool accepted = kind==1;
         check(build_udh_pt2_energy_contract(f.r,f.g,f.s,options,0.27).has_value()==accepted);

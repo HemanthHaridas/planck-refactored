@@ -2,8 +2,8 @@
 
 Scope, opened 2026-11-10. Steps 1 (spherical) and 2 (frozen core) landed
 2026-12-23 and are written below as their answers; step 3 (RI-DH) runs on its
-own scope, `docs/RI_DH_GRADIENT_SCOPE.md` (RI PT2 gradients since 2026-12-29;
-the RI-JK reference is its step 6).
+own answer, `docs/RI_DH_GRADIENT.md` (RI PT2 and RI-JK DH gradients since
+2026-12-29).
 The scope expires when it lands; rewrite it then as the answer. Status lives in
 `vault/Status/Open Work.md` (priority 9). Architecture is answered in
 `docs/DH_IMPLEMENTATION.md` (follow its §9 extension rules) and
@@ -184,7 +184,7 @@ pinned in `tests/regression_cases.json`:
 
 ## 3. RI-DH (O9)
 
-Scoped on its own, 2026-12-29: `docs/RI_DH_GRADIENT_SCOPE.md`. The only
+Scoped on its own, 2026-12-29: `docs/RI_DH_GRADIENT.md`. The only
 route that drops the conventional AO ERI tensor (the remaining N⁴ object).
 
 ## Also: larger-basis qualification

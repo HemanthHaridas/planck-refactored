@@ -41,7 +41,7 @@ A narrower UKS global-DH analytic-gradient path is also production-enabled,
 including geometry optimization and semi-numerical frequencies (see
 [UKS_DH_GEOMOPT_FREQ.md](UKS_DH_GEOMOPT_FREQ.md)). It is limited to
 unshifted UMP2 with stored T2 (conventional or RI, `mp2_use_ri`,
-docs/RI_DH_GRADIENT_SCOPE.md), no solvent or range separation, and `grid_policy g4-3-v4` with
+docs/RI_DH_GRADIENT.md), no solvent or range separation, and `grid_policy g4-3-v4` with
 `grid_radial_points 135` and no angular-grid override.
 
 ## 2. The convention that controls all factors
@@ -201,8 +201,8 @@ This document makes no claim of universal DH-gradient support. In particular:
   energy FD). RKS and
   UKS DH gradients run in a spherical basis (docs/DH_GRADIENT_EXTENSIONS_SCOPE.md
   step 1), take frozen-core PT2 (step 2), and RI PT2 (`mp2_use_ri`,
-  docs/RI_DH_GRADIENT_SCOPE.md; the KS reference stays exact, RI-JK is not yet
-  admitted). Range-separated, SCS, and near-degenerate cases
+  docs/RI_DH_GRADIENT.md), with an exact or an RI-JK KS reference
+  (`scf_ri_jk`). Range-separated, SCS, and near-degenerate cases
   need their own response and validation contracts;
 - the XC-II implementation is LDA/GGA-like, not a general meta-GGA gradient;
 - solvated DH gradients are rejected because solvent response is absent; and

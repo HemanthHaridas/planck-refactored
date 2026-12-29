@@ -5,7 +5,7 @@ grid (`ScreenedAOGrid`, `src/dft/ao_grid.h`). `PreparedSystem::dense_ao()` is
 gone, and so are the whole-grid AO Hessian of the DH XC-II term and the f_xc
 kernels' private copy of the AO arrays. This was "AO screening stage 2" of
 `docs/DFT_DEFAULT_GRID_SCOPE.md`, which said it was not needed until a
-measurement asked for it. The RI-DH baseline (`docs/RI_DH_GRADIENT_SCOPE.md`)
+measurement asked for it. The RI-DH baseline (`docs/RI_DH_GRADIENT.md`)
 was that measurement: the peak memory of a DH gradient was the AO grid, not
 the ERI tensor.
 

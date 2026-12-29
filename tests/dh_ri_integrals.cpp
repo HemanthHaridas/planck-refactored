@@ -1,4 +1,4 @@
-// RI-DH steps 3 and 4 (docs/RI_DH_GRADIENT_SCOPE.md).
+// RI-DH steps 3, 4 and 6 (docs/RI_DH_GRADIENT.md).
 //
 // Step 3: the five Eq. 40 MO-ERI sectors from the fitted pair factors, build_dh_eq40_mo_eri_blocks with a
 // pair_factors source, against the conventional builder run on the fitted AO
@@ -17,6 +17,10 @@
 // four-centre derivative dJ V^-1 J^T + J V^-1 dJ^T - J V^-1 dV V^-1 J^T built
 // here from the 3c and 2c derivative tensors. Two channels: one frame twice,
 // scale 1, and a spin pair with unequal counts, scale 2.
+//
+// Step 6: the separable Eq. 46 term under scf_ri_jk (DHFittedJK by
+// polarization of build_ri_scf_two_electron_gradient) against the same dense
+// fitted derivative, with a Coulomb pair and two exchange terms.
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -253,6 +257,40 @@ int main()
                       << " (|ref| " << ref.norm() << "), separable " << sep << '\n';
             if (!(d47 <= 1e-12) || ref.norm() < 1e-6) fail("Eq. 47 RI contraction differs from the dense fitted derivative");
             if (sep != 0.0) fail("Eq. 47 check: a zero separable density gave a nonzero separable term");
+
+            // ---- Step 6: the separable Eq. 46 term under scf_ri_jk ----
+            // sum over ordered quartets of D_c(mu nu)P_c(kappa tau) +
+            // sum_x f_x D_x(mu kappa)P_x(nu tau) against the same dense fitted
+            // derivative; two exchange terms, as the UKS source has.
+            {
+                const auto sym = [](Eigen::MatrixXd m) { return Eigen::MatrixXd(0.5 * (m + m.transpose())); };
+                DFT::Gradient::DHEq33TwoParticleSource src6;
+                src6.n_ao = static_cast<int>(nao);
+                src6.coulomb_d = sym(synth(n, n, 2.1));
+                src6.coulomb_p = sym(synth(n, n, 2.2));
+                src6.exchange.push_back({sym(synth(n, n, 2.3)), sym(synth(n, n, 2.4)), -0.53});
+                src6.exchange.push_back({sym(synth(n, n, 2.5)), sym(synth(n, n, 2.6)), -0.265});
+                Eigen::VectorXd ref6 = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dJ.size()));
+                for (std::size_t x = 0; x < dJ.size(); ++x)
+                {
+                    const Eigen::MatrixXd D = dJ[x] * X.transpose() + X * dJ[x].transpose() - X * dV[x] * X.transpose();
+                    double sum = 0.0;
+                    for (Eigen::Index m = 0; m < n; ++m) for (Eigen::Index u = 0; u < n; ++u)
+                        for (Eigen::Index k = 0; k < n; ++k) for (Eigen::Index w = 0; w < n; ++w)
+                            sum += src6.separable(static_cast<int>(m), static_cast<int>(u), static_cast<int>(k),
+                                                  static_cast<int>(w)) * D(pk(m, u), pk(k, w));
+                    ref6(static_cast<Eigen::Index>(x)) = sum;
+                }
+                calc._scf._ri_jk = true;
+                const auto d6 = take(DFT::build_dh_eq33_derivative_integrals(calc), "derivatives (RI-JK)");
+                const auto got6 = take(d6.direct_two_electron(src6), "Eq. 33 callback (RI-JK)");
+                calc._scf._ri_jk = false;
+                const double e6 = (got6.separable - ref6).cwiseAbs().maxCoeff() / std::max(1.0, ref6.cwiseAbs().maxCoeff());
+                std::cout << "Eq. 46 fitted separable vs dense fitted derivative: " << e6
+                          << " (|ref| " << ref6.norm() << ")\n";
+                if (!(e6 <= 1e-12) || ref6.norm() < 1e-6)
+                    fail("Eq. 46 RI-JK separable term differs from the dense fitted derivative");
+            }
         }
         catch (const std::exception &) {}
     }
@@ -262,6 +300,6 @@ int main()
                                          frames[0].o1, frames[0].v1, frames[0].o2, frames[0].v2))
         fail("a source with both the tensor and the factors must be refused");
 
-    std::cout << (g_ok ? "DH RI integrals (Eq. 40, Eq. 47): PASS\n" : "DH RI integrals (Eq. 40, Eq. 47): FAIL\n");
+    std::cout << (g_ok ? "DH RI integrals (Eq. 40, 46, 47): PASS\n" : "DH RI integrals (Eq. 40, 46, 47): FAIL\n");
     return g_ok ? 0 : 1;
 }

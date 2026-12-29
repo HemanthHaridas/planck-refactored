@@ -1,5 +1,5 @@
 # Spherical UKS double-hybrid analytic gradient with RI PT2 (mp2_use_ri, cc-pVDZ-RIFIT), B2PLYP,
-# C1 CH3 radical / 6-31G* spherical, qualified V4 grid (docs/RI_DH_GRADIENT_SCOPE.md step 5).
+# C1 CH3 radical / 6-31G* spherical, qualified V4 grid (docs/RI_DH_GRADIENT.md step 5).
 # RI twin of ch3_radical_uks_b2plyp_v4_gradient_spherical_631gd. Pinned to Planck's analytic
 # gradient after the central energy FD of tests/dh_cartesian_fd_audit.py passed.
 %begin_control
