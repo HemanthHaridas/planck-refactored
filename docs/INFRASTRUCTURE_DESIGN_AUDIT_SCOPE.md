@@ -7,7 +7,9 @@ good designs to preserve. As of 2026-12-18, build ownership (A1), calculation-st
 ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
 (A3) is merged (#228–#248, #252).
-The first slices of B1 and B2 are merged (#249), and B2 slice 2 is merged (#253). B1 slice 2 (the CC references) is done on `b1/cc-references`.
+The first slices of B1 and B2 are merged (#249), and B2 slice 2 is merged (#253).
+B2 slice 3, the last of `hartree-fock`'s separate checks, is 2026-12-28 (#282).
+B1 slice 2 (the CC references) is done on `b1/cc-references`.
 The audits of the `paper` branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found)
 and [OPTIMIZATION_INVESTIGATIONS.md](OPTIMIZATION_INVESTIGATIONS.md#post-paper-audit-fixes).
 This document lists what remains, in dependency order,
@@ -29,7 +31,7 @@ delivered milestone's design and evidence live in its own document.
 | Order | Item | Depends on | Blast radius |
 | --- | --- | --- | --- |
 | 1 | **B1** tensor layout and spin types: the CC references (slice 1, orbital rotations, is merged) | — | CC and response interfaces |
-| 2 | **B2** capability representation: slice 2, the functional-dependent and parser rules, is #253 (slice 1, methods, is merged) | — | Input acceptance and method dispatch |
+| 2 | **B2** capability representation: slices 1 (methods, #249) and 2 (functionals and the parser's rules, #253) are merged; slice 3 (the spherical, RI-MP2 and RI-JK checks, 2026-12-28) is in review | — | Input acceptance and method dispatch |
 | — | **B7** runtime provisioning | independent | Startup, caches, offline and MPI use |
 | — | **B8** structured results | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
 | — | **A4** remaining caller obligations | independent | Tensor writers and view consumers |
@@ -276,6 +278,15 @@ before the SCF.
 table over functional features replaces the five KS checks named above, and the
 parser's rules moved beside the method table. It found that `hartree-fock`
 counterpoise ignored the method and printed the Hartree-Fock interaction energy.
+
+**Slice 3 (the HF driver's inlined gates; 2026-12-28).** The spherical,
+RI-MP2 and RI-JK gates named above are gone from the HF driver:
+- RI-MP2 and RI-JK derivatives became columns of `METHOD_SUPPORT`;
+- the spherical gate, whose one remaining refusal (TDDFT) the method table
+  already made, is deleted.
+
+An exhaustive old-versus-new comparison over the 99,840 combinations of the
+inputs they read found no change ([CAPABILITIES.md](CAPABILITIES.md#slice-3-the-spherical-ri-mp2-and-ri-jk-checks)).
 [CAPABILITIES.md](CAPABILITIES.md) has both slices' findings and what is open.
 
 ### B7 Provisioning and numerical startup are intertwined
