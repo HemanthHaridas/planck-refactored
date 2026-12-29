@@ -284,14 +284,6 @@ static PhaseStatus check_capabilities(
             return EXIT_FAILURE;
         }
 
-    // ROHF SOSCF is not implemented: say that the request does nothing.
-    if (calculator._scf._scf == HartreeFock::SCFType::ROHF)
-    {
-        const auto &scf = calculator._scf;
-        if (scf._scf_soscf_diis_tol > 0.0 || scf._scf_soscf_start > 0 || scf._scf_soscf_auto_stall > 0)
-            HartreeFock::Logger::logging(HartreeFock::LogLevel::Warning, "SOSCF :",
-                                         "Not implemented for ROHF references; running DIIS");
-    }
     return EXIT_SUCCESS;
 }
 

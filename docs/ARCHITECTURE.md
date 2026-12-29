@@ -258,7 +258,7 @@ The *why* and the measurements are in `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md` and
 
 The loop is standard: build G, F = H + G (RHF), α/β Fock (UHF), or the Roothaan effective Fock (ROHF); DIIS on `FPS − SPF`; diagonalize in the orthogonal (or SAO) basis; rebuild the density; converge on ΔE, ΔP and the DIIS error (the last guards against a ΔP = 0 false convergence on SAD-started atoms). At convergence, when DIIS extrapolated, the true Fock is re-diagonalized once so the stored orbital energies belong to the true Fock; gradients' energy-weighted densities depend on that.
 
-**SOSCF** (RHF, UHF, RKS, UKS) uses the augmented-Hessian solver (`src/scf/aug_hessian.h`) and Cayley rotation (`src/scf/orbital_rotation.h`) that CASSCF also uses, as a transient window that hands back to DIIS by default. ROHF SOSCF is not implemented (there is no ROHF orbital response machinery). See `docs/SOSCF*.md`.
+**SOSCF** (RHF, UHF, ROHF, RKS, UKS) uses the augmented-Hessian solver (`src/scf/aug_hessian.h`) and Cayley rotation (`src/scf/orbital_rotation.h`) that CASSCF also uses, as a transient window that hands back to DIIS by default. ROHF SOSCF is not implemented (there is no ROHF orbital response machinery). See `docs/SOSCF*.md`.
 
 `Auto` mode picks conventional SCF below `threshold` basis functions (stored ERI tensor) and direct above.
 

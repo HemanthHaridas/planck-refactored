@@ -49,7 +49,7 @@ The order the chains can close in, following their dependency edges
 | Order | Chain | Blocked by | Next step |
 |---|---|---|---|
 | 1 | §2 Double hybrids (item 8) | nothing | RI-DH |
-| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → SOSCF → frozen-core ROMP2 gradient |
+| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → frozen-core ROMP2 gradient |
 | 3 | §3 CC references, B1 | nothing | explicit RCC/UCC reference types, results unchanged |
 | 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
@@ -110,8 +110,10 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    `docs/ROHF_ANALYTIC_HESSIAN.md`): the derivative of the ROHF gradient on
    `OrbitalHessian::rohf`, gated against finite differences of PySCF's ROHF
    gradient. Left: an ECP radical and an MPI smoke case.
-4. **ROHF SOSCF:** gradient and Hessian inside the ROHF SCF loop (DIIS runs
-   with a warning today).
+4. **ROHF SOSCF** (done, 2026-12-28, `docs/SOSCF.md`): the ROHF gradient
+   on `OrbitalHessian::rohf`, through the window and step solve the RHF and
+   UHF loops now share. Found on the way: pure SOSCF (any HF reference)
+   turns linear below |g| ≈ 1e-6 (§9).
 5. **Frozen-core ROMP2 gradient** (refused by name,
    `oh_romp2_frozen_gradient_rejected_631gd`): the frozen–active relaxation
    blocks, as the UMP2 frozen-core gradient has
@@ -407,6 +409,14 @@ Counterpoise under PCM is in §10.
 current build (needs a machine larger than the 8 GB Mac), then SAD, SOSCF
 stall, level shift, then EDIIS+DIIS, depending on what the reproduction
 shows.
+
+**Pure SOSCF turns linear below |g| ≈ 1e-6** (found 2026-12-28,
+`docs/SOSCF.md` "What was measured but not resolved"): quadratic to about
+5e-6, then about 0.6 per iteration with two Krylov vectors per step. It is the
+same for ROHF and UHF (C1 water⁺: 115 and 195 iterations on a 200-iteration
+window), and conventional ERIs give the same counts. The default window,
+which hands back to DIIS, is unaffected. First suspect: the 0.1 |g| start
+tolerance in `soscf_step`.
 
 ## 10. BSSE, workflows and other capability gaps — nice to have
 

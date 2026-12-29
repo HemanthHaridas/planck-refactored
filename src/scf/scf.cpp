@@ -339,6 +339,82 @@ namespace
         return {};
     }
 
+    // The SOSCF window shared by the RHF, UHF and ROHF loops (docs/SOSCF.md
+    // S2/S3). It opens on the DIIS-error criterion (scf_soscf_diis_tol > 0,
+    // from scf_soscf_min_iter on) or at the fixed scf_soscf_start, and lasts
+    // scf_soscf_cycles iterations. On the first iteration after it, DIIS's
+    // subspace was built several second-order steps away from the current
+    // basis, so the caller must clear it.
+    struct SoscfWindow
+    {
+        unsigned int start = 0;
+
+        // Whether iteration `iter` takes a SOSCF step. `enabled` holds the
+        // loop's own exclusions (SAO, PCM, level shift); `have_prev` says the
+        // previous iteration's orbitals exist. Sets `restart_diis` on the
+        // iteration right after the window.
+        bool update(const HartreeFock::OptionsSCF &o, bool enabled, unsigned int iter, bool use_diis,
+                    double diis_err, bool have_prev, bool &restart_diis)
+        {
+            enabled = enabled && (o._scf_soscf_diis_tol > 0.0 || o._scf_soscf_start > 0);
+            if (enabled && start == 0)
+            {
+                const bool fires = o._scf_soscf_diis_tol > 0.0
+                                       ? (use_diis && diis_err > 0.0 && diis_err < o._scf_soscf_diis_tol &&
+                                          iter >= o._scf_soscf_min_iter)
+                                       : (iter >= o._scf_soscf_start);
+                if (fires)
+                    start = iter;
+            }
+            restart_diis = start > 0 && iter == start + o._scf_soscf_cycles;
+            return enabled && start > 0 && iter < start + o._scf_soscf_cycles && have_prev;
+        }
+    };
+
+    // One SOSCF step on the packed gradient g and orbital Hessian action:
+    // the CIAH bordered solve, then the trust-region cap.
+    //  - ah_start_tol scales with |g|: aug_hessian.h's default (2.5) is tuned
+    //    for CASSCF's O(1-10) gradients, and an SCF gradient of O(1e-3-1)
+    //    met it after one Krylov vector every time, so the "Newton" step was
+    //    never refined and pure SOSCF converged linearly (water/6-31g: ~290
+    //    iterations, against 8 with the scaled tolerance).
+    //  - Every element is capped at 0.20, CASSCF's mcscf_max_rot default.
+    //    Without the cap, early far-from-converged steps grew without bound
+    //    (|g| 0.04 -> 29 over five iterations).
+    // A step the solver could not produce (wrong size, non-finite) is zero.
+    struct SoscfStep
+    {
+        Eigen::VectorXd x;
+        HartreeFock::SCF::AugHessianResult ah;
+        bool cap_fired = false;
+        double raw_max_elem = 0.0;
+    };
+    SoscfStep soscf_step(const Eigen::VectorXd &g, const HartreeFock::SCF::AugHessianHopFn &h_op)
+    {
+        const auto g_op = [&g]() -> Eigen::VectorXd { return g; };
+        HartreeFock::SCF::AugHessianOptions ah_opts;
+        ah_opts.ah_start_tol = std::max(1e-8, 0.1 * g.norm());
+        Eigen::VectorXd x0 = -g;
+        const double x0_norm = x0.norm();
+        if (std::isfinite(x0_norm) && x0_norm > 0.0)
+            x0 /= x0_norm;
+        SoscfStep out;
+        out.ah = HartreeFock::SCF::solve_augmented_hessian(h_op, g_op, nullptr, x0, ah_opts);
+        out.x = Eigen::VectorXd::Zero(g.size());
+        constexpr double kSoscfMaxRot = 0.20;
+        if (out.ah.x.size() == g.size() && out.ah.x.allFinite())
+        {
+            out.x = out.ah.x;
+            out.raw_max_elem = out.x.cwiseAbs().maxCoeff();
+            if (out.raw_max_elem > kSoscfMaxRot)
+            {
+                out.x *= kSoscfMaxRot / out.raw_max_elem;
+                out.cap_fired = true;
+            }
+        }
+        return out;
+    }
+
 } // namespace
 
 // ─── Orthogonalization ────────────────────────────────────────────────────────
@@ -752,11 +828,9 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
     // PREVIOUS iteration's C, not a fresh diagonalization of the current F.
     Eigen::MatrixXd C_soscf_prev;
     Eigen::VectorXd eps_soscf_prev;
-    // S3: the iteration the SOSCF window actually started, once the
-    // DIIS-error criterion fires (0 = not yet triggered). Needed because
-    // with a criterion-based trigger the start iteration isn't known in
-    // advance the way the fixed scf_soscf_start knob is.
-    unsigned int soscf_window_start = 0;
+    // S3: the SOSCF window; its start is known only once the DIIS-error
+    // criterion fires.
+    SoscfWindow soscf_window;
     IncrementalFock fock_ref; // previous direct build (S3)
     double prev_delta_density_max = std::numeric_limits<double>::infinity();
 
@@ -870,34 +944,11 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
         // when the criterion is off (0). The window's DURATION stays the
         // fixed scf_soscf_cycles either way -- S3 only replaces the entry
         // trigger, not the transient-window design S2 established.
-        const bool soscf_enabled =
-            (calculator._scf._scf_soscf_diis_tol > 0.0 || calculator._scf._scf_soscf_start > 0) &&
-            !sao_active && pcm == nullptr;
-        if (soscf_enabled && soscf_window_start == 0)
-        {
-            const bool criterion_fires =
-                calculator._scf._scf_soscf_diis_tol > 0.0
-                    ? (use_diis && diis_err > 0.0 && diis_err < calculator._scf._scf_soscf_diis_tol &&
-                       iter >= calculator._scf._scf_soscf_min_iter)
-                    : (iter >= calculator._scf._scf_soscf_start);
-            if (criterion_fires)
-                soscf_window_start = iter;
-        }
-        const bool soscf_active =
-            soscf_enabled && soscf_window_start > 0 &&
-            iter < soscf_window_start + calculator._scf._scf_soscf_cycles &&
-            C_soscf_prev.size() > 0;
-        // The iteration right after the SOSCF window ends: DIIS's subspace
-        // (if any survived from before SOSCF started) was built in a basis
-        // several second-order steps removed from the current one, so its
-        // stored (F, error) pairs are stale and would corrupt the
-        // extrapolation. Clear it so DIIS restarts clean from the
-        // SOSCF-accelerated point, exactly like a diis_restart trigger.
-        if (soscf_window_start > 0 &&
-            iter == soscf_window_start + calculator._scf._scf_soscf_cycles)
-        {
+        bool soscf_restart_diis = false;
+        const bool soscf_active = soscf_window.update(calculator._scf, !sao_active && pcm == nullptr, iter, use_diis,
+                                                      diis_err, C_soscf_prev.size() > 0, soscf_restart_diis);
+        if (soscf_restart_diis)
             diis.clear();
-        }
         const bool do_diis = use_diis && diis.ready() && !soscf_active;
         const Eigen::MatrixXd F_diag = do_diis ? diis.extrapolate() : F;
 
@@ -970,64 +1021,13 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
             const HartreeFock::RotationBlock rotation{n_occ_i, n_virt_i};
             const Eigen::VectorXd g = rotation.pack(F_mo.bottomLeftCorner(n_virt_i, n_occ_i));
 
-            const auto h_op = [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd
-            { return Amat(x); };
-            const auto g_op = [&g]() -> Eigen::VectorXd
-            { return g; };
-
-            // Step B of the linear-vs-quadratic-convergence investigation:
-            // aug_hessian.h's ah_start_tol default (2.5, PySCF's own CASSCF
-            // tuning) is a FIXED absolute residual threshold. CASSCF's own
-            // orbital gradients run O(1-10), so 2.5 is a meaningful "not
-            // converged enough yet" bar there; RHF SOSCF's |g| is typically
-            // O(0.001-1), so the same constant is satisfied after exactly
-            // ONE Krylov iteration every single time (measured directly:
-            // ah_iters=1 at every SOSCF call on water/6-31g, regardless of
-            // how far from converged the run was). That is why pure SOSCF
-            // converged only LINEARLY (dE ratio ~0.89/iteration, ~290
-            // iterations to match DIIS) instead of Newton's expected
-            // superlinear rate: every "Newton step" was actually a
-            // single-vector Krylov approximation, never refined. Scaling
-            // the tolerance to |g| itself restores the expected rate --
-            // measured, pure SOSCF now reaches DIIS's converged energy to
-            // all 10 digits by iteration 8 instead of iteration ~290.
-            HartreeFock::SCF::AugHessianOptions ah_opts;
-            ah_opts.ah_start_tol = std::max(1e-8, 0.1 * g.norm());
-            Eigen::VectorXd x0 = -g;
-            const double x0_norm = x0.norm();
-            if (std::isfinite(x0_norm) && x0_norm > 0.0)
-                x0 /= x0_norm;
-            const HartreeFock::SCF::AugHessianResult ah =
-                HartreeFock::SCF::solve_augmented_hessian(
-                    h_op, g_op, nullptr, x0, ah_opts);
-
-            // Trust-region cap: EVERY CASSCF caller of solve_augmented_hessian
-            // caps the returned step (cap_packed_step / cap_step_norm at
-            // max_rot) before applying it -- the AH solver's own docstring
-            // notes the Krylov subspace can produce a large step where the
-            // local quadratic model is a poor approximation to the true
-            // surface, which is exactly early-iteration RHF far from
-            // convergence. Omitting the cap here let iterations 6-10 take
-            // unboundedly large uncapped rotations (|g| observed growing
-            // 0.04 -> 29 across five iterations instead of shrinking) --
-            // caught only by watching the eigenvalue estimate diverge more
-            // negative every step, never by a static code read.
-            constexpr double kSoscfMaxRot = 0.20; // matches CASSCF's mcscf_max_rot default
-            Eigen::MatrixXd kappa = Eigen::MatrixXd::Zero(nbasis, nbasis);
-            bool cap_fired = false;
-            double raw_max_elem = 0.0;
-            if (ah.x.size() == rotation.size() && ah.x.allFinite())
-            {
-                Eigen::VectorXd step = ah.x;
-                const double max_elem = step.cwiseAbs().maxCoeff();
-                raw_max_elem = max_elem;
-                if (max_elem > kSoscfMaxRot)
-                {
-                    step *= kSoscfMaxRot / max_elem;
-                    cap_fired = true;
-                }
-                kappa = rotation.generator(step);
-            }
+            // The CIAH solve and the 0.20 cap (soscf_step; its comment holds
+            // the measurements behind the |g|-scaled start tolerance and the cap).
+            const SoscfStep st = soscf_step(g, [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd { return Amat(x); });
+            const auto &ah = st.ah;
+            const bool cap_fired = st.cap_fired;
+            const double raw_max_elem = st.raw_max_elem;
+            const Eigen::MatrixXd kappa = rotation.generator(st.x);
             C = HartreeFock::SCF::apply_orbital_rotation(
                 C_soscf_prev, kappa, S);
             if (!C.allFinite())
@@ -1423,11 +1423,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
     // Hessian source, exactly mirroring C_soscf_prev/eps_soscf_prev in run_rhf.
     Eigen::MatrixXd Ca_prev, Cb_prev;
     Eigen::VectorXd epsa_prev, epsb_prev;
-    // U2: the iteration the SOSCF window actually started (0 = not yet
-    // triggered). Fixed-iteration switch only for now (scf_soscf_start),
-    // mirroring RHF's own S2 scope -- the DIIS-error criterion (RHF's S3) is
-    // U4's job here, not U2's.
-    unsigned int soscf_window_start = 0;
+    // U2: the SOSCF window, shared with RHF.
+    SoscfWindow soscf_window;
 
     IncrementalFock fock_ref; // previous direct build (S3)
     double prev_delta_density_max = std::numeric_limits<double>::infinity();
@@ -1569,28 +1566,12 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
         // and cheaper than threading the shift through the CPHF gradient/
         // Hessian construction (RHF has no level_shift feature at all, so
         // there is no existing pattern to thread it through).
-        const bool soscf_enabled_uhf =
-            (calculator._scf._scf_soscf_diis_tol > 0.0 || calculator._scf._scf_soscf_start > 0) &&
-            !sao_active_uhf && pcm == nullptr && level_shift <= 0.0;
-        if (soscf_enabled_uhf && soscf_window_start == 0)
-        {
-            const bool criterion_fires =
-                calculator._scf._scf_soscf_diis_tol > 0.0
-                    ? (use_diis && diis_err > 0.0 && diis_err < calculator._scf._scf_soscf_diis_tol &&
-                       iter >= calculator._scf._scf_soscf_min_iter)
-                    : (iter >= calculator._scf._scf_soscf_start);
-            if (criterion_fires)
-                soscf_window_start = iter;
-        }
+        bool soscf_restart_diis = false;
         const bool soscf_active_uhf =
-            soscf_enabled_uhf && soscf_window_start > 0 &&
-            iter < soscf_window_start + calculator._scf._scf_soscf_cycles &&
-            Ca_prev.size() > 0;
-        if (soscf_window_start > 0 &&
-            iter == soscf_window_start + calculator._scf._scf_soscf_cycles)
-        {
+            soscf_window.update(calculator._scf, !sao_active_uhf && pcm == nullptr && level_shift <= 0.0, iter,
+                                use_diis, diis_err, Ca_prev.size() > 0, soscf_restart_diis);
+        if (soscf_restart_diis)
             diis.clear();
-        }
 
         // ── Diagonalize alpha and beta ────────────────────────────────────────
         Eigen::MatrixXd Ca(nbasis, nbasis), Cb(nbasis, nbasis);
@@ -1690,45 +1671,14 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
             g << rot_a.pack(Fa_mo.bottomLeftCorner(n_virt_a_i, n_alpha)),
                 rot_b.pack(Fb_mo.bottomLeftCorner(n_virt_b_i, n_beta));
 
-            const auto h_op = [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd
-            { return Amat(x); };
-            const auto g_op = [&g]() -> Eigen::VectorXd
-            { return g; };
-
-            // Same fixed-scale-to-|g| start tolerance RHF's own S2/Step-B fix
-            // used (aug_hessian.h's default is CASSCF-tuned and satisfied
-            // after exactly one Krylov iteration on a gradient this small).
-            HartreeFock::SCF::AugHessianOptions ah_opts;
-            ah_opts.ah_start_tol = std::max(1e-8, 0.1 * g.norm());
-            Eigen::VectorXd x0 = -g;
-            const double x0_norm = x0.norm();
-            if (std::isfinite(x0_norm) && x0_norm > 0.0)
-                x0 /= x0_norm;
-            const HartreeFock::SCF::AugHessianResult ah =
-                HartreeFock::SCF::solve_augmented_hessian(
-                    h_op, g_op, nullptr, x0, ah_opts);
-
-            // Same trust-region cap RHF's own SOSCF branch uses, applied
-            // per spin channel (not forked -- one shared step vector, two
-            // kappa matrices).
-            constexpr double kSoscfMaxRot = 0.20;
-            Eigen::MatrixXd kappa_a = Eigen::MatrixXd::Zero(nbasis, nbasis);
-            Eigen::MatrixXd kappa_b = Eigen::MatrixXd::Zero(nbasis, nbasis);
-            bool cap_fired = false;
-            double raw_max_elem = 0.0;
-            if (ah.x.size() == rot_b.end() && ah.x.allFinite())
-            {
-                Eigen::VectorXd step = ah.x;
-                const double max_elem = step.cwiseAbs().maxCoeff();
-                raw_max_elem = max_elem;
-                if (max_elem > kSoscfMaxRot)
-                {
-                    step *= kSoscfMaxRot / max_elem;
-                    cap_fired = true;
-                }
-                kappa_a = rot_a.generator(step);
-                kappa_b = rot_b.generator(step);
-            }
+            // The CIAH solve and cap shared with RHF (soscf_step): one step
+            // vector, one kappa per spin.
+            const SoscfStep st = soscf_step(g, [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd { return Amat(x); });
+            const auto &ah = st.ah;
+            const bool cap_fired = st.cap_fired;
+            const double raw_max_elem = st.raw_max_elem;
+            const Eigen::MatrixXd kappa_a = rot_a.generator(st.x);
+            const Eigen::MatrixXd kappa_b = rot_b.generator(st.x);
             Ca = HartreeFock::SCF::apply_orbital_rotation(Ca_prev, kappa_a, S);
             Cb = HartreeFock::SCF::apply_orbital_rotation(Cb_prev, kappa_b, S);
             if (!Ca.allFinite() || !Cb.allFinite())
@@ -2336,6 +2286,11 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
 
     IncrementalFock fock_ref; // previous direct build (S3)
     double prev_delta_density_max = std::numeric_limits<double>::infinity();
+    // SOSCF (docs/SOSCF.md, ROHF): the window shared with RHF/UHF and the
+    // previous iteration's common orbitals the step is taken from.
+    SoscfWindow soscf_window;
+    Eigen::MatrixXd C_soscf_prev;
+    const int n_virt = static_cast<int>(nbasis) - n_alpha;
     for (unsigned int iter = 1; iter <= max_iter; ++iter)
     {
         const auto iter_start = std::chrono::steady_clock::now();
@@ -2408,19 +2363,89 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
         fock_ref.observe(use_diis ? diis_err : phys_residual,
                          iter > 1 ? prev_delta_density_max : std::numeric_limits<double>::infinity());
 
-        const Eigen::MatrixXd F_diag = (use_diis && diis.ready()) ? diis.extrapolate() : F_rohf;
+        bool soscf_restart_diis = false;
+        const bool soscf_active = soscf_window.update(calculator._scf, !sao_active && pcm == nullptr && n_virt > 0,
+                                                      iter, use_diis, diis_err, C_soscf_prev.size() > 0,
+                                                      soscf_restart_diis);
+        if (soscf_restart_diis)
+            diis.clear();
+        const Eigen::MatrixXd F_diag = (use_diis && diis.ready() && !soscf_active) ? diis.extrapolate() : F_rohf;
 
         std::vector<std::string> mo_sym;
-        auto diag = diagonalize_common(F_diag, mo_sym);
-        if (!diag)
-            return std::unexpected(std::format("{} at iteration {}", diag.error(), iter));
+        Eigen::MatrixXd C;
+        Eigen::VectorXd eps;
+        if (soscf_active)
+        {
+            // ROHF SOSCF: one real rotation of the common orbitals over the
+            // three nonredundant blocks, on OrbitalHessian::rohf (A = ½ ∂²E),
+            // in the previous iteration's orbitals against this iteration's
+            // spin Focks (the pairing the RHF branch found to be stationary).
+            // g_pq = Σσ (nσ_q − nσ_p) (C_prevᵀ Fσ C_prev)_pq is half of ∂E/∂κ
+            // (docs/ROHF_ANALYTIC_HESSIAN.md), so (g, A) is the Newton pair
+            // (∂E, ∂²E) halved; the step is the same.
+            const int nmo = static_cast<int>(nbasis);
+            const HartreeFock::RotationBlock vo{n_alpha, n_virt};
+            const HartreeFock::RotationBlock oc{n_closed, n_open, vo.size()};
+            Eigen::MatrixXd gm = Eigen::MatrixXd::Zero(nmo, nmo);
+            for (const auto &[F_spin, n_occ_s] : {std::pair{&Fa, n_alpha}, std::pair{&Fb, n_beta}})
+            {
+                Eigen::VectorXd n = Eigen::VectorXd::Zero(nmo);
+                n.head(n_occ_s).setOnes();
+                const Eigen::MatrixXd N = n.transpose().replicate(nmo, 1) - n.replicate(1, nmo);
+                gm += N.cwiseProduct(C_soscf_prev.transpose() * *F_spin * C_soscf_prev);
+            }
+            Eigen::VectorXd g(oc.end());
+            g.head(vo.size()) = vo.pack(gm.bottomLeftCorner(n_virt, n_alpha));
+            g.tail(oc.size()) = oc.pack(gm.block(n_closed, 0, n_open, n_closed));
+            const auto A = HartreeFock::Correlation::OrbitalHessian::rohf(calculator, shell_pairs, C_soscf_prev, Fa,
+                                                                          Fb, n_closed, n_open);
+            const SoscfStep st = soscf_step(g, [&A](const Eigen::VectorXd &x) -> Eigen::VectorXd { return A(x); });
+            Eigen::MatrixXd kappa = vo.generator(st.x);
+            kappa.topLeftCorner(n_alpha, n_alpha) += oc.generator(st.x);
+            C = HartreeFock::SCF::apply_orbital_rotation(C_soscf_prev, kappa, S);
+            if (!C.allFinite())
+                return std::unexpected(std::format(
+                    "SOSCF: orbital rotation produced non-finite coefficients at iteration {}", iter));
 
-        Eigen::MatrixXd C = std::move(diag->first);
-        Eigen::VectorXd eps = std::move(diag->second);
+            // Canonicalize inside the closed, open and virtual spaces on the
+            // Roothaan Fock: a gauge freedom (no density changes), and never
+            // across spaces, which is why _reorder_rohf_orbitals is skipped.
+            const Eigen::MatrixXd Fr = C.transpose() * F_rohf * C;
+            eps.resize(nmo);
+            Eigen::MatrixXd C_canon(C.rows(), nmo);
+            for (const auto &[off, len] : {std::pair{0, n_closed}, std::pair{n_closed, n_open},
+                                           std::pair{n_alpha, n_virt}})
+            {
+                if (len == 0)
+                    continue;
+                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> block(Fr.block(off, off, len, len));
+                if (block.info() != Eigen::Success)
+                    return std::unexpected(std::format(
+                        "SOSCF: ROHF canonicalization eigensolve failed at iteration {}", iter));
+                C_canon.middleCols(off, len) = C.middleCols(off, len) * block.eigenvectors();
+                eps.segment(off, len) = block.eigenvalues();
+            }
+            C = std::move(C_canon);
+            HartreeFock::Logger::logging(
+                HartreeFock::LogLevel::Info, "SOSCF :",
+                std::format("step at iter {}: |g|={:.3e} v0={:.4f} eig={:.4e} converged={} ah_iters={} "
+                            "raw_max|kappa|={:.3e} cap_fired={} (ROHF)",
+                            iter, g.norm(), st.ah.v0, st.ah.eigenvalue, st.ah.converged, st.ah.iterations,
+                            st.raw_max_elem, st.cap_fired));
+        }
+        else
+        {
+            auto diag = diagonalize_common(F_diag, mo_sym);
+            if (!diag)
+                return std::unexpected(std::format("{} at iteration {}", diag.error(), iter));
+            C = std::move(diag->first);
+            eps = std::move(diag->second);
+        }
         Eigen::VectorXd epsa = _mo_energy_diagonal(C, Fa);
         Eigen::VectorXd epsb = _mo_energy_diagonal(C, Fb);
-
-        _reorder_rohf_orbitals(C, eps, epsa, epsb, mo_sym, n_closed, n_open);
+        if (!soscf_active)
+            _reorder_rohf_orbitals(C, eps, epsa, epsb, mo_sym, n_closed, n_open);
+        C_soscf_prev = C;
 
         const Eigen::MatrixXd density_alpha_next =
             C.leftCols(n_alpha) * C.leftCols(n_alpha).transpose();
@@ -2519,6 +2544,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
                         diis.clear();
                     Pa = Pa_full_next;
                     Pb = Pb_full_next;
+                    C_soscf_prev = C_full;
                     E_prev = E_total_full;
                     prev_delta_density_max = metrics_full.delta_density_max;
                     calculator._info._scf.alpha.mo_symmetry = mo_sym_full;

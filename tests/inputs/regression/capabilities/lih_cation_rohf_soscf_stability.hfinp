@@ -1,4 +1,4 @@
-# ROHF SOSCF is not implemented: the request is reported as ignored. ROHF stability runs.
+# ROHF SOSCF from iteration 3 and ROHF stability analysis in one run.
 %begin_control
     basis       sto-3g
     calculation energy
