@@ -1767,7 +1767,6 @@ namespace HartreeFock
 
         double _nuclear_repulsion = 0;                   // Nuclear Repulsion Energy (Bohr)
         double _ccsd_reference_correlation_energy = 0.0; // CCSD correlation energy cached during CCSDT runs
-        double _casscf_rhf_energy = 0.0;                 // RHF reference energy (for ΔE printout)
         double _geomopt_grad_tol = 3e-4;                 // convergence: max |∂E/∂x_i| in Ha/Bohr
         double _hessian_step = 5e-3;                     // finite-difference step in Bohr
         double _imag_follow_step = 0.2;                  // Cartesian displacement along imaginary mode, Bohr

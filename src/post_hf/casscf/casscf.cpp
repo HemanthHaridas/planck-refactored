@@ -1398,7 +1398,11 @@ namespace HartreeFock::Correlation::CASSCF
         const NaturalOrbitalData natural_orbitals = diagonalize_natural_orbitals(fst.gamma);
         calc._results.cas_natural_occupations = natural_orbitals.occupations;
         calc._cas_mo_coefficients = C;
-        calc._results.total_energy = fst.E_cas;
+        // Published as a correlated total over the SCF reference, as FCI does:
+        // total_energy stays the SCF energy this run started from.
+        calc._results.correlated_total_energy = fst.E_cas;
+        calc._results.correlation_energy = fst.E_cas - calc._results.total_energy;
+        calc._results.have_correlated_total_energy = true;
 
         const int nroots_done = static_cast<int>(fst.roots.size());
         Eigen::MatrixXd Q_average = Eigen::MatrixXd::Zero(nbasis, n_act);

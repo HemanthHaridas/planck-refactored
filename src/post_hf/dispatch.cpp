@@ -123,13 +123,11 @@ std::expected<int, std::string> HartreeFock::Correlation::run_post_hf(
     else if (calculator._correlation == HartreeFock::PostHF::CASSCF)
     {
         corr_tag = "CASSCF :";
-        calculator._casscf_rhf_energy = calculator._results.total_energy;
         corr_res = HartreeFock::Correlation::run_casscf(calculator, shellpairs);
     }
     else if (calculator._correlation == HartreeFock::PostHF::RASSCF)
     {
         corr_tag = "RASSCF :";
-        calculator._casscf_rhf_energy = calculator._results.total_energy;
         corr_res = HartreeFock::Correlation::run_rasscf(calculator, shellpairs);
     }
     else if (calculator._correlation == HartreeFock::PostHF::FCI)
@@ -161,8 +159,8 @@ std::expected<int, std::string> HartreeFock::Correlation::run_post_hf(
             calculator._correlation == HartreeFock::PostHF::RASSCF)
         {
             HartreeFock::Logger::casscf_summary(
-                calculator._casscf_rhf_energy,
                 calculator._results.total_energy,
+                calculator._results.correlated_total_energy,
                 calculator._results.cas_natural_occupations,
                 calculator._active_space.nroots,
                 calculator._active_space.nactorb,

@@ -9491,6 +9491,13 @@
    "contains": [
     "CASSCF :                      Converged."
    ],
+   "json_checks": [
+    {"field": "method", "is": "casscf"},
+    {"field": "has_correlation", "is": true},
+    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
+    {"field": "total_energy", "equals_metric": "casscf_total_energy", "atol": 6e-11},
+    {"sum": ["scf_total_energy", "correlation_energy"], "equals": "total_energy", "atol": 1e-12}
+   ],
    "checks": [
     {
      "type": "metric_close",
