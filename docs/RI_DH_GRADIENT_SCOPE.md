@@ -1,0 +1,153 @@
+# Scope: what does the double-hybrid gradient need to run on fitted integrals (RI-DH, O9)?
+
+Scoped 2026-12-29. Open Work §2 step 1 (item 8); step 3 of
+`docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`. Builds on `docs/DH_IMPLEMENTATION.md`
+(follow its §9 extension rules), `docs/UDH_GRADIENT_ONE_ARCHITECTURE.md`,
+`docs/RI_MP2_GRADIENT_RESPONSE.md` and `docs/RI_JK_ROUTINE.md`. The scope
+expires when it lands; rewrite it then as the answer.
+
+## Short answer
+
+- **What exists.** A DH single point already takes `mp2_use_ri`: the compact
+  RMP2 amplitude source has an RI branch (`for_each_rmp2_direct_ovov_pair_tile`)
+  and UMP2 builds its (ia|jb) from fitted factors. The RI module has
+  everything the gradient needs on the integral side: fitted MO blocks
+  (`build_ri_mo_block`), the three-index pair density
+  (`build_ri_gamma3_from_pair_blocks`), and its contraction with the 3c and
+  2c derivatives, metric term included (`build_ri_two_electron_gradient`).
+  The RI-MP2 gradient uses all three.
+- **What blocks it.** Two DH functions are hard-wired to four-centre
+  integrals, and both serve RKS and UKS:
+  - `build_dh_eq40_mo_eri_blocks_direct` (`src/dft/dh_integrals.cpp`) makes
+    the five Eq. 40 sectors from the conventional AO tensor
+    (`ensure_eri`). That tensor is the one N⁴ object left in a DH gradient.
+  - `contract_dh_eq33_two_electron_direct` contracts the Eq. 46 separable
+    and Eq. 47 pair densities with exact derivative integrals.
+  `validate_dh_gradient_pt2_options` refuses `mp2_use_ri` because of them:
+  RI PT2 with the conventional Lagrangian missed its own energy FD by
+  4.8e-7 Ha/Bohr.
+- **What is new.** RI does not change the theory. The Lagrangian is the
+  same; every PT2 integral in it becomes the fitted one. So the work is one
+  integral source for the Eq. 40 sectors, and a fitted Eq. 47 contraction.
+  The KS reference and its response stay exact (the RI-MP2 lesson: a fitted
+  CPHF misses by ~4e-6), and so does the separable Eq. 46 term, which comes
+  from the KS reference.
+- **RI-JK is a separate step.** `scf_ri_jk` changes the KS energy itself, so
+  the response operator, Eq. 46 and the reference gradient all become
+  fitted. The DH row of `FUNCTIONAL_SUPPORT` refuses RI-JK in every
+  workflow today, single points included.
+- **The conventional path is slow for reasons RI does not touch.** See the
+  baseline below. Two of them sit in shared code and are fixed as step 1.
+
+## Baseline (conventional, 2026-12-29)
+
+C1 H2O2, B2PLYP, Cartesian, `grid fine`, 4 threads, Apple M-series, the
+2026-12-28 build of the ROHF stack (DH code as on `devel`):
+
+| Basis | AOs | Wall | Peak RSS |
+|---|---:|---:|---:|
+| 6-31G* | 34 | 75 s | 837 MB |
+| cc-pVDZ | 40 | 146 s | 967 MB |
+
+Sampling the cc-pVDZ run (`sample`, four 5 s windows after the SCF):
+
+- Every window is inside `contract_dh_eq33_two_electron_direct`, on the main
+  thread only. The Eq. 33 two-electron contraction is unthreaded.
+- It walks single AO-function quartets and calls
+  `ObaraSaika::_compute_eri_deriv_elem` for each, with no shell grouping and
+  no screening: N⁴ derivative-element calls.
+- About half the samples are in `ScratchT2Source::read`
+  (`src/post_hf/mp2_t2_storage.cpp`). It reopens the amplitude scratch file
+  on every call and then seeks and reads one `double` at a time.
+- The peak RSS is not the ERI tensor (40⁴ × 8 B = 20 MB). It is the dense
+  AO grid and its Hessian, which the DH paths still take from
+  `PreparedSystem::dense_ao()` (Open Work §13, AO screening stage 2).
+
+The four-centre tensor grows as nb⁴: 1.4 GB at 116 AOs (water dimer
+cc-pVTZ), 65 GB at 300.
+
+## Steps, in order
+
+### 1. The amplitude scratch source and the Eq. 46 loop (shared, no RI)
+
+- `ScratchT2Source` keeps one open stream and reads whole tile rows. Gate:
+  bitwise-identical DH gradients on the DH regression cases.
+- The separable Eq. 46 term goes through the shared, threaded, screened
+  `two_electron_gradient` loop with a separable Γ, as the RMP2 gradient's
+  separable term already does. The per-quartet traversal then carries only
+  the Eq. 47 pair part (conventional) or nothing at all (RI). Gate: the
+  separable channel equal to the old one to 1e-12; the §8 molecular FD gates.
+- Measure the baseline again after this step, so the RI speedup is not
+  credited with these fixes.
+
+### 2. The RI-DH energy, gated
+
+Pin RKS and UKS B2PLYP energies with `mp2_use_ri` against PySCF:
+`dft.RKS`/`UKS` with `xc='B2PLYP'`, then `mp.dfmp2.DFMP2` (RKS) or
+`DFUMP2` (UKS) on the KS orbitals, same auxiliary basis read from Planck's
+GBS file, `e_corr × 0.27`. The default grid is PySCF's level 5, point for
+point. The gradient is gated against FD of this energy, so the energy has
+to be right first.
+
+### 3. One integral source for the Eq. 40 sectors
+
+`build_dh_eq40_mo_eri_blocks_direct` becomes one builder that takes either the
+conventional AO tensor or the fitted factors. Under RI each sector is one product of fitted MO blocks,
+(pq|rs) = Σ_Q B^Q_pq B^Q_rs, from `build_ri_mo_block` (B_oo, B_ov, B_vv). B_vv
+is v²·naux, below the o·v³ `ovvv` sector it feeds. No AO tensor exists.
+
+- RKS calls it once; UKS once per spin pair (`udh_driver.cpp`). The UKS U1
+  input reads `ovov` from these sectors, so it follows unchanged.
+- Gate: RI sectors equal to the sectors transformed from the fitted AO tensor
+  B Bᵀ, rebuilt test-side, to 1e-12 (water and C1 H2O2, STO-3G).
+
+### 4. Eq. 47 on fitted derivatives
+
+γ3_(μν),Q = Σ_λσ Γ^pair_μνλσ X_(λσ),Q, from the same `DHPairChannel`s the
+four-centre path streams (one channel for RKS; aa, ab and bb for UKS), then
+`build_ri_two_electron_gradient` with `bra_prefolded`.
+
+- **One gamma3 builder.** `build_ri_gamma3_from_pair_blocks` takes resident
+  `PairDensityBlock`s, while DH channels fill amplitudes by occupied tile and
+  must not be copied (DH amplitude-ownership contract). Make the RI builder
+  read occupied tiles from a channel, and express the RMP2/UMP2 blocks as
+  channels with a resident fill. Two pair-density types for one contraction
+  would be a second mechanism.
+- **Working-basis MOs.** gamma3 lives in the working basis, and the RI
+  derivative contraction lifts it to Cartesian itself. The RI channels take
+  the working-basis C, not the Cartesian lift the four-centre path uses.
+- Gate: the Eq. 47 channel against a dense contraction of the fitted
+  four-centre derivative (from `compute_3c_eri_deriv` and
+  `compute_2c_eri_deriv`, test-side) to 1e-10.
+
+### 5. RKS RI-DH gradient, then UKS
+
+Lift the `mp2_use_ri` refusal in `validate_dh_gradient_pt2_options`. Then
+geomopt and frequencies follow through the existing driver.
+
+- Molecular gates (the `docs/DH_IMPLEMENTATION.md` §8 form): analytic against
+  central FD of the RI-DH energy, every Cartesian direction, two step sizes,
+  ≤ 5e-8 Ha/Bohr. Water and C1 H2O2, B2PLYP / 6-31G* with cc-pVDZ-RIFIT,
+  Cartesian and spherical, frozen core in one case.
+- UKS: C1 CH3 and the water cation, on the qualified V4 grid.
+- `water_rks_b2plyp_ri_gradient_rejected_sto3g` becomes a positive case.
+- PySCF has no DF-MP2 or DF-DH gradient, so FD is the only reference.
+
+### 6. RI-JK reference
+
+Admit `scf_ri_jk` with global DH (the DH row's `ri_jk` column). The KS SCF,
+its gradient and the fitted KS orbital Hessian (SOSCF, stability) exist for
+global hybrids. New: the DH response operator from the fitted J/K, and the
+separable Eq. 46 term from the fitted derivatives with the bilinear D ⊗ P
+(the same three-index form `build_scf_gamma3` uses for P ⊗ P). Gate: FD of
+the RI-JK + RI-PT2 energy. With this step a DH gradient has no four-centre
+integral anywhere.
+
+## Not in this scope
+
+- Range-separated DH gradients, solvent, SCS/DOS, meta-GGA DH, DH TDDFT
+  (Open Work §2, nice to have).
+- RI-DH under MPI: the RI pieces split over ranks (`docs/RI_MPI_SCOPE.md`),
+  but the DH Z-vector and XC terms are not gated under MPI.
+- Porting the DH grid consumers off `dense_ao()` (Open Work §13). It is what
+  sets the peak memory, but it is not an integral question.

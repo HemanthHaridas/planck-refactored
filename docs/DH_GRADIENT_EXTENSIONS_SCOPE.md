@@ -182,11 +182,8 @@ pinned in `tests/regression_cases.json`:
 
 ## 3. RI-DH (O9)
 
-A separate energy backend, the only route that drops the conventional AO
-ERI tensor (the remaining N⁴ object), and the home of the UKS amplitude tile
-source. RI-MP2 energies and gradients already exist
-(`ri_mp2_gradient` memory; validate by FD, PySCF has no DF-MP2 gradient).
-Scope it on its own once 1 and 2 land; it is the largest of the three.
+Scoped on its own, 2026-12-29: `docs/RI_DH_GRADIENT_SCOPE.md`. The only
+route that drops the conventional AO ERI tensor (the remaining N⁴ object).
 
 ## Also: larger-basis qualification
 
