@@ -36,8 +36,10 @@ namespace DFT::Gradient
     // Eq. 35: four-coefficient (ia|jb) backtransform, weights c,2c,c, unscaled
     // by a_x. Exchange is ordered alpha, beta and pair aa, ab, bb. The source
     // borrows amplitudes and mo_coeff for the synchronous contraction only.
+    // mo_coeff are Cartesian AOs; working_mo_coeff, when given, the same MOs
+    // in the working basis for the RI contraction (DHPairChannel).
     [[nodiscard]] DHEq33TwoParticleSource make_udh_two_particle_source(
         const UDHTwoParticleDensity &two_particle,const UDHPT2Amplitudes &amplitudes,
-        const UDHOrbitalMatrices &mo_coeff);
+        const UDHOrbitalMatrices &mo_coeff,const UDHOrbitalMatrices *working_mo_coeff=nullptr);
 }
 #endif

@@ -231,7 +231,7 @@ namespace DFT
         auto dx=build_dh_eq33_derivative_integrals(calc);
         if(!dx) return error(dx.error());
         auto nonxc=build_dh_eq33_direct_non_xc_gradient(gamma->relaxed_ao.total,w->total_ao,
-            make_udh_two_particle_source(*gamma,t,coeff_c),*dx);
+            make_udh_two_particle_source(*gamma,t,coeff_c,&coeff),*dx);
         if(!nonxc) return error(nonxc.error());
         out.non_xc=std::move(*nonxc);
         const UDHXCIIInputs xci{&calc._molecule,&calc._shells,&prepared.molecular_grid,&prepared.ao_blocks(),

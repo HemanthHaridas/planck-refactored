@@ -78,6 +78,50 @@ namespace DFT
             return out;
         }
 
+        // Eq. (47) under RI: sum over ordered quartets of the pair density
+        // against the fitted derivative d(mu nu|kappa tau)_fit. Each channel is
+        // an RI pair block streamed by occupied tile (no amplitude copy), in
+        // the working basis, symmetrized bra <-> ket; build_ri_two_electron_
+        // gradient returns 1/2 sum G d for the bra-symmetrized G =
+        // P + P(mu<->nu), which is sum P d, so the weight is 1. Needs the RI cache the PT2 energy and
+        // the Eq. 40 sectors primed at this geometry.
+        std::expected<Eigen::VectorXd, std::string> contract_dh_eq47_fitted(
+            const HartreeFock::Calculator &calculator, const std::vector<Gradient::DHPairChannel> &channels)
+        {
+            namespace RI = HartreeFock::Correlation::RI;
+            if (calculator._ri_pair_factors.size() == 0 || !calculator._ri_metric_factor)
+                return std::unexpected("DH Eq. 47 RI contraction: the RI cache is not primed.");
+            const auto nwork = static_cast<Eigen::Index>(calculator.working_nbasis());
+            std::vector<RI::PairDensityBlock> blocks;
+            for (const auto &c : channels)
+            {
+                if (c.empty()) continue;
+                if (!c.c_s_working || !c.c_t_working || c.c_s_working->rows() != nwork ||
+                    c.c_t_working->rows() != nwork || c.c_s_working->cols() != c.n_occ_s + c.n_virt_s ||
+                    c.c_t_working->cols() != c.n_occ_t + c.n_virt_t || !c.fill_amplitudes)
+                    return std::unexpected("DH Eq. 47 RI contraction: a pair channel has no working-basis MOs.");
+                RI::PairDensityBlock b;
+                b.bra_occ = c.c_s_working->leftCols(c.n_occ_s);
+                b.bra_virt = c.c_s_working->rightCols(c.n_virt_s);
+                b.ket_occ = c.c_t_working->leftCols(c.n_occ_t);
+                b.ket_virt = c.c_t_working->rightCols(c.n_virt_t);
+                b.weight = 1.0;
+                b.fill = c.fill_amplitudes;
+                // A UKS ab channel (alpha bra, beta ket) is not bra <-> ket
+                // symmetric; the four-centre path never needed that.
+                b.symmetrize = true;
+                blocks.push_back(std::move(b));
+            }
+            const auto [gamma3, x_proj] = RI::build_ri_gamma3_from_pair_blocks(calculator, blocks);
+            auto g = RI::build_ri_two_electron_gradient(calculator, gamma3, x_proj, /*bra_prefolded=*/true);
+            if (!g) return std::unexpected("DH Eq. 47 RI contraction: " + g.error());
+            Eigen::VectorXd out = Eigen::VectorXd::Zero(3 * g->rows());
+            for (Eigen::Index atom = 0; atom < g->rows(); ++atom)
+                for (int q = 0; q < 3; ++q)
+                    out(3 * atom + q) = (*g)(atom, q);
+            return out;
+        }
+
         std::expected<Gradient::DHEq33TwoElectronGradient, std::string>
         contract_dh_eq33_two_electron_direct(
             const HartreeFock::Calculator &calculator,
@@ -115,6 +159,13 @@ namespace DFT
             const bool any_pair = std::any_of(source.pair.begin(), source.pair.end(),
                 [](const Gradient::DHPairChannel &c) { return !c.empty(); });
             if (!any_pair) return out;
+            if (calculator._mp2.use_ri)
+            {
+                auto pair = contract_dh_eq47_fitted(calculator, source.pair);
+                if (!pair) return std::unexpected(pair.error());
+                out.nonseparable = std::move(*pair);
+                return out;
+            }
             const auto &basis_functions = calculator._shells._basis_functions;
             const auto accumulate = [&](int mu, int nu, int ka, int ta, double pair)
             {

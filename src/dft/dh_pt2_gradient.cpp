@@ -1141,6 +1141,7 @@ namespace DFT::Gradient
         source.exchange.push_back({two_particle.relaxed_difference_ao, two_particle.ground_density_ao,
             -0.5 * two_particle.exact_exchange});
         source.pair.push_back(make_dh_eq47_pair_channel(*eq47_tiled.amplitudes, *eq47_tiled.mo_coeff));
+        source.pair.back().c_s_working = source.pair.back().c_t_working = eq47_tiled.working_mo_coeff;
         source.occupied_tile = eq47_tiled.occupied_tile;
         source.mu_tile = eq47_tiled.mu_tile;
         source.nu_tile = eq47_tiled.nu_tile;
@@ -1946,7 +1947,7 @@ namespace DFT::Gradient
         DHEq47BlockWorkspace eq47_workspace;
         const DHEq47TiledExecution eq47_tiled{
             &out.amplitudes, &inputs.mo_coeff, 32, 16, 16, 16, 16,
-            &eq47_workspace};
+            &eq47_workspace, inputs.working_mo_coeff.size() ? &inputs.working_mo_coeff : nullptr};
         auto non_xc = build_dh_eq33_non_xc_gradient(
             out.relaxed_density, out.overlap_density, out.two_particle_density,
             inputs.mo_coeff, inputs.workspace->non_xc_derivatives, eq47_tiled);

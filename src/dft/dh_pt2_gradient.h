@@ -463,6 +463,11 @@ namespace DFT::Gradient
         int n_occ_s = 0, n_virt_s = 0, n_occ_t = 0, n_virt_t = 0;
         const Eigen::MatrixXd *c_s = nullptr, *c_t = nullptr;
         std::function<void(int i_begin, int i_count, double *out)> fill_amplitudes;
+        // The same MOs in the working basis (spherical when the run is), for
+        // the RI contraction, whose three-index density lives there; c_s/c_t
+        // are the Cartesian AOs the four-centre contraction reads. Equal in a
+        // Cartesian basis. Occupied columns first, as in c_s/c_t.
+        const Eigen::MatrixXd *c_s_working = nullptr, *c_t_working = nullptr;
 
         [[nodiscard]] bool empty() const
         { return n_occ_s == 0 || n_virt_s == 0 || n_occ_t == 0 || n_virt_t == 0; }
@@ -549,6 +554,9 @@ namespace DFT::Gradient
         // Optional call-scoped O7.6.5 ledger.  The direct consumer records
         // its bounded Eq. (47) workspace here; the pointer never escapes.
         DHEq47BlockWorkspace *workspace = nullptr;
+        // mo_coeff in the working basis, for the RI contraction
+        // (DHPairChannel::c_s_working); mo_coeff itself is Cartesian.
+        const Eigen::MatrixXd *working_mo_coeff = nullptr;
     };
 
     [[nodiscard]] std::expected<DHEq46_47TwoParticleDensity, std::string>
@@ -765,6 +773,9 @@ namespace DFT::Gradient
         DHEq33XCFixedDensityInputs xc_inputs;
         // The contract always uses the validated literal Eq. (47) RHS and
         // pair metric blocks; there is no production legacy/gated fallback.
+        // mo_coeff in the working basis (the RI Eq. 47 contraction); empty
+        // when no RI contraction runs.
+        Eigen::MatrixXd working_mo_coeff;
     };
 
     struct DHStationaryProducts

@@ -141,24 +141,39 @@ product, whose column-major result is the row-major (pq),(rs) layout
   results are unchanged; the conventional source runs the same
   `transform_eri` as before.
 
-### 4. Eq. 47 on fitted derivatives
+### 4. Eq. 47 on fitted derivatives: done
 
-γ3_(μν),Q = Σ_λσ Γ^pair_μνλσ X_(λσ),Q, from the same `DHPairChannel`s the
-four-centre path streams (one channel for RKS; aa, ab and bb for UKS), then
-`build_ri_two_electron_gradient` with `bra_prefolded`.
+Done 2026-12-29. Under `mp2_use_ri` the Eq. 33 two-electron callback
+(`contract_dh_eq33_two_electron_direct`, `src/dft/dh_integrals.cpp`) sends the
+pair channels to `contract_dh_eq47_fitted` in place of the per-quartet
+four-centre traversal: each channel becomes an `RI::PairDensityBlock`, the
+three-index density comes from `build_ri_gamma3_from_pair_blocks`, and
+`build_ri_two_electron_gradient` contracts it with the streamed 3c/2c
+derivatives (metric term included). The weight is 1: the RI gradient returns
+½ Σ G d for the bra-symmetrized G = P + P(μ↔ν), which is Σ P d.
 
-- **One gamma3 builder.** `build_ri_gamma3_from_pair_blocks` takes resident
-  `PairDensityBlock`s, while DH channels fill amplitudes by occupied tile and
-  must not be copied (DH amplitude-ownership contract). Make the RI builder
-  read occupied tiles from a channel, and express the RMP2/UMP2 blocks as
-  channels with a resident fill. Two pair-density types for one contraction
-  would be a second mechanism.
-- **Working-basis MOs.** gamma3 lives in the working basis, and the RI
-  derivative contraction lifts it to Cartesian itself. The RI channels take
-  the working-basis C, not the Cartesian lift the four-centre path uses.
-- Gate: the Eq. 47 channel against a dense contraction of the fitted
-  four-centre derivative (from `compute_3c_eri_deriv` and
-  `compute_2c_eri_deriv`, test-side) to 1e-10.
+- **One pair-block mechanism.** `PairDensityBlock` takes, in place of a
+  resident `t`, a `fill(i_begin, i_count, out)` that writes rows of t by
+  occupied tile, the layout the DH channels already fill. The shared core
+  (`for_each_pair_block_w`) forms t·ket one tile at a time (≤ 64 MB), so no
+  amplitude copy exists. RI-MP2 keeps its resident blocks.
+- **Bra ↔ ket symmetry (found here).** `build_ri_two_electron_gradient`
+  differentiates the bra leg with dJ and doubles it, which is right only for a
+  density symmetric under bra ↔ ket. The RI-MP2 blocks are; a UKS αβ DH
+  channel (α bra, β ket) is not, and the four-centre path never needed it. A
+  block now says `symmetrize`, and the core adds half of its bra ↔ ket image
+  (H = tᵀ·bra, streamed from the same tiles). The DH channels set it.
+- **Working-basis MOs.** `DHPairChannel` carries `c_s_working`/`c_t_working`
+  beside its Cartesian MOs; the RKS driver passes `working_mo_coeff`, the UKS
+  driver its working spin coefficients.
+- `planck-dh-ri-integrals` (the step-3 test, renamed): through the production
+  callback, two synthetic channels (one frame twice; a spin pair with unequal
+  counts and scale 2; amplitudes without pair symmetry) equal the dense
+  contraction of the fitted four-centre derivative dJ V⁻¹ Jᵀ + J V⁻¹ dJᵀ −
+  J V⁻¹ dV V⁻¹ Jᵀ to 2.6e-15 relative. Without `symmetrize` it misses by
+  0.70; an oracle that forms V⁻¹ explicitly instead of solving loses five
+  digits (3e-10), so it solves.
+- Still refused in production until step 5.
 
 ### 5. RKS RI-DH gradient, then UKS
 

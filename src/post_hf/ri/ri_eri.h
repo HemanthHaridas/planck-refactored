@@ -15,6 +15,7 @@
 #include <Eigen/Core>
 #include <array>
 #include <expected>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -262,6 +263,19 @@ namespace HartreeFock::Correlation::RI
         Eigen::MatrixXd ket_occ, ket_virt; // R_o (nao × n_j), R_v (nao × n_b)
         Eigen::MatrixXd t;                 // (n_i·n_a) × (n_j·n_b)
         double weight = 1.0;
+        // In place of a resident t: fill(i_begin, i_count, out) writes the
+        // rows of t for i_count occupied i from i_begin, row-major
+        // [local i, a, j, b]. The contractions read t one occupied tile at a
+        // time, so no (n_i n_a) × (n_j n_b) copy exists (the DH amplitude
+        // channels). Valid only for the synchronous call that reads it.
+        std::function<void(int i_begin, int i_count, double *out)> fill;
+        // The block's density is not symmetric under bra <-> ket (different
+        // bra and ket orbitals, or amplitudes without the (ia) <-> (jb)
+        // symmetry): contract half of it and half of its bra <-> ket image,
+        // which is what a contraction with the bra <-> ket symmetric
+        // (mu nu|lambda sigma) sees. The RI gradient differentiates the bra
+        // leg only and doubles it, which needs that symmetry.
+        bool symmetrize = false;
     };
 
     // Packed 3-index density and raw X factors for the RI 2e-gradient term,

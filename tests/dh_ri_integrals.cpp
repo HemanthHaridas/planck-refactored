@@ -1,5 +1,6 @@
-// RI-DH step 3 (docs/RI_DH_GRADIENT_SCOPE.md): the five Eq. 40 MO-ERI
-// sectors from the fitted pair factors, build_dh_eq40_mo_eri_blocks with a
+// RI-DH steps 3 and 4 (docs/RI_DH_GRADIENT_SCOPE.md).
+//
+// Step 3: the five Eq. 40 MO-ERI sectors from the fitted pair factors, build_dh_eq40_mo_eri_blocks with a
 // pair_factors source, against the conventional builder run on the fitted AO
 // tensor (mu nu|lambda sigma)_fit = sum_Q B[Q](mu,nu) B[Q](lambda,sigma),
 // rebuilt here from the unpacked factors (build_ri_3index_unpacked), not from
@@ -8,12 +9,21 @@
 // Two frames: one passed twice (RKS) and two different ones with unequal
 // occupied/virtual counts (a UKS spin pair), plus an empty occupied space
 // (a spin with no electrons), which must give empty sectors.
+//
+// Step 4: the Eq. 47 pair contraction under mp2_use_ri, sum over ordered AO
+// quartets of P(mu nu|kappa tau) d(mu nu|kappa tau)_fit / dR, through the
+// production Eq. 33 callback (pair channels streamed by occupied tile into
+// build_ri_two_electron_gradient), against the dense contraction of the fitted
+// four-centre derivative dJ V^-1 J^T + J V^-1 dJ^T - J V^-1 dV V^-1 J^T built
+// here from the 3c and 2c derivative tensors. Two channels: one frame twice,
+// scale 1, and a spin pair with unequal counts, scale 2.
 
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -21,6 +31,7 @@
 #include "basis/basis.h"
 #include "basis/rifit.h"
 #include "dft/dh_integrals.h"
+#include "dft/dh_pt2_gradient.h"
 #include "post_hf/ri/ri_eri.h"
 #include "require_boys_library.h"
 
@@ -153,11 +164,104 @@ int main()
             fail(std::string(f.label) + ": empty-sector pattern");
     }
 
+    // ---- Step 4: the Eq. 47 contraction on fitted derivatives ----
+    {
+        const auto take = [](auto r, const char *what) {
+            if (!r) { fail(std::string(what) + ": " + r.error()); throw std::runtime_error(what); }
+            return std::move(*r);
+        };
+        try
+        {
+            const Eigen::MatrixXd J = take(compute_3c_eri(calc), "compute_3c_eri");
+            const Eigen::MatrixXd V = take(compute_2c_eri(*calc._ri_aux_basis), "compute_2c_eri");
+            const auto dJ = take(compute_3c_eri_deriv(calc), "compute_3c_eri_deriv");
+            const auto dV = take(compute_2c_eri_deriv(calc), "compute_2c_eri_deriv");
+            const Eigen::MatrixXd X = V.llt().solve(J.transpose()).transpose(); // J V^-1, no explicit inverse
+            const auto pk = [](Eigen::Index a, Eigen::Index b)
+            { const Eigen::Index hi = std::max(a, b), lo = std::min(a, b); return hi * (hi + 1) / 2 + lo; };
+
+            struct Channel
+            {
+                Eigen::MatrixXd cs, ct;
+                int os, vs, ot, vt;
+                double scale;
+                std::vector<double> amp; // [i, a, j, b]
+            };
+            std::vector<Channel> ch;
+            ch.push_back({synth(n, 7, 1.1), synth(n, 7, 1.1), 3, 4, 3, 4, 1.0, {}});
+            ch.push_back({synth(n, 7, 1.3), synth(n, 7, 1.5), 3, 4, 2, 5, 2.0, {}});
+            for (auto &c : ch)
+            {
+                c.amp.resize(static_cast<std::size_t>(c.os) * c.vs * c.ot * c.vt);
+                for (std::size_t k = 0; k < c.amp.size(); ++k)
+                    c.amp[k] = 0.1 * std::sin(0.7 + 1.3 * static_cast<double>(k));
+            }
+
+            // Dense pair density P[mu nu kappa tau] = sum_c scale C C C C A.
+            std::vector<double> P(nao * nao * nao * nao, 0.0);
+            for (const auto &c : ch)
+                for (int i = 0; i < c.os; ++i) for (int a = 0; a < c.vs; ++a)
+                    for (int j = 0; j < c.ot; ++j) for (int b = 0; b < c.vt; ++b)
+                    {
+                        const double t = c.scale * c.amp[((static_cast<std::size_t>(i) * c.vs + a) * c.ot + j) * c.vt + b];
+                        for (std::size_t m = 0; m < nao; ++m) for (std::size_t u = 0; u < nao; ++u)
+                        {
+                            const double bra = t * c.cs(static_cast<Eigen::Index>(m), i) *
+                                               c.cs(static_cast<Eigen::Index>(u), c.os + a);
+                            for (std::size_t k = 0; k < nao; ++k) for (std::size_t w = 0; w < nao; ++w)
+                                P[((m * nao + u) * nao + k) * nao + w] += bra * c.ct(static_cast<Eigen::Index>(k), j) *
+                                                                         c.ct(static_cast<Eigen::Index>(w), c.ot + b);
+                        }
+                    }
+            Eigen::VectorXd ref = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dJ.size()));
+            for (std::size_t x = 0; x < dJ.size(); ++x)
+            {
+                const Eigen::MatrixXd D = dJ[x] * X.transpose() + X * dJ[x].transpose() - X * dV[x] * X.transpose();
+                double sum = 0.0;
+                for (std::size_t m = 0; m < nao; ++m) for (std::size_t u = 0; u < nao; ++u)
+                    for (std::size_t k = 0; k < nao; ++k) for (std::size_t w = 0; w < nao; ++w)
+                        sum += P[((m * nao + u) * nao + k) * nao + w] *
+                               D(pk(static_cast<Eigen::Index>(m), static_cast<Eigen::Index>(u)),
+                                 pk(static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(w)));
+                ref(static_cast<Eigen::Index>(x)) = sum;
+            }
+
+            // Production: the Eq. 33 callback with only pair channels.
+            DFT::Gradient::DHEq33TwoParticleSource source33;
+            source33.n_ao = static_cast<int>(nao);
+            source33.coulomb_d = source33.coulomb_p = Eigen::MatrixXd::Zero(n, n);
+            for (const auto &c : ch)
+            {
+                DFT::Gradient::DHPairChannel p{c.os, c.vs, c.ot, c.vt, &c.cs, &c.ct, {}};
+                p.c_s_working = &c.cs;
+                p.c_t_working = &c.ct;
+                p.fill_amplitudes = [&c](int i0, int count, double *out)
+                {
+                    const std::size_t row = static_cast<std::size_t>(c.vs) * c.ot * c.vt;
+                    for (std::size_t k = 0; k < static_cast<std::size_t>(count) * row; ++k)
+                        out[k] = c.scale * c.amp[static_cast<std::size_t>(i0) * row + k];
+                };
+                source33.pair.push_back(std::move(p));
+            }
+            if (auto r = ensure_ri_3c_ready(calc); !r) throw std::runtime_error(r.error());
+            const auto derivatives = take(DFT::build_dh_eq33_derivative_integrals(calc), "derivatives");
+            const auto got = take(derivatives.direct_two_electron(source33), "Eq. 33 callback");
+            const double scale_ref = std::max(1.0, ref.cwiseAbs().maxCoeff());
+            const double d47 = (got.nonseparable - ref).cwiseAbs().maxCoeff() / scale_ref;
+            const double sep = got.separable.cwiseAbs().maxCoeff();
+            std::cout << "Eq. 47 fitted contraction vs dense fitted derivative: " << d47
+                      << " (|ref| " << ref.norm() << "), separable " << sep << '\n';
+            if (!(d47 <= 1e-12) || ref.norm() < 1e-6) fail("Eq. 47 RI contraction differs from the dense fitted derivative");
+            if (sep != 0.0) fail("Eq. 47 check: a zero separable density gave a nonzero separable term");
+        }
+        catch (const std::exception &) {}
+    }
+
     // Exactly one source must be set.
     if (DFT::build_dh_eq40_mo_eri_blocks({&fitted, source->pair_factors, nao},
                                          frames[0].o1, frames[0].v1, frames[0].o2, frames[0].v2))
         fail("a source with both the tensor and the factors must be refused");
 
-    std::cout << (g_ok ? "DH Eq. 40 RI sectors: PASS\n" : "DH Eq. 40 RI sectors: FAIL\n");
+    std::cout << (g_ok ? "DH RI integrals (Eq. 40, Eq. 47): PASS\n" : "DH RI integrals (Eq. 40, Eq. 47): FAIL\n");
     return g_ok ? 0 : 1;
 }

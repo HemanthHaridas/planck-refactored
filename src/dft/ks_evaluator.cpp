@@ -424,7 +424,7 @@ namespace DFT::Driver
             const Gradient::DHGradientDriverInputs contract_inputs{
                 &pt2_result, functionals.perturbative_correlation_coefficient,
                 C, pt2_result.mo_energy, workspace,
-                zvector->response_operator, zvector->z_ai, xc_inputs};
+                zvector->response_operator, zvector->z_ai, xc_inputs, pt2_result.mo_coeff};
             const auto contract = Gradient::build_dh_gradient_driver_contract(contract_inputs,
                 std::move(static_cast<Gradient::DHStationaryProducts &>(*zvector)));
             if (!contract)
