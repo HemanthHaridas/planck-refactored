@@ -178,10 +178,9 @@ energies.
          gradient component (`gradient_max`, `geomopt_final_gradient_max`,
          ~50 checks): fields in the record, derived from the tensor and the
          gradient, rather than derived checks in the runner.
-    3. **Open decision:** the stability eigenvalues (~35 checks) are results
-       and would join the record.
-    4. **Stay on the log:** SCF and SOSCF iteration counts and last
-       gradients, the CASSCF SA gradient norms and other convergence
-       diagnostics, and every `contains` / `not_contains` text check. They
-       test the log, as the audit intends.
+    3. **Stay on the log:** the stability eigenvalues (~35 checks; decided
+       2026-12-29), SCF and SOSCF iteration counts and last gradients, the
+       CASSCF SA gradient norms and other convergence diagnostics, and every
+       `contains` / `not_contains` text check. They test the log, as the
+       audit intends.
 - **Checkpoint format evolution** stays separate, as the audit says.

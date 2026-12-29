@@ -456,8 +456,8 @@ complete; B1 (§3) and B2 have their first slices merged. Open:
   Next, in order (`docs/RESULTS_SCHEMA.md`): gradients, frequencies/IR/Raman
   and counterpoise (fields exist); then a schema slice adding `point_group`
   to the head (decided) and the derived polarizability and gradient-max
-  fields, with the TDDFT eV pins converted; the stability eigenvalues are
-  an open decision; convergence diagnostics stay on the log.
+  fields, with the TDDFT eV pins converted; the stability eigenvalues and
+  convergence diagnostics stay on the log (decided).
 - **B5:** exercise a real fork PR (needs a second GitHub account) and any
   macOS or alternate-compiler runs. **B7:** runtime provisioning.
 - **A4 follow-up:** public tensor fields and raw-pointer view lifetimes still
