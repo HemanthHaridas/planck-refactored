@@ -7130,9 +7130,11 @@ may appear numerically stable.
 
 `tensor_backend.*` is the production-quality `RCCSDT` path. Its key types are:
 
-**`CanonicalRHFCCReference`** — extends `RHFReference` with explicit MO-basis
+**`RCCReference`** — extends `RHFReference` with explicit MO-basis
 Fock diagonal blocks `f_oo`, `f_ov`, `f_vv`. These avoid re-extracting Fock
-matrix elements inside tight contraction loops.
+matrix elements inside tight contraction loops. Its unrestricted sibling,
+`UCCReference`, holds the four spin-resolved orbital counts and the per-spin
+Fock blocks instead; a generated kernel takes the one its family reads.
 
 **`TensorCCBlockCache`** — unlike the teaching `MOBlockCache` (which stores the
 full `(pq|rs)` spatial tensor), this cache stores only the seven integral blocks
@@ -7155,7 +7157,7 @@ report how much of the iteration was seeded from a previous CCSD run.
 The overall tensor backend workflow is:
 
 ```text
-build_canonical_rhf_cc_reference()   -> CanonicalRHFCCReference
+build_canonical_rhf_cc_reference()   -> RCCReference
 build_tensor_cc_block_cache()        -> TensorCCBlockCache (prints memory report)
 allocate_dense_triples_workspace()   -> TensorTriplesWorkspace
 iterate CCSD T1/T2 (warm-start)

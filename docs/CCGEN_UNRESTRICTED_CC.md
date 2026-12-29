@@ -32,7 +32,7 @@ Registered as `b_ucc{2,3,4}_sto3g`, behind `-DPLANCK_CC_UCC=ON` (default OFF).
 | denominators | one per rank | one per block — `abab` differs in **shape** | `build_ucc_denominator_cache` |
 | ERIs | 7 named members | **24** arrays (7 `aaaa` / 10 `abab` / 7 `bbbb`) | `ucc_canonical_blocks` |
 | Fock | `f_oo`/`f_ov`/`f_vv` | per-spin blocks | `build_ucc_fock_blocks` |
-| orbital counts | one `(n_occ, n_virt)` | **four** counts | `CanonicalRHFCCReference` |
+| orbital counts | one `(n_occ, n_virt)` (`RCCReference`) | **four** counts | `UCCReference` |
 | kernels | `compute_<method>_*` | `compute_ucc_<method>_*`, own TU | U5.0 naming |
 
 The block vocabulary is derived, never negotiated: one array per orbit of the 16 o/v patterns under each tag's own symmetry group. A mixed block's orbits are smaller (two of the four permutations map `abab` to `baba`, so they are not its symmetries), which is why it needs 10 arrays where a same-spin tag needs 7. The C++ and the emitter derive that independently from the same rule and are gated against each other, so they cannot drift.
