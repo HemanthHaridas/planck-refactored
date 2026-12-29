@@ -13,7 +13,7 @@ namespace DFT::Gradient
     // the first spin and electron 2 in the second (aa, ab = alpha|beta, bb),
     // in the RKS DHMolecularERIBlocks layout. These are exactly the reads of
     // the literal four-coefficient derivative; no full MO tensor is formed.
-    // Production builds them with DFT::build_dh_eq40_mo_eri_blocks_direct.
+    // Production builds them with DFT::build_dh_eq40_mo_eri_blocks.
     struct UDHMOIntegrals { DHMolecularERIBlocks aa,ab,bb; };
 
     // Separate MO spaces (square G/F/C columns or rectangular vo blocks as

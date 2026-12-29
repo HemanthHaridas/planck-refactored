@@ -119,17 +119,27 @@ now does this whenever a case sets `mp2_use_ri`.
 RI adds nothing to the offset the KS part already has. RI moves the water
 PT2 term by 3.1e-5 Eh against conventional PT2.
 
-### 3. One integral source for the Eq. 40 sectors
+### 3. One integral source for the Eq. 40 sectors: done
 
-`build_dh_eq40_mo_eri_blocks_direct` becomes one builder that takes either the
-conventional AO tensor or the fitted factors. Under RI each sector is one product of fitted MO blocks,
-(pq|rs) = Σ_Q B^Q_pq B^Q_rs, from `build_ri_mo_block` (B_oo, B_ov, B_vv). B_vv
-is v²·naux, below the o·v³ `ovvv` sector it feeds. No AO tensor exists.
+Done 2026-12-29. `build_dh_eq40_mo_eri_blocks` (`src/dft/dh_integrals.cpp`)
+takes a `DHEq40IntegralSource`: the conventional AO tensor, or the fitted
+pair factors. `dh_eq40_integral_source` picks the one the PT2 energy used
+(fitted under `mp2_use_ri`, with the RI cache primed and no AO tensor built),
+and both callers (RKS in `ks_evaluator.cpp`, UKS per spin pair in
+`udh_driver.cpp`) take it from there. Under RI the six fitted MO blocks
+(oo, ov, vv per electron) are built once; each sector is one `fitted_gram`
+product, whose column-major result is the row-major (pq),(rs) layout
+`transform_eri` gives, summed over MPI ranks. B_vv is v²·naux.
 
-- RKS calls it once; UKS once per spin pair (`udh_driver.cpp`). The UKS U1
-  input reads `ovov` from these sectors, so it follows unchanged.
-- Gate: RI sectors equal to the sectors transformed from the fitted AO tensor
-  B Bᵀ, rebuilt test-side, to 1e-12 (water and C1 H2O2, STO-3G).
+- `planck-dh-eq40-ri-sectors`: on water / STO-3G with cc-pVDZ-RIFIT, all
+  five sectors equal the conventional builder run on the fitted AO tensor,
+  rebuilt test-side from the unpacked factors, to ≤ 8e-16 relative. Cases:
+  one frame twice (RKS), a spin pair with unequal counts (UKS ab), and an
+  empty occupied space (empty sectors). Swapping the product's operands
+  (a transposed layout) fails every non-symmetric sector.
+- The DH gradient still refuses `mp2_use_ri` until step 5, so production
+  results are unchanged; the conventional source runs the same
+  `transform_eri` as before.
 
 ### 4. Eq. 47 on fitted derivatives
 

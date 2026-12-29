@@ -8,6 +8,7 @@
 #include "gradient/two_electron_gradient.h"
 #include "integrals/os.h"
 #include "post_hf/integrals.h"
+#include "post_hf/ri/ri_eri.h"
 
 namespace DFT
 {
@@ -179,33 +180,83 @@ namespace DFT
         return out;
     }
 
+    std::expected<DHEq40IntegralSource, std::string>
+    dh_eq40_integral_source(HartreeFock::Calculator &calculator,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs, std::vector<double> &storage)
+    {
+        DHEq40IntegralSource source;
+        source.nao = calculator.working_nbasis();
+        if (calculator._mp2.use_ri)
+        {
+            auto ready = HartreeFock::Correlation::RI::ensure_ri_3c_ready(calculator);
+            if (!ready) return std::unexpected("DH Eq. 40 RI factors: " + ready.error());
+            source.pair_factors = &HartreeFock::Correlation::RI::build_ri_pair_factors(calculator);
+            return source;
+        }
+        source.eri_ao = &HartreeFock::Correlation::ensure_eri(calculator, shell_pairs, storage, "DH Eq. 40:");
+        return source;
+    }
+
     std::expected<Gradient::DHMolecularERIBlocks, std::string>
-    build_dh_eq40_mo_eri_blocks_direct(const std::vector<double> &eri_ao, std::size_t nao,
+    build_dh_eq40_mo_eri_blocks(const DHEq40IntegralSource &source,
         const Eigen::Ref<const Eigen::MatrixXd> &c_occ,
         const Eigen::Ref<const Eigen::MatrixXd> &c_virt,
         const Eigen::Ref<const Eigen::MatrixXd> &c_occ_2,
         const Eigen::Ref<const Eigen::MatrixXd> &c_virt_2)
     {
+        const std::size_t nao = source.nao;
         const auto rows=static_cast<Eigen::Index>(nao);
-        if (nao==0 || eri_ao.size()!=nao*nao*nao*nao || c_occ.rows()!=rows || c_virt.rows()!=rows ||
-            c_occ_2.rows()!=rows || c_virt_2.rows()!=rows)
-            return std::unexpected("DH Eq. 40 direct MO sectors: invalid AO ERIs or coefficient dimensions.");
+        const bool conventional = source.eri_ao != nullptr;
+        const std::size_t npair = nao * (nao + 1) / 2;
+        if (nao==0 || conventional == (source.pair_factors != nullptr) ||
+            (conventional && source.eri_ao->size()!=nao*nao*nao*nao) ||
+            (!conventional && static_cast<std::size_t>(source.pair_factors->rows())!=npair) ||
+            c_occ.rows()!=rows || c_virt.rows()!=rows || c_occ_2.rows()!=rows || c_virt_2.rows()!=rows)
+            return std::unexpected("DH Eq. 40 MO sectors: invalid integral source or coefficient dimensions.");
         Gradient::DHMolecularERIBlocks out;
         out.n_occ=static_cast<int>(c_occ.cols()); out.n_virt=static_cast<int>(c_virt.cols());
         out.n_occ_2=static_cast<int>(c_occ_2.cols()); out.n_virt_2=static_cast<int>(c_virt_2.cols());
-        // An empty frame (e.g. a spin with no electrons) gives an empty sector.
-        const auto sector=[&](const Eigen::MatrixXd &c1,const Eigen::MatrixXd &c2,
-            const Eigen::MatrixXd &c3,const Eigen::MatrixXd &c4)
-        {
-            if (!c1.cols() || !c2.cols() || !c3.cols() || !c4.cols()) return std::vector<double>();
-            return HartreeFock::Correlation::transform_eri(eri_ao,nao,c1,c2,c3,c4);
-        };
         const Eigen::MatrixXd o1=c_occ,v1=c_virt,o2=c_occ_2,v2=c_virt_2;
-        out.ovov=sector(o1,v1,o2,v2);
-        out.vvov=sector(v1,v1,o2,v2);
-        out.ooov=sector(o1,o1,o2,v2);
-        out.ovvv=sector(o1,v1,v2,v2);
-        out.ovoo=sector(o1,v1,o2,o2);
+        // An empty frame (e.g. a spin with no electrons) gives an empty sector.
+        const auto empty=[](const Eigen::MatrixXd &c1,const Eigen::MatrixXd &c2,
+            const Eigen::MatrixXd &c3,const Eigen::MatrixXd &c4)
+        { return !c1.cols() || !c2.cols() || !c3.cols() || !c4.cols(); };
+        if (conventional)
+        {
+            const auto sector=[&](const Eigen::MatrixXd &c1,const Eigen::MatrixXd &c2,
+                const Eigen::MatrixXd &c3,const Eigen::MatrixXd &c4)
+            {
+                if (empty(c1,c2,c3,c4)) return std::vector<double>();
+                return HartreeFock::Correlation::transform_eri(*source.eri_ao,nao,c1,c2,c3,c4);
+            };
+            out.ovov=sector(o1,v1,o2,v2);
+            out.vvov=sector(v1,v1,o2,v2);
+            out.ooov=sector(o1,o1,o2,v2);
+            out.ovvv=sector(o1,v1,v2,v2);
+            out.ovoo=sector(o1,v1,o2,o2);
+            return out;
+        }
+        // Fitted MO blocks B_(pq),Q, rows p*n_q + q, built once per pair of
+        // orbital spaces. A sector (pq|rs) is the row-major (pq),(rs) array of
+        // B_pq B_rsᵀ, i.e. the column-major storage of B_rs B_pqᵀ (fitted_gram,
+        // which also sums over MPI ranks).
+        using HartreeFock::Correlation::RI::build_ri_mo_block;
+        const Eigen::MatrixXd &factors=*source.pair_factors;
+        const auto block=[&](const Eigen::MatrixXd &a,const Eigen::MatrixXd &b)
+        { return a.cols() && b.cols() ? build_ri_mo_block(factors,a,b) : Eigen::MatrixXd(); };
+        const Eigen::MatrixXd oo1=block(o1,o1), ov1=block(o1,v1), vv1=block(v1,v1);
+        const Eigen::MatrixXd oo2=block(o2,o2), ov2=block(o2,v2), vv2=block(v2,v2);
+        const auto sector=[&](const Eigen::MatrixXd &bra,const Eigen::MatrixXd &ket,bool is_empty)
+        {
+            if (is_empty) return std::vector<double>();
+            const Eigen::MatrixXd g=HartreeFock::Correlation::RI::fitted_gram(ket,bra);
+            return std::vector<double>(g.data(),g.data()+g.size());
+        };
+        out.ovov=sector(ov1,ov2,empty(o1,v1,o2,v2));
+        out.vvov=sector(vv1,ov2,empty(v1,v1,o2,v2));
+        out.ooov=sector(oo1,ov2,empty(o1,o1,o2,v2));
+        out.ovvv=sector(ov1,vv2,empty(o1,v1,v2,v2));
+        out.ovoo=sector(ov1,oo2,empty(o1,v1,o2,o2));
         return out;
     }
 } // namespace DFT

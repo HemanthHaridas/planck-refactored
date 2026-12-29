@@ -168,8 +168,11 @@ namespace DFT
         const M overlap_c=spherical?HartreeFock::ObaraSaika::_compute_1e(prepared.shell_pairs,calc._shells.nbasis()).first
                                    :M(calc._overlap);
 
+        // The integrals the PT2 energy used: fitted under mp2_use_ri.
         std::vector<double> storage;
-        const auto &eri=HartreeFock::Correlation::ensure_eri(calc,prepared.shell_pairs,storage,"UDH Eq. 22:");
+        auto eq40_source=dh_eq40_integral_source(calc,prepared.shell_pairs,storage);
+        if(!eq40_source) return error(eq40_source.error());
+        if(eq40_source->nao!=static_cast<std::size_t>(n)) return error("Eq. 40 integral source is not in the working basis");
         // The five Eq. 40 sectors per spin pair, from the RKS builder; no
         // complete MO tensor is formed. ab is electron 1 alpha, 2 beta.
         const auto occ=[&](int s)->M { return s?coeff.beta.leftCols(r.noccb):coeff.alpha.leftCols(r.nocca); };
@@ -178,7 +181,7 @@ namespace DFT
         for(int block=0;block<3;++block)
         {
             const int s=block==2,t=block!=0;
-            auto built=build_dh_eq40_mo_eri_blocks_direct(eri,static_cast<std::size_t>(n),occ(s),vir(s),occ(t),vir(t));
+            auto built=build_dh_eq40_mo_eri_blocks(*eq40_source,occ(s),vir(s),occ(t),vir(t));
             if(!built) return error(built.error());
             (block==0?blocks.aa:block==1?blocks.ab:blocks.bb)=std::move(*built);
         }

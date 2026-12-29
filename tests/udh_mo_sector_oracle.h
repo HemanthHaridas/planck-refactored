@@ -2,7 +2,7 @@
 #define PLANCK_TESTS_UDH_MO_SECTOR_ORACLE_H
 
 // Test-only full chemist MO tensors and the Eq. 40 sectors sliced from them.
-// Production builds only the sectors (build_dh_eq40_mo_eri_blocks_direct);
+// Production builds only the sectors (build_dh_eq40_mo_eri_blocks);
 // tests keep full tensors as an independent literal-index oracle and slice
 // them here, so the sector layout itself is under test.
 

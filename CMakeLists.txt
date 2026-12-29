@@ -1419,6 +1419,16 @@ if(BUILD_TESTING)
 
     add_test(NAME planck-udh-xc-ii-lda COMMAND planck-udh-xc-ii-lda)
 
+    # RI-DH step 3: the Eq. 40 sectors from fitted factors vs the fitted AO tensor.
+    add_executable(planck-dh-eq40-ri-sectors
+        ${CMAKE_SOURCE_DIR}/tests/dh_eq40_ri_sectors.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-dh-eq40-ri-sectors openmp dft_core)
+    target_link_libraries(planck-dh-eq40-ri-sectors planck_eigen planck_lookup)
+    add_test(NAME planck-dh-eq40-ri-sectors COMMAND planck-dh-eq40-ri-sectors
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
     # X3: the KS XC nuclear gradient is bitwise identical at any thread count.
     add_executable(planck-dft-xc-gradient-threads
         ${CMAKE_SOURCE_DIR}/tests/dft_xc_gradient_threads.cpp

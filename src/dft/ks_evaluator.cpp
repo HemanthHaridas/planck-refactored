@@ -614,10 +614,13 @@ namespace DFT::Driver
         DHEq41ZVectorProducts out;
         out.response_operator = *response;
 
+        // The integrals the PT2 energy used: fitted under mp2_use_ri.
         std::vector<double> eri_local;
-        const std::vector<double> &eri_ao = HartreeFock::Correlation::ensure_eri(
-            calculator, prepared.shell_pairs, eri_local, "DH Eq. 40:");
-        auto direct_blocks=build_dh_eq40_mo_eri_blocks_direct(eri_ao,static_cast<std::size_t>(nwork),
+        auto eq40_source = dh_eq40_integral_source(calculator, prepared.shell_pairs, eri_local);
+        if (!eq40_source) return std::unexpected(eq40_source.error());
+        if (eq40_source->nao != static_cast<std::size_t>(nwork))
+            return std::unexpected("DH Eq. 40: integral source is not in the working basis.");
+        auto direct_blocks=build_dh_eq40_mo_eri_blocks(*eq40_source,
             pt2_result.mo_coeff.leftCols(nocc),pt2_result.mo_coeff.rightCols(nvirt),
             pt2_result.mo_coeff.leftCols(nocc),pt2_result.mo_coeff.rightCols(nvirt));
         if(!direct_blocks) return std::unexpected("DH Eq. 40 direct MO sector construction failed.");
