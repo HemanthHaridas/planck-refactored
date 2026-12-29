@@ -167,8 +167,10 @@ namespace DFT::Gradient
         if (scope.reference!=HartreeFock::SCFType::UHF || scope.range_separated ||
             scope.solvent || scope.meta_gga || scope.independent_spin_scaling)
             return error("requires global, real collinear UKS LDA/GGA with one PT2 scale and no solvent");
-        if (!options.frozen.empty() || options.use_ri || options.level_shift!=0.0 || !options.with_t2)
-            return error("requires all-active conventional unshifted PT2 with stored amplitudes");
+        // RI PT2 is admitted: the direct ovov integrals are then the fitted
+        // ones the amplitudes were built from (dh_eq40_integral_source).
+        if (!options.frozen.empty() || options.level_shift!=0.0 || !options.with_t2)
+            return error("requires all-active unshifted PT2 with stored amplitudes");
         if (!r.converged || r.n_iter!=0 || !std::isfinite(c_pt2))
             return error("requires finite scale and converged canonical UMP2 result");
         if (overlap_ao.rows()==0 || overlap_ao.rows()!=overlap_ao.cols() ||

@@ -470,7 +470,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   ≤ 8.2e-10 Ha/Bohr), Cartesian and spherical (2026-12-23: MOs and densities lifted to Cartesian
   AOs at the gradient boundary; FD-gated to ≤ 8.2e-10 Ha/Bohr on C1 H2O2 and
   CH3 / 6-31G\*), on one streamed matrix-free path. UKS DH gradients need the
-  V4 grid at 135 radial shells.
+  V4 grid at 135 radial shells. **RI PT2** (`mp2_use_ri`, 2026-12-29,
+  `docs/RI_DH_GRADIENT_SCOPE.md` steps 1–5): energies equal PySCF DF-MP2 to
+  1.6e-11 Eh; gradients, RKS and UKS, Cartesian, spherical and frozen core,
+  equal the energy FD to ≤ 3.8e-9 Ha/Bohr, with no four-centre AO tensor and
+  no per-quartet Eq. 47 traversal (spherical H2O2 6-31G\* 34 → 2.3 s). The
+  KS reference stays exact; RI-JK in it is step 6.
 - **Spherical KS:** every workflow above.
 - **Workflows:** single point, gradient, geomopt, frequency, geomopt+freq,
   checkpoint restart, symmetry with SAO blocking (frames synchronized before

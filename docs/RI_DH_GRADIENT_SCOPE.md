@@ -175,18 +175,42 @@ derivatives (metric term included). The weight is 1: the RI gradient returns
   digits (3e-10), so it solves.
 - Still refused in production until step 5.
 
-### 5. RKS RI-DH gradient, then UKS
+### 5. RKS RI-DH gradient, then UKS: done
 
-Lift the `mp2_use_ri` refusal in `validate_dh_gradient_pt2_options`. Then
-geomopt and frequencies follow through the existing driver.
+Done 2026-12-29. The `mp2_use_ri` refusal is lifted in
+`validate_dh_gradient_pt2_options`, and in the two UKS checks behind it (the
+UDH driver's scope and the U0 energy contract, whose direct `ovov` integrals
+are now the fitted ones). Geomopt and frequencies follow through the existing
+driver. The KS reference and its response stay exact; every PT2 integral in
+the Lagrangian is fitted (steps 3–4).
 
-- Molecular gates (the `docs/DH_IMPLEMENTATION.md` §8 form): analytic against
-  central FD of the RI-DH energy, every Cartesian direction, two step sizes,
-  ≤ 5e-8 Ha/Bohr. Water and C1 H2O2, B2PLYP / 6-31G* with cc-pVDZ-RIFIT,
-  Cartesian and spherical, frozen core in one case.
-- UKS: C1 CH3 and the water cation, on the qualified V4 grid.
-- `water_rks_b2plyp_ri_gradient_rejected_sto3g` becomes a positive case.
-- PySCF has no DF-MP2 or DF-DH gradient, so FD is the only reference.
+Central energy FD of `tests/dh_cartesian_fd_audit.py`, every Cartesian
+coordinate, steps 1e-4 and 2e-4 Å, cc-pVDZ-RIFIT, gate 5e-8 Ha/Bohr:
+
+| Fixture | max \|analytic − FD\| (1e-4 / 2e-4) |
+|---|---:|
+| RKS water / STO-3G (the old refusal case) | 2.0e-9 / 6.1e-9 |
+| RKS C1 H2O2 / spherical 6-31G* | 3.2e-9 / 7.8e-9 |
+| RKS C1 water / 6-31G, O 1s frozen | 3.8e-9 / 1.5e-8 |
+| UKS C1 CH3 / spherical 6-31G*, V4 grid | 3.6e-9 / 1.1e-8 |
+| UKS H2O2 cation / STO-3G, V4 grid | 1.0e-7 / 4.0e-7 (central); 4.2e-9 Richardson |
+
+The cation's central differences fail the gate, but by the FD's own
+truncation, not the gradient's: its error quadruples when the step doubles
+(the two O y components), and the Richardson value (4 FD(h) − FD(2h))/3
+equals the analytic gradient to 4.2e-9 on every component. Its conventional
+twin was pinned against a fourth-order FD for the same reason.
+
+- `water_rks_b2plyp_ri_gradient_rejected_sto3g` is now
+  `water_rks_b2plyp_ri_gradient_sto3g` (smoke, core), and three RI twins are
+  pinned beside their conventional cases:
+  `h2o2_rks_b2plyp_ri_gradient_spherical_631gd`,
+  `water_rks_b2plyp_ri_frozen_core_gradient_631g`,
+  `ch3_radical_uks_b2plyp_ri_v4_gradient_spherical_631gd`, all to Planck's
+  analytic gradient (PySCF has no DF-DH gradient).
+- Speed: the spherical H2O2 gradient takes 2.3 s with RI PT2 against 34 s
+  conventional, which spends nearly all of it in the per-quartet Eq. 47
+  traversal (step 1's baseline).
 
 ### 6. RI-JK reference
 

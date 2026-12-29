@@ -110,8 +110,8 @@ namespace DFT
         // is separate from the semilocal family. Use the shared wrapper.
         scope.meta_gga=exchange.is_meta_gga_like() || (!combined && correlation.is_meta_gga_like());
         if(scope.solvent || scope.range_separated || scope.meta_gga || !std::isfinite(c) ||
-            calc._mp2.use_ri || calc._mp2.level_shift!=0 || !calc._mp2.with_t2)
-            return error("requires global LDA/GGA, conventional unshifted PT2 with T2, no solvent");
+            calc._mp2.level_shift!=0 || !calc._mp2.with_t2)
+            return error("requires global LDA/GGA, unshifted PT2 with T2, no solvent");
         std::optional<UDHFullFrame> frame;
         if(r_active.nocca+r_active.nvira<calc._info._scf.alpha.mo_coefficients.cols())
         {

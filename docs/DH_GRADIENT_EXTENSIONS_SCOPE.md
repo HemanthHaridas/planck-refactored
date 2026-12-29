@@ -1,7 +1,9 @@
 # What does the double-hybrid gradient need to run on production inputs?
 
 Scope, opened 2026-11-10. Steps 1 (spherical) and 2 (frozen core) landed
-2026-12-23 and are written below as their answers; step 3 (RI-DH) is not built.
+2026-12-23 and are written below as their answers; step 3 (RI-DH) runs on its
+own scope, `docs/RI_DH_GRADIENT_SCOPE.md` (RI PT2 gradients since 2026-12-29;
+the RI-JK reference is its step 6).
 The scope expires when it lands; rewrite it then as the answer. Status lives in
 `vault/Status/Open Work.md` (priority 9). Architecture is answered in
 `docs/DH_IMPLEMENTATION.md` (follow its §9 extension rules) and
