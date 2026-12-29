@@ -269,10 +269,7 @@ static PhaseStatus check_capabilities(
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, tag, check.error());
         return !check;
     };
-    if (refused("Spherical Basis :", HartreeFock::SCF::validate_spherical_support(calculator)) ||
-        refused("RI-MP2 :", HartreeFock::SCF::validate_ri_mp2_support(calculator)) ||
-        refused("RI-JK :", HartreeFock::SCF::validate_ri_jk_support(calculator)) ||
-        refused("Method :", HartreeFock::SCF::validate_method_support(calculator)))
+    if (refused("Method :", HartreeFock::SCF::validate_method_support(calculator)))
         return EXIT_FAILURE;
 
     const bool hessian_workflow = HartreeFock::uses_hessian(calculator._calculation);

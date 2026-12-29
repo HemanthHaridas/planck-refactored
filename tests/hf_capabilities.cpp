@@ -100,7 +100,7 @@ int main()
     refuses("State-averaged CASSCF");
     calculator._active_space.nroots = 1;
     calculator._mp2.use_ri = true;
-    refuses("RI-CASSCF");
+    refuses("CASSCF with RI (mp2_use_ri) has no nuclear gradient");
     calculator._mp2.use_ri = false;
     calculator._calculation = CalculationType::GeomOpt;
     calculator._active_space.nroots = 2;
