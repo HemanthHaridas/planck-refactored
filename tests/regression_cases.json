@@ -5738,6 +5738,33 @@
    ]
   },
   {
+   "id": "water_rks_b2plyp_ri_energy_spherical_631gd",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_ri_energy_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "ri",
+    "spherical"
+   ],
+   "_note": "RKS double hybrid with RI PT2 (mp2_use_ri, cc-pVDZ-RIFIT) on the default grid, docs/RI_DH_GRADIENT_SCOPE.md step 2: the KS energy plus 0.27 DF-MP2 on the KS orbitals. Pinned to PySCF 2.15 (dft.RKS + mp.dfmp2.DFMP2 with Planck's auxiliary basis), tests/pyscf/default_grid_references.py: -76.33334113134535 Eh; Planck -76.33334113136179 (1.6e-11, the conventional twin's own offset). RI moves the PT2 term by 3.1e-5 Eh against the conventional case.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.33334113136179,
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
    "id": "ch3_radical_uks_b2plyp_energy_spherical_631gd",
    "input": "tests/inputs/regression/dft/ch3_radical_uks_b2plyp_energy_spherical_631gd.hfinp",
    "executable": "planck-dft",
@@ -5760,6 +5787,34 @@
      "type": "metric_close",
      "metric": "dft_total_energy",
      "expected": -39.764232337447,
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "ch3_radical_uks_b2plyp_ri_energy_spherical_631gd",
+   "input": "tests/inputs/regression/dft/ch3_radical_uks_b2plyp_ri_energy_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "ri",
+    "spherical",
+    "open_shell"
+   ],
+   "_note": "UKS double hybrid with RI PT2 (mp2_use_ri, cc-pVDZ-RIFIT) on the default grid, docs/RI_DH_GRADIENT_SCOPE.md step 2: the KS energy plus 0.27 DF-UMP2 on the KS orbitals. Pinned to PySCF 2.15 (dft.UKS + mp.dfump2.DFUMP2 with Planck's auxiliary basis), tests/pyscf/default_grid_references.py: -39.7642184380498 Eh; Planck -39.76421843803548 (1.4e-11, the conventional twin's own offset).",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.76421843803548,
      "atol": 1e-08
     }
    ]

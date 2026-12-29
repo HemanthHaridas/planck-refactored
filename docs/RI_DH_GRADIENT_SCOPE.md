@@ -101,14 +101,23 @@ the Eq. 47 per-element derivative traversal, mostly on one thread (cc-pVDZ:
 135 s user over 94 s wall). Step 4 replaces it under RI. The conventional
 traversal keeps it: threading or shell-grouping it is a separate change.
 
-### 2. The RI-DH energy, gated
+### 2. The RI-DH energy, gated: done
 
-Pin RKS and UKS B2PLYP energies with `mp2_use_ri` against PySCF:
-`dft.RKS`/`UKS` with `xc='B2PLYP'`, then `mp.dfmp2.DFMP2` (RKS) or
-`DFUMP2` (UKS) on the KS orbitals, same auxiliary basis read from Planck's
-GBS file, `e_corr × 0.27`. The default grid is PySCF's level 5, point for
-point. The gradient is gated against FD of this energy, so the energy has
-to be right first.
+Done 2026-12-29. `water_rks_b2plyp_ri_energy_spherical_631gd` and
+`ch3_radical_uks_b2plyp_ri_energy_spherical_631gd` (spherical 6-31G*,
+cc-pVDZ-RIFIT, default grid, `core`) are pinned to PySCF 2.15:
+`dft.RKS`/`UKS`, then `mp.dfmp2.DFMP2` / `mp.dfump2.DFUMP2` on the KS
+orbitals with `with_df` set to Planck's auxiliary basis (else PySCF picks its
+own mp2fit set), `e_corr × 0.27`. `tests/pyscf/default_grid_references.py`
+now does this whenever a case sets `mp2_use_ri`.
+
+| Case | PySCF | Planck | Δ | conventional twin's Δ |
+|---|---:|---:|---:|---:|
+| RKS water | −76.33334113134535 | −76.33334113136179 | 1.6e-11 | 1.6e-11 |
+| UKS CH3 | −39.7642184380498 | −39.76421843803548 | 1.4e-11 | 1.4e-11 |
+
+RI adds nothing to the offset the KS part already has. RI moves the water
+PT2 term by 3.1e-5 Eh against conventional PT2.
 
 ### 3. One integral source for the Eq. 40 sectors
 

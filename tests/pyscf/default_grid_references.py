@@ -6,7 +6,8 @@ case that leaves grid_policy at default (and sets no grid_angular_points) has
 an independent PySCF reference. This script computes each such pin the case
 checks:
 
-  dft_total_energy        RKS/UKS (+ PT2 for double hybrids, + C-PCM), after a
+  dft_total_energy        RKS/UKS (+ PT2 for double hybrids, DF-MP2 under
+                          mp2_use_ri, + C-PCM), after a
                           stability follow when the case follows
   lr_rootN_energy_ev      TDDFT/TDA, singlet, triplet or UKS spin-conserving
   stability_rks_*         lowest A+B eigenvalue (docs/KS_STABILITY.md scaling)
@@ -27,11 +28,13 @@ from math import erf
 from pathlib import Path
 
 import numpy as np
-from pyscf import dft, lib, mp, tddft
+from pyscf import df, dft, lib, mp, tddft
+from pyscf.gto.basis import parse_gaussian
+from pyscf.mp import dfmp2, dfump2
 from pyscf.scf import stability
 from pyscf.soscf import newton_ah
 
-from input_utils import build_molecule, grid_level, parse_bool, parse_input_file, pyscf_xc
+from input_utils import build_molecule, grid_level, parse_bool, parse_input_file, planck_basis_file, pyscf_xc
 
 ROOT = Path(__file__).resolve().parents[2]
 REFS = ROOT / "tests/pyscf/regression_references.json"
@@ -220,7 +223,16 @@ def run(case: dict) -> tuple[dict[str, float], list[str]]:
 
     energy = mf.e_tot
     if pt2_scale:
-        energy += pt2_scale * float((mp.UMP2 if unrestricted else mp.MP2)(mf).kernel()[0])
+        if parse_bool(scf_section.get("mp2_use_ri", ".false.")):
+            # RI PT2 on the KS orbitals, the auxiliary basis from Planck's GBS
+            # file; it follows mol.cart, as Planck's follows basis_type.
+            aux = str(planck_basis_file(scf_section["mp2_ri_basis"]))
+            auxbasis = {e: parse_gaussian.load(aux, e) for e in {mol.atom_symbol(i) for i in range(mol.natm)}}
+            pt2 = (dfump2.DFUMP2 if unrestricted else dfmp2.DFMP2)(mf)
+            pt2.with_df = df.DF(mol, auxbasis=auxbasis)  # else PySCF's own mp2fit set
+        else:
+            pt2 = (mp.UMP2 if unrestricted else mp.MP2)(mf)
+        energy += pt2_scale * float(pt2.kernel()[0])
     metrics["dft_total_energy"] = float(energy)
 
     roots = sorted(int(m[len("lr_root"):-len("_energy_ev")]) for m in wanted if m.startswith("lr_root"))

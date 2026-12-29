@@ -26,6 +26,12 @@
         "expected": -39.76423233746132
       }
     },
+    "ch3_radical_uks_b2plyp_ri_energy_spherical_631gd": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -39.7642184380498
+      }
+    },
     "ch4_rmp2_sto3g": {
       "mp2_total_energy": {
         "atol": 1e-07,
@@ -274,6 +280,12 @@
       "dft_total_energy": {
         "atol": 1e-08,
         "expected": -76.3333495362594
+      }
+    },
+    "water_rks_b2plyp_ri_energy_spherical_631gd": {
+      "dft_total_energy": {
+        "atol": 1e-08,
+        "expected": -76.33334113134535
       }
     },
     "water_rks_b3lyp_cartesian_checkpoint_refused_spherical_631gd": {
