@@ -163,10 +163,10 @@ std::expected<int, std::string> HartreeFock::Correlation::run_post_hf(
             HartreeFock::Logger::casscf_summary(
                 calculator._casscf_rhf_energy,
                 calculator._results.total_energy,
-                calculator._cas_nat_occ,
+                calculator._results.cas_natural_occupations,
                 calculator._active_space.nroots,
                 calculator._active_space.nactorb,
-                calculator._cas_root_energies,
+                calculator._results.cas_root_energies,
                 calculator._active_space.weights,
                 calculator._results.cas_spin_s2,
                 calculator._results.cas_root_spin_s2);

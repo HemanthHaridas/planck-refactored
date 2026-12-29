@@ -226,6 +226,23 @@ class CaseResult:
     output: str = ""  # the full output, written by --failure-log-dir when the case fails
 
 
+_MISSING = object()
+
+
+def _json_field(payload: Any, path: str) -> Any:
+    """A results-JSON field by dotted path ("fciqmc_shift.energy",
+    "excited_states.0.excitation_energy"); _MISSING when absent."""
+    node = payload
+    for key in path.split("."):
+        if isinstance(node, list) and key.isdigit() and int(key) < len(node):
+            node = node[int(key)]
+        elif isinstance(node, dict) and key in node:
+            node = node[key]
+        else:
+            return _MISSING
+    return node
+
+
 def _reject_json_constant(name: str) -> Any:
     raise ValueError(f"non-JSON number {name}")
 
@@ -707,11 +724,12 @@ def run_case(
             atol = float(check.get("atol", 1e-12))
             if "is" in check:
                 label = check["field"]
-                value = payload.get(label, object())
+                value = _json_field(payload, label)
                 # Type-strict: in Python 1 == True, and a schema field must not drift between them.
                 if type(value) is not type(check["is"]) or value != check["is"]:
                     passed = False
-                    details.append(f"results JSON {label}: {payload.get(label, '<missing>')!r} != {check['is']!r}")
+                    shown = "<missing>" if value is _MISSING else repr(value)
+                    details.append(f"results JSON {label}: {shown} != {check['is']!r}")
                 continue
             if "matrix" in check:
                 label = check["matrix"]
@@ -731,20 +749,21 @@ def run_case(
                 continue
             if "sum" in check:
                 fields = [*check["sum"], check["equals"]]
-                if any(f not in payload for f in fields):
+                if any(_json_field(payload, f) is _MISSING for f in fields):
                     passed = False
                     details.append(f"results JSON missing one of {fields}")
                     continue
-                actual = sum(float(payload[f]) for f in check["sum"])
-                expected = float(payload[check["equals"]])
+                actual = sum(float(_json_field(payload, f)) for f in check["sum"])
+                expected = float(_json_field(payload, check["equals"]))
                 label = " + ".join(check["sum"]) + f" == {check['equals']}"
             else:
                 label = check["field"]
-                if label not in payload:
+                value = _json_field(payload, label)
+                if value is _MISSING:
                     passed = False
                     details.append(f"results JSON missing field {label!r}")
                     continue
-                actual = float(payload[label])
+                actual = float(value)
                 if "equals_metric" in check:
                     metric = check["equals_metric"]
                     if metric not in metrics:

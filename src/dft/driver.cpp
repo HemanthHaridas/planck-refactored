@@ -368,6 +368,10 @@ namespace DFT::Driver
                 functionals->correlation);
             if (!response)
                 return std::unexpected(response.error());
+            calculator._results.excited_states.clear();
+            for (const auto &r : response->roots)
+                calculator._results.excited_states.push_back(
+                    {r.excitation_energy, r.oscillator_strength, r.transition_dipole});
             print_linear_response_report(calculator, *response);
             return *result;
         }

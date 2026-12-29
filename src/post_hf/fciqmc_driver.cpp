@@ -786,6 +786,8 @@ namespace HartreeFock::Correlation
         const double e_shift = mean_of(shift_samples) + energy_offset;
         const auto shift_blocking = blocking_analysis(shift_samples);
         const double shift_err = shift_blocking.error;
+        calc._results.fciqmc_shift = {e_shift, shift_err, shift_blocking.converged};
+        calc._results.fciqmc_projected.reset();
 
         // An unconverged blocking curve means the correlation time is comparable
         // to the sampling window and the error bar is too small (finding 3). The
@@ -885,6 +887,7 @@ namespace HartreeFock::Correlation
                                  - ratio * projected_denominators[t]) / mean_c0;
             const auto proj_blocking = blocking_analysis(linearized);
             const double proj_err = proj_blocking.error;
+            calc._results.fciqmc_projected = {e_proj, proj_err, proj_blocking.converged};
             logging(LogLevel::Info, tag + " :",
                     std::format("Projected energy {:.10f} +/- {:.2e}  ({} samples, "
                                 "{} with |c_0| < {:g}){}",

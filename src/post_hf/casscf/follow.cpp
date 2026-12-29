@@ -37,9 +37,9 @@ namespace
     {
         const auto &wfn = calc._results.mcscf;
         if (wfn.n_act == 0 || wfn.n_roots != 1 || !calc._results.have_cas_spin_s2 ||
-            calc._cas_nat_occ.size() != wfn.n_act)
+            calc._results.cas_natural_occupations.size() != wfn.n_act)
             return std::unexpected("CASSCF across geometries: no converged state-specific CASSCF to follow.");
-        return Solution{calc._cas_mo_coefficients, calc._cas_nat_occ, calc._results.cas_spin_s2, wfn.n_core, wfn.n_act};
+        return Solution{calc._cas_mo_coefficients, calc._results.cas_natural_occupations, calc._results.cas_spin_s2, wfn.n_core, wfn.n_act};
     }
 
     // C (C^T S C)^(-1/2): the same orbitals, orthonormal in the new overlap.

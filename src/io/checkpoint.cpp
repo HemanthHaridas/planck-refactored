@@ -509,10 +509,10 @@ std::expected<void, std::string> HartreeFock::Checkpoint::save(
     }
 
     // ── v5: CASSCF active-space orbital densities / occupations ─────────────
-    const bool has_casscf_active_densities = calc._cas_nat_occ.size() > 0;
+    const bool has_casscf_active_densities = calc._results.cas_natural_occupations.size() > 0;
     write_pod<uint8_t>(out, static_cast<uint8_t>(has_casscf_active_densities ? 1 : 0));
     if (has_casscf_active_densities)
-        write_vector(out, calc._cas_nat_occ);
+        write_vector(out, calc._results.cas_natural_occupations);
 
     // ── v6: CASSCF active-orbital range metadata for cube export ────────────
     const int n_total_elec =

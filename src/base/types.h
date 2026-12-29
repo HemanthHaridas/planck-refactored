@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -1591,6 +1592,35 @@ namespace HartreeFock
             bool have_cas_spin_s2 = false;
             Eigen::VectorXd cas_root_spin_s2;
             Eigen::VectorXd fci_root_spin_s2;
+            // CASSCF/RASSCF active natural occupations (descending) and, for
+            // state averaging, each root's total energy (empty for one root).
+            Eigen::VectorXd cas_natural_occupations;
+            Eigen::VectorXd cas_root_energies;
+
+            // FCIQMC estimators (docs/FCIQMC_POPULATION_CONTROL.md): the mean,
+            // its blocked standard error, and whether blocking reached a
+            // plateau (if not, the error is underestimated). The shift is the
+            // reported energy; the projected one is absent when it was
+            // suppressed (reference too weakly occupied).
+            struct Estimate
+            {
+                double value = 0.0, error = 0.0;
+                bool plateau = false;
+            };
+            std::optional<Estimate> fciqmc_shift, fciqmc_projected;
+
+            // Linear-response (TDDFT) roots, every solved one in ascending
+            // order: excitation energy (Ha), oscillator strength, transition
+            // dipole (a.u.).
+            struct ExcitedState
+            {
+                double excitation_energy = 0.0, oscillator_strength = 0.0;
+                Eigen::Vector3d transition_dipole = Eigen::Vector3d::Zero();
+            };
+            std::vector<ExcitedState> excited_states;
+
+            // The dipole (a.u.) of the unrelaxed CC 1-RDM (cc_density).
+            std::optional<Eigen::Vector3d> cc_dipole;
 
             // The converged CASSCF/RASSCF densities, for its nuclear gradient:
             // the active 1- and 2-RDM (Gamma(t,u,v,w) pairs with (tu|vw), packed
@@ -1627,9 +1657,10 @@ namespace HartreeFock
         // CASSCF / RASSCF results
         OptionsActiveSpace _active_space;     // active space specification
         OptionsFCIQMC _fciqmc;                // FCIQMC sampling parameters
-        Eigen::VectorXd _cas_nat_occ;         // active natural occupation numbers
-        Eigen::MatrixXd _cas_mo_coefficients; // converged CASSCF MO coefficients [nb×nb] in the optimization basis
-        Eigen::VectorXd _cas_root_energies;   // per-root total CASSCF energies (length nroots; empty for SS-CASSCF)
+        // Converged CASSCF MO coefficients [nb×nb] in the optimization basis:
+        // orbital state (the checkpoint restores it as a guess, geometry
+        // following starts from it), not a published result.
+        Eigen::MatrixXd _cas_mo_coefficients;
 
         // Natural orbitals of a correlated 1-RDM (cc_density today), in the
         // working AO basis, S-orthonormal, sorted by descending occupation.

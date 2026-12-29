@@ -319,19 +319,44 @@ namespace HartreeFock::IO
         }
         if (calc._results.have_polarizability)
             out << ",\n  \"polarizability_au\": " << mat_rows(calc._results.polarizability);
-        // Gated on this geometry's CASSCF run, not on _cas_nat_occ, which a
-        // checkpoint can restore without one.
         if (calc._results.have_cas_spin_s2)
         {
-            out << ",\n  \"casscf_natural_occupations\": " << vec(calc._cas_nat_occ);
+            out << ",\n  \"casscf_natural_occupations\": " << vec(calc._results.cas_natural_occupations);
             out << ",\n  \"casscf_spin_s2\": " << num(calc._results.cas_spin_s2);
             if (calc._results.cas_root_spin_s2.size() > 0)
                 out << ",\n  \"casscf_root_spin_s2\": " << vec(calc._results.cas_root_spin_s2);
-            if (calc._cas_root_energies.size() > 0)
-                out << ",\n  \"casscf_root_energies\": " << vec(calc._cas_root_energies);
+            if (calc._results.cas_root_energies.size() > 0)
+                out << ",\n  \"casscf_root_energies\": " << vec(calc._results.cas_root_energies);
         }
         if (calc._results.fci_root_spin_s2.size() > 0)
             out << ",\n  \"fci_root_spin_s2\": " << vec(calc._results.fci_root_spin_s2);
+        // FCIQMC: each estimator's mean, blocked standard error, and whether
+        // blocking reached a plateau (false: the error is underestimated).
+        const auto estimate = [&](const HartreeFock::Calculator::Results::Estimate &e)
+        {
+            return std::format("{{\"energy\": {}, \"error\": {}, \"plateau\": {}}}", num(e.value), num(e.error),
+                               e.plateau ? "true" : "false");
+        };
+        if (calc._results.fciqmc_shift)
+            out << ",\n  \"fciqmc_shift\": " << estimate(*calc._results.fciqmc_shift);
+        if (calc._results.fciqmc_projected)
+            out << ",\n  \"fciqmc_projected\": " << estimate(*calc._results.fciqmc_projected);
+        // Linear response: every solved root, ascending; energies in Ha.
+        if (!calc._results.excited_states.empty())
+        {
+            out << ",\n  \"excited_states\": [";
+            for (std::size_t i = 0; i < calc._results.excited_states.size(); ++i)
+            {
+                const auto &x = calc._results.excited_states[i];
+                out << std::format("{}\n    {{\"excitation_energy\": {}, \"oscillator_strength\": {}, "
+                                   "\"transition_dipole_au\": {}}}",
+                                   i ? "," : "", num(x.excitation_energy), num(x.oscillator_strength),
+                                   vec(x.transition_dipole));
+            }
+            out << "\n  ]";
+        }
+        if (calc._results.cc_dipole)
+            out << ",\n  \"cc_dipole_au\": " << vec(*calc._results.cc_dipole);
         out << "\n}\n";
 
         if (!out)

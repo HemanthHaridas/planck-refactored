@@ -5184,6 +5184,15 @@
     "smoke",
     "extended"
    ],
+   "json_checks": [
+    {"field": "calculation", "is": "linear_response"},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.429002467646, "atol": 1e-09},
+    {"field": "excited_states.1.excitation_energy", "expected": 0.513994950767, "atol": 1e-09},
+    {"field": "excited_states.2.excitation_energy", "expected": 0.533362539828, "atol": 1e-09},
+    {"field": "excited_states.3.excitation_energy", "expected": 0.657092337963, "atol": 1e-09},
+    {"field": "excited_states.0.oscillator_strength", "expected": 0.0023461846, "atol": 1e-09},
+    {"field": "excited_states.2.oscillator_strength", "expected": 0.0638151618, "atol": 1e-09}
+   ],
    "expected_exit_code": 0,
    "contains": [
     "Reference :                   RKS",
@@ -5897,6 +5906,11 @@
     "extended"
    ],
    "timeout_s": 300,
+   "json_checks": [
+    {"field": "casscf_root_energies.0", "expected": -77.0015813096, "atol": 1e-09},
+    {"field": "casscf_root_energies.1", "expected": -77.0054136352, "atol": 1e-09},
+    {"field": "casscf_natural_occupations.0", "expected": 1.9873499951, "atol": 1e-08}
+   ],
    "expected_exit_code": 0,
    "contains": [
     "Point Group :                 D2d",
@@ -5964,6 +5978,12 @@
    "input": "tests/inputs/regression/post_hf/h2_fciqmc_sto3g.hfinp",
    "tags": [
     "extended"
+   ],
+   "json_checks": [
+    {"field": "fciqmc_shift.energy", "equals_metric": "fciqmc_shift_energy", "atol": 6e-11},
+    {"field": "fciqmc_projected.energy", "equals_metric": "fciqmc_projected_energy", "atol": 6e-11},
+    {"field": "fciqmc_shift.plateau", "is": true},
+    {"field": "fciqmc_projected.plateau", "is": true}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -6706,6 +6726,10 @@
    "tags": [
     "core",
     "post_hf"
+   ],
+   "json_checks": [
+    {"field": "cc_dipole_au.2", "equals_metric": "cc_dipole_z", "atol": 6e-11},
+    {"field": "cc_dipole_au.0", "expected": 0.0, "atol": 1e-10}
    ],
    "expected_exit_code": 0,
    "contains": [

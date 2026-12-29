@@ -448,10 +448,11 @@ complete; B1 (§3) and B2 have their first slices merged. Open:
   needs its own scope and numerical gates.
 - **B8:** structured results ([answer](../../docs/RESULTS_SCHEMA.md)).
   Slice 1 (2026-12-28) added the schema version, identity, status and failure
-  record, and the null policy for non-finite numbers. Left: the omitted
-  results (TDDFT roots, FCIQMC uncertainties, CC density; the older `_cas_*`
-  fields on `Calculator`, which the checkpoint reads, move into
-  `Calculator::Results`), then the migration of `checks` to `json_checks`.
+  record, and the null policy for non-finite numbers. Slice 2 (2026-12-29)
+  added the FCIQMC estimators with their error bars, the TDDFT roots and
+  the CC dipole, and moved the CASSCF natural occupations and root energies
+  into `Calculator::Results`. Left: the migration of `checks` to
+  `json_checks`, case by case.
 - **B5:** exercise a real fork PR (needs a second GitHub account) and any
   macOS or alternate-compiler runs. **B7:** runtime provisioning.
 - **A4 follow-up:** public tensor fields and raw-pointer view lifetimes still

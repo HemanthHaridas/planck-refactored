@@ -74,6 +74,21 @@ int main()
     expect(has(text, "\"scf_converged\": false"), "scf_converged false when not converged");
     expect(has(text, "\"correlation_energy\": null"), "a non-finite correlation energy is null");
     expect(has(text, "\"gradient\": [[null,null,null]]"), "a non-finite gradient is null element-wise");
+    for (const char *absent : {"fciqmc_shift", "fciqmc_projected", "excited_states", "cc_dipole_au"})
+        expect(!has(text, absent), std::string(absent) + " absent when not computed");
+
+    // 2b. The slice-2 results, when computed.
+    calc._results.fciqmc_shift = {{-1.5, nan, false}};
+    calc._results.excited_states = {{0.25, 0.5, Eigen::Vector3d(0.0, 0.0, 1.0)}};
+    calc._results.cc_dipole = Eigen::Vector3d(0.0, 0.0, -0.5);
+    expect(IO::dump_results_json(calc, path.string(), "hartree-fock").has_value(), "dump_results_json writes (2b)");
+    const std::string more = read(path);
+    expect(has(more, "\"fciqmc_shift\": {\"energy\": -1.5, \"error\": null, \"plateau\": false}"),
+           "FCIQMC estimate with a non-finite error");
+    expect(!has(more, "fciqmc_projected"), "a suppressed projected energy is absent");
+    expect(has(more, "{\"excitation_energy\": 0.25, \"oscillator_strength\": 0.5, \"transition_dipole_au\": [0,0,1]}"),
+           "excited state");
+    expect(has(more, "\"cc_dipole_au\": [0,0,-0.5]"), "CC dipole");
 
     // 3. planck-dft names the functional and the KS reference.
     calc._scf._scf = HartreeFock::SCFType::UHF;
