@@ -112,8 +112,9 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    gradient. Left: an ECP radical and an MPI smoke case.
 4. **ROHF SOSCF** (done, 2026-12-28, `docs/SOSCF.md`): the ROHF gradient
    on `OrbitalHessian::rohf`, through the window and step solve the RHF and
-   UHF loops now share. Found on the way: pure SOSCF (any HF reference)
-   turns linear below |g| ≈ 1e-6 (§9).
+   UHF loops now share. Found on the way and fixed: pure SOSCF on any HF
+   reference turned linear below |g| ≈ 1e-6, from two absolute exits in the
+   CIAH solve (`docs/SOSCF.md` invariant 3).
 5. **Frozen-core ROMP2 gradient** (refused by name,
    `oh_romp2_frozen_gradient_rejected_631gd`): the frozen–active relaxation
    blocks, as the UMP2 frozen-core gradient has
@@ -409,14 +410,6 @@ Counterpoise under PCM is in §10.
 current build (needs a machine larger than the 8 GB Mac), then SAD, SOSCF
 stall, level shift, then EDIIS+DIIS, depending on what the reproduction
 shows.
-
-**Pure SOSCF turns linear below |g| ≈ 1e-6** (found 2026-12-28,
-`docs/SOSCF.md` "What was measured but not resolved"): quadratic to about
-5e-6, then about 0.6 per iteration with two Krylov vectors per step. It is the
-same for ROHF and UHF (C1 water⁺: 115 and 195 iterations on a 200-iteration
-window), and conventional ERIs give the same counts. The default window,
-which hands back to DIIS, is unaffected. First suspect: the 0.1 |g| start
-tolerance in `soscf_step`.
 
 ## 10. BSSE, workflows and other capability gaps — nice to have
 

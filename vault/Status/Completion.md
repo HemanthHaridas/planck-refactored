@@ -70,7 +70,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   that hands back to DIIS or runs to convergence. HF uses the matrix-free
   orbital Hessian (`Correlation::OrbitalHessian`; ROHF its three-block
   `rohf`, 2026-12-28), with one window and step solve for the three HF
-  loops; KS uses an analytic f_xc Hessian product (LDA, GGA, all global and
+  loops, whose CIAH exits are relative to |g| (pure SOSCF converges water /
+  6-31G in 13 iterations, ~15× per iteration to |g| 1e-12); KS uses an analytic f_xc Hessian product (LDA, GGA, all global and
   range-separated hybrids). PCM and SAO fall back to DIIS with a warning.
 - **Stability analysis and following** (`docs/KS_STABILITY.md`): RHF
   (internal, complex, RHF→UHF triplet), UHF (spin-conserving internal),
