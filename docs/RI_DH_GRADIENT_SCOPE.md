@@ -37,7 +37,8 @@ expires when it lands; rewrite it then as the answer.
   fitted. The DH row of `FUNCTIONAL_SUPPORT` refuses RI-JK in every
   workflow today, single points included.
 - **The conventional path is slow for reasons RI does not touch.** See the
-  baseline below. Two of them sit in shared code and are fixed as step 1.
+  baseline below. Two of them sit in shared code; step 1 fixed them
+  (2026-12-29: 146 → 91 s on H2O2 cc-pVDZ, gradients equal).
 
 ## Baseline (conventional, 2026-12-29)
 
@@ -68,17 +69,36 @@ cc-pVTZ), 65 GB at 300.
 
 ## Steps, in order
 
-### 1. The amplitude scratch source and the Eq. 46 loop (shared, no RI)
+### 1. The amplitude scratch source and the Eq. 46 loop (shared, no RI): done
 
-- `ScratchT2Source` keeps one open stream and reads whole tile rows. Gate:
-  bitwise-identical DH gradients on the DH regression cases.
+Done 2026-12-29.
+
+- `ScratchT2Source` keeps one open stream and reads a tile as one contiguous
+  run per tile row (its q ≥ p part) and one per tile column (its q < p part,
+  transposed). `planck-dh-pt2-amplitude-density` now reads seven tiles of a
+  synthetic 12-pair source, above, below and across the packed diagonal,
+  exactly. Dropping the transposed runs fails it.
 - The separable Eq. 46 term goes through the shared, threaded, screened
-  `two_electron_gradient` loop with a separable Γ, as the RMP2 gradient's
-  separable term already does. The per-quartet traversal then carries only
-  the Eq. 47 pair part (conventional) or nothing at all (RI). Gate: the
-  separable channel equal to the old one to 1e-12; the §8 molecular FD gates.
-- Measure the baseline again after this step, so the RI speedup is not
-  credited with these fixes.
+  `two_electron_gradient` loop (4Γ, since the loop returns ¼ of the ordered
+  sum), as the RMP2 gradient's separable term does. The per-quartet
+  traversal carries only the Eq. 47 pair part, and is skipped when there is
+  none.
+- Gradients equal the old ones to the printed digit: identical on H2O2
+  cc-pVDZ, 4e-12 on 6-31G* (Schwarz screening at `tol_eri`). All 25 DH
+  regression cases and the 17 DH unit tests pass.
+
+After this step (same inputs as the baseline):
+
+| Basis | Wall | sys | Peak RSS |
+|---|---:|---:|---:|
+| 6-31G* | 75 → 43 s | 37 → 3 s | 837 → 676 MB |
+| cc-pVDZ | 146 → 91–94 s | 58 → 4 s | 967 → 982–1103 MB |
+
+The peak moves by ±130 MB between identical runs, so it is unchanged within
+noise; this step was not a memory step. What is left of the gradient phase is
+the Eq. 47 per-element derivative traversal, mostly on one thread (cc-pVDZ:
+135 s user over 94 s wall). Step 4 replaces it under RI. The conventional
+traversal keeps it: threading or shell-grouping it is a separate change.
 
 ### 2. The RI-DH energy, gated
 
@@ -149,5 +169,6 @@ integral anywhere.
   (Open Work §2, nice to have).
 - RI-DH under MPI: the RI pieces split over ranks (`docs/RI_MPI_SCOPE.md`),
   but the DH Z-vector and XC terms are not gated under MPI.
-- Porting the DH grid consumers off `dense_ao()` (Open Work §13). It is what
-  sets the peak memory, but it is not an integral question.
+- Porting the DH grid consumers off `dense_ao()`. It is what sets the peak
+  memory, but it is not an integral question:
+  `docs/DFT_DENSE_AO_RETIREMENT_SCOPE.md`.

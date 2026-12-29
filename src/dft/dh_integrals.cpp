@@ -2,7 +2,10 @@
 
 #include <limits>
 
+#include <algorithm>
+
 #include "gradient/gradient.h"
+#include "gradient/two_electron_gradient.h"
 #include "integrals/os.h"
 #include "post_hf/integrals.h"
 
@@ -90,6 +93,27 @@ namespace DFT
             const int ncoord = static_cast<int>(3 * calculator._molecule.natoms);
             Gradient::DHEq33TwoElectronGradient out{
                 Eigen::VectorXd::Zero(ncoord), Eigen::VectorXd::Zero(ncoord)};
+
+            // Eq. (46), separable: Σ over ordered AO quartets of Γ d(μν|κτ),
+            // through the shared screened, threaded SCF gradient loop, which
+            // returns ¼ of that sum.
+            const auto separable = HartreeFock::Gradient::two_electron_gradient(
+                calculator, build_shellpairs(calculator._shells),
+                [&source](std::size_t mu, std::size_t nu, std::size_t ka, std::size_t ta)
+                {
+                    return 4.0 * source.separable(static_cast<int>(mu), static_cast<int>(nu),
+                                                  static_cast<int>(ka), static_cast<int>(ta));
+                });
+            if (!separable) return std::unexpected("DH Eq. 33 separable ERI contraction: " + separable.error());
+            for (Eigen::Index atom = 0; atom < separable->rows(); ++atom)
+                for (int q = 0; q < 3; ++q)
+                    out.separable(3 * atom + q) = (*separable)(atom, q);
+
+            // Eq. (47), the pair density, streamed in AO tiles from the
+            // amplitudes (no AO four-index tensor).
+            const bool any_pair = std::any_of(source.pair.begin(), source.pair.end(),
+                [](const Gradient::DHPairChannel &c) { return !c.empty(); });
+            if (!any_pair) return out;
             const auto &basis_functions = calculator._shells._basis_functions;
             const auto accumulate = [&](int mu, int nu, int ka, int ta, double pair)
             {
@@ -103,12 +127,10 @@ namespace DFT
                     (*bf_atom)[static_cast<std::size_t>(ka)], (*bf_atom)[static_cast<std::size_t>(ta)]};
                 // d(ERI) is eightfold symmetric, so contracting it with the
                 // literal raw coefficient needs no symmetrized tensor.
-                const double separable = source.separable(mu, nu, ka, ta);
                 for (int center = 0; center < 4; ++center)
                     for (int q = 0; q < 3; ++q)
                     {
                         const Eigen::Index coordinate = 3 * static_cast<Eigen::Index>(centers[center]) + q;
-                        out.separable(coordinate) += separable * derivative[3 * center + q];
                         out.nonseparable(coordinate) += pair * derivative[3 * center + q];
                     }
             };
