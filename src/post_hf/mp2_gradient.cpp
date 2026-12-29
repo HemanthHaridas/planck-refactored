@@ -13,6 +13,7 @@
 #include "base/rotation_block.h"
 #include "basis/spherical.h"
 #include "scf/scf.h"
+#include "scf/semicanonical.h"
 
 #include "gradient/gradient.h"
 #include "gradient/two_electron_gradient.h"
@@ -1218,24 +1219,52 @@ namespace HartreeFock::Correlation
             return std::unexpected("build_romp2_gradient_intermediates: ROHF or UHF reference required.");
         const auto &scf = calculator._info._scf;
         const Eigen::MatrixXd &S = calculator._overlap;
-        const Eigen::Index nmo = result.mo_coeff_alpha.cols();
-        if (result.nocca + result.nvira != nmo || result.noccb + result.nvirb != nmo)
-            return std::unexpected("build_romp2_gradient_intermediates: frozen orbitals are not supported.");
+        const auto &mol = calculator._molecule;
+        const int nelec = mol.total_nuclear_charge() - mol.charge, mult = static_cast<int>(mol.multiplicity);
+        const int nocc_full[2] = {(nelec + mult - 1) / 2, (nelec - mult + 1) / 2};
 
         auto pt_res = ump2_pair_terms(calculator, shell_pairs, result);
         if (!pt_res)
             return std::unexpected(pt_res.error());
         UMP2PairTerms &pt = *pt_res;
 
-        // One spin in its own MO basis (semicanonical for ROHF, canonical UHF).
+        // The response runs over each spin's full orbital space (semicanonical
+        // for ROHF, canonical UHF); T2, the pair density and the singles live
+        // on the active orbitals inside it (mp2_frozen,
+        // docs/ROMP2_FROZEN_CORE_GRADIENT.md). The result holds only the
+        // active orbitals, so the full semicanonical set is rebuilt here, as
+        // romp2_kernel builds it.
+        Eigen::MatrixXd C_full[2];
+        Eigen::VectorXd eps_full[2];
+        if (rohf)
+        {
+            auto semi = HartreeFock::SCF::semicanonicalize_rohf(scf.alpha.mo_coefficients, scf.alpha.fock,
+                                                                scf.beta.fock, nocc_full[0], nocc_full[1]);
+            if (!semi)
+                return std::unexpected("build_romp2_gradient_intermediates: " + semi.error());
+            C_full[0] = semi->alpha.mo_coefficients, eps_full[0] = semi->alpha.mo_energies;
+            C_full[1] = semi->beta.mo_coefficients, eps_full[1] = semi->beta.mo_energies;
+        }
+        else
+        {
+            C_full[0] = scf.alpha.mo_coefficients, eps_full[0] = scf.alpha.mo_energies;
+            C_full[1] = scf.beta.mo_coefficients, eps_full[1] = scf.beta.mo_energies;
+        }
+        const Eigen::Index nmo = C_full[0].cols();
+        const std::vector<int> *active[2] = {&result.active_mo_alpha, &result.active_mo_beta};
+
+        // One spin in its own full MO basis, with where its active orbitals sit.
         struct Spin
         {
+            OrbitalSpace space;
             const Eigen::MatrixXd &C;
             int nocc;
             Eigen::MatrixXd f, n, gamma, Y;
         };
-        Spin sp[2] = {{result.mo_coeff_alpha, result.nocca, {}, {}, {}, {}},
-                      {result.mo_coeff_beta, result.noccb, {}, {}, {}, {}}};
+        OrbitalSpace spaces[2] = {orbital_space(C_full[0], eps_full[0], nocc_full[0], *active[0]),
+                                  orbital_space(C_full[1], eps_full[1], nocc_full[1], *active[1])};
+        Spin sp[2] = {{spaces[0], spaces[0].C, nocc_full[0], {}, {}, {}, {}},
+                      {spaces[1], spaces[1].C, nocc_full[1], {}, {}, {}, {}}};
         const Eigen::MatrixXd *F_ao[2] = {&scf.alpha.fock, &scf.beta.fock};
         const Eigen::MatrixXd *doo[2] = {&pt.dooa, &pt.doob}, *dvv[2] = {&pt.dvva, &pt.dvvb};
         const Eigen::MatrixXd *imat[2] = {&pt.imat_a, &pt.imat_b};
@@ -1244,22 +1273,39 @@ namespace HartreeFock::Correlation
         for (int s = 0; s < 2; ++s)
         {
             Spin &x = sp[s];
-            const int no = x.nocc, nv = static_cast<int>(nmo) - no;
+            const std::vector<int> &oa = x.space.occ_active, &va = x.space.vir_active;
             x.f = x.C.transpose() * *F_ao[s] * x.C;
-            x.n = occupation(no);
+            x.n = occupation(x.nocc);
+            // The active doubles blocks at their full indices.
+            const Eigen::MatrixXd doo_sym = 0.5 * (*doo[s] + doo[s]->transpose());
+            const Eigen::MatrixXd dvv_sym = 0.5 * (*dvv[s] + dvv[s]->transpose());
             x.gamma = Eigen::MatrixXd::Zero(nmo, nmo);
-            x.gamma.topLeftCorner(no, no) = 0.5 * (*doo[s] + doo[s]->transpose());
-            x.gamma.bottomRightCorner(nv, nv) = 0.5 * (*dvv[s] + dvv[s]->transpose());
-            if (rohf) // singles, stationary in t: γ_ia = t_ia, γ_ab = Σ_i t_ia t_ib, γ_ij = −Σ_a t_ia t_ja
+            for (std::size_t i = 0; i < oa.size(); ++i)
+                for (std::size_t j = 0; j < oa.size(); ++j)
+                    x.gamma(oa[i], oa[j]) = doo_sym(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+            for (std::size_t a = 0; a < va.size(); ++a)
+                for (std::size_t b = 0; b < va.size(); ++b)
+                    x.gamma(va[a], va[b]) = dvv_sym(static_cast<Eigen::Index>(a), static_cast<Eigen::Index>(b));
+            if (rohf) // singles over the active orbitals, stationary in t: γ_ia = t_ia, γ_ab = Σ_i t_ia t_ib, γ_ij = −Σ_a t_ia t_ja
             {
-                Eigen::MatrixXd t = x.f.topRightCorner(no, nv);
-                for (int i = 0; i < no; ++i)
-                    for (int a = 0; a < nv; ++a)
-                        t(i, a) /= x.f(i, i) - x.f(no + a, no + a);
-                x.gamma.topRightCorner(no, nv) += t;
-                x.gamma.bottomLeftCorner(nv, no) += t.transpose();
-                x.gamma.topLeftCorner(no, no) -= t * t.transpose();
-                x.gamma.bottomRightCorner(nv, nv) += t.transpose() * t;
+                Eigen::MatrixXd t(oa.size(), va.size());
+                for (std::size_t i = 0; i < oa.size(); ++i)
+                    for (std::size_t a = 0; a < va.size(); ++a)
+                        t(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(a)) =
+                            x.f(oa[i], va[a]) / (x.f(oa[i], oa[i]) - x.f(va[a], va[a]));
+                const Eigen::MatrixXd tt_oo = t * t.transpose(), tt_vv = t.transpose() * t;
+                for (std::size_t i = 0; i < oa.size(); ++i)
+                    for (std::size_t a = 0; a < va.size(); ++a)
+                    {
+                        x.gamma(oa[i], va[a]) += t(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(a));
+                        x.gamma(va[a], oa[i]) += t(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(a));
+                    }
+                for (std::size_t i = 0; i < oa.size(); ++i)
+                    for (std::size_t j = 0; j < oa.size(); ++j)
+                        x.gamma(oa[i], oa[j]) -= tt_oo(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+                for (std::size_t a = 0; a < va.size(); ++a)
+                    for (std::size_t b = 0; b < va.size(); ++b)
+                        x.gamma(va[a], va[b]) += tt_vv(static_cast<Eigen::Index>(a), static_cast<Eigen::Index>(b));
             }
         }
         // Y_σ += 2(γ_σ f_σ + n_σ g_σ[Γ]) for the MO densities gam[σ].
@@ -1283,12 +1329,53 @@ namespace HartreeFock::Correlation
                 return std::unexpected(r.error());
         }
 
+        // Frozen–active blocks (mp2_frozen). A rotation between a frozen and
+        // an active orbital of one spin (both occupied, or both virtual) is
+        // not free: the semicanonical condition f_σ,fp = 0 holds it, and the
+        // energy is not invariant to it. Its multiplier is a density block D
+        // that cancels Y's antisymmetric part there. D adds 2 D f to Y, whose
+        // antisymmetric part at (f, p) is 2 D_fp (ε_p − ε_f), and n g[D], whose
+        // antisymmetric part vanishes within the occupied or the virtual
+        // block, so
+        //   D_fp = (Y − Yᵀ)_fp / (2 (ε_f − ε_p)).
+        // For canonical UMP2, whose pair-density Lagrangian has no frozen
+        // column, this is relaxed_dm1's I_fp / (ε_f − ε_p). For ROMP2, Y also
+        // holds the active-only singles, through γ_pa f_af (f_ov ≠ 0), which
+        // the UMP2 form would miss. D's mean-field response enters Y before
+        // the Z-vector right-hand side, as for UMP2.
+        {
+            Eigen::MatrixXd D[2];
+            bool any = false;
+            for (int s = 0; s < 2; ++s)
+            {
+                const Spin &x = sp[s];
+                const Eigen::MatrixXd A = x.Y - x.Y.transpose();
+                D[s] = Eigen::MatrixXd::Zero(nmo, nmo);
+                const auto block = [&](const std::vector<int> &frozen, const std::vector<int> &act)
+                {
+                    for (const int f : frozen)
+                        for (const int p : act)
+                            D[s](f, p) = D[s](p, f) = A(f, p) / (2.0 * (x.space.eps(f) - x.space.eps(p)));
+                };
+                block(x.space.occ_frozen, x.space.occ_active);
+                block(x.space.vir_frozen, x.space.vir_active);
+                any = any || !x.space.occ_frozen.empty() || !x.space.vir_frozen.empty();
+            }
+            if (any)
+            {
+                for (int s = 0; s < 2; ++s)
+                    sp[s].gamma += D[s];
+                if (auto r = add_fock_terms(D); !r)
+                    return std::unexpected(r.error());
+            }
+        }
+
         // Z-vector against the reference's own orbital Hessian.
         Eigen::MatrixXd gz[2];
         if (rohf)
         {
             const Eigen::MatrixXd &C0 = scf.alpha.mo_coefficients;
-            const int nc = result.noccb, no = result.nocca - result.noccb;
+            const int nc = nocc_full[1], no = nocc_full[0] - nocc_full[1];
             const RotationBlock alpha{nc + no, nmo - nc - no};
             const RotationBlock open{nc, no, alpha.size()};
             Eigen::MatrixXd V[2], Ysum = Eigen::MatrixXd::Zero(nmo, nmo);
@@ -1319,8 +1406,8 @@ namespace HartreeFock::Correlation
                 const int no = sp[s].nocc;
                 rhs[s] = 0.5 * (sp[s].Y.transpose() - sp[s].Y).bottomLeftCorner(nmo - no, no);
             }
-            auto z = solve_uhf_cphf(calculator, shell_pairs, sp[0].C, sp[1].C, result.mo_energy_alpha,
-                                    result.mo_energy_beta, sp[0].nocc, sp[1].nocc, rhs[0], rhs[1]);
+            auto z = solve_uhf_cphf(calculator, shell_pairs, sp[0].C, sp[1].C, eps_full[0], eps_full[1],
+                                    sp[0].nocc, sp[1].nocc, rhs[0], rhs[1]);
             if (!z)
                 return std::unexpected(z.error());
             const Eigen::MatrixXd *zs[2] = {&z->alpha, &z->beta};

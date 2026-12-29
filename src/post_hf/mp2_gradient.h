@@ -147,8 +147,10 @@ namespace HartreeFock::Correlation
     // The antisymmetric part of Σ_σ Y_σ in the common ROHF basis is the
     // right-hand side of solve_rohf_cphf; the symmetric part is the overlap
     // term. A UHF reference takes solve_uhf_cphf instead and no singles: the
-    // UMP2 gradient by a second route, which checks this one. All-electron
-    // only.
+    // UMP2 gradient by a second route, which checks this one. With
+    // mp2_frozen, the response runs over each spin's full orbitals, with
+    // per-spin frozen–active blocks D_fp = (Y − Yᵀ)_fp / (2(ε_f − ε_p))
+    // (docs/ROMP2_FROZEN_CORE_GRADIENT.md).
     std::expected<UMP2GradientIntermediates, std::string> build_romp2_gradient_intermediates(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
@@ -177,7 +179,7 @@ namespace HartreeFock::Gradient
 
         // Analytic ROMP2 (semicanonical ROHF-MP2) nuclear gradient
         // (build_romp2_gradient_intermediates). Requires a converged ROHF
-        // reference and either MP2 keyword; all-electron.
+        // reference and either MP2 keyword; mp2_frozen is honoured.
         std::expected<Eigen::MatrixXd, std::string> compute_romp2_gradient(
             HartreeFock::Calculator &calc,
             const std::vector<HartreeFock::ShellPair> &shell_pairs);
