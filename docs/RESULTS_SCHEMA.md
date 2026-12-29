@@ -136,4 +136,24 @@ energies.
   coefficient ratios (a diagnostic).
 - **Migrating `checks` to `json_checks`:** case by case, wherever a field
   exists. Log assertions stay where they test presentation or diagnostics.
+  - **Energies, done 2026-12-29:** 381 energy pins in 342 cases moved to the
+    record (log `checks` 1,387 → 1,006, `json_checks` 147 → 528).
+    `rhf_total_energy` became `scf_total_energy` or `total_energy`, whichever
+    holds the reference in that case's record (the log's last "Total Energy"
+    line is the SCF energy after MP2 or CC, the CASSCF energy after CASSCF);
+    `dft_total_energy` became `total_energy` (for a double hybrid the log line
+    includes PT2; otherwise the two are equal); `mp2`, `rccsd`, `rccsdt`,
+    `fci`, `casscf` and `correlated_total_energy`, and `geomopt_final_energy`,
+    became `total_energy`; `dispersion_energy` stayed `dispersion_energy`. Each
+    pin takes its value as the runner resolves it, from
+    `tests/pyscf/regression_references.json` where that overrides the
+    manifest. Every pin was run beside its log check before the log check
+    was deleted; all held but one.
+  - **The exception, `water_casscf44_spherical_631gd`**, stays on the log: a
+    CASSCF run overwrites `Results::total_energy` with the CASSCF energy, so
+    the record has no SCF reference energy. Fixed separately, by CASSCF
+    publishing its energy as the correlated total, as FCI does.
+  - **Next:** frequencies, IR and Raman (`frequencies_cm1`,
+    `ir_intensities_km_mol`, …), gradients (`gradient_close` against
+    `gradient`), counterpoise, polarizability and the TDDFT roots.
 - **Checkpoint format evolution** stays separate, as the audit says.

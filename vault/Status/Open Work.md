@@ -452,7 +452,8 @@ complete; B1 (§3) and B2 have their first slices merged. Open:
   added the FCIQMC estimators with their error bars, the TDDFT roots and
   the CC dipole, and moved the CASSCF natural occupations and root energies
   into `Calculator::Results`. Left: the migration of `checks` to
-  `json_checks`, case by case.
+  `json_checks`, case by case; the energies are done (381 pins, 2026-12-29),
+  frequencies, gradients, counterpoise and response properties remain.
 - **B5:** exercise a real fork PR (needs a second GitHub account) and any
   macOS or alternate-compiler runs. **B7:** runtime provisioning.
 - **A4 follow-up:** public tensor fields and raw-pointer view lifetimes still
