@@ -1,0 +1,33 @@
+# ROHF dynamic polarizability (Part B of docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md), NH X3Sigma-, Hettema & Wormer (1990) basis 1 (spherical)
+# and geometry (J. Chem. Phys. 93, 3389, Tables II-IV; docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md Q2).
+# 911.267 nm is omega = 0.05 Eh. References: tests/pyscf/rohf_dynamic_response_prototype.py
+# (exact alpha(omega)) and the paper's Cauchy series S(-2) + w^2 S(-4) + w^4 S(-6).
+%begin_control
+    basis          hettema-wormer-1990
+    calculation    energy
+    basis_type     spherical
+    polarizability .true.
+    laser_wavelength 911.267050582
+%end_control
+
+%begin_scf
+    scf_type    rohf
+    guess       hcore
+    max_cycles  300
+    tol_energy  1.0e-12
+    tol_density 1.0e-11
+    save_checkpoint .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units bohr
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+2
+0   3
+N     0.0   0.0  -0.1317
+H     0.0   0.0   1.8297
+%end_coords

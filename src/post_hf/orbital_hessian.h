@@ -47,7 +47,12 @@ namespace HartreeFock::Correlation
         //   (A x)_pq = ½ (Y_qp − Y_pq).
         // With no open shell and diagonal F it is the UHF operator on [x, x],
         // summed over spins. F_alpha, F_beta: the converged AO spin Focks.
-        // apply_pair has no ROHF (A − B) and returns NaN.
+        // (A − B) = ½ ∂²E/∂y∂y along an imaginary rotation C e^{iλ}, λ real
+        // symmetric over the same blocks and packing (apply_pair): the
+        // densities are i[λ, n_σ], G_σ = −K(Dσ), and the packed result is
+        // −½(Y_qp + Y_pq). The dynamic metric of this pair is
+        // n_p − n_q: 2 virtual ← closed, 1 virtual ← open, 1 open ← closed
+        // (metric()).
         static OrbitalHessian rohf(const HartreeFock::Calculator &calculator,
                                    const std::vector<HartreeFock::ShellPair> &shell_pairs,
                                    const Eigen::MatrixXd &C, const Eigen::MatrixXd &F_alpha,
@@ -68,6 +73,9 @@ namespace HartreeFock::Correlation
         //   (= (e_a − e_i)δ − (ab|ij) + (aj|ib) applied to x).
         std::pair<Eigen::MatrixXd, Eigen::MatrixXd> apply_pair(const Eigen::MatrixXd &Xp,
                                                                const Eigen::MatrixXd &Xm) const;
+        // The time-derivative metric of the dynamic pair in this packing:
+        // empty for RHF and UHF (the identity), n_p − n_q for ROHF.
+        Eigen::VectorXd metric() const;
         // The orbital-gap diagonal (e_a - e_i), the GMRES preconditioner.
         const Eigen::VectorXd &diagonal() const { return diagonal_; }
         Eigen::Index size() const { return diagonal_.size(); }
@@ -79,7 +87,8 @@ namespace HartreeFock::Correlation
                        const std::vector<HartreeFock::ShellPair> &shell_pairs)
             : calculator_(calculator), shell_pairs_(shell_pairs) {}
 
-        Eigen::MatrixXd apply_rohf(const Eigen::MatrixXd &X) const;
+        std::pair<Eigen::MatrixXd, Eigen::MatrixXd> apply_rohf_pair(const Eigen::MatrixXd &Xp,
+                                                                    const Eigen::MatrixXd &Xm) const;
 
         const HartreeFock::Calculator &calculator_;
         const std::vector<HartreeFock::ShellPair> &shell_pairs_;

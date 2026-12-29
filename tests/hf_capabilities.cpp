@@ -197,14 +197,15 @@ int main()
     request(nullptr, polar);
     request("only for single-point", [&](Calc &c) { polar(c); c._calculation = CalculationType::Gradient; });
     request(nullptr, [&](Calc &c) { polar(c); c._scf._scf = SCFType::ROHF; });
-    request("not supported for ROHF", [&](Calc &c) { polar(c); c._scf._scf = SCFType::ROHF; c._output._laser_wavelength_nm = 532.0; });
+    request(nullptr, [&](Calc &c) { polar(c); c._scf._scf = SCFType::ROHF; c._output._laser_wavelength_nm = 532.0; });
     request("not supported with PCM", [&](Calc &c) { polar(c); pcm(c); });
     request("laser_wavelength applies", [](Calc &c) { c._output._laser_wavelength_nm = 532.0; });
 
     const auto raman = [](Calc &c) { c._output._raman = true; c._calculation = CalculationType::Frequency; };
     request(nullptr, [&](Calc &c) { raman(c); c._output._laser_wavelength_nm = 532.0; });
     request("raman needs calculation frequency", [&](Calc &c) { raman(c); c._calculation = CalculationType::SinglePoint; });
-    request("raman is not supported for ROHF", [&](Calc &c) { raman(c); c._scf._scf = SCFType::ROHF; });
+    request(nullptr, [&](Calc &c) { raman(c); c._scf._scf = SCFType::ROHF; });
+    request(nullptr, [&](Calc &c) { raman(c); c._scf._scf = SCFType::ROHF; c._output._laser_wavelength_nm = 532.0; });
     request("raman is not supported with PCM", [&](Calc &c) { raman(c); pcm(c); });
     request("HF and KS references only", [&](Calc &c) { raman(c); c._correlation = PostHF::RMP2; });
 

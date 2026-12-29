@@ -44,11 +44,13 @@ namespace HartreeFock::Properties
     double laser_frequency(const HartreeFock::Calculator &calculator);
 
     // Dynamic α(ω) (docs/IR_RAMAN_SPECTRA.md step 6). The linear-response pair
-    //   (A + B) U − ω W = −D_vo,   (A − B) W − ω U = 0,
+    //   (A + B) U − ω M W = −D_vo,   (A − B) W − ω M U = 0,
     // with U = (X + Y)/2 and W = (X − Y)/2, is one symmetric system on
     // [U; W], solved by GMRES with the orbital-gap diagonal on both halves; α
     // then assembles from U exactly as the static α (ω = 0 gives W = 0 and
-    // the static equations). The actions act on packed a-major rotations,
+    // the static equations). M is the time-derivative metric, diagonal in the
+    // packing: the identity for RHF and UHF, n_p − n_q for ROHF
+    // (docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md Part B). The actions act on packed a-major rotations,
     // spin-stacked [α | β], one vector per column; `restricted` means one
     // block with U^β = U^α. `paired` applies (A + B) to its first argument
     // and (A − B) to its second in one integral pass, so each GMRES iteration
@@ -61,6 +63,7 @@ namespace HartreeFock::Properties
         BatchResponseAction plus;    // (A + B)
         PairedResponseAction paired; // ((A + B) X_plus, (A − B) X_minus), dynamic only
         Eigen::VectorXd diagonal;  // e_a − e_i
+        Eigen::VectorXd metric;    // M; empty means the identity
         int n_occ_a = 0, n_virt_a = 0, n_occ_b = 0, n_virt_b = 0;
         bool restricted = false;
     };
