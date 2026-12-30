@@ -141,4 +141,59 @@ energies.
   coefficient ratios (a diagnostic).
 - **Migrating `checks` to `json_checks`:** case by case, wherever a field
   exists. Log assertions stay where they test presentation or diagnostics.
+  - **Energies, done 2026-12-29:** 381 energy pins in 342 cases moved to the
+    record (log `checks` 1,387 → 1,006, `json_checks` 147 → 528).
+    `rhf_total_energy` became `scf_total_energy` or `total_energy`, whichever
+    holds the reference in that case's record (the log's last "Total Energy"
+    line is the SCF energy after MP2 or CC, the CASSCF energy after CASSCF);
+    `dft_total_energy` became `total_energy` (for a double hybrid the log line
+    includes PT2; otherwise the two are equal); `mp2`, `rccsd`, `rccsdt`,
+    `fci`, `casscf` and `correlated_total_energy`, and `geomopt_final_energy`,
+    became `total_energy`; `dispersion_energy` stayed `dispersion_energy`. Each
+    pin takes its value as the runner resolves it, from
+    `tests/pyscf/regression_references.json` where that overrides the
+    manifest. Every pin was run beside its log check before the log check
+    was deleted; all held but one.
+  - **The exception, `water_casscf44_spherical_631gd`**, stays on the log: a
+    CASSCF run overwrites `Results::total_energy` with the CASSCF energy, so
+    the record has no SCF reference energy. Fixed separately, by CASSCF
+    publishing its energy as the correlated total, as FCI does.
+  - **How each step runs.** For each log metric, pick the field that holds
+    its reference (resolved as the runner resolves it). Add the pin beside
+    the log check and run every affected case. Delete the log check only
+    where the pin held; a case whose pin fails stays on the log and is
+    explained. Edit the manifest text-surgically, so its hand formatting
+    stays.
+  - **Fields that existed, done 2026-12-30:** 533 checks in 139 cases (log
+    `checks` 1,006 → 473, `json_checks` 528 → 1,061), each run beside its
+    log check first; all held. Merging `devel` brought ten ROHF and other
+    Raman cases and three ROHF polarizability cases, moved the same way (their
+    six SCF energies to `total_energy`).
+    - gradients: 62 `gradient_close` checks → a `matrix` check on
+      `gradient`. The record's gradient is the log's printed one, in the same
+      frame, symmetry-on cases included;
+    - frequencies, IR and Raman: 373 checks (`vib_freq_N`, `ir_intensity_N`,
+      `raman_activity_N`, `depolarization_N`, `raman_cross_section_N`) →
+      element N−1 of `frequencies_cm1`, `ir_intensities_km_mol`,
+      `raman_activities_A4_amu`, `depolarization_ratios`,
+      `raman_cross_sections_1e-30_cm2_sr`;
+    - counterpoise: 98 `cp_*` checks → `dimer_energy`, `monomer_{a,b}_energy`,
+      `monomer_{a,b}_cp_energy` (the log's ghosted E(A)\*, E(B)\*), `bsse`,
+      `interaction_cp`, and their `_scf` / `_correlation` parts.
+  - **The remaining steps, in order** (497 log checks, with the cases that
+    arrived since):
+    1. **A schema slice first, then the move:**
+       - `point_group` (31 checks) joins the head, beside `basis_type`: it
+         names the calculation (decided 2026-12-29);
+       - the TDDFT roots (~70 checks pinned in eV): convert the pins with
+         Planck's hartree-to-eV constant, as slice 2's gate did;
+       - polarizability isotropic and anisotropy (40 checks), and the largest
+         gradient component (`gradient_max`, `geomopt_final_gradient_max`,
+         ~50 checks): fields in the record, derived from the tensor and the
+         gradient, rather than derived checks in the runner.
+    2. **Stay on the log:** the stability eigenvalues (~35 checks; decided
+       2026-12-29), SCF and SOSCF iteration counts and last gradients, the
+       CASSCF SA gradient norms and other convergence diagnostics, and every
+       `contains` / `not_contains` text check. They test the log, as the
+       audit intends.
 - **Checkpoint format evolution** stays separate, as the audit says.
