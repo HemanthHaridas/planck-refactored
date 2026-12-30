@@ -43,7 +43,8 @@ A quantum chemistry program implementing restricted, unrestricted, and restricte
 - **Analytic nuclear gradients** — RHF, UHF, ROHF, RMP2, UMP2, RI-MP2, single-state CASSCF (exact integrals), RKS, UKS (LDA, GGA, meta-GGA on `grid ultrafine`, VV10, global and range-separated hybrids, global double hybrids), RI-JK, C-PCM, ECP, and D3/D4 dispersion (Cartesian and spherical, except double hybrids which are Cartesian)
 - **Geometry optimization and transition-state search** — minimum optimization in Cartesian coordinates (L-BFGS) or redundant generalized internal coordinates (IC-BFGS) with optional constraints via `%begin_constraints`; transition-state search (`calculation tsopt`) via P-RFO with Bofill Hessian updates and a final frequency check
 - **Vibrational frequency analysis, IR and Raman** — default analytic Hessian for RHF, RHF RI-JK, UHF, ROHF, RKS and UKS (`hessian auto`, with ECPs, symmetry, MPI, analytic IR, and for RHF analytic Raman including dynamic Raman at a laser wavelength); semi-numerical Hessian from central differences of analytic gradients for correlated methods, PCM, and Raman outside RHF; mass-weighted normal mode analysis with translational/rotational projection, frequencies in cm⁻¹, zero-point energy, IR intensities, and Raman activities/depolarization ratios (`raman .true.`, `laser_wavelength`)
-- **Checkpoint system** — binary `.hfchk` files (version 9); same-basis restart, full geometry+density restart, and cross-basis density projection (Cartesian and spherical, with ECP core-count verification); `chkdump` tool can export CASSCF active orbital coefficients as volumetric files
+- **Checkpoint system** — binary `.hfchk` files (version 9); same-basis restart, full geometry+density restart, and cross-basis density projection (Cartesian and spherical, with ECP core-count verification); `chkdump` tool exports formatted checkpoints and volumetric `.cube` files (`--density`, `--spin-density`, `--mo`, `--natural`, `--casscf-active`)
+- **Interactive Workbench Visualizer** (`visualizer/`) — zero-dependency, 100% offline local Python web app with a custom Three.js WebGL2 renderer; reads `--json`, `.hfchk` v9, `.cube`, `.xyz`, and `.log` bundles; supports on-demand MO/density/spin-density/natural-orbital isosurfaces, IR/Raman/UV-Vis/IRC/GeomOpt/MO/CASSCF plots, synced side-by-side comparison with Kabsch RMSD alignment, and a geometry editor + `.hfinp` generator + live local job runner
 - **Basis sets** — Gaussian94 (`.gbs`) format; STO-nG, Pople split-valence and triple-zeta (with diffuse/polarization variants), Dunning correlation-consistent, and Karlsruhe def2 families. def2 from Rb onward uses effective core potentials via libecpint, supported across HF, post-HF (MP2, CC, CASSCF), DFT, TDDFT, analytic gradients, geometry optimization, frequencies, checkpoints, and FCIDUMP. Missing sets are fetched automatically from the Basis Set Exchange at build time (see *Basis Sets* below)
 
 </div>
@@ -1983,9 +1984,56 @@ For CASSCF checkpoints, `chkdump` additionally writes the converged active orbit
 </p>
 
 ```bash
-./build/chkdump mol.hfchk --casscf-active           # writes mol_active_orb_<i>.cube for each active orbital
+./build/chkdump mol.hfchk --density                  # total electron density cube
+./build/chkdump mol.hfchk --spin-density             # spin density (alpha - beta) cube (UHF/ROHF)
+./build/chkdump mol.hfchk --mo 5 [--spin alpha|beta] # canonical MO cube
+./build/chkdump mol.hfchk --natural 1                # correlated natural orbital cube (v9+)
+./build/chkdump mol.hfchk --casscf-active            # writes mol_casscf_active_<i>_mo<k>.cube for each active orbital
 ```
 
 <p align="justify">
 Disable with `-DBUILD_TOOLS=OFF`.
 </p>
+
+### Interactive Workbench Visualizer
+
+<p align="justify">
+Planck ships an offline, GaussView/Avogadro-inspired local web workbench in `visualizer/` built on the Python 3 standard library and vendored Three.js r170 (no `pip install`, no Node/npm build step, and no CDN/internet access required).
+</p>
+
+**Prerequisites & build**
+
+- Python 3.10+ (standard library only; no third-party Python packages needed).
+- To enable on-demand 3D orbital/density/spin-density surfaces and the built-in local job runner, build the C++ binaries first:
+
+```bash
+cmake --build build --target hartree-fock planck-dft chkdump --parallel 4
+```
+
+**Launching**
+
+```bash
+# Open the current directory in the Workspace Browser (opens http://127.0.0.1:5050)
+python3 -m visualizer
+
+# Preload one or more run files (.json, .hfchk, .log, .cube, .xyz)
+python3 -m visualizer path/to/water.json
+
+# Custom port or headless launch
+python3 -m visualizer --port 8050 --no-browser
+```
+
+**Key workflows**
+
+- **Artifact-first loading:** Opening any `.json`, `.hfchk`, `.log`, `.cube`, or `.xyz` file (via CLI, the left-hand **Workspace Browser**, file picker, or drag-and-drop) automatically bundles sibling files sharing the same stem. Close individual runs with **✕** or clear all open runs with **Clear**.
+- **3D Molecular Viewport:** Switch between *Ball & Stick*, *Sticks*, *Spacefill*, and *Wireframe* styles (full periodic table `Z = 1..118`, ECP atom halos, ghost atoms, H-bonds, and multi-order Mayer bond cylinders). Toggle atom labels, 3D Dipole/Force/Normal-mode vectors, diverging 3D charge coloring (from Mulliken/Löwdin/ESP/RESP charges), Dark/Light publication themes, interactive **Measure** mode (click 2/3/4 atoms for distance, angle, dihedral), and PNG / XYZ export.
+- **Volumetric Isosurfaces:** Generate and render Canonical MOs (`α`/`β`), CASSCF MOs, Natural Orbitals (v9 `.hfchk`), Total Electron Density, and Spin Density (`α − β`) on demand via `chkdump`, or drop any external Gaussian `.cube` file directly onto the window. Adjust isovalue, opacity, and wireframe mesh interactively in the browser.
+- **Interactive Plots:** Context-aware HiDPI plots for **SCF Convergence**, **MO Energy Diagram** (click any MO level to render its 3D isosurface), **IR & Raman Spectra** (live FWHM broadening; click any peak to animate the normal mode in 3D), **UV-Vis / TDDFT**, **GeomOpt Trajectory**, **IRC Reaction Path** (click/scrub frames + **⬇ Traj XYZ** multi-frame export), and **CASSCF / Natural Occupations**. Every plot includes a **📷 Plot PNG** export button.
+- **Side-by-Side Comparison:** Pin a second loaded run (**Pin B**) and click **⇄ Compare** for camera-synced dual 3D viewports, or toggle **◎ Kabsch Overlay** to superimpose both geometries with live RMSD (Å) and ΔE (kcal/mol, kJ/mol) readouts.
+- **Geometry Editor, `.hfinp` Generator & Local Runner:** Click **▶ Setup & Run** to edit atom elements/coordinates, set exact bond lengths, bond angles, or dihedrals (with Undo/Redo and **👁 3D** preview), generate/download `.hfinp` files, and launch `hartree-fock` or `planck-dft` locally with live log streaming and automatic loading upon completion.
+
+**Running the visualizer tests**
+
+```bash
+python3 -m unittest discover -s visualizer/tests -v
+```

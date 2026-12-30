@@ -1583,6 +1583,9 @@ namespace HartreeFock
 
             MultipoleMoments multipole; // dipole/quadrupole, from the multipole report
             bool have_multipole = false;
+            Eigen::VectorXd mulliken_charges;  // natoms, atomic net charges (empty when not computed)
+            Eigen::VectorXd lowdin_charges;    // natoms, atomic net charges (empty when not computed)
+            Eigen::MatrixXd mayer_bond_orders; // natoms×natoms Mayer bond orders (empty when not computed)
             Eigen::Matrix3d polarizability = Eigen::Matrix3d::Zero(); // static, a.u., when requested
             bool have_polarizability = false;
             // Its rotational invariants, as the log and the results JSON report them.

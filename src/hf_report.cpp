@@ -150,7 +150,7 @@ void HartreeFock::Driver::log_mo_table(const HartreeFock::Calculator &calculator
     }
 }
 
-void HartreeFock::Driver::log_population_report(const HartreeFock::Calculator &calculator)
+void HartreeFock::Driver::log_population_report(HartreeFock::Calculator &calculator)
 {
     const bool wants_population =
         calculator._output._print_populations ||
@@ -273,6 +273,9 @@ void HartreeFock::Driver::log_population_report(const HartreeFock::Calculator &c
         return;
     }
     print_population_table("Mulliken Population Analysis", *mulliken);
+    calculator._results.mulliken_charges.resize(static_cast<Eigen::Index>(mulliken->atoms.size()));
+    for (std::size_t i = 0; i < mulliken->atoms.size(); ++i)
+        calculator._results.mulliken_charges(static_cast<Eigen::Index>(i)) = mulliken->atoms[i].net_charge;
 
     auto lowdin = HartreeFock::SCF::lowdin_population_analysis(
         calculator._molecule,
@@ -291,6 +294,9 @@ void HartreeFock::Driver::log_population_report(const HartreeFock::Calculator &c
     else
     {
         print_population_table("Löwdin Population Analysis", *lowdin);
+        calculator._results.lowdin_charges.resize(static_cast<Eigen::Index>(lowdin->atoms.size()));
+        for (std::size_t i = 0; i < lowdin->atoms.size(); ++i)
+            calculator._results.lowdin_charges(static_cast<Eigen::Index>(i)) = lowdin->atoms[i].net_charge;
     }
 
     auto mayer = HartreeFock::SCF::mayer_bond_order_analysis(
@@ -311,6 +317,7 @@ void HartreeFock::Driver::log_population_report(const HartreeFock::Calculator &c
     else
     {
         print_mayer_bond_orders(calculator, *mayer);
+        calculator._results.mayer_bond_orders = mayer->bond_orders;
     }
 }
 
