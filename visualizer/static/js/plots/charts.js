@@ -257,96 +257,251 @@ export function drawSpectrumPlot(canvas, sticks, {
     : null;
 }
 
-export function drawMODiagram(canvas, orbitals, { activeMO = null, onClickMO = null } = {}) {
-  const { ctx, w, h, c } = setupCanvas(canvas);
+export function drawMODiagram(canvas, orbitals, {
+  activeMO = null,
+  onClickMO = null,
+  showAll = false,
+} = {}) {
   if (!orbitals || !orbitals.energies_alpha_ev?.length) return;
 
   const ea = orbitals.energies_alpha_ev;
+  const eaEh = orbitals.energies_alpha_eh || ea.map(v => v / 27.211386245988);
   const eb = orbitals.energies_beta_ev;
+  const ebEh = orbitals.energies_beta_eh || (eb ? eb.map(v => v / 27.211386245988) : null);
   const nA = orbitals.n_alpha || 0;
   const nB = orbitals.n_beta || 0;
   const unres = Boolean(orbitals.unrestricted && eb);
 
-  // Show a window around HOMO-LUMO (+/- 8 orbitals) so diagram stays readable
-  const loIdx = Math.max(0, nA - 8);
-  const hiIdx = Math.min(ea.length - 1, Math.max(nA + 7, loIdx + 10));
-
-  const visA = [];
-  for (let i = loIdx; i <= hiIdx; i++) visA.push({ idx: i + 1, e: ea[i], occ: i < nA, spin: 'alpha' });
-  const visB = [];
-  if (unres) {
-    for (let i = loIdx; i <= Math.min(eb.length - 1, hiIdx); i++) {
-      visB.push({ idx: i + 1, e: eb[i], occ: i < nB, spin: 'beta' });
-    }
+  // Choose orbital index window: Valence mode skips deep core (< -55 eV) so HOMO-LUMO is readable
+  let loIdx = 0;
+  let hiIdx = ea.length - 1;
+  if (!showAll) {
+    let firstValence = 0;
+    while (firstValence < nA - 1 && ea[firstValence] < -55.0) firstValence++;
+    loIdx = Math.max(firstValence, nA - 8);
+    hiIdx = Math.min(ea.length - 1, Math.max(nA + 7, loIdx + 11));
+    if (hiIdx - loIdx < 5 && loIdx > 0) loIdx = Math.max(0, hiIdx - 7);
   }
 
-  const allE = [...visA.map(v => v.e), ...visB.map(v => v.e)];
-  let yMin = Math.min(...allE), yMax = Math.max(...allE);
-  const padY = (yMax - yMin) * 0.14 || 2.0;
-  yMin -= padY; yMax += padY;
+  const slots = [];
+  for (let i = loIdx; i <= hiIdx; i++) {
+    slots.push({
+      idx: i + 1,
+      a: { idx: i + 1, e: ea[i], eh: eaEh[i], occ: i < nA, spin: 'alpha' },
+      b: unres && i < eb.length ? { idx: i + 1, e: eb[i], eh: ebEh[i], occ: i < nB, spin: 'beta' } : null,
+    });
+  }
+  if (!slots.length) return;
 
-  const pad = { l: 58, r: 24, t: 22, b: 24 };
-  const { yMap, pw } = drawAxes(ctx, pad, w, h, 0, 1, yMin, yMax, { yLabel: 'Orbital Energy (eV)', c });
+  const allE = [];
+  for (const s of slots) {
+    allE.push(s.a.e);
+    if (s.b) allE.push(s.b.e);
+  }
+  let yMin = Math.min(...allE);
+  let yMax = Math.max(...allE);
+  const span = Math.max(2.0, yMax - yMin);
+  yMin -= span * 0.16;
+  yMax += span * 0.22;
 
-  const hitTargets = [];
-  const drawCol = (items, xCenter, halfW, label) => {
+  let hovered = null;
+  let hitTargets = [];
+
+  const render = () => {
+    const { ctx, w, h, c } = setupCanvas(canvas);
+    const pad = { l: 58, r: 18, t: 26, b: 36 };
+    const pw = w - pad.l - pad.r;
+    const ph = h - pad.t - pad.b;
+    const yMap = (v) => pad.t + (1 - (v - yMin) / (yMax - yMin)) * ph;
+
+    // Horizontal gridlines & Y ticks
+    ctx.strokeStyle = c.grid;
+    ctx.lineWidth = 1;
+    ctx.font = '10px "IBM Plex Mono", ui-monospace, monospace';
     ctx.fillStyle = c.muted;
-    ctx.font = '10px monospace';
+    for (const yt of niceTicks(yMin, yMax, 5)) {
+      const py = yMap(yt);
+      ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(w - pad.r, py); ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.fillText(Number(yt.toPrecision(4)).toString(), pad.l - 6, py + 3);
+    }
+
+    // 0 eV reference line
+    if (yMin < 0 && yMax > 0) {
+      const y0 = yMap(0);
+      ctx.save();
+      ctx.strokeStyle = c.axis;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(pad.l, y0); ctx.lineTo(w - pad.r, y0); ctx.stroke();
+      ctx.fillStyle = c.muted;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('0 eV', w - pad.r - 4, y0 - 4);
+      ctx.restore();
+    }
+
+    // Occupied vs virtual background tint & HOMO/LUMO divider
+    const slotW = pw / slots.length;
+    const homoPos = slots.findIndex(s => s.idx === nA);
+    if (homoPos >= 0 && homoPos < slots.length - 1) {
+      const splitX = pad.l + (homoPos + 1) * slotW;
+      ctx.fillStyle = c.teal + '0b';
+      ctx.fillRect(pad.l, pad.t, splitX - pad.l, ph);
+      ctx.save();
+      ctx.strokeStyle = c.axis;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(splitX, pad.t); ctx.lineTo(splitX, pad.t + ph); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Border & Y label
+    ctx.strokeStyle = c.axis;
+    ctx.strokeRect(pad.l, pad.t, pw, ph);
+    ctx.save();
+    ctx.fillStyle = c.text;
+    ctx.font = '10.5px system-ui, sans-serif';
+    ctx.translate(13, pad.t + ph / 2);
+    ctx.rotate(-Math.PI / 2);
     ctx.textAlign = 'center';
-    ctx.fillText(label, xCenter, pad.t - 6);
+    ctx.fillText('Orbital Energy (eV)', 0, 0);
+    ctx.restore();
 
-    for (const item of items) {
-      const py = yMap(item.e);
-      const isSelected = activeMO && activeMO.index === item.idx && activeMO.spin === item.spin;
-      ctx.strokeStyle = isSelected ? c.orange : item.occ ? c.teal : c.blue;
-      ctx.lineWidth = isSelected ? 3.5 : 2.2;
-      ctx.beginPath();
-      ctx.moveTo(xCenter - halfW, py);
-      ctx.lineTo(xCenter + halfW, py);
-      ctx.stroke();
+    // Draw each MO slot
+    hitTargets = [];
+    const showAllLabels = slots.length <= 22;
+    const labelStep = showAllLabels ? 1 : Math.ceil(slots.length / 14);
 
-      ctx.fillStyle = isSelected ? c.orange : c.muted;
-      ctx.font = '9.5px monospace';
+    slots.forEach((s, si) => {
+      const cx = pad.l + (si + 0.5) * slotW;
+      const drawBar = (item, xCenter, halfW, isBeta) => {
+        const py = yMap(item.e);
+        const isSel = activeMO && activeMO.index === item.idx && activeMO.spin === item.spin;
+        const isHov = hovered && hovered.idx === item.idx && hovered.spin === item.spin;
+        const baseColor = isBeta
+          ? (item.occ ? c.purple : c.blue)
+          : (item.occ ? c.teal : c.blue);
+        const col = isSel ? c.orange : isHov ? c.text : baseColor;
+
+        // Subtle hover column highlight
+        if (isHov || isSel) {
+          ctx.fillStyle = (isSel ? c.orange : c.teal) + '18';
+          ctx.fillRect(xCenter - halfW - 3, pad.t, (halfW + 3) * 2, ph);
+        }
+
+        // Thick horizontal energy bar + endpoint caps
+        ctx.strokeStyle = col;
+        ctx.lineWidth = isSel || isHov ? 4 : 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(xCenter - halfW, py);
+        ctx.lineTo(xCenter + halfW, py);
+        ctx.stroke();
+
+        // Compact energy readout above HOMO/LUMO or when spacious
+        const isFrontier = (item.idx === (isBeta ? nB : nA)) || (item.idx === (isBeta ? nB + 1 : nA + 1));
+        if (isSel || isHov || (isFrontier && slots.length <= 18 && !isBeta)) {
+          ctx.fillStyle = isSel ? c.orange : c.text;
+          ctx.font = '9.5px "IBM Plex Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${item.e.toFixed(2)}`, xCenter, py - 6);
+        }
+
+        hitTargets.push({
+          x1: xCenter - halfW - 4,
+          x2: xCenter + halfW + 4,
+          y: py,
+          item,
+        });
+      };
+
+      if (unres && s.b) {
+        const halfW = Math.max(4, Math.min(18, slotW * 0.2));
+        drawBar(s.a, cx - slotW * 0.22, halfW, false);
+        drawBar(s.b, cx + slotW * 0.22, halfW, true);
+      } else {
+        const halfW = Math.max(5, Math.min(26, slotW * 0.34));
+        drawBar(s.a, cx, halfW, false);
+      }
+
+      // X-axis tick label
+      const isHomo = s.idx === nA;
+      const isLumo = s.idx === nA + 1;
+      if (isHomo || isLumo || si % labelStep === 0) {
+        ctx.font = isHomo || isLumo ? 'bold 9.5px monospace' : '9.5px monospace';
+        ctx.fillStyle = isHomo ? c.teal : isLumo ? c.blue : c.muted;
+        ctx.textAlign = 'center';
+        ctx.fillText(`${s.idx}`, cx, pad.t + ph + 13);
+        if (isHomo) ctx.fillText('HOMO', cx, pad.t + ph + 25);
+        else if (isLumo) ctx.fillText('LUMO', cx, pad.t + ph + 25);
+      }
+    });
+
+    // Top summary banner (HOMO / LUMO / Gap + Legend)
+    ctx.font = '10.5px "IBM Plex Mono", monospace';
+    ctx.textAlign = 'left';
+    let summary = unres ? 'α(teal)/β(purple) Occ · Blue Virt' : '■ Occ (teal)  ■ Virt (blue)';
+    if (nA > 0 && nA < ea.length) {
+      const gapEv = ea[nA] - ea[nA - 1];
+      summary = `HOMO #${nA}: ${ea[nA - 1].toFixed(2)} eV  |  LUMO #${nA + 1}: ${ea[nA].toFixed(2)} eV  |  Gap: ${gapEv.toFixed(3)} eV`;
+    }
+    ctx.fillStyle = c.text;
+    ctx.fillText(summary, pad.l + 4, pad.t - 8);
+
+    // Interactive hover tooltip pill
+    if (hovered) {
+      const tag = hovered.idx === (hovered.spin === 'alpha' ? nA : nB)
+        ? 'HOMO'
+        : hovered.idx === (hovered.spin === 'alpha' ? nA + 1 : nB + 1)
+        ? 'LUMO'
+        : (hovered.occ ? 'Occ' : 'Virt');
+      const spinLbl = unres ? ` ${hovered.spin === 'alpha' ? 'α' : 'β'}` : '';
+      const tip = `MO ${hovered.idx} (${tag}${spinLbl}): ${hovered.e.toFixed(3)} eV (${hovered.eh.toFixed(5)} Eh) · click for 3D`;
+      ctx.font = '10.5px "IBM Plex Mono", monospace';
+      const tw = ctx.measureText(tip).width + 14;
+      const tx = Math.min(w - pad.r - tw - 4, Math.max(pad.l + 4, hovered._mx - tw / 2));
+      const ty = pad.t + 6;
+      ctx.fillStyle = c.bg === '#ffffff' ? 'rgba(246,248,250,0.95)' : 'rgba(22,27,34,0.94)';
+      ctx.strokeStyle = c.teal;
+      ctx.lineWidth = 1;
+      ctx.fillRect(tx, ty, tw, 20);
+      ctx.strokeRect(tx, ty, tw, 20);
+      ctx.fillStyle = c.text;
       ctx.textAlign = 'left';
-      const tag = item.idx === (item.spin === 'alpha' ? nA : nB)
-        ? `MO ${item.idx} (HOMO)`
-        : item.idx === (item.spin === 'alpha' ? nA + 1 : nB + 1)
-        ? `MO ${item.idx} (LUMO)`
-        : `MO ${item.idx}`;
-      ctx.fillText(`${tag}  ${item.e.toFixed(2)} eV`, xCenter + halfW + 6, py + 3);
-      hitTargets.push({ x1: xCenter - halfW - 6, x2: xCenter + halfW + 90, y: py, item });
+      ctx.fillText(tip, tx + 7, ty + 13.5);
     }
   };
 
-  if (unres) {
-    drawCol(visA, pad.l + pw * 0.28, 36, 'Alpha (α)');
-    drawCol(visB, pad.l + pw * 0.72, 36, 'Beta (β)');
-  } else {
-    drawCol(visA, pad.l + pw * 0.42, 54, 'Spatial MOs (click level to render 3D)');
-  }
+  render();
 
-  // HOMO-LUMO gap annotation
-  if (nA > 0 && nA < ea.length) {
-    const gapEv = ea[nA] - ea[nA - 1];
-    ctx.fillStyle = c.text;
-    ctx.font = '10.5px monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(`HOMO–LUMO gap: ${gapEv.toFixed(3)} eV`, w - pad.r - 4, pad.t + 14);
-  }
+  const findHit = (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const my = ev.clientY - rect.top;
+    let best = null;
+    let bestDist = Infinity;
+    for (const t of hitTargets) {
+      if (mx >= t.x1 && mx <= t.x2) {
+        const d = Math.abs(my - t.y);
+        if (d < bestDist) { bestDist = d; best = { ...t.item, _mx: mx }; }
+      }
+    }
+    return best;
+  };
 
+  canvas.onmousemove = (ev) => {
+    const hit = findHit(ev);
+    const changed = (hit?.idx !== hovered?.idx) || (hit?.spin !== hovered?.spin);
+    hovered = hit;
+    canvas.style.cursor = hit ? 'pointer' : 'default';
+    if (changed) render();
+  };
+  canvas.onmouseleave = () => {
+    if (hovered) { hovered = null; canvas.style.cursor = 'default'; render(); }
+  };
   canvas.onclick = onClickMO
     ? (ev) => {
-        const rect = canvas.getBoundingClientRect();
-        const mx = ev.clientX - rect.left;
-        const my = ev.clientY - rect.top;
-        let best = null, bestD = 12;
-        for (const t of hitTargets) {
-          if (mx >= t.x1 && mx <= t.x2) {
-            const d = Math.abs(t.y - my);
-            if (d < bestD) { bestD = d; best = t.item; }
-          }
-        }
-        if (best) onClickMO(best);
+        const hit = findHit(ev);
+        if (hit) onClickMO(hit);
       }
     : null;
 }
