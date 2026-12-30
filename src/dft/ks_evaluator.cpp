@@ -701,14 +701,16 @@ namespace DFT::Driver
     {
         if (auto why = analytic_ks_hessian_refusal(calculator, functionals))
             return std::unexpected("hessian analytic: " + *why + "; use hessian numerical.");
-        auto prepared = prepare_current_geometry(calculator, true);
+        // On the converged reference in place, as the HF analytic Hessian and
+        // the analytic KS gradient: only the quadrature is rebuilt, so the
+        // wavefunction, the frame, the symmetry and the published results stay.
+        // Every caller arrives from a converged single point or from an
+        // optimizer whose last SCF is at the current geometry.
+        if (!calculator._info._is_converged)
+            return std::unexpected("analytic KS Hessian: needs a converged KS reference at this geometry");
+        auto prepared = prepare_quadrature_for_calculator(calculator);
         if (!prepared)
             return std::unexpected(prepared.error());
-        auto reference = run_ks_scf_scaffold(calculator, *prepared, functionals.exchange, functionals.correlation);
-        if (!reference)
-            return std::unexpected(reference.error());
-        if (!reference->converged)
-            return std::unexpected("analytic KS Hessian: the reference SCF did not converge");
 
         // The grid layer works on Cartesian AOs (as the KS potential): the
         // density goes there, matrices come back to the working basis.

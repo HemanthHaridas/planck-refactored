@@ -63,9 +63,12 @@ warning there.
 
 **The results** follow the head, as before slice 1:
 - the energies;
-- `gradient`; the Hessian, frequencies, IR and Raman;
+- `gradient`, with `gradient_max` (largest |component|) and `gradient_rms`, as
+  the log defines them; the Hessian, frequencies, IR and Raman;
 - the IRC path;
-- multipoles; `polarizability_au`;
+- multipoles; `polarizability_au`, with `polarizability_isotropic_au` (trace /
+  3) and `polarizability_anisotropy_au`, from `Results`' own methods, which the
+  log uses too;
 - the CASSCF natural occupations, ⟨S²⟩ and root energies; the FCI root ⟨S²⟩;
 - the FCIQMC estimators, the TDDFT roots and the CC dipole (slice 2, below).
 
@@ -107,7 +110,9 @@ energies.
   - parses every `json_checks` record strictly, so each such case also checks
     the record's syntax;
   - has a check `{"field": f, "is": v}`, which compares a string, boolean or
-    integer exactly. It is type-strict, because in Python `1 == True`.
+    integer exactly. It is type-strict, because in Python `1 == True`;
+  - has a check `{"field": f, "le": v}`, a numeric field at most `v` (a
+    missing or `null` field fails), for convergence thresholds.
 
 ## Gates
 
@@ -185,14 +190,38 @@ energies.
     `basis_type` (it names the calculation), and the 31 `metric_eq` log
     checks became `{"field": "point_group", "is": …}`, each run beside its
     log check first; all held. A field added, so `schema_version` stays 1.
-  - **The remaining steps, in order** (466 log checks):
-    1. **A schema slice first, then the move:**
-       - the TDDFT roots (~70 checks pinned in eV): convert the pins with
-         Planck's hartree-to-eV constant, as slice 2's gate did;
-       - polarizability isotropic and anisotropy (40 checks), and the largest
-         gradient component (`gradient_max`, `geomopt_final_gradient_max`,
-         ~50 checks): fields in the record, derived from the tensor and the
-         gradient, rather than derived checks in the runner.
+  - **Derived fields, done 2026-12-30:** `gradient_max`, `gradient_rms`,
+    `polarizability_isotropic_au` and `polarizability_anisotropy_au` join the
+    record, and 126 log checks in 72 cases move to them (log checks 466 →
+    340): 64 polarizability, 16 gradient max/rms (close and `le`), 32
+    `geomopt_final_gradient_max` thresholds (→ `gradient_max` `le`), and 14
+    presence checks another pin of the case covers. Each ran beside its log
+    check first. On all 31 optimizations and saddle searches that carry the
+    threshold, the record's `gradient_max` equals the log's "Final max|g|" to its printed digits, so
+    the record's gradient is the optimizer's last one. 18 duplicate pins left
+    by the earlier steps were removed (`json_checks` 1,155 → 1,248).
+    - **Found on the way:** a planck-dft saddle search's record had no
+      gradient. The analytic KS Hessian of its frequency check reran the
+      reference SCF through `move_to_geometry`, which clears the published
+      results. It now works on the reference in place, as the HF one does
+      (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`), and
+      `vinyl_alcohol_13shift_b3lyp_tsopt_321g`'s threshold moved too (log
+      checks 339).
+    - **Kept on the log:** `water_radical_cation_ump2_gradient_smoke`'s two
+      presence checks, which nothing else in the case covers.
+  - **TDDFT roots, done 2026-12-30:** 69 `lr_rootN_energy_ev` checks in 20
+    cases → `excited_states.N-1.excitation_energy`, the value and its atol
+    divided by Planck's `HARTREE_TO_EV` (27.211386245988), as slice 2's gate
+    did; that gate's case already pinned its roots, so its log checks only
+    went. Each ran beside its log check first; all held (log checks 339 →
+    270, `json_checks` 1,263 → 1,328).
+  - **What remains** (270 log checks):
+    1. **Could move, not yet planned:** energies the energy step did not map
+       (the CCSD(T), UCCSD(T), RCCSDTQ, UCCSD and UCCSDT totals and a few
+       more); the IRC energies, the saddle check's imaginary frequency and
+       the CC dipole components, which the record holds under other names;
+       and, with new `json_checks` forms, the FCIQMC σ checks, the
+       in-case orderings and the cross-case comparisons.
     2. **Stay on the log:** the stability eigenvalues (~35 checks; decided
        2026-12-29), SCF and SOSCF iteration counts and last gradients, the
        CASSCF SA gradient norms and other convergence diagnostics, and every

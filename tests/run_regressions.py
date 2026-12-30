@@ -716,6 +716,7 @@ def run_case(
             details.append(f"results JSON unreadable: {exc}")
         for check in case.get("json_checks", []) if payload is not None else []:
             # {"field": f, "is": v}: a string, boolean or integer field equal to v, or
+            # {"field": f, "le": v}: a numeric field at most v (null fails), or
             # {"field": f, "expected": x, "atol": t}: one field, or
             # {"field": f, "equals_metric": m, "atol": t}: compare with the printed result, or
             # {"sum": [f, ...], "equals": g, "atol": t}: fields add up to field g, or
@@ -730,6 +731,14 @@ def run_case(
                     passed = False
                     shown = "<missing>" if value is _MISSING else repr(value)
                     details.append(f"results JSON {label}: {shown} != {check['is']!r}")
+                continue
+            if "le" in check:
+                label = check["field"]
+                value = _json_field(payload, label)
+                if value is _MISSING or value is None or not float(value) <= float(check["le"]):
+                    passed = False
+                    shown = "<missing>" if value is _MISSING else repr(value)
+                    details.append(f"results JSON {label}: {shown} not <= {check['le']}")
                 continue
             if "matrix" in check:
                 label = check["matrix"]
