@@ -37,6 +37,7 @@ namespace
         case PostHF::RCCGEN:
             return "R";
         case PostHF::UCCSD:
+            return "UO"; // ROHF in determinant space (docs/ROHF_CORRELATION_SCOPE.md step 3)
         case PostHF::UCCSDT:
         case PostHF::UCCGEN:
             return "U";

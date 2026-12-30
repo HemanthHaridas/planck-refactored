@@ -132,9 +132,9 @@ NH2 / STO-3G (NH2 total within 1e-10 Eh; correlation energies identical),
 / STO-3G is no test: its UHF equals its ROHF. NH2 needs a SAD guess; from
 H_core the ROHF converges 87 mEh higher.
 
-**At size: open.** A tensor or generated ROHF-CCSD needs the f_ov terms in
-the residuals, a ccgen change (`canonical_fock=False`), and the semicanonical
-reference as a third type beside `RCCReference` and `UCCReference`.
+**At size: open**, scoped in `docs/ROHF_CC_GENERATED_SCOPE.md`. The
+generated UCC runtime already supplies f_ov; the dressed emit drops its
+terms. No third reference type is needed.
 
 ### 4. ROHF-CCSD(T)
 

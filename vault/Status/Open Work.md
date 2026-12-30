@@ -143,13 +143,15 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    reference is a reference change. Equal to PySCF `cc.UCCSD(rohf_mf)` to
    every printed digit (OH, NH2 / STO-3G). Small systems only (16 spin
    orbitals).
-2. ccgen with `canonical_fock=False` (every generated kernel assumes
-   f_ov = 0). The semicanonical reference with f_ov ≠ 0 is a third kind of
-   reference: a third type beside `RCCReference` and `UCCReference` (B1),
-   not more fields on either.
-3. Tensor ROHF-CCSD.
-4. ROHF-(T): the UHF (T) per spin block plus the f_ov terms, from the same
-   generator change.
+2. **General-Fock UCC T kernels** (scoped 2026-12-30,
+   `docs/ROHF_CC_GENERATED_SCOPE.md`). The runtime already feeds f_oo,
+   f_ov and f_vv; only the dressed emit drops f_ov (`canonical_fock=not
+   density`). Kept, UCC CCSD gains 8 terms (6,024 → 6,330 lines) and reads
+   no new block. No third reference type: the bundle records whether it
+   emitted f_ov, and the runtime refuses canonical kernels on f_ov ≠ 0.
+3. Semicanonical ROHF in the generated prepare (for (T)'s denominators).
+4. ROHF-(T): V gains P f_kc t_ij^ab; gated against PySCF on semicanonical
+   orbitals and Psi4 `ccenergy`. Then optionally ROHF Λ and density.
 
 **After the PCM orbital-Hessian term (§7):** ROHF PCM, which first needs PCM
 in the ROHF SCF (refused today).
