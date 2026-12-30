@@ -19,7 +19,8 @@ ROHF-CC and ROHF-(T) do not exist yet.
 | ROMP2 geomopt | done | E_opt equal to the geomeTRIC GAU_TIGHT minimum of PySCF ROMP2 (driven by its energy FD) to every printed digit, C1 water⁺ Cartesian |
 | ROMP2 frequencies | done | semi-numerical Hessian equal to PySCF's (central differences of its energy-FD gradient, h = 5e-3 Bohr) to 0.01 cm⁻¹, C1 water⁺ spherical |
 | Frozen-core ROMP2 gradient | done | FD of PySCF frozen-core ROMP2 energies to ≤ 8.7e-9 Ha/Bohr (OH, C1 water⁺ Cartesian and spherical, CH3 with a frozen virtual; `docs/ROMP2_FROZEN_CORE_GRADIENT.md`) |
-| ROHF-CCSD, ROHF-(T) | open | steps 3 and 4 |
+| ROHF-CCSD, determinant space | done | PySCF `cc.UCCSD` on ROHF, every printed digit (OH, NH2 / STO-3G; step 3) |
+| ROHF-CCSD at size, ROHF-(T) | open | steps 3 and 4 (ccgen with `canonical_fock=False`) |
 
 Either MP2 keyword on an ROHF reference runs ROMP2, as PySCF's `mp.MP2` /
 `mp.RMP2` on an ROHF object does. RI-MP2 derivatives refuse ROHF, as before.
@@ -28,7 +29,8 @@ references in `tests/pyscf/romp2_references.py` (energies),
 `tests/pyscf/romp2_gradient_references.py` (gradients) and
 `tests/pyscf/romp2_geomopt_freq_references.py` (geomopt, frequencies).
 
-**Next:** step 3 (ROHF-CCSD), which waits on B1.
+**Next:** ccgen with `canonical_fock=False`, for ROHF-CCSD past the
+determinant-space limit and for ROHF-(T).
 
 ## The one constraint that shapes everything
 
@@ -42,9 +44,8 @@ effective Fock's ov block vanish). So:
   (1991)): UMP2 doubles on the semicanonical orbitals plus the singles
   Σ |f_ia|² / (ε_i − ε_a). Closed form; done.
 - **ROHF-CCSD**: UCCSD on semicanonical orbitals with f_ov ≠ 0. Every CC
-  kernel in Planck assumes f_ov = 0 (`cc_canonical_fock_only` memory), so
-  they must gain the f_ov terms or a solver that tolerates them must be
-  used.
+  tensor and generated kernel in Planck assumes f_ov = 0, so they must gain
+  the f_ov terms. The determinant-space solver needs none (step 3).
 
 ## How the ROMP2 gradient works
 
@@ -113,15 +114,27 @@ Its number is not ROMP2.
 
 ### 3. ROHF-CCSD
 
-The determinant-space engine (`solve_determinant_cc`) works from a
-Hamiltonian, not from Fock blocks, so it may already handle a non-canonical
-reference: check before writing kernels. If it does, ROHF-CCSD (small
-systems) is a reference-building change plus a gate against PySCF
-`cc.UCCSD(rohf_mf)`. A tensor-backend ROHF-CCSD needs the f_ov terms in the
-residuals. For the generated route that is a ccgen change (the generator
-assumes canonical), and it is the larger task. Scope it after the
-determinant-space result. B1, the explicit RCC/UCC reference types, comes
-first (`vault/Status/Open Work.md`, closing order).
+**Small systems: done (2026-12-30).** `solve_determinant_cc` accepts
+f_ov ≠ 0 unchanged. It builds the full determinant Hamiltonian from `h1`
+and `g2` and solves ⟨Φ_μ|e^{−T} H e^{T}|Φ₀⟩ = 0 exactly; orbital energies
+enter only the MP2-like seed and the Jacobi preconditioner. So
+`build_uhf_reference` takes ROHF as it is stored: the common orbitals in
+both channels, ε_σ = diag(Cᵀ F_σ C). No semicanonicalization: the CCSD
+energy is invariant to occupied–occupied and virtual–virtual rotations, and
+off-diagonal f_oo, f_vv are in `h1`. `METHOD_SUPPORT` admits ROHF for
+`uccsd` only, the route that always runs in determinant space; the duplicate
+ROHF refusal in `run_post_hf` is gone. Limit: 16 spin orbitals and 10,000
+determinants (`kMaxSpinOrbitals`, `kMaxDeterminants`).
+
+Equal to PySCF 2.15.0 `cc.UCCSD(rohf_mf)` to every printed digit on OH and
+NH2 / STO-3G (NH2 total within 1e-10 Eh; correlation energies identical),
+`{oh,nh2}_rohf_uccsd_sto3g`, `tests/pyscf/rohf_uccsd_references.py`. B
+/ STO-3G is no test: its UHF equals its ROHF. NH2 needs a SAD guess; from
+H_core the ROHF converges 87 mEh higher.
+
+**At size: open**, scoped in `docs/ROHF_CC_GENERATED_SCOPE.md`. The
+generated UCC runtime already supplies f_ov; the dressed emit drops its
+terms. No third reference type is needed.
 
 ### 4. ROHF-CCSD(T)
 

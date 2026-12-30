@@ -845,9 +845,13 @@ namespace HartreeFock::Correlation::CC
     {
         if (!calculator._info._is_converged)
             return std::unexpected("build_uhf_reference: SCF not converged.");
-        if (calculator._scf._scf != HartreeFock::SCFType::UHF ||
-            !calculator._info._scf.is_uhf)
-            return std::unexpected("build_uhf_reference: canonical UHF reference required.");
+        // ROHF: the common orbitals in both channels, ε_σ = diag(Cᵀ F_σ C), so
+        // f_ov ≠ 0 and f_oo, f_vv are not diagonal. Only the determinant-space
+        // solver (exact H, ε as a preconditioner) takes that; METHOD_SUPPORT
+        // keeps ROHF off every tensor and generated route.
+        if (calculator._scf._scf != HartreeFock::SCFType::ROHF && (calculator._scf._scf != HartreeFock::SCFType::UHF ||
+                      !calculator._info._scf.is_uhf))
+            return std::unexpected("build_uhf_reference: canonical UHF or ROHF reference required.");
 
         // See build_rhf_reference: n_ao is the SCF working dimension (spherical in
         // spherical mode) so it matches the cached ERI and the spin MO coefficients.
