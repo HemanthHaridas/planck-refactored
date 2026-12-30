@@ -33,11 +33,9 @@ def _safe_header_value(value: str) -> str:
 
 def _is_path_within(directory: Path, candidate: Path) -> bool:
     """Return whether candidate resolves beneath directory."""
-    try:
-        candidate.resolve().relative_to(directory.resolve())
-        return True
-    except (FileNotFoundError, RuntimeError, ValueError):
-        return False
+    base = directory.resolve()
+    target = candidate.resolve()
+    return target == base or base in target.parents
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("application/javascript", ".mjs")
@@ -192,8 +190,9 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
             return json.loads(raw.decode("utf-8"))
 
         def _serve_static(self, rel_path: str) -> None:
-            clean = Path(urllib.parse.unquote(rel_path)).as_posix().lstrip("/")
-            full = (_STATIC_DIR / clean).resolve()
+            decoded = urllib.parse.unquote(rel_path)
+            rel_parts = Path(decoded).parts
+            full = (_STATIC_DIR.joinpath(*rel_parts)).resolve()
             if not _is_path_within(_STATIC_DIR, full) or not full.is_file():
                 self._send_error_json("Static asset not found", HTTPStatus.NOT_FOUND)
                 return
