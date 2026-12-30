@@ -468,9 +468,9 @@ complete; B1 (§3) and B2 have their first slices merged. Open:
   into `Calculator::Results`. Left: the migration of `checks` to
   `json_checks`, case by case. Done: the energies (381 pins, 2026-12-29),
   and the gradients, frequencies/IR/Raman and counterpoise (533 checks,
-  2026-12-30). Next (`docs/RESULTS_SCHEMA.md`): a schema slice adding
-  `point_group` to the head (decided) and the derived polarizability and
-  gradient-max fields, with the TDDFT eV pins converted; the stability
+  2026-12-30), and `point_group` in the head with its 31 checks
+  (2026-12-30). Next (`docs/RESULTS_SCHEMA.md`): the derived polarizability
+  and gradient-max fields, with the TDDFT eV pins converted; the stability
   eigenvalues and convergence diagnostics stay on the log (decided).
 - **B5:** exercise a real fork PR (needs a second GitHub account) and any
   macOS or alternate-compiler runs. **B7:** runtime provisioning.

@@ -53,6 +53,7 @@ input-parsing failures before the driver starts, and only on MPI rank 0.
 | `method` (`hartree-fock`) | `none`, `rmp2`, `ump2`, `rccsd`, `uccsd`, `rccsdt`, `uccsdt`, `rccgen`, `uccgen`, `casscf`, `rasscf`, `fci`, `fciqmc` |
 | `functional` (`planck-dft`) | `{exchange, exchange_id, correlation, correlation_id}`: the named functional, or `custom` with its libxc ID (0 means "named") |
 | `basis`, `basis_type` | the input's basis name; `cartesian` or `spherical` |
+| `point_group` | the point group the calculation ran in (its last one, after a geometry optimization's symmetry SCF); `C1` when symmetry is off |
 | `scf_converged` | whether the last SCF converged |
 | `units` | the unit of each unsuffixed quantity: energy hartree, length bohr, gradient hartree/bohr, Hessian hartree/bohr², multipoles and polarizability atomic units, IRC arc amu^½ bohr |
 
@@ -180,11 +181,12 @@ energies.
     - counterpoise: 98 `cp_*` checks → `dimer_energy`, `monomer_{a,b}_energy`,
       `monomer_{a,b}_cp_energy` (the log's ghosted E(A)\*, E(B)\*), `bsse`,
       `interaction_cp`, and their `_scf` / `_correlation` parts.
-  - **The remaining steps, in order** (497 log checks, with the cases that
-    arrived since):
+  - **`point_group`, done 2026-12-30:** it joins the head, beside
+    `basis_type` (it names the calculation), and the 31 `metric_eq` log
+    checks became `{"field": "point_group", "is": …}`, each run beside its
+    log check first; all held. A field added, so `schema_version` stays 1.
+  - **The remaining steps, in order** (466 log checks):
     1. **A schema slice first, then the move:**
-       - `point_group` (31 checks) joins the head, beside `basis_type`: it
-         names the calculation (decided 2026-12-29);
        - the TDDFT roots (~70 checks pinned in eV): convert the pins with
          Planck's hartree-to-eV constant, as slice 2's gate did;
        - polarizability isotropic and anisotropy (40 checks), and the largest

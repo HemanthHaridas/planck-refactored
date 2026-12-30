@@ -53,6 +53,7 @@ int main()
     calc._scf._scf = HartreeFock::SCFType::ROHF;
     calc._correlation = HartreeFock::PostHF::RMP2;
     calc._basis._basis_name = "6-31g*";
+    calc._molecule._point_group = "C2v";
     calc._results.total_energy = nan;
     calc._results.have_correlated_total_energy = true;
     calc._results.correlated_total_energy = -1.0;
@@ -71,6 +72,7 @@ int main()
     expect(has(text, "\"method\": \"rmp2\""), "method token");
     expect(has(text, "\"basis\": \"6-31g*\""), "basis");
     expect(has(text, "\"basis_type\": \"cartesian\""), "basis_type");
+    expect(has(text, "\"point_group\": \"C2v\","), "point_group");
     expect(has(text, "\"scf_converged\": false"), "scf_converged false when not converged");
     expect(has(text, "\"correlation_energy\": null"), "a non-finite correlation energy is null");
     expect(has(text, "\"gradient\": [[null,null,null]]"), "a non-finite gradient is null element-wise");
