@@ -1,7 +1,6 @@
 #include "udh_driver.h"
 #include "dh_integrals.h"
 #include "ks_potential.h"
-#include "base/mpi_env.h"
 #include "io/logging.h"
 #include "post_hf/integrals.h"
 #include "basis/spherical.h"
@@ -100,8 +99,8 @@ namespace DFT
         { return std::unexpected("UDH driver: "+s); };
         const bool combined=exchange.is_combined_exchange_correlation();
         if(calc._scf._scf!=HartreeFock::SCFType::UHF || !calc._info._scf.is_uhf ||
-            !calc._info._is_converged || HartreeFock::Mpi::distributed())
-            return error("requires a converged serial/OpenMP UKS reference");
+            !calc._info._is_converged)
+            return error("requires a converged UKS reference");
         UDHPT2Scope scope;
         scope.reference=calc._scf._scf; scope.basis=calc._basis._basis;
         scope.solvent=calc._solvation._model!=HartreeFock::SolvationModel::None;

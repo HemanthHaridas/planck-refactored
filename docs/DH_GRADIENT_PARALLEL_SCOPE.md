@@ -1,6 +1,6 @@
 # How should a double-hybrid gradient use more than one thread and one rank?
 
-Scoped 2026-12-30. Step 1 is done; steps 2–5 are not started. Open Work §2 item 1: RI-DH
+Scoped 2026-12-30. Steps 1 and 2 are done; steps 3–5 are not started. Open Work §2 item 1: RI-DH
 under MPI, and the conventional Eq. 47 traversal. Builds on
 `docs/RI_DH_GRADIENT.md`, `docs/RI_MPI_SCOPE.md`, `docs/HPC_MPI.md` and
 `docs/DH_IMPLEMENTATION.md` (its §9 extension rules).
@@ -8,9 +8,8 @@ under MPI, and the conventional Eq. 47 traversal. Builds on
 ## Short answer
 
 - **RI-DH under MPI is already correct, but extra ranks do not pay.** RKS
-  matches serial to every printed digit at 1, 2 and 4 ranks. UKS is refused by
-  one condition; with it removed in a trial build, UKS matches serial to
-  1e-13 at 2 and 3 ranks.
+  matches serial to every printed digit at 1, 2 and 4 ranks. UKS was refused by
+  one condition until step 2; it matches serial at 2 and 3 ranks.
 - **The RI pieces are not what is left to split; the grid is.** The f_xc
   response, XC-II and the KS XC gradient are 60 % of a 6-31G\* RI-DH gradient,
   and every rank runs them whole.
@@ -25,15 +24,14 @@ under MPI, and the conventional Eq. 47 traversal. Builds on
 | Step | What | Helps | Size |
 |---|---|---|---|
 | 1 (done) | Read T2 by tile | every RKS DH gradient | small |
-| 2 | Admit UKS under MPI; MPI gates | UKS, all later steps | small |
+| 2 (done) | Admit UKS under MPI; MPI gates | UKS, all later steps | small |
 | 3 | Split the grid terms over ranks | RI-DH under MPI | medium |
 | 4 | Eq. 47 through the shared gradient loop | conventional DH; MPI for HF, KS and MP2 gradients too | medium |
 | 5 | Eq. 46 under RI-JK in one pass | RI-JK DH, larger bases | small; 20 % of the cc-pVTZ run |
 
-Steps 1 and 2 are independent. Step 3 needs 2 (its gates). Step 4 needs
-neither.
+Step 3 uses the gates of step 2. Step 4 is independent.
 
-## Where it stood (measured 2026-12-30, before step 1)
+## Where it stood (measured 2026-12-30, before steps 1 and 2)
 
 C1 H2O2, B2PLYP, spherical 6-31G\*, default grid (133,036 points), M-series
 laptop with 4 performance cores and 8 GB. Wall seconds, single runs:
@@ -99,20 +97,26 @@ exchange block fails it.
 With the reads gone, the same cc-pVTZ profile is XC-II 29 %, f_xc response 26 %,
 Eq. 46 on the fit 20 % and the KS SCF 12 %, so step 5 now shows.
 
-## Step 2 — admit UKS under MPI
+## Step 2 — admit UKS under MPI (done 2026-12-30)
 
-Delete `HartreeFock::Mpi::distributed()` from the check in
-`build_udh_gradient_correction` (`src/dft/udh_driver.cpp`). Nothing behind it
-needs it. Then add the missing gates; no double hybrid has an MPI case today.
+`build_udh_gradient_correction` (`src/dft/udh_driver.cpp`) no longer refuses a
+distributed run. Nothing behind the check needed it.
 
-`tests/mpi_smoke_compare.py` cases, 2 and 3 ranks, `--atol 2e-8` with a
-`--timeout` (a missing reduce hangs, it does not give a wrong number):
+Six `*_mpi_smoke` cases (`extended`), the first for double hybrids. Each
+compares the energy, the correlated total and every gradient component with
+serial at 2 and 3 ranks, `--atol 1e-9`:
 
-- RKS RI PT2, `h2o2_rks_b2plyp_ri_gradient_spherical_631gd`
-- RKS RI-JK + RI PT2, `h2o2_rks_b2plyp_rijk_ri_gradient_spherical_631gd`
-- RKS RI, frozen core, `water_rks_b2plyp_ri_frozen_core_gradient_631g`
-- UKS RI PT2 and UKS RI-JK + RI PT2, `ch3_radical_uks_b2plyp_{ri,rijk_ri}_v4_gradient_spherical_631gd`
-- One conventional RKS case, once step 4 makes it short
+- RKS: RI PT2, RI-JK + RI PT2 (H2O2, spherical 6-31G\*), and RI PT2 with
+  frozen core (water, 6-31G)
+- UKS on the V4 grid (CH3): RI PT2 and RI-JK + RI PT2 (spherical 6-31G\*), and
+  conventional with frozen core (6-31G)
+
+All six pass. A one-off UKS optimization with frequencies (HO2 / STO-3G) under
+MPI also equals serial at 2 and 3 ranks: energy within 1.2e-13 Eh, frequencies
+and ZPE to every printed digit. It takes about ten minutes, so it is not a
+case.
+
+A conventional RKS case follows step 4, which makes it short.
 
 All ranks run the same GMRES, so they must take the same number of iterations.
 They do because every reduced operator is the same on every rank. Any new

@@ -140,10 +140,10 @@ reference, RKS and UKS, Cartesian, spherical and frozen core, FD-gated; with
 both, a DH gradient has no four-centre integral. Left, in order:
 
 1. **RI-DH under MPI**, and the conventional Eq. 47 traversal (scoped
-   2026-12-30, `docs/DH_GRADIENT_PARALLEL_SCOPE.md`). T2 is read by tile
-   since 2026-12-30. Left, in order: admit UKS under MPI with gates, split the
-   grid terms over ranks, run Eq. 47 through the shared gradient loop, and
-   Eq. 46 on the fit in one pass.
+   2026-12-30, `docs/DH_GRADIENT_PARALLEL_SCOPE.md`). Since 2026-12-30 T2
+   is read by tile, and UKS runs under MPI with RKS and UKS gates. Left, in
+   order: split the grid terms over ranks, run Eq. 47 through the shared
+   gradient loop, and Eq. 46 on the fit in one pass.
 2. **DH auto-select:** waits on the tight grid (§5 step 5), which re-qualifies
    the UKS DH gradient on it.
 
