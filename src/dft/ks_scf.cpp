@@ -138,10 +138,10 @@ namespace DFT
         // This routine is the shared KS-SCF engine used for the initial
         // single-point, displaced geometries in numerical derivatives, and
         // repeated geometry-optimization/frequency evaluations.
-        if (prepared.ao_blocks.npoints() != prepared.molecular_grid.points.rows())
+        if (prepared.ao_blocks().npoints() != prepared.molecular_grid.points.rows())
             return std::unexpected("DFT KS-SCF scaffold reached with inconsistent AO/grid dimensions");
 
-        if (prepared.ao_blocks.nbasis() != static_cast<Eigen::Index>(calculator._shells.nbasis()))
+        if (prepared.ao_blocks().nbasis() != static_cast<Eigen::Index>(calculator._shells.nbasis()))
             return std::unexpected("DFT KS-SCF scaffold reached with inconsistent AO/basis dimensions");
 
         const std::size_t nbasis = calculator.working_nbasis();
@@ -396,7 +396,7 @@ namespace DFT
                     h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
                     h_in.shell_pairs = &prepared.shell_pairs;
                     h_in.molecular_grid = &prepared.molecular_grid;
-                    h_in.ao_grid = &prepared.dense_ao();
+                    h_in.ao_grid = prepared.ao_blocks_shared();
                     h_in.density = density;
                     h_in.C_occ = C_occ_prev;
                     h_in.C_virt = C_virt_prev;
@@ -940,7 +940,7 @@ namespace DFT
                 h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
                 h_in.shell_pairs = &prepared.shell_pairs;
                 h_in.molecular_grid = &prepared.molecular_grid;
-                h_in.ao_grid = &prepared.dense_ao();
+                h_in.ao_grid = prepared.ao_blocks_shared();
                 h_in.alpha_density = alpha_density;
                 h_in.beta_density = beta_density;
                 h_in.Ca_occ = Ca_occ;

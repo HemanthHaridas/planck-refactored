@@ -61,14 +61,14 @@ namespace DFT
         Eigen::Index slice_begin,
         Eigen::Index slice_end)
     {
-        if (prepared.ao_blocks.npoints() != prepared.molecular_grid.points.rows())
+        if (prepared.ao_blocks().npoints() != prepared.molecular_grid.points.rows())
             return std::unexpected("AO grid and molecular grid point counts do not match");
 
-        if (prepared.ao_blocks.nbasis() != static_cast<Eigen::Index>(calculator._shells.nbasis()))
+        if (prepared.ao_blocks().nbasis() != static_cast<Eigen::Index>(calculator._shells.nbasis()))
             return std::unexpected("AO grid basis dimension does not match the calculator basis");
 
         // The grid is Cartesian; the stored densities are in the working basis.
-        const Eigen::Index nbasis = prepared.ao_blocks.nbasis();
+        const Eigen::Index nbasis = prepared.ao_blocks().nbasis();
         auto alpha_lifted = HartreeFock::BasisFunctions::to_cartesian(calculator._shells, calculator._info._scf.alpha.density);
         if (!alpha_lifted)
             return std::unexpected("alpha density: " + alpha_lifted.error());
@@ -87,7 +87,7 @@ namespace DFT
 
             auto xc = evaluate_xc_on_grid(
                 prepared.molecular_grid,
-                prepared.ao_blocks,
+                prepared.ao_blocks(),
                 alpha_density,
                 beta_density,
                 exchange_functional,
@@ -103,7 +103,7 @@ namespace DFT
 
         auto xc = evaluate_xc_on_grid(
             prepared.molecular_grid,
-            prepared.ao_blocks,
+            prepared.ao_blocks(),
             alpha_density,
             exchange_functional,
             correlation_functional,
@@ -124,7 +124,7 @@ namespace DFT
         Eigen::Index xc_point_begin,
         Eigen::Index xc_point_end)
     {
-        if (prepared.ao_blocks.nbasis() != static_cast<Eigen::Index>(calculator._shells.nbasis()))
+        if (prepared.ao_blocks().nbasis() != static_cast<Eigen::Index>(calculator._shells.nbasis()))
             return std::unexpected("AO grid basis dimension does not match the calculator basis");
 
         // No ERI tensor is built here any more: the J and K builds below are
@@ -141,7 +141,7 @@ namespace DFT
         // that pass no slice are byte-identical.
         auto xc_matrix = assemble_xc_matrix(
             prepared.molecular_grid,
-            prepared.ao_blocks,
+            prepared.ao_blocks(),
             xc_grid,
             xc_point_begin,
             xc_point_end);
@@ -169,7 +169,7 @@ namespace DFT
 
         // J, K and V_xc are built in Cartesian from lifted densities and the
         // result is projected to the working basis on return.
-        const Eigen::Index nbasis = prepared.ao_blocks.nbasis();
+        const Eigen::Index nbasis = prepared.ao_blocks().nbasis();
         auto alpha_lifted = HartreeFock::BasisFunctions::to_cartesian(calculator._shells, calculator._info._scf.alpha.density);
         if (!alpha_lifted)
             return std::unexpected("alpha density: " + alpha_lifted.error());

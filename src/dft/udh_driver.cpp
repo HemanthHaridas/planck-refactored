@@ -110,8 +110,8 @@ namespace DFT
         // is separate from the semilocal family. Use the shared wrapper.
         scope.meta_gga=exchange.is_meta_gga_like() || (!combined && correlation.is_meta_gga_like());
         if(scope.solvent || scope.range_separated || scope.meta_gga || !std::isfinite(c) ||
-            calc._mp2.use_ri || calc._mp2.level_shift!=0 || !calc._mp2.with_t2)
-            return error("requires global LDA/GGA, conventional unshifted PT2 with T2, no solvent");
+            calc._mp2.level_shift!=0 || !calc._mp2.with_t2)
+            return error("requires global LDA/GGA, unshifted PT2 with T2, no solvent");
         std::optional<UDHFullFrame> frame;
         if(r_active.nocca+r_active.nvira<calc._info._scf.alpha.mo_coefficients.cols())
         {
@@ -168,8 +168,11 @@ namespace DFT
         const M overlap_c=spherical?HartreeFock::ObaraSaika::_compute_1e(prepared.shell_pairs,calc._shells.nbasis()).first
                                    :M(calc._overlap);
 
+        // The integrals the PT2 energy used: fitted under mp2_use_ri.
         std::vector<double> storage;
-        const auto &eri=HartreeFock::Correlation::ensure_eri(calc,prepared.shell_pairs,storage,"UDH Eq. 22:");
+        auto eq40_source=dh_eq40_integral_source(calc,prepared.shell_pairs,storage);
+        if(!eq40_source) return error(eq40_source.error());
+        if(eq40_source->nao!=static_cast<std::size_t>(n)) return error("Eq. 40 integral source is not in the working basis");
         // The five Eq. 40 sectors per spin pair, from the RKS builder; no
         // complete MO tensor is formed. ab is electron 1 alpha, 2 beta.
         const auto occ=[&](int s)->M { return s?coeff.beta.leftCols(r.noccb):coeff.alpha.leftCols(r.nocca); };
@@ -178,7 +181,7 @@ namespace DFT
         for(int block=0;block<3;++block)
         {
             const int s=block==2,t=block!=0;
-            auto built=build_dh_eq40_mo_eri_blocks_direct(eri,static_cast<std::size_t>(n),occ(s),vir(s),occ(t),vir(t));
+            auto built=build_dh_eq40_mo_eri_blocks(*eq40_source,occ(s),vir(s),occ(t),vir(t));
             if(!built) return error(built.error());
             (block==0?blocks.aa:block==1?blocks.ab:blocks.bb)=std::move(*built);
         }
@@ -202,8 +205,12 @@ namespace DFT
         out.energy=stationary->energy;
         const UDHPT2Amplitudes t{r.nocca,r.noccb,r.nvira,r.nvirb,r.t2_aa,r.t2_ab,r.t2_bb};
         const double ax=exchange.fock_exchange_coefficient();
+        // Under RI-JK the fitted operator the SCF used.
+        auto fitted=make_dh_fitted_response(calc);
+        if(!fitted) return error(fitted.error());
         auto response=make_udh_direct_ks_response_operator({&prepared.shell_pairs,&prepared.molecular_grid,
-            &prepared.dense_ao(),ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri});
+            prepared.ao_blocks_shared(),ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri,
+            fitted->coulomb,fitted->exchange});
         if(!response) return error(response.error());
         auto rhs=build_udh_orbital_rhs(t,blocks,c,coeff_c,overlap_c,f,*response,frame?&frame->frozen:nullptr);
         if(!rhs) return error(rhs.error());
@@ -228,10 +235,10 @@ namespace DFT
         auto dx=build_dh_eq33_derivative_integrals(calc);
         if(!dx) return error(dx.error());
         auto nonxc=build_dh_eq33_direct_non_xc_gradient(gamma->relaxed_ao.total,w->total_ao,
-            make_udh_two_particle_source(*gamma,t,coeff_c),*dx);
+            make_udh_two_particle_source(*gamma,t,coeff_c,&coeff),*dx);
         if(!nonxc) return error(nonxc.error());
         out.non_xc=std::move(*nonxc);
-        const UDHXCIIInputs xci{&calc._molecule,&calc._shells,&prepared.molecular_grid,&prepared.dense_ao(),
+        const UDHXCIIInputs xci{&calc._molecule,&calc._shells,&prepared.molecular_grid,&prepared.ao_blocks(),
             ground_c,gamma->relaxed_ao.spin,&exchange,&correlation};
         if(exchange.is_lda_like() && (combined || correlation.is_lda_like()))
         {
@@ -241,9 +248,8 @@ namespace DFT
         }
         else
         {
-            auto hessian=evaluate_ao_hessian_on_grid(calc._shells,prepared.molecular_grid);
-            if(!hessian) return error(hessian.error());
-            auto xc=build_udh_gga_complete_xc_ii_gradient({xci,&*hessian});
+            // Per AO block, each with its own AO Hessian.
+            auto xc=build_udh_gga_complete_xc_ii_gradient({xci});
             if(!xc) return error(xc.error());
             out.xc=std::move(*xc);
         }

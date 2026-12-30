@@ -59,10 +59,13 @@ or gradient exceeds `kAOScreenTolerance` (1e-12) somewhere in the block, in
 one contiguous buffer. Density, XC matrix and XC nuclear gradient read these
 blocks through `AOBlockView`; a screened block gathers P(s, s) and scatters
 its result back to its kept AOs. On a 3 Å water chain 27 % of the entries
-are kept, on naphthalene 83 %. The consumers not yet ported (SOSCF and
-stability Hessian products, TDDFT, the DH paths) get dense
-`AOGridEvaluation` arrays from `PreparedSystem::dense_ao()`, built from the
-blocks on first use (`docs/DFT_DEFAULT_GRID_SCOPE.md`, per-block AO screening).
+are kept, on naphthalene 83 %. No production path holds whole-grid dense AO
+arrays (`docs/DFT_DENSE_AO_RETIREMENT.md`, 2026-12-29): the f_xc kernels
+(SOSCF, stability, polarizability, TDDFT, the analytic KS Hessian, the DH
+responses) share `PreparedSystem::ao_blocks_shared()` and gather/scatter per
+block, and the DH XC-II term visits one block at a time as dense arrays over
+its points, with that block's AO Hessian (`sum_dense_ao_blocks`). A new grid
+consumer takes the screened blocks; `to_dense` and `as_blocks` are for tests.
 
 ## Density and XC
 
@@ -131,7 +134,8 @@ Support is split by workflow:
 - LDA/GGA/global-hybrid: single points, gradients, geomopt, frequencies, geomopt+freq, TDDFT
 - Range-separated hybrids (erf): the same set, including TDDFT
 - RKS global double hybrids: single points, analytic gradients, geomopt, frequencies (FD of analytic gradients), geomopt+freq
-- UKS global double hybrids: single points, analytic gradients, geomopt, frequencies (FD of analytic gradients), geomopt+freq (conventional all-active UMP2, no solvent, qualified V4 grid)
+- UKS global double hybrids: single points, analytic gradients, geomopt, frequencies (FD of analytic gradients), geomopt+freq (UMP2 conventional or RI, no solvent, qualified V4 grid)
+- Double-hybrid gradients, RKS and UKS, take RI PT2 (`mp2_use_ri`) with an exact KS reference: the Eq. 40 sectors and the Eq. 47 pair term on fitted integrals and, with `scf_ri_jk`, the response and the separable Eq. 46 term on the fitted J/K (`docs/RI_DH_GRADIENT.md`)
 - Range-separated double hybrids: single-point energies only
 - τ-dependent meta-GGAs (pure, hybrid, range-separated, combined `hyb_mgga_xc`): RKS/UKS single points, TDDFT, SOSCF, stability and polarizability (the τ couplings in `prepare_uks_xc_kernel`), and analytic gradients, geomopt and frequencies on `grid ultrafine` only (`validate_qualified_meta_gga_grid`; the default grid failed the gradient orientation audit). See docs/META_GGA_SCOPE.md. τ is evaluated in `evaluate_density_channel` only when a functional needs it, V^τ is added in `assemble_xc_matrix`, and ∂τ/∂R enters `xc_nuclear_gradient`. Meta-GGA double hybrids and Laplacian-dependent functionals are refused by name.
 - VV10 functionals (ωB97M-V, B97M-V, ωB97X-V): RKS/UKS single points, analytic gradients, geomopt and frequencies. VV10 runs on its own grid (`pyscf-nwchem-2.13@normal` = PySCF's `nlcgrids`), built in `build_prepared_grids`; `evaluate_vv10` / `add_vv10` give its energy and potential, and `compute_vv10_coordinate_gradient` plus the XC nuclear gradient on the VV10 grid give its gradient. TDDFT, SOSCF, stability and polarizability refuse VV10 (`validate_vv10_support`). See docs/META_GGA_SCOPE.md step 4.

@@ -445,6 +445,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   (`tests/pyscf/default_grid_references.py`).
 - **AO screening per 128-point block** cuts the AO arrays to what each block
   needs (water12: 27 % kept).
+- **No whole-grid dense AO arrays** (`docs/DFT_DENSE_AO_RETIREMENT.md`,
+  2026-12-29): the f_xc kernels share the screened blocks instead of copying
+  dense arrays, and the DH XC-II term runs one block at a time with that
+  block's AO Hessian. H2O2 B2PLYP / cc-pVDZ gradient 805–1103 → 402 MB peak,
+  the B3LYP floor, at equal time and identical printed results.
 - **D3 dispersion** (`docs/DISPERSION_D3.md`): BJ and zero damping, with
   ATM, through simple-dftd3; energies, gradients and every geometry workflow.
 - **D4 dispersion** (`docs/DISPERSION_D4.md`, 2026-12-04): `dispersion d4`
@@ -465,7 +470,16 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   ≤ 8.2e-10 Ha/Bohr), Cartesian and spherical (2026-12-23: MOs and densities lifted to Cartesian
   AOs at the gradient boundary; FD-gated to ≤ 8.2e-10 Ha/Bohr on C1 H2O2 and
   CH3 / 6-31G\*), on one streamed matrix-free path. UKS DH gradients need the
-  V4 grid at 135 radial shells.
+  V4 grid at 135 radial shells. **RI PT2** (`mp2_use_ri`, 2026-12-29,
+  `docs/RI_DH_GRADIENT.md` steps 1–5): energies equal PySCF DF-MP2 to
+  1.6e-11 Eh; gradients, RKS and UKS, Cartesian, spherical and frozen core,
+  equal the energy FD to ≤ 3.8e-9 Ha/Bohr, with no four-centre AO tensor and
+  no per-quartet Eq. 47 traversal (spherical H2O2 6-31G\* 34 → 2.3 s).
+  **RI-JK in the KS reference** (`scf_ri_jk`, step 6): the response and the
+  separable Eq. 46 term on the fitted J/K, through an exact working-basis
+  mapping in a spherical basis; energy equal to PySCF `density_fit` + DF-MP2
+  to 1.6e-11 Eh, gradients to the energy FD ≤ 4.5e-9 Ha/Bohr. With both, a
+  DH gradient evaluates no four-centre integral (`docs/RI_DH_GRADIENT.md`).
 - **Spherical KS:** every workflow above.
 - **Workflows:** single point, gradient, geomopt, frequency, geomopt+freq,
   checkpoint restart, symmetry with SAO blocking (frames synchronized before

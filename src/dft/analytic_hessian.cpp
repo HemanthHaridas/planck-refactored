@@ -36,33 +36,84 @@ namespace DFT
 
     struct RKSXCKernelData
     {
-        AOGridEvaluation ao;
+        std::shared_ptr<const ScreenedAOGrid> ao; // shared, never copied
         Eigen::VectorXd weights;
         DensityChannelOnGrid ground;
         std::vector<double> rr, rs, ss, vs;
         bool gga = false;
     };
 
+    namespace
+    {
+        bool dense_ao_well_formed(const AOGridEvaluation &ao)
+        {
+            const auto n=ao.npoints(),nb=ao.nbasis();
+            for (const auto *m:{&ao.values,&ao.grad_x,&ao.grad_y,&ao.grad_z})
+                if (m->rows()!=n || m->cols()!=nb || !m->allFinite())
+                    return false;
+            return true;
+        }
+
+        bool screened_ao_well_formed(const ScreenedAOGrid *ao)
+        {
+            return ao!=nullptr && ao->nbasis()>0 &&
+                std::all_of(ao->buffer.begin(),ao->buffer.end(),[](double v){ return std::isfinite(v); });
+        }
+
+        // Adds a block's product, over its kept AOs, into the nb x (nch nb)
+        // accumulator. A block that keeps every AO adds in place.
+        template <class Product>
+        void add_block_product(Eigen::MatrixXd &Z, const AOBlockView &blk, Eigen::Index nbasis,
+                               Eigen::Index nch, Eigen::MatrixXd &scratch, const Product &product)
+        {
+            const Eigen::Index kc=blk.ncols();
+            if (kc==nbasis)
+            {
+                Z.noalias()+=product;
+                return;
+            }
+            scratch.noalias()=product;
+            const auto &cols=*blk.cols;
+            for (Eigen::Index t=0;t<nch;++t)
+                for (Eigen::Index j=0;j<kc;++j)
+                {
+                    auto dst=Z.col(t*nbasis+cols[static_cast<std::size_t>(j)]);
+                    const auto src=scratch.col(t*kc+j);
+                    for (Eigen::Index i=0;i<kc;++i)
+                        dst(cols[static_cast<std::size_t>(i)])+=src(i);
+                }
+        }
+    }
+
     std::expected<RKSXCKernel,std::string> prepare_rks_xc_kernel(
         const MolecularGrid &grid, const AOGridEvaluation &ao,
         const Eigen::Ref<const Eigen::MatrixXd> &density,
         const XC::Functional &x, const XC::Functional &c)
     {
-        const auto n=ao.npoints(),nb=ao.nbasis();
+        if (!dense_ao_well_formed(ao))
+            return std::unexpected("RKS XC cache: invalid AO gradient dimensions or values.");
+        return prepare_rks_xc_kernel(grid,std::make_shared<const ScreenedAOGrid>(as_blocks(ao)),density,x,c);
+    }
+
+    std::expected<RKSXCKernel,std::string> prepare_rks_xc_kernel(
+        const MolecularGrid &grid, std::shared_ptr<const ScreenedAOGrid> ao,
+        const Eigen::Ref<const Eigen::MatrixXd> &density,
+        const XC::Functional &x, const XC::Functional &c)
+    {
+        if (!screened_ao_well_formed(ao.get()))
+            return std::unexpected("RKS XC cache: invalid AO blocks.");
+        const auto n=ao->npoints(),nb=ao->nbasis();
         if (n<0 || n>std::numeric_limits<int>::max() || nb<=0 || grid.points.rows()!=n ||
-            grid.points.cols()!=4 || !grid.points.allFinite() || !ao.values.allFinite() ||
+            grid.points.cols()!=4 || !grid.points.allFinite() ||
             density.rows()!=nb || density.cols()!=nb || !density.allFinite() ||
             x.spin()!=XC::Spin::Unpolarized || c.spin()!=XC::Spin::Unpolarized ||
             x.is_lda_like()!=c.is_lda_like() || x.is_gga_like()!=c.is_gga_like() ||
             (!x.is_lda_like() && !x.is_gga_like()))
             return std::unexpected("RKS XC cache: invalid grid, density, spin or functional family.");
-        for (const auto *grad:{&ao.grad_x,&ao.grad_y,&ao.grad_z})
-            if (grad->rows()!=n || grad->cols()!=nb || !grad->allFinite())
-                return std::unexpected("RKS XC cache: invalid AO gradient dimensions or values.");
-        auto ground=evaluate_density_on_grid(ao,density);
+        auto ground=evaluate_density_on_grid(*ao,density);
         if (!ground) return std::unexpected("RKS XC cache: "+ground.error());
         auto data=std::make_shared<RKSXCKernelData>();
-        data->ao=ao; data->weights=grid.points.col(3);
+        data->ao=std::move(ao); data->weights=grid.points.col(3);
         data->ground=std::move(ground->total); data->gga=x.is_gga_like();
         std::vector<double> rho(static_cast<std::size_t>(n)),sigma;
         for (Eigen::Index p=0;p<n;++p) rho[p]=data->ground.rho(p);
@@ -108,8 +159,8 @@ namespace DFT
     {
         if (!data_) return 0;
         const auto &d=*data_;
-        return sizeof(double)*(d.ao.values.size()+d.ao.grad_x.size()+d.ao.grad_y.size()+d.ao.grad_z.size()+
-            d.weights.size()+d.ground.rho.size()+d.ground.grad_x.size()+d.ground.grad_y.size()+d.ground.grad_z.size()+
+        // The AO blocks are shared with the prepared system, not owned.
+        return sizeof(double)*(d.weights.size()+d.ground.rho.size()+d.ground.grad_x.size()+d.ground.grad_y.size()+d.ground.grad_z.size()+
             d.rr.size()+d.rs.size()+d.ss.size()+d.vs.size());
     }
 
@@ -126,7 +177,7 @@ namespace DFT
     {
         if (!data_) return std::unexpected("RKS XC cache: moved-from kernel.");
         const auto &d=*data_;
-        const auto &ao=d.ao;
+        const ScreenedAOGrid &ao=*d.ao;
         const Eigen::Index npoints=ao.npoints(), nbasis=ao.nbasis();
         const std::size_t k=densities.size();
         if (k==0) return std::unexpected("RKS XC cache: empty trial batch.");
@@ -160,15 +211,18 @@ namespace DFT
         {
             Eigen::MatrixXd &Z=partial[static_cast<std::size_t>(bin)];
             Z.setZero(nbasis,nch*nbasis);
-            Eigen::MatrixXd rhs;
+            Eigen::MatrixXd rhs, product;
             Eigen::VectorXd coefficient, term_x, term_y, term_z;
             const Eigen::Index b_end=std::min(nblocks,(bin+1)*blocks_per_bin);
             for (Eigen::Index blk=bin*blocks_per_bin;blk<b_end;++blk)
             {
-                const Eigen::Index first=blk*kAOBlock;
-                const Eigen::Index count=std::min(kAOBlock,npoints-first);
-                const auto phi=ao.values.middleRows(first,count);
-                rhs.resize(count,nch*nbasis);
+                const AOBlockView view=ao.block(blk);
+                const Eigen::Index kc=view.ncols();
+                if (kc==0) continue;
+                const Eigen::Index first=view.p0;
+                const Eigen::Index count=view.n;
+                const auto &phi=view.phi;
+                rhs.resize(count,nch*kc);
                 coefficient.resize(count);
                 if (d.gga) { term_x.resize(count); term_y.resize(count); term_z.resize(count); }
                 for (std::size_t t=0;t<k;++t)
@@ -193,14 +247,14 @@ namespace DFT
                         term_y(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_y(p)+2.0*d.vs[index]*tr.grad_y(p));
                         term_z(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_z(p)+2.0*d.vs[index]*tr.grad_z(p));
                     }
-                    auto r=rhs.middleCols(static_cast<Eigen::Index>(t)*nbasis,nbasis);
+                    auto r=rhs.middleCols(static_cast<Eigen::Index>(t)*kc,kc);
                     r=0.5*(phi.array().colwise()*coefficient.array()).matrix();
                     if (d.gga)
-                        r.array()+=ao.grad_x.middleRows(first,count).array().colwise()*term_x.array()+
-                                   ao.grad_y.middleRows(first,count).array().colwise()*term_y.array()+
-                                   ao.grad_z.middleRows(first,count).array().colwise()*term_z.array();
+                        r.array()+=view.grad[0].array().colwise()*term_x.array()+
+                                   view.grad[1].array().colwise()*term_y.array()+
+                                   view.grad[2].array().colwise()*term_z.array();
                 }
-                Z.noalias()+=phi.transpose()*rhs;
+                add_block_product(Z,view,nbasis,nch,product,phi.transpose()*rhs);
             }
         }
         Eigen::MatrixXd Z=Eigen::MatrixXd::Zero(nbasis,nch*nbasis);
@@ -389,7 +443,7 @@ namespace DFT
 
     struct UKSXCKernelData
     {
-        AOGridEvaluation ao;
+        std::shared_ptr<const ScreenedAOGrid> ao; // shared, never copied
         Eigen::VectorXd weights;
         DensityChannelOnGrid ground_a, ground_b;
         // Per point, Libxc's polarized layouts, exchange + correlation summed:
@@ -409,7 +463,21 @@ namespace DFT
         const Eigen::Ref<const Eigen::MatrixXd> &ground_beta,
         const XC::Functional &x, const XC::Functional &c)
     {
-        const auto n = ao.npoints(), nb = ao.nbasis();
+        if (!dense_ao_well_formed(ao))
+            return std::unexpected("UKS XC kernel: invalid AO gradient dimensions or values.");
+        return prepare_uks_xc_kernel(grid, std::make_shared<const ScreenedAOGrid>(as_blocks(ao)),
+                                     ground_alpha, ground_beta, x, c);
+    }
+
+    std::expected<UKSXCKernel,std::string> prepare_uks_xc_kernel(
+        const MolecularGrid &grid, std::shared_ptr<const ScreenedAOGrid> ao,
+        const Eigen::Ref<const Eigen::MatrixXd> &ground_alpha,
+        const Eigen::Ref<const Eigen::MatrixXd> &ground_beta,
+        const XC::Functional &x, const XC::Functional &c)
+    {
+        if (!screened_ao_well_formed(ao.get()))
+            return std::unexpected("UKS XC kernel: invalid AO blocks.");
+        const auto n = ao->npoints(), nb = ao->nbasis();
         // A combined XC entry carries its correlation in the exchange slot,
         // so the configured correlation is ignored (as in the KS matrix).
         std::vector<const XC::Functional *> parts{&x};
@@ -428,10 +496,10 @@ namespace DFT
             data->gga = data->gga || f->is_gga_like() || f->is_meta_gga_like();
             data->meta = data->meta || f->is_meta_gga_like();
         }
-        auto ground = evaluate_density_on_grid(ao, ground_alpha, ground_beta, 0, -1, data->meta);
+        auto ground = evaluate_density_on_grid(*ao, ground_alpha, ground_beta, 0, -1, data->meta);
         if (!ground)
             return std::unexpected("UKS XC kernel: " + ground.error());
-        data->ao = ao;
+        data->ao = std::move(ao);
         data->weights = grid.points.col(3);
         data->ground_a = std::move(ground->alpha);
         data->ground_b = std::move(ground->beta);
@@ -527,7 +595,7 @@ namespace DFT
     {
         if (!data_) return std::unexpected("UKS XC kernel: moved-from kernel.");
         const auto &d = *data_;
-        const auto &ao = d.ao;
+        const ScreenedAOGrid &ao = *d.ao;
         const Eigen::Index nbasis = ao.nbasis(), npoints = ao.npoints();
         const std::size_t k = trial_alpha.size();
         if (k == 0 || trial_beta.size() != k)
@@ -566,20 +634,24 @@ namespace DFT
 #endif
         for (std::size_t bin = 0; bin < n_bins; ++bin)
         {
-            Eigen::MatrixXd rhs; // count x (2k nb)
+            Eigen::MatrixXd rhs, product; // rhs: count x (2k kc)
             std::array<Eigen::MatrixXd, 3> rhs_tau; // meta-GGA: diag(w dvtau / 4) grad_k phi
             Eigen::VectorXd ca, cb, ua, ub;
             Eigen::MatrixXd tva, tvb;
             for (Eigen::Index blk = static_cast<Eigen::Index>(bin); blk < nblocks;
                  blk += static_cast<Eigen::Index>(n_bins))
             {
-                const Eigen::Index first = blk * kPointBlock;
-                const Eigen::Index count = std::min(kPointBlock, npoints - first);
-                const auto phi = ao.values.middleRows(first, count);
-                rhs.resize(count, nch * nbasis);
+                const AOBlockView view = ao.block(blk);
+                const Eigen::Index kc = view.ncols();
+                if (kc == 0)
+                    continue;
+                const Eigen::Index first = view.p0;
+                const Eigen::Index count = view.n;
+                const auto &phi = view.phi;
+                rhs.resize(count, nch * kc);
                 if (d.meta)
                     for (auto &r : rhs_tau)
-                        r.resize(count, nch * nbasis);
+                        r.resize(count, nch * kc);
                 ca.resize(count), cb.resize(count);
                 ua.resize(count), ub.resize(count);
                 tva.resize(count, 3), tvb.resize(count, 3);
@@ -638,14 +710,13 @@ namespace DFT
                         cb(local) = w * dvrho_b;
                         tvb.row(local) = w * (2.0 * dvsbb * grb + 2.0 * vs[2] * dgb + dvsab_b * gra + vs[1] * dga).transpose();
                     }
-                    auto ra = rhs.middleCols(static_cast<Eigen::Index>(2 * t) * nbasis, nbasis);
-                    auto rb = rhs.middleCols(static_cast<Eigen::Index>(2 * t + 1) * nbasis, nbasis);
+                    auto ra = rhs.middleCols(static_cast<Eigen::Index>(2 * t) * kc, kc);
+                    auto rb = rhs.middleCols(static_cast<Eigen::Index>(2 * t + 1) * kc, kc);
                     ra = 0.5 * (phi.array().colwise() * ca.array()).matrix();
                     rb = 0.5 * (phi.array().colwise() * cb.array()).matrix();
                     if (d.gga)
                     {
-                        const auto gx = ao.grad_x.middleRows(first, count), gy = ao.grad_y.middleRows(first, count),
-                                   gz = ao.grad_z.middleRows(first, count);
+                        const auto &gx = view.grad[0], &gy = view.grad[1], &gz = view.grad[2];
                         ra.array() += gx.array().colwise() * tva.col(0).array() +
                                       gy.array().colwise() * tva.col(1).array() +
                                       gz.array().colwise() * tva.col(2).array();
@@ -657,25 +728,21 @@ namespace DFT
                     {
                         // V^tau response, sum_k grad_k phi^T diag(w dvtau / 2) grad_k phi,
                         // halved once more by the closing Z + Z^T.
-                        const std::array<decltype(ao.grad_x.middleRows(first, count)), 3> g{
-                            ao.grad_x.middleRows(first, count), ao.grad_y.middleRows(first, count),
-                            ao.grad_z.middleRows(first, count)};
+                        const auto &g = view.grad;
                         for (int q = 0; q < 3; ++q)
                         {
-                            rhs_tau[q].middleCols(static_cast<Eigen::Index>(2 * t) * nbasis, nbasis) =
+                            rhs_tau[q].middleCols(static_cast<Eigen::Index>(2 * t) * kc, kc) =
                                 (g[q].array().colwise() * ua.array()).matrix();
-                            rhs_tau[q].middleCols(static_cast<Eigen::Index>(2 * t + 1) * nbasis, nbasis) =
+                            rhs_tau[q].middleCols(static_cast<Eigen::Index>(2 * t + 1) * kc, kc) =
                                 (g[q].array().colwise() * ub.array()).matrix();
                         }
                     }
                 }
-                partial[bin].noalias() += phi.transpose() * rhs;
+                add_block_product(partial[bin], view, nbasis, nch, product, phi.transpose() * rhs);
                 if (d.meta)
-                {
-                    partial[bin].noalias() += ao.grad_x.middleRows(first, count).transpose() * rhs_tau[0];
-                    partial[bin].noalias() += ao.grad_y.middleRows(first, count).transpose() * rhs_tau[1];
-                    partial[bin].noalias() += ao.grad_z.middleRows(first, count).transpose() * rhs_tau[2];
-                }
+                    for (int q = 0; q < 3; ++q)
+                        add_block_product(partial[bin], view, nbasis, nch, product,
+                                          view.grad[q].transpose() * rhs_tau[q]);
             }
         }
         Eigen::MatrixXd Z = Eigen::MatrixXd::Zero(nbasis, nch * nbasis);

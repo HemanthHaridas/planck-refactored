@@ -230,8 +230,9 @@ changes address the grid half:
     the AOs above 1e-12 somewhere in the block (`ScreenedAOGrid`,
     `src/dft/ao_grid.h`).
   - Density, XC matrix and XC gradient are each one template over
-    `AOBlockView`. SOSCF, stability, TDDFT and the DH paths get dense arrays
-    built from the blocks on first use (`PreparedSystem::dense_ao()`).
+    `AOBlockView`. The consumers that then still took dense arrays (the
+    f_xc kernels and the DH XC-II term) were ported on 2026-12-29
+    (`docs/DFT_DENSE_AO_RETIREMENT.md`).
   - Water12 `legacy@fine` gradient: 48.5 s / 4.8 GB → 15.5 s / 1.37 GB,
     with printed results identical to a build without screening.
   - Checks: `planck-dft-xc-gradient-threads` (separated dimer, screened vs

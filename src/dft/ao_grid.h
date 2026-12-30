@@ -6,6 +6,7 @@
 #include <cmath>
 #include <expected>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -691,8 +692,108 @@ namespace DFT
         return S;
     }
 
-    // Dense arrays for the consumers not yet ported to blocks. Screened-out
-    // entries are zero, so they see the same AOs as the blocked SCF.
+    // Dense arrays as blocks with every AO kept (no screening), for tests and
+    // callers that hold dense arrays: a blocked consumer then sees exactly
+    // the AOs, and the products, it saw from the dense arrays.
+    inline ScreenedAOGrid as_blocks(const AOGridEvaluation &E)
+    {
+        ScreenedAOGrid S;
+        S.npts = E.npoints();
+        S.nb = E.nbasis();
+        const Eigen::Index nblocks = ao_block_count(S.npts);
+        std::vector<int> all(static_cast<std::size_t>(S.nb));
+        for (Eigen::Index mu = 0; mu < S.nb; ++mu)
+            all[static_cast<std::size_t>(mu)] = static_cast<int>(mu);
+        S.cols.assign(static_cast<std::size_t>(nblocks), all);
+        S.offset.resize(static_cast<std::size_t>(nblocks));
+        S.buffer.resize(4 * static_cast<std::size_t>(S.npts) * static_cast<std::size_t>(S.nb));
+        const Eigen::MatrixXd *in[4] = {&E.values, &E.grad_x, &E.grad_y, &E.grad_z};
+        std::size_t offset = 0;
+        for (Eigen::Index b = 0; b < nblocks; ++b)
+        {
+            const Eigen::Index n = S.block_rows(b);
+            S.offset[static_cast<std::size_t>(b)] = offset;
+            for (int k = 0; k < 4; ++k)
+            {
+                Eigen::Map<Eigen::MatrixXd>(S.buffer.data() + offset, n, S.nb) = in[k]->middleRows(b * kAOBlock, n);
+                offset += static_cast<std::size_t>(n) * static_cast<std::size_t>(S.nb);
+            }
+        }
+        return S;
+    }
+
+    // Block b of a screened grid as dense arrays over that block's points:
+    // n x nb, screened-out AOs zero (the rows to_dense gives).
+    inline AOGridEvaluation dense_block(const ScreenedAOGrid &S, Eigen::Index b)
+    {
+        const AOBlockView blk = S.block(b);
+        AOGridEvaluation E;
+        Eigen::MatrixXd *out[4] = {&E.values, &E.grad_x, &E.grad_y, &E.grad_z};
+        for (int k = 0; k < 4; ++k)
+        {
+            *out[k] = Eigen::MatrixXd::Zero(blk.n, S.nb);
+            (*out[k])(Eigen::all, *blk.cols) = k == 0 ? blk.phi : blk.grad[static_cast<std::size_t>(k - 1)];
+        }
+        return E;
+    }
+
+    // Sums body(p0, ao, hessian, partial) over the blocks of a screened AO
+    // grid. ao is the block as dense arrays over its points (dense_block,
+    // local row = point - p0); hessian is its AO Hessian when hessian_basis is
+    // set, else null. No array spans the whole grid, so memory is
+    // O(block x nbasis). Blocks run in parallel, each into its own rows x cols
+    // partial, added in block order: the result does not depend on the thread
+    // count. The first failing block, in block order, gives the error.
+    template <class Body>
+    std::expected<Eigen::MatrixXd, std::string> sum_dense_ao_blocks(
+        const ScreenedAOGrid &S, const MolecularGrid &grid, const HartreeFock::Basis *hessian_basis,
+        Eigen::Index rows, Eigen::Index cols, Body &&body)
+    {
+        const Eigen::Index nblocks = S.nblocks();
+        if (grid.points.rows() != S.npoints() || grid.points.cols() != 4 ||
+            (hessian_basis != nullptr && static_cast<Eigen::Index>(hessian_basis->nbasis()) != S.nbasis()))
+            return std::unexpected("AO block sum: grid, AO blocks and basis disagree.");
+        std::vector<Eigen::MatrixXd> partial(static_cast<std::size_t>(nblocks));
+        std::vector<std::string> error(static_cast<std::size_t>(nblocks));
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel())
+#endif
+        for (Eigen::Index b = 0; b < nblocks; ++b)
+        {
+            auto &part = partial[static_cast<std::size_t>(b)];
+            part = Eigen::MatrixXd::Zero(rows, cols);
+            const AOGridEvaluation ao = dense_block(S, b);
+            std::optional<AOGridHessian> hessian;
+            if (hessian_basis != nullptr)
+            {
+                MolecularGrid block_grid;
+                block_grid.points = grid.points.middleRows(b * kAOBlock, ao.npoints());
+                auto h = evaluate_ao_hessian_on_grid(*hessian_basis, block_grid);
+                if (!h)
+                {
+                    error[static_cast<std::size_t>(b)] = h.error();
+                    continue;
+                }
+                hessian = std::move(*h);
+            }
+            const std::expected<void, std::string> done =
+                body(b * kAOBlock, ao, hessian ? &*hessian : nullptr, part);
+            if (!done)
+                error[static_cast<std::size_t>(b)] = done.error();
+        }
+        Eigen::MatrixXd total = Eigen::MatrixXd::Zero(rows, cols);
+        for (Eigen::Index b = 0; b < nblocks; ++b)
+        {
+            if (!error[static_cast<std::size_t>(b)].empty())
+                return std::unexpected(error[static_cast<std::size_t>(b)]);
+            total += partial[static_cast<std::size_t>(b)];
+        }
+        return total;
+    }
+
+    // The whole grid as dense arrays, for tests that compare screened and
+    // dense consumers; no production path holds one. Screened-out entries
+    // are zero, so they see the same AOs as the blocked SCF.
     inline AOGridEvaluation to_dense(const ScreenedAOGrid &S)
     {
         AOGridEvaluation E;

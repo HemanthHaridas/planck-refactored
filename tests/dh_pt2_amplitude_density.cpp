@@ -425,6 +425,38 @@ int main()
                         scratch_result.t2_at(i,j,a,b)-rpacked40.t2[idx(i,j,a,b)]));
         ok &= scratch && scratch_result.t2.empty() && scratch_result.t2_pair_packed.empty() &&
             scratch_error<1e-13;
+        // Whole tiles, above, below and across the packed diagonal: the source
+        // reads each tile as contiguous row runs plus transposed column runs.
+        // Synthetic 3 occupied x 4 virtual source (12 pairs), every packed
+        // element distinct, so a misplaced run cannot match by accident.
+        double scratch_tile_error=0.0;
+        bool tiles_ok=true;
+        {
+            const int tno=3, tnv=4, npair=tno*tnv;
+            std::vector<double> tpacked(static_cast<std::size_t>(npair)*(npair+1)/2);
+            for(std::size_t k=0;k<tpacked.size();++k) tpacked[k]=1.0+0.001*static_cast<double>(k);
+            const auto packed=[&](int p,int q)
+            {
+                if(p>q) std::swap(p,q);
+                return tpacked[static_cast<std::size_t>(p)*npair-static_cast<std::size_t>(p)*(p-1)/2+(q-p)];
+            };
+            auto tsource=HartreeFock::Correlation::make_rmp2_scratch_t2_source(tno,tnv,tpacked);
+            tiles_ok=static_cast<bool>(tsource);
+            const int extents[][4]={{0,0,12,12},{0,6,5,6},{6,0,6,5},{1,2,9,8},{11,0,1,12},{3,3,4,4},{5,0,7,3}};
+            for(const auto &e:extents)
+            {
+                if(!tsource) break;
+                auto tile=(*tsource)->read(e[0],e[1],e[2],e[3]);
+                tiles_ok&=static_cast<bool>(tile);
+                if(!tile) continue;
+                for(int ip=0;ip<e[2];++ip) for(int iq=0;iq<e[3];++iq)
+                    scratch_tile_error=std::max(scratch_tile_error,std::abs(
+                        tile->values[static_cast<std::size_t>(ip)*e[3]+iq]-packed(e[0]+ip,e[1]+iq)));
+            }
+        }
+        ok &= tiles_ok && scratch_tile_error==0.0;
+        std::printf("scratch T2 source tiles max_error=%.3e %s\n",scratch_tile_error,
+            tiles_ok && scratch_tile_error==0.0 ? "PASS" : "FAIL");
         auto scratch_density=DFT::Gradient::build_dh_pt2_amplitude_density(
             scratch_result,0.27,DFT::Gradient::DHTildeAmplitudeStorage::SourceView);
         const auto ownership=scratch_density

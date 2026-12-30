@@ -13,6 +13,7 @@
 // (separated water-cation dimer, so most blocks drop columns).
 // Also (paper R1): the double-hybrid XC-II gradient loops (fixed-density,
 // LDA and GGA difference terms) are bitwise identical at any thread count.
+#include "dft/analytic_hessian.h"
 #include "dft/dft_gradient.h"
 #include "dft/dh_pt2_gradient.h"
 #include "dft/ks_matrix.h"
@@ -23,6 +24,8 @@
 #include "require_boys_library.h"
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <cmath>
+#include <memory>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -401,11 +404,11 @@ int main()
         }
     }
 
-    // R1. The DH XC-II loops sum per-point partials; the result must not
+    // R1. The DH XC-II loops sum per-AO-block partials; the result must not
     // depend on the thread count. The relaxed difference density is a
     // synthetic symmetric MO matrix: the check is on summation, not physics.
     {
-        const auto hess = require(evaluate_ao_hessian_on_grid(calc._shells, grid));
+        const ScreenedAOGrid blocks = as_blocks(ao);
         const Eigen::Index nmo = fx.c.cols();
         Gradient::DHRelaxedDifferenceDensity relaxed;
         relaxed.symmetric_mo.resize(nmo, nmo);
@@ -418,7 +421,7 @@ int main()
         {
             const auto x = functional(k.x, XC::Spin::Unpolarized), cf = functional(k.c, XC::Spin::Unpolarized);
             const Gradient::DHEq33XCFixedDensityInputs in{
-                &calc._molecule, &calc._shells, &grid, &ao, &hess, M(pa + pb), &x, &cf};
+                &calc._molecule, &calc._shells, &grid, &blocks, M(pa + pb), &x, &cf};
             const auto terms = [&]
             {
                 const M fixed = require(Gradient::build_dh_eq33_xc_fixed_density_gradient(relaxed, fx.c, in)).gradient;
@@ -514,6 +517,63 @@ int main()
         {
             ok = false;
             std::cerr << "FAIL " << k.label << ": default screening moves the gradient by " << d0 << '\n';
+        }
+    }
+
+    // The f_xc kernels (docs/DFT_DENSE_AO_RETIREMENT.md) on the
+    // same screened blocks: gather and scatter on each block's kept AOs must
+    // give the dense result over the same AOs, identically at any thread
+    // count. RKS and UKS, LDA and GGA, and a UKS meta-GGA (the tau terms).
+    {
+        const auto shared = std::make_shared<const ScreenedAOGrid>(S);
+        const Eigen::Index nb = S.nbasis();
+        M ta(nb, nb), tb(nb, nb);
+        for (Eigen::Index i = 0; i < nb; ++i)
+            for (Eigen::Index j = 0; j < nb; ++j)
+            {
+                ta(i, j) = 0.01 * std::sin(1.0 + i + 2.0 * j) + 0.01 * std::sin(1.0 + j + 2.0 * i);
+                tb(i, j) = 0.007 * std::cos(0.5 + i * j);
+            }
+        const struct { const char *x, *c, *label; bool uks; } kernel_cases[] = {
+            {"lda_x", "lda_c_vwn", "RKS LDA kernel", false}, {"gga_x_pbe", "gga_c_pbe", "RKS GGA kernel", false},
+            {"lda_x", "lda_c_vwn", "UKS LDA kernel", true}, {"gga_x_pbe", "gga_c_pbe", "UKS GGA kernel", true},
+            {"mgga_x_tpss", "mgga_c_tpss", "UKS meta-GGA kernel", true}};
+        for (const auto &k : kernel_cases)
+        {
+            const auto spin = k.uks ? XC::Spin::Polarized : XC::Spin::Unpolarized;
+            const auto x = functional(k.x, spin), cf = functional(k.c, spin);
+            const auto act = [&](bool screened) -> std::pair<M, M>
+            {
+                if (k.uks)
+                {
+                    auto kernel = screened ? prepare_uks_xc_kernel(f2.grid, shared, f2.pa, f2.pb, x, cf)
+                                           : prepare_uks_xc_kernel(f2.grid, D, f2.pa, f2.pb, x, cf);
+                    return require(require(std::move(kernel)).apply(ta, tb));
+                }
+                auto kernel = screened ? prepare_rks_xc_kernel(f2.grid, shared, M(f2.pa + f2.pb), x, cf)
+                                       : prepare_rks_xc_kernel(f2.grid, D, M(f2.pa + f2.pb), x, cf);
+                return {require(require(std::move(kernel)).apply(ta)), M()};
+            };
+            omp_set_num_threads(1);
+            const auto [sa, sb] = act(true);
+            const auto [da, db] = act(false);
+            const double d = std::max(rel(sa, da), k.uks ? rel(sb, db) : 0.0);
+            std::cout << k.label << " screened vs dense, same AOs: " << d << " (|dV| " << sa.norm() << ")\n";
+            if (!(d <= 1e-12) || sa.norm() < 1e-8)
+            {
+                ok = false;
+                std::cerr << "FAIL " << k.label << ": screened kernel differs from the dense arrays it holds\n";
+            }
+            for (int threads : {2, 3, 4, 8})
+            {
+                omp_set_num_threads(threads);
+                const auto [a, b] = act(true);
+                if (a != sa || b != sb)
+                {
+                    ok = false;
+                    std::cerr << "FAIL " << k.label << " screened at " << threads << " threads\n";
+                }
+            }
         }
     }
 

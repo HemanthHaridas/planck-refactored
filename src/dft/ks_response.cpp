@@ -302,7 +302,7 @@ namespace DFT
             h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
             h_in.shell_pairs = &prepared.shell_pairs;
             h_in.molecular_grid = &prepared.molecular_grid;
-            h_in.ao_grid = &prepared.dense_ao();
+            h_in.ao_grid = prepared.ao_blocks_shared();
             h_in.Ca_occ = Ca.leftCols(h.n_alpha);
             h_in.Ca_virt = Ca.rightCols(h.nva);
             h_in.Cb_occ = Cb.leftCols(h.n_beta);

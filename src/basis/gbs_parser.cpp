@@ -1,6 +1,8 @@
 #include "gbs_parser.h"
 
+#include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <sstream>
 
 #include "lookup/elements.h"
@@ -36,6 +38,29 @@ namespace
 
 namespace HartreeFock::BasisFunctions::detail
 {
+    std::ifstream open_basis_file(const std::string &file_name)
+    {
+        std::ifstream file(file_name);
+        if (file)
+            return file;
+        const std::filesystem::path wanted(file_name);
+        auto lower = [](std::string s)
+        {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+            return s;
+        };
+        const std::string key = lower(wanted.filename().string());
+        std::error_code ec;
+        const auto dir = wanted.has_parent_path() ? wanted.parent_path() : std::filesystem::path(".");
+        for (const auto &entry : std::filesystem::directory_iterator(dir, ec))
+            if (lower(entry.path().filename().string()) == key)
+            {
+                file.open(entry.path());
+                break;
+            }
+        return file;
+    }
+
     std::expected<GbsFile, std::string> read_gbs(std::ifstream &input)
     {
         GbsFile file;

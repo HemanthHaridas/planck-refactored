@@ -55,6 +55,12 @@ namespace HartreeFock::BasisFunctions::detail
         std::unordered_map<std::string, GbsEcp> ecps;
     };
 
+    // Open a basis file by the path as given, else by a file in its directory
+    // whose name matches case-insensitively ("cc-pvdz-rifit" finds
+    // "cc-pVDZ-RIFIT"). A case-insensitive file system (macOS) does this
+    // itself; Linux does not. The orbital and RI loaders both open through it.
+    std::ifstream open_basis_file(const std::string &file_name);
+
     // Parse a Gaussian94 (.gbs) stream into element-keyed shell descriptors
     // and any ECP blocks. Handles the SP "fused" shell type by splitting into
     // separate S and P shells. Returns a human-readable error on failure.

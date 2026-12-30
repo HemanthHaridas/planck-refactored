@@ -1,6 +1,7 @@
-# Boundary marker: the RKS double-hybrid gradient is all-active conventional PT2.
-# With mp2_use_ri it used to run and print a gradient that missed its own energy FD
-# (frozen 6.2e-5, RI 4.8e-7 Ha/Bohr on this input); planck-dft must refuse it by name.
+# RKS double-hybrid analytic gradient with RI PT2 (mp2_use_ri), B2PLYP, water / STO-3G.
+# Until 2026-11-20 this ran with the conventional Lagrangian and missed its own energy FD
+# by 4.8e-7 Ha/Bohr; it was then refused by name. Since RI-DH step 5 the PT2 Lagrangian is
+# fitted throughout (docs/RI_DH_GRADIENT.md) and it equals its energy FD to 2.0e-9.
 %begin_control
     basis       sto-3g
     calculation gradient

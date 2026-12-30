@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <mutex>
 
 namespace HartreeFock::Correlation
 {
@@ -26,8 +27,9 @@ namespace HartreeFock::Correlation
         {
         public:
             ScratchT2Source(int no,int nv,std::filesystem::path path)
-                : no_(no), nv_(nv), path_(std::move(path)) {}
-            ~ScratchT2Source() override { std::error_code ignored; std::filesystem::remove(path_,ignored); }
+                : no_(no), nv_(nv), path_(std::move(path)), stream_(path_,std::ios::binary) {}
+            ~ScratchT2Source() override
+            { stream_.close(); std::error_code ignored; std::filesystem::remove(path_,ignored); }
             int n_occ() const override { return no_; }
             int n_virt() const override { return nv_; }
             std::size_t resident_bytes() const override { return 0; }
@@ -36,21 +38,45 @@ namespace HartreeFock::Correlation
                 const int npair=no_*nv_;
                 if(p0<0 || q0<0 || rows<=0 || cols<=0 || p0+rows>npair || q0+cols>npair)
                     return std::unexpected("RMP2 scratch T2 source: invalid tile extent.");
-                std::ifstream stream(path_,std::ios::binary);
-                if(!stream) return std::unexpected("RMP2 scratch T2 source: cannot reopen amplitude file.");
                 RMP2T2PairTile out{nv_,p0,q0,rows,cols,
                     std::vector<double>(static_cast<std::size_t>(rows)*cols)};
-                for(int ip=0;ip<rows;++ip) for(int iq=0;iq<cols;++iq)
+                // The file is the packed upper triangle, row-major: row u holds
+                // (u,v) for v >= u contiguously. Element (p,q) of the tile is
+                // stored at (min,max), so the tile is one contiguous run per
+                // tile row (its q >= p part) and one per tile column (its q < p
+                // part, read transposed).
+                std::vector<double> run;
+                const auto read_run=[&](int u,int v0,int v1) -> bool
                 {
-                    int p=p0+ip,q=q0+iq; if(p>q) std::swap(p,q);
-                    stream.seekg(static_cast<std::streamoff>(rmp2_pair_index(p,q,npair)*sizeof(double)));
-                    stream.read(reinterpret_cast<char *>(&out.values[static_cast<std::size_t>(ip)*cols+iq]),sizeof(double));
-                    if(!stream) return std::unexpected("RMP2 scratch T2 source: truncated amplitude file.");
+                    run.resize(static_cast<std::size_t>(v1-v0));
+                    stream_.seekg(static_cast<std::streamoff>(rmp2_pair_index(u,v0,npair)*sizeof(double)));
+                    stream_.read(reinterpret_cast<char *>(run.data()),
+                        static_cast<std::streamsize>(run.size()*sizeof(double)));
+                    return static_cast<bool>(stream_);
+                };
+                const std::lock_guard<std::mutex> lock(mutex_);
+                if(!stream_) return std::unexpected("RMP2 scratch T2 source: cannot read amplitude file.");
+                for(int ip=0;ip<rows;++ip)
+                {
+                    const int p=p0+ip, v0=std::max(p,q0), v1=q0+cols;
+                    if(v0>=v1) continue;
+                    if(!read_run(p,v0,v1)) return std::unexpected("RMP2 scratch T2 source: truncated amplitude file.");
+                    std::copy(run.begin(),run.end(),out.values.begin()+static_cast<std::ptrdiff_t>(ip)*cols+(v0-q0));
+                }
+                for(int iq=0;iq<cols;++iq)
+                {
+                    const int q=q0+iq, v0=std::max(q+1,p0), v1=p0+rows;
+                    if(v0>=v1) continue;
+                    if(!read_run(q,v0,v1)) return std::unexpected("RMP2 scratch T2 source: truncated amplitude file.");
+                    for(int v=v0;v<v1;++v)
+                        out.values[static_cast<std::size_t>(v-p0)*cols+iq]=run[static_cast<std::size_t>(v-v0)];
                 }
                 return out;
             }
         private:
             int no_,nv_; std::filesystem::path path_;
+            mutable std::ifstream stream_;
+            mutable std::mutex mutex_;
         };
     }
 
@@ -168,6 +194,7 @@ namespace HartreeFock::Correlation
         std::ofstream stream(path,std::ios::binary|std::ios::trunc);
         if(!stream) return std::unexpected("RMP2 scratch T2 source: cannot create amplitude file.");
         stream.write(reinterpret_cast<const char *>(values.data()),static_cast<std::streamsize>(values.size()*sizeof(double)));
+        stream.close(); // flushed before the source opens its reader
         if(!stream) { std::error_code ignored; std::filesystem::remove(path,ignored);
             return std::unexpected("RMP2 scratch T2 source: cannot write amplitude file."); }
         return std::shared_ptr<const RMP2T2TileSource>(

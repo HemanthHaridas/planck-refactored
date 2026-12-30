@@ -1419,6 +1419,17 @@ if(BUILD_TESTING)
 
     add_test(NAME planck-udh-xc-ii-lda COMMAND planck-udh-xc-ii-lda)
 
+    # RI-DH steps 3-4: the Eq. 40 sectors and the Eq. 47 contraction on fitted
+    # integrals, against the fitted four-centre tensor and its derivative.
+    add_executable(planck-dh-ri-integrals
+        ${CMAKE_SOURCE_DIR}/tests/dh_ri_integrals.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-dh-ri-integrals openmp dft_core)
+    target_link_libraries(planck-dh-ri-integrals planck_eigen planck_lookup)
+    add_test(NAME planck-dh-ri-integrals COMMAND planck-dh-ri-integrals
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
     # X3: the KS XC nuclear gradient is bitwise identical at any thread count.
     add_executable(planck-dft-xc-gradient-threads
         ${CMAKE_SOURCE_DIR}/tests/dft_xc_gradient_threads.cpp

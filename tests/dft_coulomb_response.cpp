@@ -946,18 +946,17 @@ namespace
         const auto grid = DFT::MakeMolecularGrid(calc._molecule, DFT::GridLevel::Coarse);
         const auto ao_grid = grid ? DFT::evaluate_ao_basis_on_grid(calc._shells, *grid)
             : std::expected<DFT::AOGridEvaluation, std::string>(std::unexpected("XC-II grid setup failed"));
-        const auto ao_hessian = grid ? DFT::evaluate_ao_hessian_on_grid(calc._shells, *grid)
-            : std::expected<DFT::AOGridHessian, std::string>(std::unexpected("XC-II Hessian setup failed"));
         const auto lda_id = DFT::XC::functional_id("lda_x");
         const auto lda_x = lda_id ? DFT::XC::Functional::create(*lda_id, DFT::XC::Spin::Unpolarized)
             : std::expected<DFT::XC::Functional, std::string>(std::unexpected("XC-II LDA lookup failed"));
-        if (!grid || !ao_grid || !ao_hessian || !lda_x)
+        if (!grid || !ao_grid || !lda_x)
         {
             fail("Eq. 33 XC-II physical water/STO-3G grid or functional setup failed");
             return;
         }
+        const DFT::ScreenedAOGrid ao_blocks = DFT::as_blocks(*ao_grid);
         const DFT::Gradient::DHEq33XCFixedDensityInputs xc_inputs{
-            &calc._molecule, &calc._shells, &*grid, &*ao_grid, &*ao_hessian, p, &*lda_x, &*lda_x};
+            &calc._molecule, &calc._shells, &*grid, &ao_blocks, p, &*lda_x, &*lda_x};
         const auto xc_ii = DFT::Gradient::build_dh_eq33_xc_fixed_density_gradient(*relaxed, c, xc_inputs);
         auto half_relaxed = *relaxed;
         half_relaxed.symmetric_mo *= 0.5;
@@ -1081,7 +1080,7 @@ namespace
             return;
         }
         const DFT::Gradient::DHEq33XCFixedDensityInputs gga_inputs{
-            &calc._molecule, &calc._shells, &*grid, &*ao_grid, &*ao_hessian, p, &*pbe_x, &*pbe_c};
+            &calc._molecule, &calc._shells, &*grid, &ao_blocks, p, &*pbe_x, &*pbe_c};
         const auto gga_fixed = DFT::Gradient::build_dh_eq33_xc_fixed_density_gradient(*relaxed, c, gga_inputs);
         const auto gga_moving = DFT::Gradient::build_dh_eq33_xc_gga_moving_grid_gradient(*relaxed, c, gga_inputs);
         const auto gga_d_ao = DFT::Gradient::build_dh_eq33_xc_gga_difference_ao_gradient(*relaxed, c, gga_inputs);
@@ -1203,7 +1202,7 @@ namespace
         // core-H orbitals, not a converged B2PLYP energy; molecular FD remains
         // a separate end-to-end test of the normal driver after rebuilding.
         const auto o3_xc=DFT::Gradient::make_dh_eq41_xc_response_callback(
-            {&*grid,&*ao_grid,p,&*pbe_x,&*pbe_c});
+            {&*grid,std::make_shared<const DFT::ScreenedAOGrid>(DFT::as_blocks(*ao_grid)),p,&*pbe_x,&*pbe_c});
         if (!o3_xc) { fail("O3 physical XC preparation"); return; }
         auto o3_inputs=driver_inputs;
         o3_inputs.response_operator.xc=*o3_xc;
