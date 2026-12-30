@@ -1,4 +1,4 @@
-from visualizer.visualize import main
 import sys
+from .cli import main
 
 sys.exit(main())

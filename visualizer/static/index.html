@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Planck — Quantum Chemistry Workbench</title>
+  <link rel="stylesheet" href="/static/css/workbench.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/static/vendor/three.module.min.js"
+    }
+  }
+  </script>
+</head>
+<body>
+<div id="app">
+  <header id="header">
+    <div class="hdr-left">
+      <span class="hdr-brand">⚛ PLANCK</span>
+      <span class="hdr-sub">Workbench</span>
+      <span id="hdr-run-badge" class="tag">No run loaded</span>
+    </div>
+    <div class="hdr-right">
+      <input type="file" id="file-picker" multiple style="display:none" />
+      <button class="btn btn-sm active" id="btn-open-editor">▶ Setup &amp; Run</button>
+      <button class="btn btn-sm" id="btn-open-files">＋ Open / Drop Files</button>
+      <button class="btn btn-sm" id="btn-compare">⇄ Compare</button>
+      <button class="btn btn-sm" id="btn-kabsch" style="display:none">◎ Kabsch Overlay</button>
+      <button class="btn btn-sm" id="btn-view-log" style="display:none">≡ Raw Log</button>
+      <button class="btn btn-sm" id="btn-theme">☀ Theme</button>
+    </div>
+  </header>
+
+  <div id="workspace">
+    <!-- Left: Workspace Explorer & Loaded Runs -->
+    <aside id="panel-explorer">
+      <div class="sec">
+        <div class="sec-hdr">
+          <span>Loaded Runs</span>
+          <div style="display:flex;align-items:center;gap:5px;">
+            <span id="run-count" class="tag">0</span>
+            <button class="btn btn-sm" id="btn-close-all" style="display:none" title="Close all open runs">Clear</button>
+          </div>
+        </div>
+        <div id="run-list" class="run-list"></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-hdr">
+          <span>Workspace Browser</span>
+          <button class="btn btn-sm" id="btn-dir-up">↑ Up</button>
+        </div>
+        <div id="dir-path" class="path-bar">—</div>
+        <div id="file-list" class="file-list"></div>
+      </div>
+
+      <div class="sec" id="sec-surfaces" style="display:none">
+        <div class="sec-hdr"><span>Volumetric Surfaces</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;gap:4px;">
+            <select id="surf-kind" class="btn btn-sm" style="flex:1">
+              <option value="mo">Canonical MO</option>
+              <option value="density">Total Density</option>
+              <option value="spin_density">Spin Density (α−β)</option>
+              <option value="natural">Natural Orbital</option>
+            </select>
+            <input id="surf-idx" type="number" min="1" value="1" class="btn btn-sm" style="width:54px" title="1-based orbital index" />
+            <select id="surf-spin" class="btn btn-sm" title="Spin channel">
+              <option value="alpha">α</option>
+              <option value="beta">β</option>
+            </select>
+          </div>
+          <label style="font-size:10.5px;color:var(--text2);display:flex;align-items:center;gap:6px;">
+            <input id="surf-casscf" type="checkbox" /> Use CASSCF MOs
+          </label>
+          <div style="display:flex;gap:4px;">
+            <select id="surf-spacing" class="btn btn-sm" style="flex:1">
+              <option value="0.35">Coarse (0.35 Bohr)</option>
+              <option value="0.25" selected>Medium (0.25 Bohr)</option>
+              <option value="0.16">Fine (0.16 Bohr)</option>
+            </select>
+            <button class="btn btn-sm active" id="btn-render-surf">Render</button>
+            <button class="btn btn-sm" id="btn-clear-surf">Clear</button>
+          </div>
+          <label style="font-size:10.5px;color:var(--text2);display:flex;justify-content:space-between;align-items:center;">
+            <span>Isovalue: <span id="iso-val-lbl">0.040</span></span>
+            <input id="surf-iso" type="range" min="0.002" max="0.15" step="0.002" value="0.04" style="width:110px" />
+          </label>
+          <label style="font-size:10.5px;color:var(--text2);display:flex;justify-content:space-between;align-items:center;">
+            <span>Opacity: <span id="iso-op-lbl">0.72</span></span>
+            <input id="surf-op" type="range" min="0.15" max="1.0" step="0.05" value="0.72" style="width:110px" />
+          </label>
+          <label style="font-size:10.5px;color:var(--text2);display:flex;align-items:center;gap:6px;">
+            <input id="surf-wire" type="checkbox" /> Wireframe mesh
+          </label>
+          <div id="cube-file-list" style="display:flex;flex-direction:column;gap:3px;"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center: 3D Viewport(s) + Dynamic Controls + Scientific Plots -->
+    <main id="panel-center">
+      <div id="viewport-area">
+        <div class="vp-slot" id="vp-primary-slot">
+          <div class="vp-canvas-host" id="vp-primary"></div>
+          <div class="vp-toolbar">
+            <div class="vp-toolbar-grp">
+              <select id="vp-style" class="btn btn-sm" title="Rendering style">
+                <option value="ball_stick">Ball &amp; Stick</option>
+                <option value="sticks">Sticks</option>
+                <option value="spacefill">Spacefill</option>
+                <option value="wireframe">Wireframe</option>
+              </select>
+              <button class="btn btn-sm" id="btn-reset-cam" title="Fit / Reset Camera">↺ Fit</button>
+              <button class="btn btn-sm" id="btn-labels">Labels</button>
+              <button class="btn btn-sm active" id="btn-hbonds">H-Bonds</button>
+              <button class="btn btn-sm" id="btn-dipole">Dipole</button>
+              <button class="btn btn-sm" id="btn-forces">Forces</button>
+              <button class="btn btn-sm" id="btn-measure">Measure</button>
+            </div>
+            <div class="vp-toolbar-grp">
+              <button class="btn btn-sm" id="btn-snapshot">📷 PNG</button>
+              <button class="btn btn-sm" id="btn-export-xyz">⬇ XYZ</button>
+            </div>
+          </div>
+          <div id="vp-hud" class="vp-hud"></div>
+        </div>
+
+        <div class="vp-slot" id="vp-compare-slot" style="display:none">
+          <div class="vp-canvas-host" id="vp-compare"></div>
+          <div id="vp-compare-badge" class="vp-compare-badge">Compare Run B</div>
+        </div>
+      </div>
+
+      <div id="control-strip"></div>
+
+      <div id="plots-wrap">
+        <div id="tab-bar"></div>
+        <div id="plot-body">
+          <div id="plot-subbar"></div>
+          <canvas id="plot-canvas"></canvas>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right: Property Inspector -->
+    <aside id="panel-inspector">
+      <div class="sec" id="insp-empty" style="color:var(--text3);font-family:var(--fn-mono);font-size:11px;">
+        Select a file from the Workspace Browser or drag &amp; drop Planck outputs (.json, .hfchk, .log, .cube, .xyz) anywhere.
+      </div>
+      <div id="insp-content" style="display:none"></div>
+    </aside>
+  </div>
+</div>
+
+<div id="drop-overlay">Drop Planck files (.json, .hfchk, .log, .cube, .xyz) to open</div>
+
+<div id="log-modal">
+  <div class="modal-card">
+    <div class="modal-hdr">
+      <span style="font-family:var(--fn-mono);font-weight:600;">Raw Calculation Log</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <input id="log-search" type="text" placeholder="Filter lines..." class="btn btn-sm" style="width:220px" />
+        <button class="btn btn-sm" id="btn-close-log">✕ Close</button>
+      </div>
+    </div>
+    <pre id="log-text"></pre>
+  </div>
+</div>
+
+<div id="editor-modal">
+  <div class="modal-card editor-card">
+    <div class="modal-hdr">
+      <span style="font-family:var(--fn-mono);font-weight:600;">Geometry Editor · .hfinp Generator · Local Runner</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <span id="ed-job-status" class="tag">Idle</span>
+        <button class="btn btn-sm active" id="ed-run">▶ Run Locally</button>
+        <button class="btn btn-sm" id="ed-stop" style="display:none">■ Stop</button>
+        <button class="btn btn-sm" id="ed-download">⬇ .hfinp</button>
+        <button class="btn btn-sm" id="btn-close-editor">✕ Close</button>
+      </div>
+    </div>
+    <div class="editor-grid">
+      <div class="editor-col">
+        <div class="sec-hdr"><span>Calculation Setup</span></div>
+        <div class="ed-row"><label>Job Name</label><input id="ed-name" class="ed-in" value="water_run" /></div>
+        <div class="ed-row">
+          <label>Calculation</label>
+          <select id="ed-calc" class="ed-in">
+            <option value="energy">Single-Point Energy</option>
+            <option value="gradient">Analytic Gradient</option>
+            <option value="geomopt">Geometry Optimization</option>
+            <option value="frequency">Vibrational Frequencies (IR)</option>
+            <option value="geomopt_frequency">GeomOpt + Frequency</option>
+            <option value="ts">Transition State</option>
+            <option value="irc">IRC</option>
+            <option value="tsirc">TS + IRC</option>
+            <option value="linear_response">TDDFT / Linear Response</option>
+          </select>
+        </div>
+        <div class="ed-row">
+          <label>Basis / Type</label>
+          <div style="display:flex;gap:4px;flex:1">
+            <input id="ed-basis" class="ed-in" value="sto-3g" style="flex:1" />
+            <select id="ed-basis-type" class="ed-in">
+              <option value="cartesian">Cartesian</option>
+              <option value="spherical">Spherical</option>
+            </select>
+          </div>
+        </div>
+        <div class="ed-row">
+          <label>SCF / Guess</label>
+          <div style="display:flex;gap:4px;flex:1">
+            <select id="ed-scf-type" class="ed-in">
+              <option value="rhf">RHF / RKS</option>
+              <option value="uhf">UHF / UKS</option>
+              <option value="rohf">ROHF</option>
+            </select>
+            <select id="ed-guess" class="ed-in">
+              <option value="sad">SAD</option>
+              <option value="hcore">H_core</option>
+            </select>
+          </div>
+        </div>
+        <div class="ed-row">
+          <label><input type="checkbox" id="ed-use-dft" /> Use DFT (planck-dft)</label>
+          <div style="display:flex;gap:6px">
+            <label>Q <input id="ed-charge" type="number" value="0" class="ed-in" style="width:46px" /></label>
+            <label>2S+1 <input id="ed-mult" type="number" min="1" value="1" class="ed-in" style="width:46px" /></label>
+          </div>
+        </div>
+        <div class="ed-row" id="ed-corr-row">
+          <label>Post-HF</label>
+          <select id="ed-corr" class="ed-in">
+            <option value="none">None (HF only)</option>
+            <option value="rmp2">RMP2</option>
+            <option value="ump2">UMP2</option>
+            <option value="rccsd">RCCSD</option>
+            <option value="uccsd">UCCSD</option>
+            <option value="rccsdt">RCCSDT</option>
+            <option value="casscf">CASSCF</option>
+            <option value="fci">FCI</option>
+          </select>
+        </div>
+        <div class="ed-row" id="ed-dft-row" style="display:none">
+          <label>XC / Disp</label>
+          <div style="display:flex;gap:4px;flex:1">
+            <select id="ed-exchange" class="ed-in">
+              <option value="b3lyp">B3LYP</option>
+              <option value="pbe0">PBE0</option>
+              <option value="pbe">PBE</option>
+              <option value="slater">Slater</option>
+            </select>
+            <select id="ed-dft-corr" class="ed-in">
+              <option value="lyp">LYP</option>
+              <option value="pbe">PBE</option>
+              <option value="vwn5">VWN5</option>
+            </select>
+            <select id="ed-disp" class="ed-in">
+              <option value="none">No Disp</option>
+              <option value="d3bj">D3(BJ)</option>
+              <option value="d4">D4</option>
+            </select>
+          </div>
+        </div>
+        <div class="ed-row" style="flex-wrap:wrap;gap:10px;font-size:11px;color:var(--text2)">
+          <label><input type="checkbox" id="ed-symm" checked /> Symmetry</label>
+          <label><input type="checkbox" id="ed-chk" checked /> Save .hfchk</label>
+          <label><input type="checkbox" id="ed-pol" /> Polarizability</label>
+          <label><input type="checkbox" id="ed-raman" /> Raman</label>
+        </div>
+
+        <div class="sec-hdr" style="margin-top:10px;">
+          <span>Geometry (Å)</span>
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-sm" id="ed-preview-3d" title="Preview edited coordinates in 3D viewport">👁 3D</button>
+            <button class="btn btn-sm" id="ed-undo">↶</button>
+            <button class="btn btn-sm" id="ed-redo">↷</button>
+            <button class="btn btn-sm" id="ed-add-atom">＋ Atom</button>
+          </div>
+        </div>
+        <div class="ed-row" style="gap:4px;margin-bottom:4px;">
+          <span style="font-size:10.5px;color:var(--text2);width:54px;">Bond:</span>
+          <input id="ed-bond-i" type="number" min="1" value="1" class="ed-in" style="width:40px" title="Atom i" />
+          <input id="ed-bond-j" type="number" min="1" value="2" class="ed-in" style="width:40px" title="Atom j" />
+          <input id="ed-bond-len" type="number" step="0.01" value="0.96" class="ed-in" style="width:58px" title="Target Å" />
+          <button class="btn btn-sm" id="ed-set-bond">Apply Å</button>
+        </div>
+        <div class="ed-row" style="gap:4px;margin-bottom:4px;">
+          <span style="font-size:10.5px;color:var(--text2);width:54px;">Angle:</span>
+          <input id="ed-ang-i" type="number" min="1" value="2" class="ed-in" style="width:36px" title="Atom i" />
+          <input id="ed-ang-j" type="number" min="1" value="1" class="ed-in" style="width:36px" title="Vertex j" />
+          <input id="ed-ang-k" type="number" min="1" value="3" class="ed-in" style="width:36px" title="Atom k" />
+          <input id="ed-ang-val" type="number" step="0.5" value="104.5" class="ed-in" style="width:58px" title="Target °" />
+          <button class="btn btn-sm" id="ed-set-angle">Apply °</button>
+        </div>
+        <div class="ed-row" style="gap:4px;margin-bottom:6px;">
+          <span style="font-size:10.5px;color:var(--text2);width:54px;">Dihedral:</span>
+          <input id="ed-dih-i" type="number" min="1" value="1" class="ed-in" style="width:34px" title="Atom i" />
+          <input id="ed-dih-j" type="number" min="1" value="2" class="ed-in" style="width:34px" title="Atom j" />
+          <input id="ed-dih-k" type="number" min="1" value="3" class="ed-in" style="width:34px" title="Atom k" />
+          <input id="ed-dih-l" type="number" min="1" value="4" class="ed-in" style="width:34px" title="Atom l" />
+          <input id="ed-dih-val" type="number" step="1" value="180" class="ed-in" style="width:52px" title="Target °" />
+          <button class="btn btn-sm" id="ed-set-dihedral">Apply °</button>
+        </div>
+        <div style="max-height:220px;overflow:auto;">
+          <table class="ed-table">
+            <thead><tr><th>#</th><th>El</th><th>X</th><th>Y</th><th>Z</th><th></th></tr></thead>
+            <tbody id="ed-atom-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="editor-col">
+        <div class="sec-hdr"><span>Live .hfinp Input Preview (editable)</span></div>
+        <textarea id="ed-hfinp-text" class="ed-pre" spellcheck="false"></textarea>
+        <div class="sec-hdr" style="margin-top:8px;"><span>Live Runner Console</span></div>
+        <pre id="ed-job-console" class="ed-pre" style="flex:1;margin:0;"></pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
