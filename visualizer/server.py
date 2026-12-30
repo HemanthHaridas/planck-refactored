@@ -9,7 +9,7 @@ import tempfile
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .bundle import PLANCK_EXTENSIONS, RunBundle
@@ -173,8 +173,13 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
 
         def _serve_static(self, rel_path: str) -> None:
             static_root = _STATIC_DIR.resolve()
-            clean = Path(urllib.parse.unquote(rel_path)).as_posix().lstrip("/")
-            full = (static_root / clean).resolve()
+            decoded = urllib.parse.unquote(rel_path)
+            rel = PurePosixPath(decoded)
+            if rel.is_absolute() or ".." in rel.parts:
+                self._send_error_json("Static asset not found", HTTPStatus.NOT_FOUND)
+                return
+            clean = PurePosixPath(*[p for p in rel.parts if p not in ("", ".")])
+            full = (static_root / Path(clean)).resolve()
             try:
                 full.relative_to(static_root)
             except ValueError:
