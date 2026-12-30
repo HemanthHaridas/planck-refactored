@@ -141,6 +141,13 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return  # keep terminal clean
 
+        def _sanitize_header_value(self, value: str) -> str:
+            return value.replace("\r", "").replace("\n", "")
+
+        def _sanitize_header_name(self, name: str) -> str:
+            clean = name.replace("\r", "").replace("\n", "").replace(":", "")
+            return clean
+
         def _send_bytes(
             self,
             payload: bytes,
@@ -149,13 +156,16 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
             extra_headers: dict[str, str] | None = None,
         ) -> None:
             self.send_response(status)
-            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Type", self._sanitize_header_value(content_type))
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             if extra_headers:
                 for k, v in extra_headers.items():
-                    self.send_header(k, v)
+                    self.send_header(
+                        self._sanitize_header_name(k),
+                        self._sanitize_header_value(v),
+                    )
             self.end_headers()
             self.wfile.write(payload)
 
