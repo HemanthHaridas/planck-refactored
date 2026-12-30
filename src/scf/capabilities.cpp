@@ -158,7 +158,7 @@ namespace
         {PostHF::RMP2, "RMP2", {true, false, true}, true, RHF, false},
         {PostHF::UMP2, "UMP2", {false, true, true}, true, UHF, false},
         {PostHF::RCCSD, "RCCSD", RHF, false, NONE, false},
-        {PostHF::UCCSD, "UCCSD", UHF, false, NONE, false},
+        {PostHF::UCCSD, "UCCSD", {false, true, true}, false, NONE, false}, // ROHF: determinant space only
         {PostHF::RCCSDT, "RCCSDT", RHF, false, NONE, false},
         {PostHF::UCCSDT, "UCCSDT", UHF, false, NONE, false},
         {PostHF::RCCGEN, "Generated restricted coupled cluster", RHF, false, NONE, false},

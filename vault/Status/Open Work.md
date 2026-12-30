@@ -51,7 +51,7 @@ The order the chains can close in, following their dependency edges
 | 1 | §2 Double hybrids (item 8) | §5 step 5 (the tight grid) | DH auto-select; RI-DH done 2026-12-29 (`docs/RI_DH_GRADIENT.md`) |
 | 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → ~~frozen-core ROMP2 gradient~~ (2026-12-28) → ~~dynamic α (6b)~~ (2026-12-28) → ~~ROHF Raman (6a)~~ (2026-12-28) |
 | 3 | §3 CC references, B1 | nothing | done 2026-12-29 (`b1/cc-references`): `RCCReference` and `UCCReference` |
-| 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
+| 4 | §1 ROHF, CC side (item 6) | nothing | ~~determinant-space ROHF-CCSD~~ (2026-12-30) → ccgen with `canonical_fock=False` |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
 | 6 | §4 Analytic Hessians (item 12) | nothing | KS Raman, UHF Raman, RI-JK for UHF and KS |
 | 7 | §5 The tight grid (item 13) | its step 1 needs ≥ 12 GB; its step 5 waits on order 1 | V5 design (startable now) |
@@ -137,10 +137,12 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
 
 **CC side** (after B1, §3):
 
-1. Does `solve_determinant_cc` accept f_ov ≠ 0? It works from a
-   Hamiltonian, not from Fock blocks; the answer decides the size. If it
-   does, small-system ROHF-CCSD is a reference-building change plus a gate
-   against PySCF `cc.UCCSD(rohf_mf)`.
+1. **Determinant-space ROHF-CCSD** (done, 2026-12-30,
+   `docs/ROHF_CORRELATION_SCOPE.md` step 3): `solve_determinant_cc` takes
+   f_ov ≠ 0 unchanged (exact H; ε only preconditions), so `uccsd` on an ROHF
+   reference is a reference change. Equal to PySCF `cc.UCCSD(rohf_mf)` to
+   every printed digit (OH, NH2 / STO-3G). Small systems only (16 spin
+   orbitals).
 2. ccgen with `canonical_fock=False` (every generated kernel assumes
    f_ov = 0). The semicanonical reference with f_ov ≠ 0 is a third kind of
    reference: a third type beside `RCCReference` and `UCCReference` (B1),

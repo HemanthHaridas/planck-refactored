@@ -26,7 +26,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
 | MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical, frozen core included; ROMP2 energies and gradients |
-| Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; no ROHF CC |
+| Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; ROHF-CCSD in determinant space only |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF energies from RHF or ROHF; gradients for single-state CASSCF only; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, single-state CASSCF, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
 | DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3 and D4; TDDFT |
@@ -244,7 +244,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Amplitude checkpoint** (`.ccamp` v4, `docs/CC_AMPLITUDE_CHECKPOINT.md`):
   RCC and UCC write and restart, including cross-rank restart and λ;
   amplitudes are rotated onto the current orbitals.
-- Every CC reference is canonical (f_ov = 0).
+- **ROHF-CCSD, determinant space** (2026-12-30,
+  `docs/ROHF_CORRELATION_SCOPE.md` step 3): `uccsd` on an ROHF reference,
+  on the exact-H determinant solver with f_ov ≠ 0 as is. Equal to PySCF
+  `cc.UCCSD(rohf_mf)` to every printed digit (OH, NH2 / STO-3G). Up to 16
+  spin orbitals; no tensor, generated or (T) ROHF CC.
+- Every tensor and generated CC reference is canonical (f_ov = 0).
 
 ## Multireference
 

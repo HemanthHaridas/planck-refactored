@@ -23,28 +23,8 @@ std::expected<int, std::string> HartreeFock::Correlation::run_post_hf(
     std::expected<void, std::string> corr_res;
     std::string corr_tag;
 
-    if (calculator._scf._scf == HartreeFock::SCFType::ROHF &&
-        calculator._correlation != HartreeFock::PostHF::None &&
-        calculator._correlation != HartreeFock::PostHF::RMP2 &&
-        calculator._correlation != HartreeFock::PostHF::UMP2 &&
-        calculator._correlation != HartreeFock::PostHF::FCI &&
-        calculator._correlation != HartreeFock::PostHF::FCIQMC &&
-        calculator._correlation != HartreeFock::PostHF::CASSCF &&
-        calculator._correlation != HartreeFock::PostHF::RASSCF)
-    {
-        // FCI, FCIQMC, CASSCF, and RASSCF are exempt: they consume the common
-        // spatial-orbital set ROHF stores in the alpha channel directly. FCI
-        // diagonalizes the full determinant space (reference-invariant); the
-        // MCSCF methods carry open-shell occupation in the active-space spin
-        // split and require the inactive core to stay closed-shell (gated by
-        // the parity check in run_mcscf_loop). MP2 runs as semicanonical
-        // ROMP2 (below). Other ROHF post-HF methods remain unimplemented
-        // (docs/ROHF_CORRELATION_SCOPE.md).
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Error,
-                                     "Post-HF :", "ROHF post-HF references are not implemented");
-        return EXIT_FAILURE;
-    }
-
+    // Which methods take an ROHF reference is METHOD_SUPPORT's decision
+    // (src/scf/capabilities.cpp), made before the SCF.
     if (calculator._scf._scf == HartreeFock::SCFType::ROHF &&
         (calculator._correlation == HartreeFock::PostHF::RMP2 ||
          calculator._correlation == HartreeFock::PostHF::UMP2))
