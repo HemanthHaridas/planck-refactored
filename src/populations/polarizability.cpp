@@ -356,11 +356,8 @@ void HartreeFock::Properties::log_polarizability(
     calculator._results.polarizability = A;
     calculator._results.have_polarizability = true;
 
-    const double iso = A.trace() / 3.0;
-    const double aniso = std::sqrt(0.5 * ((A(0, 0) - A(1, 1)) * (A(0, 0) - A(1, 1)) +
-                                          (A(1, 1) - A(2, 2)) * (A(1, 1) - A(2, 2)) +
-                                          (A(2, 2) - A(0, 0)) * (A(2, 2) - A(0, 0)) +
-                                          6.0 * (A(0, 1) * A(0, 1) + A(1, 2) * A(1, 2) + A(0, 2) * A(0, 2))));
+    const double iso = calculator._results.polarizability_isotropic();
+    const double aniso = calculator._results.polarizability_anisotropy();
 
     const double omega = laser_frequency(calculator);
     HartreeFock::Logger::logging(

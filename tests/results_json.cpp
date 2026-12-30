@@ -92,6 +92,27 @@ int main()
            "excited state");
     expect(has(more, "\"cc_dipole_au\": [0,0,-0.5]"), "CC dipole");
 
+    // 2c. The derived fields: the gradient's max |component| and rms, the
+    // polarizability's isotropic value and anisotropy.
+    calc._results.gradient.resize(2, 3);
+    calc._results.gradient << 3.0, -4.0, 0.0, 0.0, 0.0, 0.0;
+    calc._results.polarizability = Eigen::Vector3d(1.0, 2.0, 3.0).asDiagonal();
+    calc._results.polarizability(0, 1) = calc._results.polarizability(1, 0) = 0.5;
+    calc._results.have_polarizability = true;
+    expect(IO::dump_results_json(calc, path.string(), "hartree-fock").has_value(), "dump_results_json writes (2c)");
+    const std::string derived = read(path);
+    const auto field = [&](const std::string &key) {
+        const auto at = derived.find("\"" + key + "\": ");
+        return at == std::string::npos ? nan : std::stod(derived.substr(at + key.size() + 4));
+    };
+    expect(field("gradient_max") == 4.0, "gradient_max is the largest |component|");
+    expect(std::abs(field("gradient_rms") - std::sqrt(25.0 / 6.0)) < 1e-15, "gradient_rms over all components");
+    expect(field("polarizability_isotropic_au") == 2.0, "isotropic polarizability is trace / 3");
+    // 0.5 [(1-2)^2 + (2-3)^2 + (3-1)^2 + 6 (0.5^2)] = 3.75
+    expect(std::abs(field("polarizability_anisotropy_au") - std::sqrt(3.75)) < 1e-15, "polarizability anisotropy");
+    calc._results.gradient.resize(0, 3);
+    calc._results.have_polarizability = false;
+
     // 3. planck-dft names the functional and the KS reference.
     calc._scf._scf = HartreeFock::SCFType::UHF;
     calc._dft._exchange = HartreeFock::XCExchangeFunctional::B3LYP;

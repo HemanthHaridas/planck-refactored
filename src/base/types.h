@@ -1585,6 +1585,16 @@ namespace HartreeFock
             bool have_multipole = false;
             Eigen::Matrix3d polarizability = Eigen::Matrix3d::Zero(); // static, a.u., when requested
             bool have_polarizability = false;
+            // Its rotational invariants, as the log and the results JSON report them.
+            double polarizability_isotropic() const { return polarizability.trace() / 3.0; }
+            double polarizability_anisotropy() const
+            {
+                const Eigen::Matrix3d &A = polarizability;
+                return std::sqrt(0.5 * ((A(0, 0) - A(1, 1)) * (A(0, 0) - A(1, 1)) +
+                                        (A(1, 1) - A(2, 2)) * (A(1, 1) - A(2, 2)) +
+                                        (A(2, 2) - A(0, 0)) * (A(2, 2) - A(0, 0)) +
+                                        6.0 * (A(0, 1) * A(0, 1) + A(1, 2) * A(1, 2) + A(0, 2) * A(0, 2))));
+            }
 
             // <S^2> of the converged CASSCF/RASSCF state (weighted over roots
             // for SA) and of each root, and of each FCI root.

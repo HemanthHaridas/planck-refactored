@@ -270,7 +270,13 @@ namespace HartreeFock::IO
             out << ",\n  \"correlation_energy\": " << num(calc._results.correlation_energy);
         // Gradient (Ha/Bohr), natoms×3 — only present when a gradient ran.
         if (calc._results.gradient.size() != 0)
-            out << ",\n  \"gradient\": " << mat_rows(calc._results.gradient);
+        {
+            const auto &g = calc._results.gradient;
+            out << ",\n  \"gradient\": " << mat_rows(g);
+            // The log's max|g| and rms|g| of the same gradient.
+            out << ",\n  \"gradient_max\": " << num(g.cwiseAbs().maxCoeff());
+            out << ",\n  \"gradient_rms\": " << num(std::sqrt(g.squaredNorm() / static_cast<double>(g.size())));
+        }
         // Semi-numerical frequency results, in the same atom-major frame.
         if (calc._results.hessian.size() != 0)
         {
@@ -320,7 +326,11 @@ namespace HartreeFock::IO
             out << ",\n  \"quadrupole_au\": " << mat_rows(m.total_quadrupole);
         }
         if (calc._results.have_polarizability)
+        {
             out << ",\n  \"polarizability_au\": " << mat_rows(calc._results.polarizability);
+            out << ",\n  \"polarizability_isotropic_au\": " << num(calc._results.polarizability_isotropic());
+            out << ",\n  \"polarizability_anisotropy_au\": " << num(calc._results.polarizability_anisotropy());
+        }
         if (calc._results.have_cas_spin_s2)
         {
             out << ",\n  \"casscf_natural_occupations\": " << vec(calc._results.cas_natural_occupations);

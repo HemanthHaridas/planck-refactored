@@ -465,9 +465,13 @@ complete; B1 (§3) and B2 have their first slices merged. Open:
   `json_checks`, case by case. Done: the energies (381 pins, 2026-12-29),
   and the gradients, frequencies/IR/Raman and counterpoise (533 checks,
   2026-12-30), and `point_group` in the head with its 31 checks
-  (2026-12-30). Next (`docs/RESULTS_SCHEMA.md`): the derived polarizability
-  and gradient-max fields, with the TDDFT eV pins converted; the stability
-  eigenvalues and convergence diagnostics stay on the log (decided).
+  (2026-12-30), and the derived gradient max/rms and polarizability
+  invariants with their 126 checks (2026-12-30). Next
+  (`docs/RESULTS_SCHEMA.md`): the TDDFT eV pins converted; the stability
+  eigenvalues and convergence diagnostics stay on the log (decided). Found
+  there: a planck-dft saddle search's record has no gradient, because the
+  analytic KS Hessian of its frequency check reruns the reference through
+  `move_to_geometry`, which clears the published results (HF keeps it).
 - **B5:** exercise a real fork PR (needs a second GitHub account) and any
   macOS or alternate-compiler runs. **B7:** runtime provisioning.
 - **A4 follow-up:** public tensor fields and raw-pointer view lifetimes still
