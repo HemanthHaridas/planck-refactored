@@ -162,7 +162,7 @@ namespace
         {PostHF::RCCSDT, "RCCSDT", RHF, false, NONE, false},
         {PostHF::UCCSDT, "UCCSDT", UHF, false, NONE, false},
         {PostHF::RCCGEN, "Generated restricted coupled cluster", RHF, false, NONE, false},
-        {PostHF::UCCGEN, "Generated unrestricted coupled cluster", UHF, false, NONE, false},
+        {PostHF::UCCGEN, "Generated unrestricted coupled cluster", {false, true, true}, false, NONE, false}, // ROHF: general-Fock kernels
         {PostHF::CASSCF, "CASSCF", {true, false, true}, true, NONE, false},
         {PostHF::RASSCF, "RASSCF", {true, false, true}, false, NONE, false},
         {PostHF::FCI, "FCI", {true, false, true}, false, NONE, false},

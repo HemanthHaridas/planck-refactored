@@ -108,6 +108,7 @@ namespace HartreeFock::Correlation::CC
     prepare_generated_ucc_state(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const UHFReference &uhf,
         int max_excitation_rank,
         const std::string &tag)
     {
@@ -116,11 +117,6 @@ namespace HartreeFock::Correlation::CC
             return std::unexpected(
                 "prepare_generated_ucc_state: max_excitation_rank must be at least 1.");
         }
-
-        auto uhf_res = build_uhf_reference(calculator);
-        if (!uhf_res)
-            return std::unexpected(uhf_res.error());
-        const UHFReference &uhf = *uhf_res;
 
         // The MO-basis spin Fock matrices. Both AO Fock matrices are persisted by
         // the SCF (`_info._scf.{alpha,beta}.fock`), so this is a transform, not a

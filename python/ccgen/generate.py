@@ -1160,13 +1160,18 @@ def _print_cpp_planck(
     # composition so V5 (UCC) had to be wired twice.
     dressed_intermediates = None
     if dress_operators:
-        # Dressing requires the diagram engine + canonical Fock; override any
-        # conflicting caller kwargs rather than error on a duplicate.
+        # Dressing requires the diagram engine; override any conflicting caller
+        # kwargs rather than error on a duplicate. The f_ov terms are kept for
+        # the density (∂L/∂f_ov) and for derived UCC, whose reference may be
+        # ROHF (f_ov != 0, docs/ROHF_CC_GENERATED_SCOPE.md); the derived route
+        # factorizes whatever reaches it. RCC references are canonical, and
+        # `recognized` collapses Fme on f_ov = 0, so both drop them.
         dress_kwargs = dict(kwargs)
         dress_kwargs.pop("engine", None)
         dress_kwargs.pop("canonical_fock", None)
+        general_fock = density or (ucc and dressing == "derived")
         eqs = generate_cc_equations(
-            method, engine="diagram", canonical_fock=not density, **dress_kwargs)
+            method, engine="diagram", canonical_fock=not general_fock, **dress_kwargs)
         if dressing == "derived":
             # W3.2: the factorizer derives operators from each term's own
             # contraction tree instead of matching hand-seeded fingerprints. It

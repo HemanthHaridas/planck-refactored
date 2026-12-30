@@ -20,7 +20,8 @@ ROHF-CC and ROHF-(T) do not exist yet.
 | ROMP2 frequencies | done | semi-numerical Hessian equal to PySCF's (central differences of its energy-FD gradient, h = 5e-3 Bohr) to 0.01 cm⁻¹, C1 water⁺ spherical |
 | Frozen-core ROMP2 gradient | done | FD of PySCF frozen-core ROMP2 energies to ≤ 8.7e-9 Ha/Bohr (OH, C1 water⁺ Cartesian and spherical, CH3 with a frozen virtual; `docs/ROMP2_FROZEN_CORE_GRADIENT.md`) |
 | ROHF-CCSD, determinant space | done | PySCF `cc.UCCSD` on ROHF, every printed digit (OH, NH2 / STO-3G; step 3) |
-| ROHF-CCSD at size, ROHF-(T) | open | steps 3 and 4 (ccgen with `canonical_fock=False`) |
+| ROHF-CCSD at size (generated UCC), Λ, 1-RDM | done | PySCF `cc.UCCSD` and `make_rdm1` on ROHF and FCI at full rank, every printed digit (`docs/ROHF_CC_GENERATED_SCOPE.md` step 1) |
+| ROHF-CCSD(T) | done | PySCF UCCSD(T) on semicanonical orbitals, every printed digit (OH, water⁺, CH3); Psi4 `ccenergy` on OH (`docs/ROHF_CC_GENERATED_SCOPE.md` steps 2 and 3) |
 
 Either MP2 keyword on an ROHF reference runs ROMP2, as PySCF's `mp.MP2` /
 `mp.RMP2` on an ROHF object does. RI-MP2 derivatives refuse ROHF, as before.
@@ -29,8 +30,8 @@ references in `tests/pyscf/romp2_references.py` (energies),
 `tests/pyscf/romp2_gradient_references.py` (gradients) and
 `tests/pyscf/romp2_geomopt_freq_references.py` (geomopt, frequencies).
 
-**Next:** ccgen with `canonical_fock=False`, for ROHF-CCSD past the
-determinant-space limit and for ROHF-(T).
+**Next:** nothing on the energy side. ROHF-CC gradients are out of scope; ROHF
+PCM waits on the PCM orbital-Hessian term.
 
 ## The one constraint that shapes everything
 
