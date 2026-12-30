@@ -159,17 +159,22 @@ energies.
     where the pin held; a case whose pin fails stays on the log and is
     explained. Edit the manifest text-surgically, so its hand formatting
     stays.
-  - **The remaining steps, in order** (1,006 log checks after the energies):
-    1. **Fields that exist, no code change** (~480 checks):
-       - gradients: 62 `gradient_close` checks → a `matrix` check on
-         `gradient`, after confirming the log and the record share a frame;
-       - frequencies, IR and Raman: ~330 checks (`vib_freq_N`,
-         `ir_intensity_N`, `raman_activity_N`, `depolarization_N`) →
-         `frequencies_cm1.N-1`, `ir_intensities_km_mol.N-1`, … The verify
-         run catches mode order, imaginary modes and modes the log omits;
-       - counterpoise: ~86 `cp_*` checks → the counterpoise record's dimer,
-         monomer, BSSE and interaction fields.
-    2. **A schema slice first, then the move:**
+  - **Fields that existed, done 2026-12-30:** 533 checks in 139 cases (log
+    `checks` 1,006 → 473, `json_checks` 528 → 1,061), each run beside its
+    log check first; all held.
+    - gradients: 62 `gradient_close` checks → a `matrix` check on
+      `gradient`. The record's gradient is the log's printed one, in the same
+      frame, symmetry-on cases included;
+    - frequencies, IR and Raman: 373 checks (`vib_freq_N`, `ir_intensity_N`,
+      `raman_activity_N`, `depolarization_N`, `raman_cross_section_N`) →
+      element N−1 of `frequencies_cm1`, `ir_intensities_km_mol`,
+      `raman_activities_A4_amu`, `depolarization_ratios`,
+      `raman_cross_sections_1e-30_cm2_sr`;
+    - counterpoise: 98 `cp_*` checks → `dimer_energy`, `monomer_{a,b}_energy`,
+      `monomer_{a,b}_cp_energy` (the log's ghosted E(A)\*, E(B)\*), `bsse`,
+      `interaction_cp`, and their `_scf` / `_correlation` parts.
+  - **The remaining steps, in order** (473 log checks):
+    1. **A schema slice first, then the move:**
        - `point_group` (31 checks) joins the head, beside `basis_type`: it
          names the calculation (decided 2026-12-29);
        - the TDDFT roots (~70 checks pinned in eV): convert the pins with
@@ -178,7 +183,7 @@ energies.
          gradient component (`gradient_max`, `geomopt_final_gradient_max`,
          ~50 checks): fields in the record, derived from the tensor and the
          gradient, rather than derived checks in the runner.
-    3. **Stay on the log:** the stability eigenvalues (~35 checks; decided
+    2. **Stay on the log:** the stability eigenvalues (~35 checks; decided
        2026-12-29), SCF and SOSCF iteration counts and last gradients, the
        CASSCF SA gradient norms and other convergence diagnostics, and every
        `contains` / `not_contains` text check. They test the log, as the
