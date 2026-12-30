@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from visualizer.chemistry import detect_bonds, element_symbol, formula_from_z
 from visualizer.readers.cube import read_cube
 from visualizer.readers.hfchk import read_hfchk
 from visualizer.readers.results_json import read_results_json
-from visualizer.server import create_server
+from visualizer.server import _is_path_within, _safe_header_value, create_server
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _HF_BIN = _REPO_ROOT / "build" / "hartree-fock"
@@ -52,6 +53,35 @@ class TestReadersAndServer(unittest.TestCase):
             p.write_text('{"schema_version": 1, "total_energy": NaN}', encoding="utf-8")
             with self.assertRaises(ValueError):
                 read_results_json(p)
+
+    def test_http_header_values_sanitize_controls(self) -> None:
+        self.assertEqual(_safe_header_value("water\r\nX-Injected: yes"), "water__X-Injected: yes")
+        self.assertEqual(_safe_header_value("normal-name.xyz"), "normal-name.xyz")
+
+    def test_static_path_containment_rejects_sibling_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            static_dir = root / "static"
+            sibling = root / "static-secret"
+            static_dir.mkdir()
+            sibling.mkdir()
+            self.assertTrue(_is_path_within(static_dir, static_dir / "index.html"))
+            self.assertFalse(_is_path_within(static_dir, sibling / "secret.txt"))
+
+    def test_static_route_rejects_decoded_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            server, _ = create_server(workspace_root=td, port=0)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with _urlopen(f"http://127.0.0.1:{port}/static/%2e%2e/server.py") as response:
+                    self.fail(f"Traversal unexpectedly returned HTTP {response.status}")
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 404)
+            finally:
+                server.shutdown()
+                server.server_close()
 
     def test_server_workspace_upload_and_xyz(self) -> None:
         with tempfile.TemporaryDirectory() as td:
