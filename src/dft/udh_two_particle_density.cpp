@@ -78,7 +78,8 @@ namespace DFT::Gradient
     }
 
     DHEq33TwoParticleSource make_udh_two_particle_source(
-        const UDHTwoParticleDensity &g,const UDHPT2Amplitudes &t,const UDHOrbitalMatrices &coeff)
+        const UDHTwoParticleDensity &g,const UDHPT2Amplitudes &t,const UDHOrbitalMatrices &coeff,
+        const UDHOrbitalMatrices *working)
     {
         const int oa=t.nocc_alpha,ob=t.nocc_beta,va=t.nvirt_alpha,vb=t.nvirt_beta;
         const double c=g.c_pt2,ax=g.exact_exchange;
@@ -91,6 +92,12 @@ namespace DFT::Gradient
         out.pair.push_back(channel(t.aa,oa,oa,va,va,coeff.alpha,coeff.alpha,c));
         out.pair.push_back(channel(t.ab,oa,ob,va,vb,coeff.alpha,coeff.beta,2*c));
         out.pair.push_back(channel(t.bb,ob,ob,vb,vb,coeff.beta,coeff.beta,c));
+        if(working)
+        {
+            const M *w[3][2]={{&working->alpha,&working->alpha},{&working->alpha,&working->beta},
+                {&working->beta,&working->beta}};
+            for(int k=0;k<3;++k) { out.pair[k].c_s_working=w[k][0]; out.pair[k].c_t_working=w[k][1]; }
+        }
         return out;
     }
 }

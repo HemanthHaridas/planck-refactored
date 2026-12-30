@@ -1,6 +1,7 @@
 #include "udh_xc_ii.h"
 #include "udh_xc_ii_gga_detail.h"
 #include "dft_gradient.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -40,7 +41,7 @@ namespace DFT::Gradient
     build_udh_gga_complete_xc_ii_gradient(const UDHGGAXCIIInputs &inputs)
     {
         const auto &in=inputs.fixed;
-        if(!in.molecule || !in.basis || !in.molecular_grid || !in.ao_grid || !inputs.ao_hessian ||
+        if(!in.molecule || !in.basis || !in.molecular_grid || !in.ao_grid ||
             !in.exchange_functional || !in.correlation_functional)
             return std::unexpected("UDH U8b XC-II: missing input snapshot/Hessian.");
         const auto &x=*in.exchange_functional,&c=*in.correlation_functional;
@@ -48,7 +49,7 @@ namespace DFT::Gradient
         if(!gga(x) || (!combined && !gga(c)))
             return std::unexpected("UDH U8b XC-II: requires polarized GGA vxc/fxc functionals.");
         const auto &mol=*in.molecule; const auto &grid=*in.molecular_grid;
-        const auto &ao=*in.ao_grid; const auto &hess=*inputs.ao_hessian;
+        const auto &ao=*in.ao_grid;
         const auto np=ao.npoints(),nb=ao.nbasis();
         if(mol.natoms==0 || mol.natoms>static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
             mol._standard.rows()!=static_cast<Eigen::Index>(mol.natoms) || mol._standard.cols()!=3 ||
@@ -58,10 +59,8 @@ namespace DFT::Gradient
             grid.owner.size()!=np || grid.atomic_weights.size()!=np || grid.partition_weights.size()!=np ||
             !grid.points.allFinite() || !grid.atomic_weights.allFinite() || !grid.partition_weights.allFinite())
             return std::unexpected("UDH U8b XC-II: invalid molecule, AO or grid dimensions/values.");
-        for(const auto *m:{&ao.values,&ao.grad_x,&ao.grad_y,&ao.grad_z,
-            &hess.h_xx,&hess.h_xy,&hess.h_xz,&hess.h_yy,&hess.h_yz,&hess.h_zz})
-            if(m->rows()!=np || m->cols()!=nb || !m->allFinite())
-                return std::unexpected("UDH U8b XC-II: invalid AO values/gradients/Hessians.");
+        if(!std::all_of(ao.buffer.begin(),ao.buffer.end(),[](double v){ return std::isfinite(v); }))
+            return std::unexpected("UDH U8b XC-II: invalid AO values/gradients.");
         for(const auto *d:{&in.ground_density.alpha,&in.ground_density.beta,&in.relaxed_density.alpha,&in.relaxed_density.beta})
             if(!symmetric(*d,nb)) return std::unexpected("UDH U8b XC-II: densities must be finite symmetric spin AO matrices.");
         for(Eigen::Index p=0;p<np;++p)
@@ -106,13 +105,18 @@ namespace DFT::Gradient
         }
         for(const auto *a:{&vr,&vs,&rr,&rs,&ss}) for(double value:*a)
             if(!std::isfinite(value)) return std::unexpected("UDH U8b XC-II: nonfinite XC potential/kernel.");
-        UDHCompleteXCIIGradient out;
-        for(auto *m:{&out.p_side_fixed,&out.d_side_ao,&out.becke_partition,&out.point_translation})
-            *m=M::Zero(static_cast<Eigen::Index>(mol.natoms),3);
         const std::array<const M*,2> pd{&in.ground_density.alpha,&in.ground_density.beta};
         const std::array<const M*,2> dd{&in.relaxed_density.alpha,&in.relaxed_density.beta};
-        for(Eigen::Index p=0;p<np;++p)
+        // Columns 3c..3c+2 of the block sum: c = 0 P side, 1 D side, 2 Becke
+        // partition, 3 point translation. Each block brings its AO Hessian.
+        auto summed=sum_dense_ao_blocks(ao,grid,in.basis,static_cast<Eigen::Index>(mol.natoms),12,
+            [&](Eigen::Index p0,const AOGridEvaluation &blk,const AOGridHessian *hp,M &lg)
+            -> std::expected<void,std::string>
         {
+        const AOGridHessian &hess=*hp;
+        for(Eigen::Index l=0;l<blk.npoints();++l)
+        {
+            const Eigen::Index p=p0+l;
             if(grid.atomic_weights(p)==0) continue;
             SpinGradients u,v;
             u.col(0)=grad(ground->alpha,p); u.col(1)=grad(ground->beta,p);
@@ -122,27 +126,33 @@ namespace DFT::Gradient
             const auto q=detail::udh_gga_xc_ii_partials({difference->alpha.rho(p),difference->beta.rho(p)},u,v,fy,h);
             const double weight=grid.points(p,3);
             const auto partition=becke_partition_owner_derivatives(grid,mol,p);
-            if(!partition) return std::unexpected("UDH U8b XC-II: "+partition.error());
+            if(!partition) return std::unexpected(partition.error());
             for(std::size_t a=0;a<mol.natoms;++a) for(int k=0;k<3;++k)
             {
                 for(int spin=0;spin<2;++spin)
                 {
-                    double dp=q.p_rho(spin)*drho_channel(*pd[spin],ao,p,a,k,*atoms);
-                    double ddensity=q.d_rho(spin)*drho_channel(*dd[spin],ao,p,a,k,*atoms);
+                    double dp=q.p_rho(spin)*drho_channel(*pd[spin],blk,l,a,k,*atoms);
+                    double ddensity=q.d_rho(spin)*drho_channel(*dd[spin],blk,l,a,k,*atoms);
                     for(int g=0;g<3;++g)
                     {
-                        dp+=q.p_gradient(g,spin)*dg_axis_spin(*pd[spin],ao,hess,p,g,a,k,*atoms);
-                        ddensity+=q.d_gradient(g,spin)*dg_axis_spin(*dd[spin],ao,hess,p,g,a,k,*atoms);
+                        dp+=q.p_gradient(g,spin)*dg_axis_spin(*pd[spin],blk,hess,l,g,a,k,*atoms);
+                        ddensity+=q.d_gradient(g,spin)*dg_axis_spin(*dd[spin],blk,hess,l,g,a,k,*atoms);
                     }
-                    out.p_side_fixed(a,k)+=weight*dp; out.d_side_ao(a,k)+=weight*ddensity;
+                    lg(a,k)+=weight*dp; lg(a,3+k)+=weight*ddensity;
                 }
-                out.becke_partition(a,k)+=grid.atomic_weights(p)*(*partition)(a,k)*q.scalar;
+                lg(a,6+k)+=grid.atomic_weights(p)*(*partition)(a,k)*q.scalar;
             }
             for(int k=0;k<3;++k) for(int spin=0;spin<2;++spin)
-                out.point_translation(grid.owner(p),k)+=weight*(q.p_rho(spin)*u(k,spin)+q.d_rho(spin)*v(k,spin)+
-                    q.p_gradient.col(spin).dot(spatial_column(*pd[spin],ao,hess,p,k))+
-                    q.d_gradient.col(spin).dot(spatial_column(*dd[spin],ao,hess,p,k)));
+                lg(grid.owner(p),9+k)+=weight*(q.p_rho(spin)*u(k,spin)+q.d_rho(spin)*v(k,spin)+
+                    q.p_gradient.col(spin).dot(spatial_column(*pd[spin],blk,hess,l,k))+
+                    q.d_gradient.col(spin).dot(spatial_column(*dd[spin],blk,hess,l,k)));
         }
+        return {};
+        });
+        if(!summed) return std::unexpected("UDH U8b XC-II: "+summed.error());
+        UDHCompleteXCIIGradient out;
+        out.p_side_fixed=summed->middleCols(0,3); out.d_side_ao=summed->middleCols(3,3);
+        out.becke_partition=summed->middleCols(6,3); out.point_translation=summed->middleCols(9,3);
         out.total=out.p_side_fixed+out.d_side_ao+out.becke_partition+out.point_translation;
         for(const auto *m:{&out.p_side_fixed,&out.d_side_ao,&out.becke_partition,&out.point_translation,&out.total})
             if(!m->allFinite()) return std::unexpected("UDH U8b XC-II: nonfinite geometry channel.");

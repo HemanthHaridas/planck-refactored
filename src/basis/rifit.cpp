@@ -13,31 +13,7 @@ namespace HartreeFock::BasisFunctions
         const std::string &file_name,
         const Molecule &molecule)
     {
-        // Mirror the orbital loader's case-insensitive open path so users can
-        // write `ri_basis cc-pVDZ-RI` regardless of how the file was named on
-        // disk.
-        auto make_lowercase_path = [](const std::string &path) {
-            const auto sep = path.find_last_of("/\\");
-            if (sep == std::string::npos)
-            {
-                std::string lower = path;
-                std::transform(lower.begin(), lower.end(), lower.begin(),
-                               [](unsigned char c) { return std::tolower(c); });
-                return lower;
-            }
-            std::string name = path.substr(sep + 1);
-            std::transform(name.begin(), name.end(), name.begin(),
-                           [](unsigned char c) { return std::tolower(c); });
-            return path.substr(0, sep + 1) + name;
-        };
-
-        std::ifstream file(file_name);
-        if (!file)
-        {
-            const std::string lower_path = make_lowercase_path(file_name);
-            if (lower_path != file_name)
-                file.open(lower_path);
-        }
+        std::ifstream file = detail::open_basis_file(file_name);
         if (!file)
             return std::unexpected("Cannot open RI auxiliary basis file: " + file_name);
 

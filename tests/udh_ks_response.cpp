@@ -186,7 +186,7 @@ namespace
         {
             auto x=functional(item.x,DFT::XC::Spin::Polarized);
             auto corr=functional(item.c,DFT::XC::Spin::Polarized);
-            UDHKSResponseInputs inputs{&pairs,&*grid,&*ao,p,&x,&corr,item.ax,engine,0.0};
+            UDHKSResponseInputs inputs{&pairs,&*grid,std::make_shared<const DFT::ScreenedAOGrid>(DFT::as_blocks(*ao)),p,&x,&corr,item.ax,engine,0.0};
             auto op=make_udh_direct_ks_response_operator(inputs);
             if (!op) throw std::runtime_error(op.error());
             // Ordinary first-derivative XC potential at independently changed

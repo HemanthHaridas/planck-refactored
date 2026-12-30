@@ -5738,6 +5738,60 @@
    ]
   },
   {
+   "id": "water_rks_b2plyp_ri_energy_spherical_631gd",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_ri_energy_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "ri",
+    "spherical"
+   ],
+   "_note": "RKS double hybrid with RI PT2 (mp2_use_ri, cc-pVDZ-RIFIT) on the default grid, docs/RI_DH_GRADIENT.md step 2: the KS energy plus 0.27 DF-MP2 on the KS orbitals. Pinned to PySCF 2.15 (dft.RKS + mp.dfmp2.DFMP2 with Planck's auxiliary basis), tests/pyscf/default_grid_references.py: -76.33334113134535 Eh; Planck -76.33334113136179 (1.6e-11, the conventional twin's own offset). RI moves the PT2 term by 3.1e-5 Eh against the conventional case.",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.33334113136179,
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "water_rks_b2plyp_rijk_ri_energy_spherical_631gd",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_rijk_ri_energy_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "ri",
+    "spherical"
+   ],
+   "_note": "RKS double hybrid with RI-JK in the KS reference and RI PT2 (scf_ri_jk, mp2_use_ri; cc-pVDZ-RIFIT for both), default grid, docs/RI_DH_GRADIENT.md step 6. Pinned to PySCF 2.15: dft.RKS(...).density_fit(Planck's auxiliary basis) plus 0.27 DF-MP2 on the same fit, tests/pyscf/default_grid_references.py: -76.33501889236844 Eh; Planck -76.33501889238489 (1.6e-11, the conventional twin's own offset).",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.33501889238489,
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
    "id": "ch3_radical_uks_b2plyp_energy_spherical_631gd",
    "input": "tests/inputs/regression/dft/ch3_radical_uks_b2plyp_energy_spherical_631gd.hfinp",
    "executable": "planck-dft",
@@ -5760,6 +5814,34 @@
      "type": "metric_close",
      "metric": "dft_total_energy",
      "expected": -39.764232337447,
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "ch3_radical_uks_b2plyp_ri_energy_spherical_631gd",
+   "input": "tests/inputs/regression/dft/ch3_radical_uks_b2plyp_ri_energy_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "ri",
+    "spherical",
+    "open_shell"
+   ],
+   "_note": "UKS double hybrid with RI PT2 (mp2_use_ri, cc-pVDZ-RIFIT) on the default grid, docs/RI_DH_GRADIENT.md step 2: the KS energy plus 0.27 DF-UMP2 on the KS orbitals. Pinned to PySCF 2.15 (dft.UKS + mp.dfump2.DFUMP2 with Planck's auxiliary basis), tests/pyscf/default_grid_references.py: -39.7642184380498 Eh; Planck -39.76421843803548 (1.4e-11, the conventional twin's own offset).",
+   "expected_exit_code": 0,
+   "contains": [
+    "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.76421843803548,
      "atol": 1e-08
     }
    ]
@@ -9026,6 +9108,52 @@
    ]
   },
   {
+   "id": "water_rks_b2plyp_ri_frozen_core_gradient_631g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_ri_frozen_core_gradient_631g.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "double_hybrid",
+    "ri"
+   ],
+   "_note": "RI twin of water_rks_b2plyp_frozen_core_gradient_631g (mp2_use_ri, cc-pVDZ-RIFIT, O 1s frozen; docs/RI_DH_GRADIENT.md step 5). Equals the central energy FD of tests/dh_cartesian_fd_audit.py to 3.8e-9 Ha/Bohr (step 1e-4) and 1.5e-8 (2e-4). Pinned to Planck's analytic gradient.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -76.29203508014989,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.002317280747,
+       -0.006685500987,
+       0.000444573196
+      ],
+      [
+       -0.016212221281,
+       0.011050818594,
+       -0.001170806091
+      ],
+      [
+       0.013894940534,
+       -0.004365317607,
+       0.000726232896
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
    "id": "water_rks_b2plyp_frozen_core_gradient_spherical_631gd",
    "input": "tests/inputs/regression/dft/water_rks_b2plyp_frozen_core_gradient_spherical_631gd.hfinp",
    "executable": "planck-dft",
@@ -9218,19 +9346,49 @@
    ]
   },
   {
-   "id": "water_rks_b2plyp_ri_gradient_rejected_sto3g",
-   "input": "tests/inputs/regression/dft/water_rks_b2plyp_ri_gradient_rejected_sto3g.hfinp",
+   "id": "water_rks_b2plyp_ri_gradient_sto3g",
+   "input": "tests/inputs/regression/dft/water_rks_b2plyp_ri_gradient_sto3g.hfinp",
    "executable": "planck-dft",
    "tags": [
     "smoke",
     "core",
     "dft",
-    "double_hybrid"
+    "double_hybrid",
+    "ri"
    ],
-   "_note": "The RKS DH gradient is conventional PT2; before 2026-11-20 RI PT2 ran and missed its own energy FD by 4.8e-7 Ha/Bohr.",
-   "expected_exit_code": 1,
+   "_note": "RKS double-hybrid gradient with RI PT2 (docs/RI_DH_GRADIENT.md step 5). Until 2026-11-20 it ran with the conventional Lagrangian and missed its own energy FD by 4.8e-7 Ha/Bohr, then was refused by name; with the PT2 Lagrangian fitted throughout it equals the central energy FD of tests/dh_cartesian_fd_audit.py to 2.0e-9 (step 1e-4) and 6.1e-9 (2e-4). Pinned to Planck's analytic gradient.",
+   "expected_exit_code": 0,
    "contains": [
-    "Double-hybrid analytic gradients do not support mp2_use_ri"
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -75.21074898640508,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       -0.0,
+       0.0,
+       -0.100477224007
+      ],
+      [
+       0.0,
+       -0.042963860123,
+       0.050238612004
+      ],
+      [
+       0.0,
+       0.042963860123,
+       0.050238612004
+      ]
+     ],
+     "atol": 1e-08
+    }
    ]
   },
   {
@@ -12109,6 +12267,110 @@
    ]
   },
   {
+   "id": "h2o2_rks_b2plyp_ri_gradient_spherical_631gd",
+   "input": "tests/inputs/regression/spherical/h2o2_rks_b2plyp_ri_gradient_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "spherical",
+    "double_hybrid",
+    "ri"
+   ],
+   "_note": "RI twin of h2o2_rks_b2plyp_gradient_spherical_631gd (mp2_use_ri, cc-pVDZ-RIFIT; docs/RI_DH_GRADIENT.md step 5). Equals the central energy FD of tests/dh_cartesian_fd_audit.py to 3.2e-9 Ha/Bohr (step 1e-4) and 7.8e-9 (2e-4) on every component; PySCF has no DF-DH gradient. Pinned to Planck's analytic gradient. 2.3 s, against 34 s for the conventional twin.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -151.3921919186123,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       -0.004409881488,
+       -0.019530508756,
+       -0.000160550646
+      ],
+      [
+       0.023617219858,
+       0.0206896158,
+       -0.009585124101
+      ],
+      [
+       0.005534000144,
+       0.003054503654,
+       0.001809252391
+      ],
+      [
+       -0.024741338514,
+       -0.004213610699,
+       0.007936422355
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "h2o2_rks_b2plyp_rijk_ri_gradient_spherical_631gd",
+   "input": "tests/inputs/regression/spherical/h2o2_rks_b2plyp_rijk_ri_gradient_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "spherical",
+    "double_hybrid",
+    "ri"
+   ],
+   "_note": "RI-JK twin of h2o2_rks_b2plyp_ri_gradient_spherical_631gd (scf_ri_jk and mp2_use_ri, cc-pVDZ-RIFIT; docs/RI_DH_GRADIENT.md step 6): the response and the separable Eq. 46 term on the fitted J/K, through the working-basis mapping of a spherical basis, so no four-centre integral is evaluated. Equals the central energy FD of tests/dh_cartesian_fd_audit.py to 4.5e-9 Ha/Bohr (step 1e-4) and 8.3e-9 (2e-4). Pinned to Planck's analytic gradient.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -151.39534165357105,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       -0.004459384995,
+       -0.019625224762,
+       -0.000192608006
+      ],
+      [
+       0.023664546793,
+       0.020776893354,
+       -0.009615783332
+      ],
+      [
+       0.00560244869,
+       0.003087708836,
+       0.001846964215
+      ],
+      [
+       -0.024807610488,
+       -0.004239377427,
+       0.007961427123
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
    "id": "ch3_radical_uks_b2plyp_v4_gradient_spherical_631gd",
    "input": "tests/inputs/regression/spherical/ch3_radical_uks_b2plyp_v4_gradient_spherical_631gd.hfinp",
    "executable": "planck-dft",
@@ -12153,6 +12415,110 @@
        -0.00776065092,
        0.011569300715,
        0.014264887705
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "ch3_radical_uks_b2plyp_ri_v4_gradient_spherical_631gd",
+   "input": "tests/inputs/regression/spherical/ch3_radical_uks_b2plyp_ri_v4_gradient_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "spherical",
+    "double_hybrid",
+    "ri"
+   ],
+   "_note": "RI twin of ch3_radical_uks_b2plyp_v4_gradient_spherical_631gd (UKS, mp2_use_ri, cc-pVDZ-RIFIT, V4 grid; docs/RI_DH_GRADIENT.md step 5): the UKS ab pair channel goes through the bra-ket-symmetrized RI contraction. Equals the central energy FD of tests/dh_cartesian_fd_audit.py to 3.6e-9 Ha/Bohr (step 1e-4) and 1.1e-8 (2e-4). Pinned to Planck's analytic gradient.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.76421843530424,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.02718152579,
+       -0.02440360899,
+       -0.037936665985
+      ],
+      [
+       -0.025764639469,
+       0.013255505613,
+       0.007949369765
+      ],
+      [
+       0.006345348687,
+       -0.000419678434,
+       0.015721517905
+      ],
+      [
+       -0.007762235008,
+       0.011567781811,
+       0.014265778315
+      ]
+     ],
+     "atol": 1e-08
+    }
+   ]
+  },
+  {
+   "id": "ch3_radical_uks_b2plyp_rijk_ri_v4_gradient_spherical_631gd",
+   "input": "tests/inputs/regression/spherical/ch3_radical_uks_b2plyp_rijk_ri_v4_gradient_spherical_631gd.hfinp",
+   "executable": "planck-dft",
+   "tags": [
+    "core",
+    "extended",
+    "dft",
+    "spherical",
+    "double_hybrid",
+    "ri"
+   ],
+   "_note": "RI-JK twin of ch3_radical_uks_b2plyp_ri_v4_gradient_spherical_631gd (UKS, scf_ri_jk and mp2_use_ri, cc-pVDZ-RIFIT, V4 grid; docs/RI_DH_GRADIENT.md step 6). Equals the central energy FD of tests/dh_cartesian_fd_audit.py to 3.5e-9 Ha/Bohr (step 1e-4) and 1.0e-8 (2e-4). Pinned to Planck's analytic gradient.",
+   "expected_exit_code": 0,
+   "contains": [
+    "Converged"
+   ],
+   "checks": [
+    {
+     "type": "metric_close",
+     "metric": "dft_total_energy",
+     "expected": -39.7653416673439,
+     "atol": 1e-08
+    },
+    {
+     "type": "gradient_close",
+     "expected": [
+      [
+       0.027180306672,
+       -0.024384074905,
+       -0.037910960456
+      ],
+      [
+       -0.025784984902,
+       0.01325290471,
+       0.007950134475
+      ],
+      [
+       0.006355831772,
+       -0.000446880814,
+       0.015716743103
+      ],
+      [
+       -0.007751153542,
+       0.01157805101,
+       0.014244082879
       ]
      ],
      "atol": 1e-08

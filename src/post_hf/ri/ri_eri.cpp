@@ -2057,9 +2057,15 @@ namespace HartreeFock::Correlation::RI
         {
             using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
             const HartreeFock::Mpi::Stripe stripe;
-            std::vector<Eigen::MatrixXd> ket(blocks.size());
+            // Per block, the factor projected onto the ket (j, b) and, for a
+            // symmetrized block, onto the bra (i, a).
+            std::vector<Eigen::MatrixXd> ket(blocks.size()), bra(blocks.size());
             for (std::size_t k = 0; k < blocks.size(); ++k)
+            {
                 ket[k].setZero(blocks[k].ket_occ.cols() * blocks[k].ket_virt.cols(), naux);
+                if (blocks[k].symmetrize)
+                    bra[k].setZero(blocks[k].bra_occ.cols() * blocks[k].bra_virt.cols(), naux);
+            }
 #pragma omp parallel for schedule(dynamic)
             for (Eigen::Index Q = 0; Q < naux; ++Q)
             {
@@ -2071,12 +2077,48 @@ namespace HartreeFock::Correlation::RI
                 {
                     const RowMat f = blocks[k].ket_occ.transpose() * F * blocks[k].ket_virt; // (j, b)
                     ket[k].col(Q) = Eigen::Map<const Eigen::VectorXd>(f.data(), f.size());
+                    if (blocks[k].symmetrize)
+                    {
+                        const RowMat e = blocks[k].bra_occ.transpose() * F * blocks[k].bra_virt; // (i, a)
+                        bra[k].col(Q) = Eigen::Map<const Eigen::VectorXd>(e.data(), e.size());
+                    }
                 }
             }
-            std::vector<Eigen::MatrixXd> G(blocks.size());
+            // G = t ket ((ia) x Q) and, symmetrized, H = t^T bra ((jb) x Q).
+            std::vector<Eigen::MatrixXd> G(blocks.size()), H(blocks.size());
             for (std::size_t k = 0; k < blocks.size(); ++k)
-                G[k] = blocks[k].t * ket[k]; // (ia) × Q
+            {
+                const auto &b = blocks[k];
+                if (!b.fill)
+                {
+                    G[k] = b.t * ket[k];
+                    if (b.symmetrize)
+                        H[k] = b.t.transpose() * bra[k];
+                    continue;
+                }
+                // t streamed by occupied tile: one (n_i_tile n_a) x (n_j n_b)
+                // slab of at most ~64 MB at a time.
+                const Eigen::Index ni = b.bra_occ.cols(), na = b.bra_virt.cols();
+                const Eigen::Index njb = b.ket_occ.cols() * b.ket_virt.cols();
+                G[k].resize(ni * na, naux);
+                if (b.symmetrize)
+                    H[k].setZero(njb, naux);
+                const Eigen::Index row_bytes = std::max<Eigen::Index>(1, na * njb) * 8;
+                const Eigen::Index tile = std::clamp<Eigen::Index>((Eigen::Index{64} << 20) / row_bytes, 1, std::max<Eigen::Index>(ni, 1));
+                std::vector<double> slab;
+                for (Eigen::Index i0 = 0; i0 < ni; i0 += tile)
+                {
+                    const Eigen::Index nt = std::min(tile, ni - i0);
+                    slab.assign(static_cast<std::size_t>(nt * na * njb), 0.0);
+                    b.fill(static_cast<int>(i0), static_cast<int>(nt), slab.data());
+                    const Eigen::Map<const RowMat> t_tile(slab.data(), nt * na, njb);
+                    G[k].middleRows(i0 * na, nt * na).noalias() = t_tile * ket[k];
+                    if (b.symmetrize)
+                        H[k].noalias() += t_tile.transpose() * bra[k].middleRows(i0 * na, nt * na);
+                }
+            }
             ket.clear();
+            bra.clear();
 #pragma omp parallel for schedule(dynamic)
             for (Eigen::Index Q = 0; Q < naux; ++Q)
             {
@@ -2088,7 +2130,15 @@ namespace HartreeFock::Correlation::RI
                     const auto &b = blocks[k];
                     const Eigen::Map<const RowMat> GQ(G[k].col(Q).data(), b.bra_occ.cols(), b.bra_virt.cols());
                     const Eigen::MatrixXd M = b.bra_occ * GQ * b.bra_virt.transpose();
-                    W += b.weight * (M + M.transpose());
+                    if (!b.symmetrize)
+                    {
+                        W += b.weight * (M + M.transpose());
+                        continue;
+                    }
+                    // The bra <-> ket image: its bra is this block's ket.
+                    const Eigen::Map<const RowMat> HQ(H[k].col(Q).data(), b.ket_occ.cols(), b.ket_virt.cols());
+                    const Eigen::MatrixXd N = b.ket_occ * HQ * b.ket_virt.transpose();
+                    W += 0.5 * b.weight * (M + M.transpose() + N + N.transpose());
                 }
                 sink(Q, W);
             }

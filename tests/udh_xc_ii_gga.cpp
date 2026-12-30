@@ -51,7 +51,7 @@ namespace
         HartreeFock::Calculator calc;
         MolecularGrid grid;
         AOGridEvaluation ao;
-        AOGridHessian hess;
+        ScreenedAOGrid blocks; // ao with every AO kept, for the XC-II inputs
         Spin p,d;
     };
     Fixture fixture()
@@ -59,7 +59,7 @@ namespace
         Fixture f; f.calc=molecule();
         f.grid=require(MakeMolecularGrid(f.calc._molecule,GridLevel::Coarse));
         f.ao=require(evaluate_ao_basis_on_grid(f.calc._shells,f.grid));
-        f.hess=require(evaluate_ao_hessian_on_grid(f.calc._shells,f.grid));
+        f.blocks=as_blocks(f.ao);
         const auto pairs=build_shellpairs(f.calc._shells); const int n=f.ao.nbasis();
         const auto engine=HartreeFock::IntegralMethod::ObaraSaika;
         const auto [s,t]=_compute_1e(pairs,n,engine);
@@ -77,7 +77,7 @@ namespace
         return f;
     }
     UDHGGAXCIIInputs inputs(const Fixture &f,const Spin &p,const Spin &d,const XC::Functional &x,const XC::Functional &c)
-    { return {{&f.calc._molecule,&f.calc._shells,&f.grid,&f.ao,p,d,&x,&c},&f.hess}; }
+    { return {{&f.calc._molecule,&f.calc._shells,&f.grid,&f.blocks,p,d,&x,&c}}; }
     std::array<const M*,5> channels(const UDHCompleteXCIIGradient &q)
     { return {&q.p_side_fixed,&q.d_side_ao,&q.becke_partition,&q.point_translation,&q.total}; }
     void equal(const UDHCompleteXCIIGradient &a,const UDHCompleteXCIIGradient &b,double factor=1)
@@ -288,8 +288,7 @@ namespace
         auto rx=functional("gga_x_pbe",XC::Spin::Unpolarized),rc=functional("gga_c_pbe",XC::Spin::Unpolarized);
         const M p=f.p.alpha+f.p.beta,d=f.d.alpha+f.d.beta;
         const auto u=require(build_udh_gga_complete_xc_ii_gradient(inputs(f,{.5*p,.5*p},{.5*d,.5*d},ux,uc)));
-        const auto hess=require(evaluate_ao_hessian_on_grid(f.calc._shells,f.grid));
-        DHEq33XCFixedDensityInputs in{&f.calc._molecule,&f.calc._shells,&f.grid,&f.ao,&hess,p,&rx,&rc};
+        DHEq33XCFixedDensityInputs in{&f.calc._molecule,&f.calc._shells,&f.grid,&f.blocks,p,&rx,&rc};
         DHRelaxedDifferenceDensity rd; rd.symmetric_mo=d; rd.raw_mo=d;
         const auto r=require(build_dh_eq33_complete_xc_ii_gradient(rd,M::Identity(d.rows(),d.cols()),in));
         equal(u,{r.p_side_fixed,r.d_side_ao,r.becke_partition,r.point_translation,r.total});
@@ -304,18 +303,16 @@ namespace
         in.fixed.correlation_functional=&lda;
         equal(require(build_udh_gga_complete_xc_ii_gradient(in)),reference);
         in=inputs(f,f.p,f.d,x,c); auto bad=in;
-        bad.ao_hessian=nullptr; check(!build_udh_gga_complete_xc_ii_gradient(bad));
+        bad.fixed.ao_grid=nullptr; check(!build_udh_gga_complete_xc_ii_gradient(bad));
         bad=in; bad.fixed.exchange_functional=&lda; check(!build_udh_gga_complete_xc_ii_gradient(bad));
         bad=in; bad.fixed.exchange_functional=&unpol; check(!build_udh_gga_complete_xc_ii_gradient(bad));
         bad=in; bad.fixed.relaxed_density.alpha(0,1)+=.1; check(!build_udh_gga_complete_xc_ii_gradient(bad));
-        auto h=f.hess; h.h_xy(0,0)=std::numeric_limits<double>::quiet_NaN();
-        bad=in; bad.ao_hessian=&h; check(!build_udh_gga_complete_xc_ii_gradient(bad));
-        h=f.hess; h.h_zz.resize(0,0); check(!build_udh_gga_complete_xc_ii_gradient(bad));
         auto grid=f.grid; grid.owner(0)=3; bad=in; bad.fixed.molecular_grid=&grid;
         check(!build_udh_gga_complete_xc_ii_gradient(bad));
         grid=f.grid; grid.points(0,3)+=.1; check(!build_udh_gga_complete_xc_ii_gradient(bad));
         auto ao=f.ao; ao.grad_x(0,0)=std::numeric_limits<double>::quiet_NaN();
-        bad=in; bad.fixed.ao_grid=&ao; check(!build_udh_gga_complete_xc_ii_gradient(bad));
+        const auto nan_blocks=as_blocks(ao);
+        bad=in; bad.fixed.ao_grid=&nan_blocks; check(!build_udh_gga_complete_xc_ii_gradient(bad));
         bad=in; bad.fixed.ground_density.alpha=-f.p.alpha; check(!build_udh_gga_complete_xc_ii_gradient(bad));
         grid=f.grid; grid.points.row(0).head<3>()=f.calc._molecule._standard.row(0);
         bad=in; bad.fixed.molecular_grid=&grid;
