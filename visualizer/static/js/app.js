@@ -28,6 +28,7 @@ const state = {
   fwhmUV: 0.35,
   uvUnit: 'nm',
   specChannel: 'ir',
+  moShowAll: false,
   // Surface cache for active run
   surfaceGrid: null,
   surfaceMeta: null,
@@ -476,25 +477,40 @@ function renderActiveTab() {
   strip.style.display = 'none';
   strip.innerHTML = '';
   subbar.innerHTML = '';
+  canvas.onmousemove = null;
+  canvas.onmouseleave = null;
+  canvas.style.cursor = 'default';
   if (!run || !state.activeTab) return;
 
   if (state.activeTab === 'scf') {
+    canvas.onmousemove = null;
+    canvas.onmouseleave = null;
     const pts = run.scf.history.map(h => ({ x: h.iter, y: h.energy }));
     drawLinePlot(canvas, pts, { xLabel: 'SCF Iteration', yLabel: 'Energy (Eh)', colorKey: 'teal' });
   } else if (state.activeTab === 'mo') {
     drawMODiagram(canvas, run.orbitals, {
       activeMO: state.activeMO,
+      showAll: state.moShowAll,
       onClickMO: (item) => {
-        state.activeMO = item;
+        state.activeMO = { index: item.idx, spin: item.spin };
         document.getElementById('surf-kind').value = 'mo';
         document.getElementById('surf-idx').value = String(item.idx);
+        document.getElementById('surf-spin').value = item.spin;
         renderActiveTab();
         if (run.orbitals?.can_generate_cubes && state.hasChkdump) {
-          loadSurface('mo', item.idx, item.spin);
+          loadSurface('mo', item.idx, item.spin, document.getElementById('surf-casscf').checked);
         }
       },
     });
+    const modeBtn = document.createElement('button');
+    modeBtn.className = 'btn btn-sm' + (state.moShowAll ? ' active' : '');
+    modeBtn.textContent = state.moShowAll ? 'Showing: All MOs' : 'Showing: Valence';
+    modeBtn.title = 'Toggle between valence HOMO/LUMO window and all MOs (including core)';
+    modeBtn.onclick = () => { state.moShowAll = !state.moShowAll; renderActiveTab(); };
+    subbar.appendChild(modeBtn);
   } else if (state.activeTab === 'vib') {
+    canvas.onmousemove = null;
+    canvas.onmouseleave = null;
     const v = run.vibrations;
     const hasIR = Boolean(v.ir_intensities_km_mol?.length);
     const hasRaman = Boolean(v.raman_activities_A4_amu?.length);
