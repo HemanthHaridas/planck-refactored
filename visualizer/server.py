@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
+import re
 import tempfile
 import urllib.parse
 from http import HTTPStatus
@@ -179,8 +180,10 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
                 self._send_error_json("Static asset not found", HTTPStatus.NOT_FOUND)
                 return
 
-            parts = [p for p in candidate.as_posix().split("/") if p]
-            if any(p in {".", ".."} for p in parts):
+            safe_part = re.compile(r"^[A-Za-z0-9._-]+$")
+            raw_parts = candidate.parts
+            parts = [p for p in raw_parts if p not in {"", "/"}]
+            if not parts or any(p in {".", ".."} or not safe_part.fullmatch(p) for p in parts):
                 self._send_error_json("Static asset not found", HTTPStatus.NOT_FOUND)
                 return
 
