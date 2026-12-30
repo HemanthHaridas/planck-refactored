@@ -173,8 +173,8 @@ namespace DFT::Driver
             auto result = compute_selected_ks_hessian(calculator, functionals, "Frequency :");
             if (!result)
                 return std::unexpected(result.error());
-            // compute_hessian rebuilds the reference wavefunction, energy and
-            // gradient before returning.
+            // The reference is the calculator's on return: the analytic Hessian
+            // uses it in place, compute_hessian rebuilds it after displacing.
             HartreeFock::Freq::store_hessian_result(calculator, *result);
             print_frequency_report(calculator, *result);
             return result;

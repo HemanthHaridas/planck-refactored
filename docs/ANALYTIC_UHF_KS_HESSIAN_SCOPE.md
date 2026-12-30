@@ -28,10 +28,19 @@ geomopt+frequency, and the transition-state starting Hessian):
 |---|---|---|---|---|
 | RHF | — | yes | yes | Cartesian, spherical, ECP, symmetry, MPI, RI-JK |
 | UHF | — | yes | refused | Cartesian, spherical, ECP, symmetry |
-| RKS, UKS | LDA, GGA, global and range-separated (erf) hybrids, with or without D3/D4 | yes | refused | Cartesian, spherical; `grid fine` or `ultrafine`, default policy |
+| RKS, UKS | LDA, GGA, global and range-separated (erf) hybrids, with or without D3/D4 | yes | refused | Cartesian, spherical, symmetry; `grid fine` or `ultrafine`, default policy |
 
 Everything else is refused by name under `hessian analytic` and takes the semi-numerical
 Hessian under `hessian auto`, with the reason logged.
+
+**The reference, in place (2026-12-30).** Every analytic Hessian works on the converged
+reference the calculator holds, as the HF one always did: the KS Hessian rebuilds only the
+quadrature (`prepare_quadrature_for_calculator`, as the analytic KS gradient does). It used to
+rerun the reference SCF through `prepare_current_geometry`, whose geometry transition cleared the
+published results (a planck-dft saddle search's record lost its gradient) and turned symmetry
+off. Its callers arrive from a converged single point or from an optimizer whose last SCF is at
+the current geometry; without a converged reference it stops by name. With symmetry on it now
+takes the symmetry-unique columns, as HF does.
 
 ## What each reference adds
 
@@ -194,6 +203,8 @@ reproduces the RKS pins to 1e-6 km/mol.
 | `oh_uhf_analytic_hessian_631gd` (under `auto`) | UHF, Cartesian 6-31G\* | 3.3e-10 | 3e-5–1.5e-4 |
 | `h2o_cation_uhf_analytic_hessian_spherical_631gd` | UHF, C1, spherical | 3.0e-10 | as above |
 | `h2o_cation_uhf_analytic_hessian_631gd_symm` | UHF, 6 of 9 columns | frequencies equal symmetry off to 1.2e-10 cm⁻¹ | — |
+| `water_c2v_rks_pbe_analytic_hessian_symm_631g` | RKS PBE, C2v, 6 of 9 columns | frequencies equal symmetry off to 9.2e-10 cm⁻¹, IR to 4.9e-10 | — |
+| `water_cation_c2v_uks_pbe_analytic_hessian_symm_631gd` | UKS PBE, C2v, 6 of 9 columns | frequencies to 3.6e-11 cm⁻¹, IR to 2.2e-11 | — |
 | `water_rks_svwn_analytic_hessian_631g` | RKS SVWN, Cartesian | 4.1e-10 | ≤ 7e-6 |
 | `water_rks_svwn_analytic_hessian_spherical_631gd` | RKS SVWN, spherical | 4.2e-10 | — |
 | `water_rks_pbe_analytic_hessian_631g` (under `auto`) | RKS PBE, Cartesian | 2.3e-10 | ≤ 7e-6 |
@@ -279,7 +290,6 @@ converging at 1e-13 (Planck's took many DIIS restarts). The C1 water cation repl
 **Gates not yet in the suite:**
 - **KS under MPI.** Checked by hand, 2026-12-23: 2 ranks against serial, 2.0e-12 (UKS PBE) and
   4.6e-12 (RKS PBE) Ha/Bohr². No `*_mpi_smoke` case covers UHF or KS.
-- **KS with symmetry on** (symmetry-unique columns): no case.
 - **An ECP radical** (UHF or UKS, e.g. HI⁺ / def2-SVP): no case. The ECP terms are the RHF ones.
 
 **Cost, not measured for KS.** The RHF analytic Hessian is 4–12× faster than the semi-numerical
