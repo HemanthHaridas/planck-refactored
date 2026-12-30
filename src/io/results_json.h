@@ -155,6 +155,8 @@ namespace HartreeFock::IO
         s += std::format("  \"basis\": {},\n", json_string(calc._basis._basis_name));
         s += std::format("  \"basis_type\": {},\n",
                          json_string(calc._shells._spherical ? "spherical" : "cartesian"));
+        // The group the calculation ran in: C1 when symmetry is off.
+        s += std::format("  \"point_group\": {},\n", json_string(calc._molecule._point_group));
         s += std::format("  \"scf_converged\": {},\n", calc._info._is_converged ? "true" : "false");
         s += "  \"units\": {\"energy\": \"hartree\", \"length\": \"bohr\", \"gradient\": \"hartree/bohr\", "
              "\"hessian\": \"hartree/bohr^2\", \"multipole\": \"atomic\", \"polarizability\": \"atomic\", "

@@ -1569,14 +1569,10 @@
    ],
    "json_checks": [
     {"field": "scf_total_energy", "expected": -1.1310536239, "atol": 1e-09},
-    {"field": "total_energy", "expected": -1.1589651592, "atol": 1e-09}
+    {"field": "total_energy", "expected": -1.1589651592, "atol": 1e-09},
+    {"field": "point_group", "is": "Dinfh"}
    ],
    "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "Dinfh"
-    },
     {
      "type": "metric_lt_metric",
      "left": "mp2_total_energy",
@@ -1688,14 +1684,8 @@
     "Total Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -77.4195705637, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "D2d"
-    }
+    {"field": "scf_total_energy", "expected": -77.4195705637, "atol": 1e-09},
+    {"field": "point_group", "is": "D2d"}
    ]
   },
   {
@@ -1840,14 +1830,8 @@
     "Total Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.9458807841, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "scf_total_energy", "expected": -74.9458807841, "atol": 1e-09},
+    {"field": "point_group", "is": "C2v"}
    ]
   },
   {
@@ -1866,14 +1850,8 @@
     "Disabled: the PCM cavity tessellation is not symmetry-adapted"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.9522662931, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "scf_total_energy", "expected": -74.9522662931, "atol": 1e-09},
+    {"field": "point_group", "is": "C2v"}
    ]
   },
   {
@@ -3206,18 +3184,14 @@
     "Optimized Geometry"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -74.7014274718, "atol": 1e-06}
+    {"field": "total_energy", "expected": -74.7014274718, "atol": 1e-06},
+    {"field": "point_group", "is": "C2v"}
    ],
    "checks": [
     {
      "type": "metric_le",
      "metric": "geomopt_final_gradient_max",
      "value": 0.0005
-    },
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
     }
    ]
   },
@@ -3653,14 +3627,8 @@
     "<S^2> :"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.5911328753, "atol": 1e-08}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "scf_total_energy", "expected": -74.5911328753, "atol": 1e-08},
+    {"field": "point_group", "is": "C2v"}
    ]
   },
   {
@@ -3745,14 +3713,10 @@
     "Mulliken Population Analysis :"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.6536945515, "atol": 1e-09}
+    {"field": "scf_total_energy", "expected": -74.6536945515, "atol": 1e-09},
+    {"field": "point_group", "is": "C2v"}
    ],
    "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    },
     {
      "type": "metric_close",
      "metric": "homo_energy",
@@ -3834,7 +3798,8 @@
     {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
     {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11},
     {"field": "scf_total_energy", "expected": -74.65570586071773, "atol": 1e-07},
-    {"field": "total_energy", "expected": -74.68333543849695, "atol": 1e-06}
+    {"field": "total_energy", "expected": -74.68333543849695, "atol": 1e-06},
+    {"field": "point_group", "is": "C2v"}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -3843,11 +3808,6 @@
     "Total MP2 Energy"
    ],
    "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    },
     {
      "type": "metric_lt_metric",
      "left": "mp2_total_energy",
@@ -3900,13 +3860,7 @@
     "3  B2",
     "Zero-point energy :"
    ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
-   ]
+   "json_checks": [{"field": "point_group", "is": "C2v"}]
   },
   {
    "id": "water_geomopt_full_restart_smoke",
@@ -3951,14 +3905,8 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -1.1520727952, "atol": 1e-06}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "Dinfh"
-    }
+    {"field": "total_energy", "expected": -1.1520727952, "atol": 1e-06},
+    {"field": "point_group", "is": "Dinfh"}
    ],
    "_pyscf_reference": "PySCF 2.12.1 RKS PBE/STO-3G D2h grid level=3: SCF=-1.1520727952 Eh. Planck UltraFine matches to 6.3e-8 Eh."
   },
@@ -3980,14 +3928,8 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -1.1654184101, "atol": 1e-06}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "Dinfh"
-    }
+    {"field": "total_energy", "expected": -1.1654184101, "atol": 1e-06},
+    {"field": "point_group", "is": "Dinfh"}
    ],
    "_pyscf_reference": "PySCF 2.12.1 RKS B3LYP/STO-3G D2h grid level=3: SCF=-1.1654184107 Eh. Planck UltraFine matches to 1.7e-7 Eh."
   },
@@ -4297,14 +4239,10 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -1.1520727952, "atol": 1e-06}
+    {"field": "total_energy", "expected": -1.1520727952, "atol": 1e-06},
+    {"field": "point_group", "is": "Dinfh"}
    ],
    "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "Dinfh"
-    },
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
@@ -4330,14 +4268,10 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -1.1520727952, "atol": 1e-06}
+    {"field": "total_energy", "expected": -1.1520727952, "atol": 1e-06},
+    {"field": "point_group", "is": "Dinfh"}
    ],
    "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "Dinfh"
-    },
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
@@ -4364,14 +4298,10 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -74.8423097562, "atol": 1e-05}
+    {"field": "total_energy", "expected": -74.8423097562, "atol": 1e-05},
+    {"field": "point_group", "is": "C2v"}
    ],
    "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    },
     {
      "type": "metric_close",
      "metric": "lr_root1_energy_ev",
@@ -4409,14 +4339,10 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -74.8423097562, "atol": 1e-05}
+    {"field": "total_energy", "expected": -74.8423097562, "atol": 1e-05},
+    {"field": "point_group", "is": "C2v"}
    ],
    "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    },
     {
      "type": "metric_close",
      "metric": "lr_root2_energy_ev",
@@ -4789,14 +4715,8 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -1.1546215926, "atol": 1e-06}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "Dinfh"
-    }
+    {"field": "total_energy", "expected": -1.1546215926, "atol": 1e-06},
+    {"field": "point_group", "is": "Dinfh"}
    ],
    "_pyscf_reference": "PySCF 2.12.1 RKS HSE06/STO-3G D2h grid level=3: SCF=-1.1546214623 Eh. Planck UltraFine matches to 2.3e-8 Eh."
   },
@@ -4819,14 +4739,8 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -1.1490390565, "atol": 1e-06}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "Dinfh"
-    }
+    {"field": "total_energy", "expected": -1.1490390565, "atol": 1e-06},
+    {"field": "point_group", "is": "Dinfh"}
    ],
    "_pyscf_reference": "PySCF 2.12.1 RKS B2PLYP/STO-3G D2h grid level=3 (0.53*HF + 0.47*B88, 0.73*LYP + 0.27*MP2): SCF+PT2=-1.1490390569 Eh. Planck UltraFine matches to 1.1e-7 Eh."
   },
@@ -4889,14 +4803,8 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -74.8423097562, "atol": 1e-05}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "total_energy", "expected": -74.8423097562, "atol": 1e-05},
+    {"field": "point_group", "is": "C2v"}
    ],
    "_pyscf_reference": "PySCF 2.12.1 UKS PBE/STO-3G C2v irrep_nelec={A1:(4,3), B1:(1,0), B2:(1,1)} grid level=3: SCF=-74.8423100229 Eh. Planck UltraFine matches to 2.7e-6 Eh."
   },
@@ -4916,14 +4824,8 @@
     "Disabled: the PCM cavity tessellation is not symmetry-adapted"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -75.2068691911, "atol": 1e-06}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "total_energy", "expected": -75.2068691911, "atol": 1e-06},
+    {"field": "point_group", "is": "C2v"}
    ],
    "_pyscf_reference": "PySCF 2.12.1 RKS PBE/STO-3G C2v grid level=3 + C-PCM eps=78.3553 default cavity: SCF=-75.2068690800 Eh. With the SWIG cavity (2026-11-07) Planck UltraFine lands at -75.2068700295 Eh; the remaining 9.5e-7 is the DFT grid (Planck ultrafine vs PySCF level 3), not the cavity, which matches PySCF to every printed digit when the grids are matched (water_rks_pbe_pcm_swig_631gd). Before SWIG the delta was 6.1e-4. Pinned to Planck-current.",
    "_note": "Re-baselined from -75.2062610742 to -75.2062610942 (2e-8) when SAO blocking was disabled under PCM. The old value was the symmetry-PROJECTED solution: the Fibonacci cavity is not symmetry-adapted, so block-diagonalization discarded the KS matrix's off-block reaction-field elements. Unlike the HF case (whose DIIS-error gate exposed it) the KS convergence test reported success on the wrong energy -- this was a SILENT wrong answer. Point group is still detected and asserted; only SAO blocking is off. Re-pinned 2026-11-07 for the SWIG cavity (docs/PCM_GEOMETRY.md step 1): 302 Lebedev points instead of 24 Fibonacci points, f(eps) = (eps-1)/eps, modified Bondi H."
@@ -4941,14 +4843,8 @@
     "CASSCF :                      Converged."
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -74.5856164513, "atol": 1e-05}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "total_energy", "expected": -74.5856164513, "atol": 1e-05},
+    {"field": "point_group", "is": "C2v"}
    ]
   },
   {
@@ -4965,14 +4861,8 @@
     "CASSCF :                      Converged."
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -76.0440109036, "atol": 1e-05}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "total_energy", "expected": -76.0440109036, "atol": 1e-05},
+    {"field": "point_group", "is": "C2v"}
    ]
   },
   {
@@ -4988,14 +4878,8 @@
     "RASSCF :                      Target irrep: A1"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -74.9641867871, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "total_energy", "expected": -74.9641867871, "atol": 1e-09},
+    {"field": "point_group", "is": "C2v"}
    ]
   },
   {
@@ -5013,14 +4897,8 @@
     "MO   2     1.000000"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -77.5145224053, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "D2d"
-    }
+    {"field": "total_energy", "expected": -77.5145224053, "atol": 1e-09},
+    {"field": "point_group", "is": "D2d"}
    ]
   },
   {
@@ -5114,7 +4992,8 @@
    "json_checks": [
     {"field": "casscf_root_energies.0", "expected": -77.0015813096, "atol": 1e-09},
     {"field": "casscf_root_energies.1", "expected": -77.0054136352, "atol": 1e-09},
-    {"field": "casscf_natural_occupations.0", "expected": 1.9873499951, "atol": 1e-08}
+    {"field": "casscf_natural_occupations.0", "expected": 1.9873499951, "atol": 1e-08},
+    {"field": "point_group", "is": "D2d"}
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -5123,11 +5002,6 @@
     "State-averaged over 2 roots :"
    ],
    "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "D2d"
-    },
     {
      "type": "metric_close_any",
      "metric": "casscf_total_energy",
@@ -6803,7 +6677,8 @@
     "Optimized Geometry"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -76.0093412836, "atol": 1e-07}
+    {"field": "scf_total_energy", "expected": -76.0093412836, "atol": 1e-07},
+    {"field": "point_group", "is": "C2v"}
    ],
    "checks": [
     {
@@ -6814,11 +6689,6 @@
      "type": "metric_le",
      "metric": "geomopt_final_gradient_max",
      "value": 0.0005
-    },
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
     }
    ]
   },
@@ -6872,7 +6742,8 @@
     {"field": "scf_total_energy", "expected": -76.0093412836, "atol": 1e-07},
     {"field": "frequencies_cm1.0", "expected": 1825.98, "atol": 2.0},
     {"field": "frequencies_cm1.1", "expected": 4055.49, "atol": 2.0},
-    {"field": "frequencies_cm1.2", "expected": 4173.85, "atol": 2.0}
+    {"field": "frequencies_cm1.2", "expected": 4173.85, "atol": 2.0},
+    {"field": "point_group", "is": "C2v"}
    ],
    "checks": [
     {
@@ -6883,11 +6754,6 @@
      "type": "metric_le",
      "metric": "geomopt_final_gradient_max",
      "value": 0.0005
-    },
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
     }
    ]
   },
@@ -8318,14 +8184,8 @@
     "ROHF Converged :"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -38.91630966, "atol": 5e-08}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "scf_total_energy", "expected": -38.91630966, "atol": 5e-08},
+    {"field": "point_group", "is": "C2v"}
    ]
   },
   {
@@ -8343,14 +8203,8 @@
     "ROHF Converged :"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -38.9161284632, "atol": 5e-08}
-   ],
-   "checks": [
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
-    }
+    {"field": "scf_total_energy", "expected": -38.9161284632, "atol": 5e-08},
+    {"field": "point_group", "is": "C2v"}
    ]
   },
   {
@@ -8576,7 +8430,8 @@
     "Optimized Geometry"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -75.6091342728, "atol": 1e-06}
+    {"field": "scf_total_energy", "expected": -75.6091342728, "atol": 1e-06},
+    {"field": "point_group", "is": "C2v"}
    ],
    "checks": [
     {
@@ -8587,11 +8442,6 @@
      "type": "metric_le",
      "metric": "geomopt_final_gradient_max",
      "value": 0.0005
-    },
-    {
-     "type": "metric_eq",
-     "metric": "point_group",
-     "expected": "C2v"
     }
    ]
   },
@@ -11111,7 +10961,7 @@
   {"id": "water_casscf44_geomopt_symm_sto3g", "input": "tests/inputs/regression/casscf_gradient/water_casscf44_geomopt_symm_sto3g.hfinp", "executable": "hartree-fock", "tags": ["core", "casscf"], "_note": "Symmetry requested: it must be turned off, or CASSCF starts at -74.957451 Eh, stationary only under the restriction. Same minimum as water_casscf44_geomopt_sto3g.", "expected_exit_code": 0, "contains": ["Disabled because CASSCF is followed across geometries without symmetry", "Skipped: the optimized CASSCF wavefunction is kept"], "json_checks": [{"field": "total_energy", "expected": -75.0191031677, "atol": 1e-08}], "checks": [{"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}]},
   {"id": "nh3_planar_casscf66_imagfollow_sto3g", "input": "tests/inputs/regression/casscf_gradient/nh3_planar_casscf66_imagfollow_sto3g.hfinp", "executable": "hartree-fock", "tags": ["extended", "casscf"], "_note": "Planar NH3 to its pyramidal minimum along the umbrella mode, on one CASSCF solution. PySCF 2.15.0 energy at this geometry (tests/pyscf/casscf_workflow_references.py).", "expected_exit_code": 0, "timeout_s": 900, "json_checks": [{"field": "total_energy", "expected": -55.5231480043, "atol": 1e-08}], "checks": [{"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}]},
   {"id": "nh3_planar_casscf87_imagfollow_sto3g", "input": "tests/inputs/regression/casscf_gradient/nh3_planar_casscf87_imagfollow_sto3g.hfinp", "executable": "hartree-fock", "tags": ["extended", "casscf"], "_note": "Planar NH3 to its pyramidal minimum along the umbrella mode, on one CASSCF solution. PySCF 2.15.0 energy at this geometry (tests/pyscf/casscf_workflow_references.py).", "expected_exit_code": 0, "timeout_s": 1800, "json_checks": [{"field": "total_energy", "expected": -55.5281166945, "atol": 1e-08}], "checks": [{"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}]},
-  {"id": "hcn_hnc_tsopt_631gd", "input": "tests/inputs/regression/geometry/hcn_hnc_tsopt_631gd.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "Transition-state search from a rough bridged-H guess (docs/IRC_SCOPE.md step 1). PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, Planck's 6-31g* and Bohr: E_TS -92.7919534188 Eh, frequencies 1227.35i, 2236.88, 2860.41 cm^-1 (tests/pyscf/tsopt_references.py).", "expected_exit_code": 0, "timeout_s": 300, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -92.7919534188, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 2236.88, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 2860.41, "atol": 1.0}], "checks": [{"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}, {"type": "metric_close", "metric": "ts_imaginary_frequency", "expected": 1227.35, "atol": 1.0}, {"type": "metric_eq", "metric": "point_group", "expected": "Cs"}]},
+  {"id": "hcn_hnc_tsopt_631gd", "input": "tests/inputs/regression/geometry/hcn_hnc_tsopt_631gd.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "Transition-state search from a rough bridged-H guess (docs/IRC_SCOPE.md step 1). PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, Planck's 6-31g* and Bohr: E_TS -92.7919534188 Eh, frequencies 1227.35i, 2236.88, 2860.41 cm^-1 (tests/pyscf/tsopt_references.py).", "expected_exit_code": 0, "timeout_s": 300, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -92.7919534188, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 2236.88, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 2860.41, "atol": 1.0}, {"field": "point_group", "is": "Cs"}], "checks": [{"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}, {"type": "metric_close", "metric": "ts_imaginary_frequency", "expected": 1227.35, "atol": 1.0}]},
   {"id": "water_tsopt_minimum_rejected", "input": "tests/inputs/regression/capabilities/water_tsopt_minimum_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "_note": "Boundary marker: a transition-state search that ends on a minimum is refused by the final frequency check.", "expected_exit_code": 1, "contains": ["Transition State :", "the stationary point has 0 imaginary frequencies, not 1"]},
   {"id": "water_tsopt_pcm_rejected", "input": "tests/inputs/regression/capabilities/water_tsopt_pcm_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "_note": "Boundary marker: transition-state search under PCM is not gated.", "expected_exit_code": 1, "contains": ["Request :", "PCM is not yet supported with transition-state optimization or the IRC."]},
   {"id": "water_tsopt_constraints_rejected", "input": "tests/inputs/regression/capabilities/water_tsopt_constraints_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "_note": "Boundary marker: P-RFO has no constraint projection.", "expected_exit_code": 1, "contains": ["Request :", "transition-state optimization and the IRC do not support constraints."]},
@@ -11122,7 +10972,7 @@
   {"id": "vinyl_alcohol_irc_two_modes_rejected", "input": "tests/inputs/regression/capabilities/vinyl_alcohol_irc_two_modes_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "extended"], "_note": "Boundary marker: the saddle check refuses an IRC from a geometry with two imaginary modes.", "expected_exit_code": 1, "contains": ["the IRC start has 2 imaginary frequencies, not 1"]},
   {"id": "water_irc_constraints_rejected", "input": "tests/inputs/regression/capabilities/water_irc_constraints_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "extended"], "_note": "Boundary marker: constraints are refused before the SCF, as for tsopt.", "expected_exit_code": 1, "contains": ["Request :", "transition-state optimization and the IRC do not support constraints."]},
   {"id": "water_irc_pcm_rejected", "input": "tests/inputs/regression/capabilities/water_irc_pcm_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "extended"], "_note": "Boundary marker: PCM is refused before the SCF, as for tsopt.", "expected_exit_code": 1, "contains": ["Request :", "PCM is not yet supported with transition-state optimization or the IRC."]},
-  {"id": "vinyl_alcohol_13shift_tsopt_321g", "input": "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsopt_321g.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "C1 transition-state search: the start has two imaginary modes, P-RFO climbs one and minimizes the other. PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, Planck's 3-21g and Bohr: E_TS -151.9131025378 Eh, imaginary 2512.60i cm^-1 (tests/pyscf/tsopt_references.py). vib_freq_N stops at 12, so the last three modes are not pinned.", "expected_exit_code": 0, "timeout_s": 600, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -151.9131025378, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 617.85, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 757.78, "atol": 1.0}, {"field": "frequencies_cm1.3", "expected": 918.31, "atol": 1.0}, {"field": "frequencies_cm1.4", "expected": 1088.21, "atol": 1.0}, {"field": "frequencies_cm1.5", "expected": 1136.77, "atol": 1.0}, {"field": "frequencies_cm1.6", "expected": 1266.87, "atol": 1.0}, {"field": "frequencies_cm1.7", "expected": 1326.52, "atol": 1.0}, {"field": "frequencies_cm1.8", "expected": 1370.45, "atol": 1.0}, {"field": "frequencies_cm1.9", "expected": 1598.39, "atol": 1.0}, {"field": "frequencies_cm1.10", "expected": 1626.78, "atol": 1.0}, {"field": "frequencies_cm1.11", "expected": 2144.42, "atol": 1.0}], "checks": [{"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}, {"type": "metric_close", "metric": "ts_imaginary_frequency", "expected": 2512.6, "atol": 1.0}, {"type": "metric_eq", "metric": "point_group", "expected": "C1"}]},
+  {"id": "vinyl_alcohol_13shift_tsopt_321g", "input": "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsopt_321g.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "C1 transition-state search: the start has two imaginary modes, P-RFO climbs one and minimizes the other. PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, Planck's 3-21g and Bohr: E_TS -151.9131025378 Eh, imaginary 2512.60i cm^-1 (tests/pyscf/tsopt_references.py). vib_freq_N stops at 12, so the last three modes are not pinned.", "expected_exit_code": 0, "timeout_s": 600, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -151.9131025378, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 617.85, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 757.78, "atol": 1.0}, {"field": "frequencies_cm1.3", "expected": 918.31, "atol": 1.0}, {"field": "frequencies_cm1.4", "expected": 1088.21, "atol": 1.0}, {"field": "frequencies_cm1.5", "expected": 1136.77, "atol": 1.0}, {"field": "frequencies_cm1.6", "expected": 1266.87, "atol": 1.0}, {"field": "frequencies_cm1.7", "expected": 1326.52, "atol": 1.0}, {"field": "frequencies_cm1.8", "expected": 1370.45, "atol": 1.0}, {"field": "frequencies_cm1.9", "expected": 1598.39, "atol": 1.0}, {"field": "frequencies_cm1.10", "expected": 1626.78, "atol": 1.0}, {"field": "frequencies_cm1.11", "expected": 2144.42, "atol": 1.0}, {"field": "point_group", "is": "C1"}], "checks": [{"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}, {"type": "metric_close", "metric": "ts_imaginary_frequency", "expected": 2512.6, "atol": 1.0}]},
   {"id": "vinyl_alcohol_13shift_b3lyp_tsirc_321g", "input": "tests/inputs/regression/dft/vinyl_alcohol_13shift_b3lyp_tsirc_321g.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "geomopt"], "timeout_s": 900, "_pyscf_reference": "PySCF 2.15.0 + geomeTRIC 1.1 (tests/pyscf/irc_references.py), B3LYP on PySCF grid level 5 = Planck's default grid: TS -152.8643043130 (Planck 4.4e-9 above, as for tsopt); minima -152.9592648221 and -152.9785497501. Planck's minima are 4.0e-8 and 1.2e-8 Eh lower (geomeTRIC's GAU_TIGHT stops short on the flat torsions), so they are pinned at 1e-7. About 4-9 minutes, so extended only. docs/IRC_SCOPE.md step 2.", "expected_exit_code": 0, "contains": ["First-order saddle point", "IRC Path :"], "checks": [{"type": "metric_close", "metric": "irc_ts_energy", "expected": -152.864304313, "atol": 1e-08}, {"type": "metric_close", "metric": "irc_forward_minimum_energy", "expected": -152.9592648221, "atol": 1e-07}, {"type": "metric_close", "metric": "irc_backward_minimum_energy", "expected": -152.9785497501, "atol": 1e-07}]},
   {"id": "vinyl_alcohol_13shift_b3lyp_tsopt_321g", "input": "tests/inputs/regression/dft/vinyl_alcohol_13shift_b3lyp_tsopt_321g.hfinp", "executable": "planck-dft", "tags": ["core", "dft"], "_note": "planck-dft transition-state search, C1, B3LYP/3-21G on the default grid. PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, grid level 5: E_TS -152.8643043130 Eh, imaginary 2088.96i cm^-1 (tests/pyscf/tsopt_references.py). Planck stops 4.4e-9 Eh above it; PySCF's energy at Planck's geometry is Planck's to 1e-10 with max|g| 1.9e-6, so the gap is where each search stopped, not the energy.", "expected_exit_code": 0, "timeout_s": 900, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -152.864304313, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 623.12, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 714.82, "atol": 1.0}, {"field": "frequencies_cm1.3", "expected": 827.55, "atol": 1.0}, {"field": "frequencies_cm1.4", "expected": 977.73, "atol": 1.0}, {"field": "frequencies_cm1.5", "expected": 1065.22, "atol": 1.0}, {"field": "frequencies_cm1.6", "expected": 1171.06, "atol": 1.0}, {"field": "frequencies_cm1.7", "expected": 1211.51, "atol": 1.0}, {"field": "frequencies_cm1.8", "expected": 1253.44, "atol": 1.0}, {"field": "frequencies_cm1.9", "expected": 1477.39, "atol": 1.0}, {"field": "frequencies_cm1.10", "expected": 1521.06, "atol": 1.0}, {"field": "frequencies_cm1.11", "expected": 1906.66, "atol": 1.0}], "checks": [{"type": "metric_le", "metric": "geomopt_final_gradient_max", "value": 1.5e-05}, {"type": "metric_close", "metric": "ts_imaginary_frequency", "expected": 2088.96, "atol": 1.0}]},
   {"id": "water_dimer_rmp2_fc_cp_631gd", "input": "tests/inputs/regression/bsse/water_dimer_rmp2_fc_cp_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "bsse"], "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, mp.MP2(frozen=n) with each sub-calculation's own count, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md steps 2 and 3). Cartesian 6-31G*.", "expected_exit_code": 0, "contains": ["Counterpoise / BSSE Report", "Counterpoise Parts"], "json_checks": [{"field": "schema_version", "is": 1}, {"field": "status", "is": "ok"}, {"field": "counterpoise", "is": true}, {"field": "method", "is": "rmp2"}, {"field": "bsse_correlation", "expected": -0.0015179844, "atol": 2e-09}, {"field": "interaction_cp_correlation", "expected": -0.000814165, "atol": 2e-09}, {"field": "dimer_energy", "expected": -152.4047270667, "atol": 2e-09}, {"field": "dimer_energy", "expected": -152.4047270667, "atol": 2e-09}, {"field": "monomer_a_energy", "expected": -76.1966993528, "atol": 2e-09}, {"field": "monomer_b_energy", "expected": -76.1966694409, "atol": 2e-09}, {"field": "monomer_a_cp_energy", "expected": -76.1973433658, "atol": 2e-09}, {"field": "monomer_b_cp_energy", "expected": -76.1990270949, "atol": 2e-09}, {"field": "bsse", "expected": -0.0030016671, "atol": 2e-09}, {"field": "interaction_cp", "expected": -0.0083566059, "atol": 2e-09}, {"field": "bsse_scf", "expected": -0.0014836827, "atol": 2e-09}, {"field": "bsse_correlation", "expected": -0.0015179844, "atol": 2e-09}, {"field": "interaction_cp_scf", "expected": -0.0075424409, "atol": 2e-09}, {"field": "interaction_cp_correlation", "expected": -0.000814165, "atol": 2e-09}]},

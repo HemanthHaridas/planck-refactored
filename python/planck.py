@@ -14,7 +14,7 @@ cannot break this.
 Schema of the returned dict mirrors src/io/results_json.h (docs/RESULTS_SCHEMA.md):
     schema_version (1), program, status ("ok"), calculation, reference,
     method (hartree-fock) or functional (planck-dft), basis, basis_type,
-    scf_converged, units,
+    point_group (C1 when symmetry is off), scf_converged, units,
     natoms, charge, multiplicity, atomic_numbers,
     coordinates_bohr, electronic_energy, nuclear_repulsion,
     dispersion_energy (D3, 0 when off; excluded from electronic_energy),
