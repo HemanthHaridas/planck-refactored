@@ -9,7 +9,7 @@ tags: [status, open-work, canonical, roadmap]
 
 # Open Work
 
-Rewritten 2026-12-27, grouped into dependency chains: work that follows from
+Rewritten 2026-12-30, grouped into dependency chains: work that follows from
 other work sits in the same section, in the order it can close. This is the
 canonical list of what remains; what is done is in
 `vault/Status/Completion.md`. Each item names its scope or answer doc, which
@@ -41,35 +41,45 @@ km/mol, PySCF's finite differences of HSE06 not converging with the step).
 IRC with `irc` and `tsirc`; its leftovers, a rotation-invariant sign rule and
 spherical fixtures, are in that doc's "Not done").
 
+**Closed chains** (2026-12-28 to 2026-12-30; details in Completion.md): the
+ROHF orbital-Hessian side of item 6 (stability #275, static and dynamic
+polarizability, the analytic Hessian with IR, SOSCF, the frozen-core ROMP2
+gradient and Raman, #276–#284); the ROHF CC side of item 6 (ROHF-CCSD in
+determinant space #294; generated UCC, Λ, the 1-RDM and ROHF-CCSD(T) #295);
+B1, the CC references (#286); RI-DH, item 8's O9 (#285); B2 slice 3 (#282).
+
 ## Where to start
 
 The order the chains can close in, following their dependency edges
-(re-derived 2026-12-27). Each row points to its chain below.
+(re-derived 2026-12-30). Each row points to its chain below.
 
 | Order | Chain | Blocked by | Next step |
 |---|---|---|---|
-| 1 | §2 Double hybrids (item 8) | §5 step 5 (the tight grid) | DH auto-select; RI-DH done 2026-12-29 (`docs/RI_DH_GRADIENT.md`) |
-| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → ~~frozen-core ROMP2 gradient~~ (2026-12-28) → ~~dynamic α (6b)~~ (2026-12-28) → ~~ROHF Raman (6a)~~ (2026-12-28) |
-| 3 | §3 CC references, B1 | nothing | done 2026-12-29 (`b1/cc-references`): `RCCReference` and `UCCReference` |
-| 4 | §1 ROHF, CC side (item 6) | nothing | done 2026-12-30: ~~determinant-space ROHF-CCSD~~ → ~~general-Fock UCC~~ → ~~semicanonical prepare~~ → ~~ROHF-(T)~~ |
-| 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
-| 6 | §4 Analytic Hessians (item 12) | nothing | KS Raman, UHF Raman, RI-JK for UHF and KS |
-| 7 | §5 The tight grid (item 13) | its step 1 needs ≥ 12 GB; its step 5 waits on order 1 | V5 design (startable now) |
+| 1 | §4 Analytic Hessians (item 12) | nothing | UHF, then ROHF, analytic Raman (scoped); KS Raman; RI-JK for UHF and KS |
+| 2 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
+| 3 | §5 The tight grid (item 13) | its step 1 needs ≥ 12 GB | V5 design (startable now) |
+| 4 | §2 Double hybrids (item 8) | §5 step 5, for DH auto-select | RI-DH under MPI (unblocked) |
+
+**Merged since the last rewrite:** the ROHF CC side (§1): #294 (ROHF-CCSD in
+determinant space) and #295 (ROHF-CC on the generated UCC kernels,
+ROHF-CCSD(T) included). B8, the results schema (§11): #287 (slice 2), #288
+(the energy, gradient, frequency and counterpoise checks), #290
+(`point_group`) and #292 (the derived fields and the TDDFT roots); #289
+(CASSCF's energy published as a correlated total); #293 (the visualizer).
 
 Why this order:
 
-- **Item 8 before item 6.** RI-DH drops the conventional N⁴ ERI tensor from
-  DH geometries. The ROHF orbital-Hessian side runs in parallel. The ROHF CC
-  side waits on B1, because adding the f_ov reference before the RCC/UCC
-  split would mean a second rewrite.
+- **Analytic open-shell and KS Raman leads, though it is speed, not
+  correctness.** The semi-numerical Hessian gives the same activities; it is
+  first because nothing blocks it, its scope is written and UHF's pieces
+  exist.
 - **CASSCF gradient steps are narrower** (excited-state geometries). The
   state-specific gradient covers ground states.
-- **Raman and RI-JK for the open-shell and KS Hessians come late.** Raman
-  runs are rarer than frequency runs, and the semi-numerical Hessian covers
-  them correctly.
 - **Item 13 sits late for its hardware, not for its importance.** Its
   workarounds are correct today, and V5's design needs no hardware. It moves
   ahead if a larger aromatic fails the ultrafine tier.
+- **Double hybrids are last because RI-DH is in.** What is left is DH
+  auto-select, which waits on the tight grid, and RI-DH under MPI.
 
 **Blocked on hardware** (run whenever the machine exists):
 
@@ -86,75 +96,31 @@ easier HF-D3 and modified-damping references, §8).
 
 **Waiting on a decision, not on code:** a smooth wPBEh variant (§12);
 `mp2_level_shift` wired in or deleted (§12); refusing `ccN` and migrating the
-seven inputs (§3); the RASSCF gradient route (§6).
+seven inputs (§3); the RASSCF gradient route (§6); whether `mp2_use_ri` may
+admit an ROHF Hartree-Fock gradient (§11).
 
 ## 1. ROHF (items 6 and 12) — expected
 
-Everything ROHF hangs off three roots: the ROHF orbital Hessian
-(`OrbitalHessian::rohf`, done), the CC reference types (B1, §3) and the PCM
-orbital-Hessian term (§7). Scope: `docs/ROHF_CORRELATION_SCOPE.md`. ROMP2
+What is left hangs off one root, the PCM orbital-Hessian term (§7). Scope: `docs/ROHF_CORRELATION_SCOPE.md`. ROMP2
 energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
 
-**On the ROHF orbital Hessian** (nothing blocks these), in order:
+**The orbital-Hessian side is closed** (2026-12-28): stability (#275), the
+static and dynamic polarizability, the analytic Hessian with IR
+(`docs/ROHF_ANALYTIC_HESSIAN.md`), SOSCF (`docs/SOSCF.md`), the frozen-core
+ROMP2 gradient (`docs/ROMP2_FROZEN_CORE_GRADIENT.md`) and Raman, static and at
+a laser wavelength, on the ROHF (A − B)
+(`docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md`). Left from it:
+- **Gates:** an ECP radical and an MPI smoke case for the analytic ROHF
+  Hessian. Both run through UHF code that is gated; neither is gated for ROHF.
+- **Not recommended:** a spin-adapted ROHF response. The E_pq response is the
+  whole time-dependent ROHF model; spin-clean excited states would be CASSCF
+  response (`docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md` Q3).
+- Analytic ROHF Raman is in §4.
 
-1. **ROHF stability** (done, #275): the internal channel from
-   `OrbitalHessian::rohf`, reported on Planck's RHF scale (PySCF
-   `rohf_internal` / 4), and the follow, which the HF driver now repeats
-   until stable. ROHF → UHF is not a stability test.
-2. **ROHF static polarizability** (done, 2026-12-28): α = ½ bᵀ A⁻¹ b on
-   `OrbitalHessian::rohf`, all three fields in one GMRES solve
-   (`rohf_polarizability`, `src/populations/polarizability.cpp`); gated
-   against a finite field of PySCF's ROHF dipole. The dynamic α came with
-   item 6b below.
-3. **ROHF analytic Hessian with IR** (done, 2026-12-28,
-   `docs/ROHF_ANALYTIC_HESSIAN.md`): the derivative of the ROHF gradient on
-   `OrbitalHessian::rohf`, gated against finite differences of PySCF's ROHF
-   gradient. Left: an ECP radical and an MPI smoke case.
-4. **ROHF SOSCF** (done, 2026-12-28, `docs/SOSCF.md`): the ROHF gradient
-   on `OrbitalHessian::rohf`, through the window and step solve the RHF and
-   UHF loops now share. Found on the way and fixed: pure SOSCF on any HF
-   reference turned linear below |g| ≈ 1e-6, from two absolute exits in the
-   CIAH solve (`docs/SOSCF.md` invariant 3).
-5. **Frozen-core ROMP2 gradient** (done, 2026-12-28,
-   `docs/ROMP2_FROZEN_CORE_GRADIENT.md`): per-spin frozen–active blocks in the
-   semicanonical basis from the full Lagrangian, singles included. Equal to FD
-   of PySCF frozen-core ROMP2 energies to ≤ 8.7e-9 Ha/Bohr.
-6. **ROHF Raman and the ROHF (A − B)** (`docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md`):
-   - 6a. ROHF Raman, static and at a laser wavelength: **done** (2026-12-28,
-     that doc's Part A). The refusal is lifted; the semi-numerical Raman
-     takes the ROHF α. Gated against the PySCF route (water⁺, OH) and the
-     RHF run (singlet H2O2).
-   - 6b. The ROHF (A − B) and the dynamic ROHF α: **done** (2026-12-28).
-     Declined and reopened the same day, after
-     `docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md` Q1 (spin-pure,
-     single-CSF MCSCF response) and Q2 (Hettema and Wormer, J. Chem. Phys. 93,
-     3389, 1990: an outside reference, reproduced static and dynamic). Its
-     Q3 (answered): the E_pq response is the whole time-dependent ROHF
-     model, the second spin coupling is not a stationary direction of the
-     ROHF determinant, and TD-UHF differs from it by UHF's contamination
-     (0.3 % water⁺ to 30 % CN, static). No spin-adapted ROHF response is
-     recommended; spin-clean excited states would be CASSCF response.
-
-**CC side** (after B1, §3):
-
-1. **Determinant-space ROHF-CCSD** (done, 2026-12-30,
-   `docs/ROHF_CORRELATION_SCOPE.md` step 3): `solve_determinant_cc` takes
-   f_ov ≠ 0 unchanged (exact H; ε only preconditions), so `uccsd` on an ROHF
-   reference is a reference change. Equal to PySCF `cc.UCCSD(rohf_mf)` to
-   every printed digit (OH, NH2 / STO-3G). Small systems only (16 spin
-   orbitals).
-2. **General-Fock UCC kernels** (done, 2026-12-30,
-   `docs/ROHF_CC_GENERATED_SCOPE.md` step 1): the derived UCC emit keeps
-   f_ov, which the runtime already fed, so `uccsd_gen` and `ucc2`…`ucc6`, Λ
-   and the 1-RDM run on ROHF. One bundle: the f_ov terms are ≤ 0.52 % of
-   the per-term cost on UHF. Equal to PySCF `cc.UCCSD(rohf)` (OH, water⁺,
-   CH3 / 6-31G*), to FCI at full rank (Li `ucc3`, triplet Be `ucc4`) and to
-   PySCF `make_rdm1`, every printed digit.
-3. **Semicanonical ROHF in the generated prepare** (done, 2026-12-30): one
-   reference in `run_uccgen`, read by every user of the CC orbitals.
-4. **ROHF-CCSD(T)** (done, 2026-12-30): V gains P f_ia t_jk^bc; equal to
-   PySCF UCCSD(T) on semicanonical orbitals (OH, water⁺, CH3) and to Psi4
-   `ccenergy` (OH), every printed digit of E(T).
+**The CC side is closed** (2026-12-30): ROHF-CCSD in determinant space (#294,
+`docs/ROHF_CORRELATION_SCOPE.md` step 3) and on the generated UCC kernels,
+with Λ, the 1-RDM and ROHF-CCSD(T) on semicanonical orbitals (#295,
+`docs/ROHF_CC_GENERATED_SCOPE.md`). ROHF-CC gradients are out of scope.
 
 **After the PCM orbital-Hessian term (§7):** ROHF PCM, which first needs PCM
 in the ROHF SCF (refused today).
@@ -169,10 +135,11 @@ Scopes: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`, `docs/DH_IMPLEMENTATION.md`
 §9. Spherical, the cc-pVDZ UKS qualification and frozen-core PT2 (RKS and
 UKS, frozen virtuals too) are done (2026-12-23).
 
-1. **RI-DH (O9): done 2026-12-29** (`docs/RI_DH_GRADIENT.md`). RI PT2 and
-   the RI-JK reference, RKS and UKS, Cartesian, spherical and frozen core,
-   FD-gated; with both a DH gradient has no four-centre integral. Left there:
-   RI-DH under MPI, and the conventional Eq. 47 traversal (per AO quartet,
+RI-DH (O9) is merged (#285, `docs/RI_DH_GRADIENT.md`): RI PT2 and the RI-JK
+reference, RKS and UKS, Cartesian, spherical and frozen core, FD-gated; with
+both, a DH gradient has no four-centre integral. Left, in order:
+
+1. **RI-DH under MPI**, and the conventional Eq. 47 traversal (per AO quartet,
    mostly one thread).
 2. **DH auto-select:** waits on the tight grid (§5 step 5), which re-qualifies
    the UKS DH gradient on it.
@@ -185,14 +152,11 @@ range-separated DH gradients, solvent, SCS/DOS, meta-GGA DH, DH TDDFT.
 
 ### CC references (B1) — feeds §1
 
-**B1: done 2026-12-29** (slice 1, orbital rotations, #249; slice 2, the CC
-references, `b1/cc-references`). `RCCReference` and `UCCReference` replace
-`CanonicalRHFCCReference`, each with only its family's fields; the generated-
-kernel runtime is templated on the reference type, and the generator emits
-the family type, so a kernel bound to the wrong family does not compile.
-Every regenerated kernel equals the old one but for the type name. The ROHF
-CC side (§1) is unblocked: its semicanonical reference is a third type.
-Scope: `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`.
+**B1: done** (slice 1, orbital rotations, #249; slice 2, the CC references,
+#286). `RCCReference` and `UCCReference` replace `CanonicalRHFCCReference`,
+each with only its family's fields; a kernel bound to the wrong family does
+not compile. The ROHF CC side (§1) is unblocked: its semicanonical reference
+is a third type. Scope: `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`.
 
 ### CC speed, in order
 
@@ -319,7 +283,7 @@ default grid or finer. Every element equals PySCF. Everything else takes the
 semi-numerical Hessian, which is the workaround. Answer:
 `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`. Left, most-used first:
 
-- **ROHF:** done (§1 step 3). ROHF Raman runs on the semi-numerical Hessian (§1 6a); the analytic one is Part 2 of `docs/OPEN_SHELL_ANALYTIC_RAMAN_SCOPE.md`.
+- **ROHF:** done (§1). ROHF Raman runs on the semi-numerical Hessian; the analytic one is Part 2 of `docs/OPEN_SHELL_ANALYTIC_RAMAN_SCOPE.md`.
 - **KS Raman:** ∂α/∂x needs the third functional derivative of E_xc and the
   nuclear derivative of f_xc.
 - **UHF Raman, then ROHF Raman, analytic** (scope:
@@ -456,10 +420,11 @@ shows.
 
 **Infrastructure/design remediation**
 ([scope](../../docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md)). A1, A2 and A3 are
-complete; B1 (§3) and B2 have their first slices merged. Open:
+complete, and so is B1 (§3). B2 has slices 1–3 merged; B8 has slices 1 and 2 and
+the migration through #292 merged. Open:
 
 - **B2** ([answer](../../docs/CAPABILITIES.md)): slices 1 and 2 merged (#249,
-  #253); slice 3 (2026-12-28) moved the spherical, RI-MP2 and RI-JK checks of
+  #253); slice 3 (#282) moved the spherical, RI-MP2 and RI-JK checks of
   `hartree-fock` into `METHOD_SUPPORT`, with no change in what is accepted
   (99,840 combinations compared). Left: whether `mp2_use_ri` should keep
   refusing a Hartree-Fock ROHF gradient.
@@ -468,20 +433,19 @@ complete; B1 (§3) and B2 have their first slices merged. Open:
   convergence (which also takes in the per-loop final-check bodies). Each
   needs its own scope and numerical gates.
 - **B8:** structured results ([answer](../../docs/RESULTS_SCHEMA.md)).
-  Slice 1 (2026-12-28) added the schema version, identity, status and failure
-  record, and the null policy for non-finite numbers. Slice 2 (2026-12-29)
-  added the FCIQMC estimators with their error bars, the TDDFT roots and
-  the CC dipole, and moved the CASSCF natural occupations and root energies
-  into `Calculator::Results`. Left: the migration of `checks` to
-  `json_checks`, case by case. Done: the energies (381 pins, 2026-12-29),
-  and the gradients, frequencies/IR/Raman and counterpoise (533 checks,
-  2026-12-30), and `point_group` in the head with its 31 checks
-  (2026-12-30), and the derived gradient max/rms and polarizability
-  invariants with their 126 checks, and the TDDFT roots (69 checks; all
-  2026-12-30). Left (`docs/RESULTS_SCHEMA.md`, "What remains"): unmapped
-  correlated energies, IRC and saddle values, the CC dipole, and checks that
-  need new `json_checks` forms; the stability eigenvalues and convergence
-  diagnostics stay on the log (decided).
+  Slice 1 (#283) added the schema version, identity, status and failure
+  record, and the null policy for non-finite numbers. Slice 2 (#287) added
+  the FCIQMC error bars, the TDDFT roots and the CC dipole, and moved the
+  CASSCF results into `Calculator::Results`. The migration of log `checks`
+  to `json_checks` is done for the energies, gradients, frequencies, IR,
+  Raman and counterpoise (#288), `point_group` in the head (#290), and the
+  derived gradient and polarizability fields and the TDDFT roots, with the
+  analytic KS Hessian on its reference in place (#292). 270 log checks
+  remain: the correlated energies the energy step did not map, the IRC and
+  saddle values and the CC dipole (fields exist), and checks that need new
+  `json_checks` forms (FCIQMC σ, in-case orderings, cross-case comparisons);
+  the stability eigenvalues and convergence diagnostics stay on the log
+  (decided).
 - **B5:** exercise a real fork PR (needs a second GitHub account) and any
   macOS or alternate-compiler runs. **B7:** runtime provisioning.
 - **A4 follow-up:** public tensor fields and raw-pointer view lifetimes still
@@ -596,3 +560,11 @@ CC and ccgen speed is §3; CASSCF is §6.
   `mo_symmetry.cpp`).
 - Audit reversed-shell-pair reconstruction in the explicit-engine and
   screened gradient fallbacks.
+- **One rule for reruns at the same geometry.** The semi-numerical Hessian
+  restores what its reference rerun does not recompute with
+  `Results::keep_properties_from`; the HF final symmetry SCF moves the whole
+  `Results` out and back around `move_to_geometry`. One rule ("what the rerun
+  does not republish comes back") would serve both. Check on the way that the
+  symmetry SCF does not leave the optimizer's gradient in the pre-rotation
+  frame beside reoriented coordinates (unverified; near zero at a minimum, so
+  no gate sees it).
