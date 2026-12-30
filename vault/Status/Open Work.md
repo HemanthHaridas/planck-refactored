@@ -50,7 +50,7 @@ The order the chains can close in, following their dependency edges
 |---|---|---|---|
 | 1 | §2 Double hybrids (item 8) | nothing | RI-DH |
 | 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → ~~frozen-core ROMP2 gradient~~ (2026-12-28) → ~~dynamic α (6b)~~ (2026-12-28) → ~~ROHF Raman (6a)~~ (2026-12-28) |
-| 3 | §3 CC references, B1 | nothing | explicit RCC/UCC reference types, results unchanged |
+| 3 | §3 CC references, B1 | nothing | done 2026-12-29 (`b1/cc-references`): `RCCReference` and `UCCReference` |
 | 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
 | 6 | §4 Analytic Hessians (item 12) | nothing | KS Raman, UHF Raman, RI-JK for UHF and KS |
@@ -143,8 +143,8 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    against PySCF `cc.UCCSD(rohf_mf)`.
 2. ccgen with `canonical_fock=False` (every generated kernel assumes
    f_ov = 0). The semicanonical reference with f_ov ≠ 0 is a third kind of
-   reference: add it to the explicit RCC/UCC types, not to the overloaded
-   `CanonicalRHFCCReference`.
+   reference: a third type beside `RCCReference` and `UCCReference` (B1),
+   not more fields on either.
 3. Tensor ROHF-CCSD.
 4. ROHF-(T): the UHF (T) per spin block plus the f_ov terms, from the same
    generator change.
@@ -174,10 +174,14 @@ range-separated DH gradients, solvent, SCS/DOS, meta-GGA DH, DH TDDFT.
 
 ### CC references (B1) — feeds §1
 
-**B1:** separate restricted and unrestricted CC references (slice 1, orbital
-rotations, merged in #249). The generator emits the type's name, so its
-emitters and tests move too. Results unchanged. Unblocks the ROHF CC side
-(§1). Scope: `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`.
+**B1: done 2026-12-29** (slice 1, orbital rotations, #249; slice 2, the CC
+references, `b1/cc-references`). `RCCReference` and `UCCReference` replace
+`CanonicalRHFCCReference`, each with only its family's fields; the generated-
+kernel runtime is templated on the reference type, and the generator emits
+the family type, so a kernel bound to the wrong family does not compile.
+Every regenerated kernel equals the old one but for the type name. The ROHF
+CC side (§1) is unblocked: its semicanonical reference is a third type.
+Scope: `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`.
 
 ### CC speed, in order
 

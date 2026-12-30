@@ -13,24 +13,31 @@
 
 namespace HartreeFock::Correlation::CC
 {
+    // The generated-kernel runtime is shared by the two families and templated
+    // on the reference type (RCCReference or UCCReference,
+    // docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md B1): a kernel bundle and a state
+    // of different families do not compile together. Explicitly instantiated
+    // for both in generated_arbitrary_runtime.cpp.
+    template <class Reference>
     struct ArbitraryOrderTensorCCState
     {
-        CanonicalRHFCCReference reference;
+        Reference reference;
         TensorCCBlockCache mo_blocks;
         ArbitraryOrderDenominatorCache denominators;
         ArbitraryOrderRCCAmplitudes amplitudes;
         int max_excitation_rank = 0;
     };
 
+    template <class Reference>
     struct GeneratedArbitraryOrderKernels
     {
         using EnergyKernel = std::function<double(
-            const CanonicalRHFCCReference &,
+            const Reference &,
             const TensorCCBlockCache &,
             const ArbitraryOrderDenominatorCache &,
             const ArbitraryOrderRCCAmplitudes &)>;
         using ResidualKernel = std::function<TensorND(
-            const CanonicalRHFCCReference &,
+            const Reference &,
             const TensorCCBlockCache &,
             const ArbitraryOrderDenominatorCache &,
             const ArbitraryOrderRCCAmplitudes &)>;
@@ -88,7 +95,7 @@ namespace HartreeFock::Correlation::CC
         // per-kernel entries above otherwise. Generated bundles set it; each
         // per-kernel entry then builds the intermediates on its own.
         using AllResidualsKernel = std::function<std::vector<TensorND>(
-            const CanonicalRHFCCReference &,
+            const Reference &,
             const TensorCCBlockCache &,
             const ArbitraryOrderDenominatorCache &,
             const ArbitraryOrderRCCAmplitudes &)>;
@@ -100,10 +107,11 @@ namespace HartreeFock::Correlation::CC
     // (occ..., vir...): the per-rank reference residuals by rank (rank r at
     // [r-1]; none for UCC), then one per `sector_tags` entry, in that order.
     // λ uses the amplitude container with t's ranks and sectors.
+    template <class Reference>
     struct GeneratedLambdaKernels
     {
         using ResidualsKernel = std::function<std::vector<TensorND>(
-            const CanonicalRHFCCReference &,
+            const Reference &,
             const TensorCCBlockCache &,
             const ArbitraryOrderDenominatorCache &,
             const ArbitraryOrderRCCAmplitudes &amplitudes,
@@ -123,11 +131,12 @@ namespace HartreeFock::Correlation::CC
     // ∂L/∂f per space block, `blocks` naming each output in order ("f_oo",
     // ..., or UCC "f_aa_oo", ..., "f_bb_vv"), each an array in its block's
     // slot order.
+    template <class Reference>
     struct GeneratedDensityKernels
     {
         int max_excitation_rank = 0;
         std::vector<std::string> blocks;
-        GeneratedLambdaKernels::ResidualsKernel compute;
+        typename GeneratedLambdaKernels<Reference>::ResidualsKernel compute;
     };
 
     struct GeneratedLambdaSolveResult
@@ -138,9 +147,10 @@ namespace HartreeFock::Correlation::CC
         ArbitraryOrderIterationMetrics metrics;
     };
 
+    template <class Reference>
     struct GeneratedArbitraryOrderSolveResult
     {
-        ArbitraryOrderTensorCCState state;
+        ArbitraryOrderTensorCCState<Reference> state;
         double correlation_energy = 0.0;
         double energy_change = 0.0;
         unsigned int iterations = 0;
@@ -164,7 +174,7 @@ namespace HartreeFock::Correlation::CC
     // hand-written RCCSDT[TENSOR] path reads it and expects chemists' order.
     [[nodiscard]] TensorCCBlockCache rebind_physicist(TensorCCBlockCache chem);
 
-    std::expected<ArbitraryOrderTensorCCState, std::string>
+    std::expected<ArbitraryOrderTensorCCState<RCCReference>, std::string>
     prepare_generated_arbitrary_order_state(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
@@ -200,7 +210,7 @@ namespace HartreeFock::Correlation::CC
     // `ensure_amplitude_sectors` fills those afterwards. It can, because the
     // denominators ARE already populated here and it sizes each amplitude block
     // from its own denominator (U2.2) -- that ordering is forced, not incidental.
-    std::expected<ArbitraryOrderTensorCCState, std::string>
+    std::expected<ArbitraryOrderTensorCCState<UCCReference>, std::string>
     prepare_generated_ucc_state(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
@@ -211,9 +221,10 @@ namespace HartreeFock::Correlation::CC
     // the state's zero amplitudes with converged lower-rank amplitudes. Ranks not
     // covered by the seed stay zero. Each seeded rank's dims must match the state's
     // slot for that rank (occ/virt shape); a mismatch is an error, not silent.
+    template <class Reference>
     std::expected<void, std::string>
     seed_arbitrary_order_amplitudes(
-        ArbitraryOrderTensorCCState &state,
+        ArbitraryOrderTensorCCState<Reference> &state,
         const ArbitraryOrderRCCAmplitudes &seed);
 
     // The same seed on a bare amplitude container (t or λ).
@@ -227,14 +238,16 @@ namespace HartreeFock::Correlation::CC
     // runs before the bundle is known, so the state starts with no sectors; this
     // reconciles them (zero-init) so evaluate/update can drive each sector. A
     // no-op when the bundle has no sectors (<= CCSDT).
+    template <class Reference>
     void ensure_amplitude_sectors(
-        ArbitraryOrderTensorCCState &state,
-        const GeneratedArbitraryOrderKernels &kernels);
+        ArbitraryOrderTensorCCState<Reference> &state,
+        const GeneratedArbitraryOrderKernels<Reference> &kernels);
 
+    template <class Reference>
     std::expected<ArbitraryOrderResiduals, std::string>
     evaluate_generated_arbitrary_order_residuals(
-        const ArbitraryOrderTensorCCState &state,
-        const GeneratedArbitraryOrderKernels &kernels);
+        const ArbitraryOrderTensorCCState<Reference> &state,
+        const GeneratedArbitraryOrderKernels<Reference> &kernels);
 
     // Λ with T frozen (docs/CC_LAMBDA_SCOPE.md, 3c): the Λ equations are
     // linear in λ, solved by the T solver's Jacobi/DIIS update against
@@ -242,10 +255,11 @@ namespace HartreeFock::Correlation::CC
     // step is the perturbative λ, unless `initial_lambdas` (a λ from the
     // .ccamp file) seeds it; blocks it lacks or misshapes stay zero. Converged when the residual rms is below
     // `tol_residual`. `state` holds the converged t.
+    template <class Reference>
     std::expected<GeneratedLambdaSolveResult, std::string>
     run_generated_lambda_iterations(
-        const ArbitraryOrderTensorCCState &state,
-        const GeneratedLambdaKernels &kernels,
+        const ArbitraryOrderTensorCCState<Reference> &state,
+        const GeneratedLambdaKernels<Reference> &kernels,
         unsigned int max_iterations,
         double tol_residual,
         double damping,
@@ -259,11 +273,12 @@ namespace HartreeFock::Correlation::CC
     // not converge. The caller passes the kernels
     // (make_generated_lambda_kernels), as it does the T kernels, so this TU
     // needs no registry.
+    template <class Reference>
     std::expected<GeneratedLambdaSolveResult, std::string>
     solve_lambda_after_t(
         HartreeFock::Calculator &calculator,
-        const ArbitraryOrderTensorCCState &state,
-        const std::expected<GeneratedLambdaKernels, std::string> &kernels,
+        const ArbitraryOrderTensorCCState<Reference> &state,
+        const std::expected<GeneratedLambdaKernels<Reference>, std::string> &kernels,
         const std::string &tag,
         const ArbitraryOrderRCCAmplitudes *initial_lambdas = nullptr);
 
@@ -272,20 +287,22 @@ namespace HartreeFock::Correlation::CC
     // virtual). RCC: one spin-summed D = ∂L/∂f + 2 on the occupied diagonal.
     // UCC: {D_α, D_β}, each ∂L/∂f_ss + 1 on its occupied diagonal, in its own
     // spin's MO basis.
+    template <class Reference>
     std::expected<std::vector<Eigen::MatrixXd>, std::string>
-    cc_one_particle_density(const ArbitraryOrderTensorCCState &state,
+    cc_one_particle_density(const ArbitraryOrderTensorCCState<Reference> &state,
                             const ArbitraryOrderRCCAmplitudes &lambdas,
-                            const std::expected<GeneratedDensityKernels, std::string> &kernels);
+                            const std::expected<GeneratedDensityKernels<Reference>, std::string> &kernels);
 
     // Logs the rms of each block of D, its trace and its natural occupations;
     // `suffix` ("", "_a", "_b") labels the spin.
     void log_cc_one_particle_density(const Eigen::MatrixXd &D, int n_occ, const std::string &suffix,
                                      const std::string &tag);
 
-    std::expected<GeneratedArbitraryOrderSolveResult, std::string>
+    template <class Reference>
+    std::expected<GeneratedArbitraryOrderSolveResult<Reference>, std::string>
     run_generated_arbitrary_order_iterations(
-        ArbitraryOrderTensorCCState state,
-        const GeneratedArbitraryOrderKernels &kernels,
+        ArbitraryOrderTensorCCState<Reference> state,
+        const GeneratedArbitraryOrderKernels<Reference> &kernels,
         unsigned int max_iterations,
         double tol_energy,
         double tol_residual,

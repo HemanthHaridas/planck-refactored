@@ -907,7 +907,7 @@ namespace HartreeFock::Correlation::CC
             ", " + tag + ")");
     }
 
-    std::expected<const Tensor2D *, std::string> CanonicalRHFCCReference::spin_block(
+    std::expected<const Tensor2D *, std::string> UCCReference::spin_block(
         const std::string &space,
         const std::string &tag) const
     {
@@ -915,29 +915,29 @@ namespace HartreeFock::Correlation::CC
             if (entry.first.first == space && entry.first.second == tag)
                 return &entry.second;
         return std::unexpected(
-            "CanonicalRHFCCReference::spin_block: no stored Fock block for (" +
+            "UCCReference::spin_block: no stored Fock block for (" +
             space + ", " + tag + ")");
     }
 
-    std::expected<int, std::string> CanonicalRHFCCReference::occupied_count(char spin) const
+    std::expected<int, std::string> UCCReference::occupied_count(char spin) const
     {
         if (spin == 'a')
             return n_occ_alpha;
         if (spin == 'b')
             return n_occ_beta;
         return std::unexpected(
-            std::string("CanonicalRHFCCReference::occupied_count: spin must be 'a' or "
+            std::string("UCCReference::occupied_count: spin must be 'a' or "
                         "'b'; got '") + spin + "'.");
     }
 
-    std::expected<int, std::string> CanonicalRHFCCReference::virtual_count(char spin) const
+    std::expected<int, std::string> UCCReference::virtual_count(char spin) const
     {
         if (spin == 'a')
             return n_virt_alpha;
         if (spin == 'b')
             return n_virt_beta;
         return std::unexpected(
-            std::string("CanonicalRHFCCReference::virtual_count: spin must be 'a' or "
+            std::string("UCCReference::virtual_count: spin must be 'a' or "
                         "'b'; got '") + spin + "'.");
     }
 } // namespace HartreeFock::Correlation::CC

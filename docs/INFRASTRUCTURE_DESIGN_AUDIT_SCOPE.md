@@ -8,7 +8,8 @@ ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 (B5) and generator modes (B6) are done, and so is A4's core. The driver split
 (A3) is merged (#228–#248, #252).
 The first slices of B1 and B2 are merged (#249), and B2 slice 2 is merged (#253).
-B2 slice 3, the last of `hartree-fock`'s separate checks, is 2026-12-28.
+B2 slice 3, the last of `hartree-fock`'s separate checks, is 2026-12-28 (#282).
+B1 slice 2 (the CC references) is done on `b1/cc-references`.
 The audits of the `paper` branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found)
 and [OPTIMIZATION_INVESTIGATIONS.md](OPTIMIZATION_INVESTIGATIONS.md#post-paper-audit-fixes).
 This document lists what remains, in dependency order,
@@ -205,8 +206,36 @@ Eigen's size asserts. TDDFT keeps its occupied-major
 into row-major storage, and the per-element helper in `stability.cpp`, are
 unchanged.
 
-**Left.** Separate restricted and unrestricted CC references: the generator emits
-the name `CanonicalRHFCCReference`, so its emitters and tests move with it.
+**Slice 2, the CC references: done 2026-12-29 (`b1/cc-references`).**
+`CanonicalRHFCCReference` carries both: RCC kernels read `orbital_partition` and
+`f_oo`/`f_ov`/`f_vv`; UCC kernels read `n_occ_alpha`… and `spin_block(...)`, and
+each family leaves the other's fields empty. The generator writes the type into
+every kernel signature (40,492 in `build/generated`), and the runtime between
+the drivers and the kernels (`GeneratedArbitraryOrderKernels`,
+`GeneratedLambdaKernels`, `GeneratedDensityKernels`,
+`ArbitraryOrderTensorCCState`, `generated_arbitrary_runtime.cpp`,
+`generated_arbitrary_prepare.cpp`, the registry) is shared by RCC and UCC with
+one `std::function` signature.
+
+- Two types, `RCCReference` (orbital partition and spin-free Fock blocks) and
+  `UCCReference` (spin counts and spin-resolved Fock blocks), with no fields
+  for the other family.
+- The runtime is templated on the reference type and explicitly instantiated
+  for both; its code stays in its `.cpp` files. A kernel bound to the wrong
+  family does not compile. A `std::variant` was rejected: a kernel has no
+  error path for the wrong alternative.
+- The emitter writes the type each kernel takes (it already carries `ucc`).
+- The semicanonical ROHF reference (f_ov ≠ 0, Open Work §1 CC side) becomes a
+  third type later, not more fields.
+- Result: all 107 regenerated files hold the baseline's lines once the new
+  type names map back to the old one; only the split of some methods across
+  shard files moved (the shorter name changes the sizes the sharder
+  balances). So no kernel's arithmetic changed. The runtime's density
+  function no longer guesses the family from a block name's length; a UCC
+  test's runtime check that `orbital_partition` stays empty is now a
+  compile-time assertion that a `UCCReference` has none. CTests 112/112
+  (core suite included), the CC regression cases (bar the two known RCCSDT
+  routing failures), and the 253 ccgen Python tests pass.
 
 **Acceptance gates.** Unequal occupied/virtual dimensions and alpha/beta
 populations; round-trip conversions and operators checked against independent

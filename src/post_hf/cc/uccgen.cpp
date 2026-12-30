@@ -43,7 +43,7 @@ namespace HartreeFock::Correlation::CC
         // optimization, never a correctness gate, exactly as for RCC.
         bool try_restart_ucc_from_sidecar(
             HartreeFock::Calculator &calculator,
-            ArbitraryOrderTensorCCState &state,
+            ArbitraryOrderTensorCCState<UCCReference> &state,
             const std::string &tag,
             std::optional<ArbitraryOrderRCCAmplitudes> &lambda_seed)
         {
@@ -271,14 +271,14 @@ namespace HartreeFock::Correlation::CC
         if (calculator._scf._cc_lambda || calculator._scf._cc_density)
         {
             auto lam = solve_lambda_after_t(calculator, solve_res->state,
-                                            make_generated_lambda_kernels(rank, /*ucc=*/true), "UCC :",
+                                            make_generated_ucc_lambda_kernels(rank), "UCC :",
                                             lambda_seed ? &*lambda_seed : nullptr);
             if (!lam)
                 return std::unexpected("run_uccgen: " + lam.error());
             if (calculator._scf._cc_density)
             {
                 auto D = cc_one_particle_density(solve_res->state, lam->lambdas,
-                                                 make_generated_density_kernels(rank, /*ucc=*/true));
+                                                 make_generated_ucc_density_kernels(rank));
                 if (!D)
                     return std::unexpected("run_uccgen: " + D.error());
                 const auto &ref = solve_res->state.reference;

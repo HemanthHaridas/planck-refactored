@@ -160,7 +160,7 @@ print(print_cpp_blas("ccsd", use_blas=True, use_openmp=True))     # cblas_dgemm 
 print(print_cpp_planck("ccsd", dressing="derived"))              # spatial Planck tensor kernels
 ```
 
-The Planck emitter targets the concrete tensor types in `src/post_hf/cc/` (`CanonicalRHFCCReference`, `MOBlockCache`, `DenominatorCache`, `RCCSDAmplitudes`/`RCCSDTAmplitudes`), mapping abstract names (F, V, T1, T2, …) to the right accessors and handling ERI block symmetry.
+The Planck emitter targets the concrete tensor types in `src/post_hf/cc/` (`RCCReference` / `UCCReference`, one per family, `MOBlockCache`, `DenominatorCache`, `RCCSDAmplitudes`/`RCCSDTAmplitudes`), mapping abstract names (F, V, T1, T2, …) to the right accessors and handling ERI block symmetry.
 
 RCC emission always resolves spin into spatial kernels; `ucc=True` instead emits
 spin-blocked unrestricted kernels. Dressing accepts `none` (default) or `derived`.

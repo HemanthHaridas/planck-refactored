@@ -23,7 +23,7 @@ namespace HartreeFock::Correlation::CC
     namespace
     {
         // The full-tensor oracle: W and V as o^3 v^3 tensors, then one serial sum.
-        double full_tensor_triples_energy(const ArbitraryOrderTensorCCState &state)
+        double full_tensor_triples_energy(const ArbitraryOrderTensorCCState<RCCReference> &state)
         {
             const int no = state.reference.orbital_partition.n_occ;
             const int nv = state.reference.orbital_partition.n_virt;
@@ -69,7 +69,7 @@ namespace HartreeFock::Correlation::CC
         // time, o^3 each, never a full o^3 v^3 tensor. Each triple's energy goes
         // to its own slot and the slots are summed in triple order, so the result
         // does not depend on the thread count or schedule.
-        double batched_triples_energy(const ArbitraryOrderTensorCCState &state)
+        double batched_triples_energy(const ArbitraryOrderTensorCCState<RCCReference> &state)
         {
             const int no = state.reference.orbital_partition.n_occ;
             const int nv = state.reference.orbital_partition.n_virt;
@@ -164,13 +164,13 @@ namespace HartreeFock::Correlation::CC
         // ── Unrestricted (T) ────────────────────────────────────────────────
         // E(T) = (S_aaa + S_bbb)/36 + (S_aab + S_abb)/4 over the four t3 blocks
         // (tag order a, b, c, i, j, k), each with its own alpha/beta denominators.
-        using UccBlockFn = void (*)(int, int, int, const CanonicalRHFCCReference &,
+        using UccBlockFn = void (*)(int, int, int, const UCCReference &,
                                     const TensorCCBlockCache &, const ArbitraryOrderRCCAmplitudes &,
                                     double *);
         // U4: W per item as shared elementary GEMMs on layouts made once per (T).
-        using UccTripleFn = void (*)(int, int, int, const CanonicalRHFCCReference &,
+        using UccTripleFn = void (*)(int, int, int, const UCCReference &,
                                      const UCCSDTripleLayouts &, double *);
-        using UccFullFn = Tensor6D (*)(const CanonicalRHFCCReference &, const TensorCCBlockCache &,
+        using UccFullFn = Tensor6D (*)(const UCCReference &, const TensorCCBlockCache &,
                                        const ArbitraryOrderDenominatorCache &,
                                        const ArbitraryOrderRCCAmplitudes &);
         struct UccTriplesBlock
@@ -198,7 +198,7 @@ namespace HartreeFock::Correlation::CC
         {
             std::array<std::vector<double>, 2> occ, vir; // [0] alpha, [1] beta
         };
-        std::expected<SpinEnergies, std::string> ucc_orbital_energies(const CanonicalRHFCCReference &ref)
+        std::expected<SpinEnergies, std::string> ucc_orbital_energies(const UCCReference &ref)
         {
             SpinEnergies e;
             for (int s = 0; s < 2; ++s)
@@ -239,7 +239,7 @@ namespace HartreeFock::Correlation::CC
         // Batched: one (block, a, b, c) work item at a time, o^3 scratch. Within
         // a block W and V are antisymmetric in same-spin virtuals, so each block
         // visits only its distinct triples and counts each with its multiplicity.
-        double ucc_batched_triples_energy(const ArbitraryOrderTensorCCState &state, const SpinEnergies &e)
+        double ucc_batched_triples_energy(const ArbitraryOrderTensorCCState<UCCReference> &state, const SpinEnergies &e)
         {
             struct Item
             {
@@ -298,7 +298,7 @@ namespace HartreeFock::Correlation::CC
         }
 
         // Full-tensor oracle: every block's W and V as whole tensors, serial.
-        double ucc_full_tensor_triples_energy(const ArbitraryOrderTensorCCState &state, const SpinEnergies &e)
+        double ucc_full_tensor_triples_energy(const ArbitraryOrderTensorCCState<UCCReference> &state, const SpinEnergies &e)
         {
             double e_t = 0.0;
             for (const UccTriplesBlock &blk : kUccBlocks)
@@ -332,7 +332,7 @@ namespace HartreeFock::Correlation::CC
 
     std::expected<double, std::string> compute_rccsd_t_energy(
         const HartreeFock::Calculator &calculator,
-        const ArbitraryOrderTensorCCState &state)
+        const ArbitraryOrderTensorCCState<RCCReference> &state)
     {
 #if !PLANCK_HAVE_CCSD_T_KERNELS
         (void)calculator;
@@ -371,7 +371,7 @@ namespace HartreeFock::Correlation::CC
 
     std::expected<double, std::string> compute_uccsd_t_energy(
         const HartreeFock::Calculator &calculator,
-        const ArbitraryOrderTensorCCState &state)
+        const ArbitraryOrderTensorCCState<UCCReference> &state)
     {
 #if !PLANCK_HAVE_CCSD_T_KERNELS
         (void)calculator;

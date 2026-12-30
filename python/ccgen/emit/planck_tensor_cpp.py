@@ -4,7 +4,7 @@ The generic ``cpp_loops`` backend emits abstract ``F/V/R`` accessors. This
 backend targets the concrete tensor objects already present in Planck's CC
 implementation:
 
-- ``CanonicalRHFCCReference`` for Fock blocks
+- ``RCCReference`` / ``UCCReference`` (one per family) for Fock blocks
 - ``TensorCCBlockCache`` for ERI blocks
 - ``DenominatorCache`` for orbital-energy denominators
 - ``RCCSDAmplitudes`` / ``RCCSDTAmplitudes`` for cluster amplitudes
@@ -170,6 +170,14 @@ def _orbital_count_preamble(ucc: bool) -> list[str]:
         "    const int nva = reference.n_virt_alpha;",
         "    const int nvb = reference.n_virt_beta;",
     ]
+
+
+def _reference_type(ucc: bool) -> str:
+    """The C++ reference type a kernel of this family takes
+    (docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md B1): an RCC kernel reads the
+    spin-free partition and Fock blocks, a UCC kernel the spin counts and
+    spin-resolved blocks, and each type carries only its own."""
+    return "UCCReference" if ucc else "RCCReference"
 
 
 def _coeff_literal(coeff: Fraction) -> str:
@@ -1454,7 +1462,7 @@ def _emit_kernel(
 
     lines: list[str] = []
     lines.append(f"{result_type} {_kernel_name(method, target, ucc, lam)}(")
-    lines.append("    const CanonicalRHFCCReference &reference,")
+    lines.append(f"    const {_reference_type(ucc)} &reference,")
     lines.append("    const TensorCCBlockCache &mo_blocks,")
     params = [f"const {denominator_type} &denominators", *_amp_params(amplitude_type, lam)]
     if shared_ops:
@@ -1705,7 +1713,7 @@ def _emit_chunked_kernel(
         chunk = emitted_terms[p * _KERNEL_CHUNK_TERMS:(p + 1) * _KERNEL_CHUNK_TERMS]
         out.append(f"static void {kernel}_part{p}(")
         out.append(f"    {result_type} &result,")
-        out.append("    const CanonicalRHFCCReference &reference,")
+        out.append(f"    const {_reference_type(ucc)} &reference,")
         out.append("    const TensorCCBlockCache &mo_blocks,")
         params = [f"const {denominator_type} &denominators", *_amp_params(amplitude_type, lam)]
         if ops_struct:
@@ -1876,7 +1884,7 @@ def _emit_intermediate_builder(
 
     lines: list[str] = []
     lines.append(f"{result_type} {_builder_symbol(method, spec.name, lam, ucc)}(")
-    lines.append("    const CanonicalRHFCCReference &reference,")
+    lines.append(f"    const {_reference_type(ucc)} &reference,")
     lines.append("    const TensorCCBlockCache &mo_blocks,")
     lines.append(f"    const {denominator_type} &denominators,")
     params = list(_amp_params(amplitude_type, lam))
@@ -2019,7 +2027,7 @@ def _emit_residual_ops(
     lines += [f"    {_tensor_type(spec.rank)} {spec.name};" for spec in specs]
     lines += ["};", "",
               f"static {struct} build_{struct}(",
-              "    const CanonicalRHFCCReference &reference,",
+              f"    const {_reference_type(ucc)} &reference,",
               "    const TensorCCBlockCache &mo_blocks,",
               f"    const {denominator_type} &denominators,"]
     params = _amp_params(amplitude_type, lam)
@@ -2084,7 +2092,7 @@ def _emit_arbitrary_order_kernel_bundle(
     def _signature(indent: str, returns: str) -> list[str]:
         return [
             f"{indent}[](",
-            f"{indent}    const CanonicalRHFCCReference &reference,",
+            f"{indent}    const {_reference_type(ucc)} &reference,",
             f"{indent}    const TensorCCBlockCache &mo_blocks,",
             f"{indent}    const ArbitraryOrderDenominatorCache &denominators,",
             f"{indent}    const ArbitraryOrderRCCAmplitudes &amplitudes) -> {returns}",
@@ -2114,9 +2122,9 @@ def _emit_arbitrary_order_kernel_bundle(
 
     lines: list[str] = []
     factory = f"make_generated_{'ucc_' if ucc else ''}{method}_kernels"
-    lines.append(f"GeneratedArbitraryOrderKernels {factory}()")
+    lines.append(f"GeneratedArbitraryOrderKernels<{_reference_type(ucc)}> {factory}()")
     lines.append("{")
-    lines.append("    GeneratedArbitraryOrderKernels kernels;")
+    lines.append(f"    GeneratedArbitraryOrderKernels<{_reference_type(ucc)}> kernels;")
     lines.append(f"    kernels.max_excitation_rank = {max_rank};")
     lines.append(f"    kernels.energy = {_kernel_name(method, 'energy', ucc)};")
     lines.append(f"    kernels.residuals_by_rank.reserve({max_rank});")
@@ -2157,16 +2165,16 @@ def _emit_lambda_kernel_bundle(method, equations, lowered_equations, shared_ops,
     sectors.sort()
     args = _call_args(True)
     factory = f"make_generated_{'ucc_' if ucc else ''}lambda_{method}_kernels"
-    lines = [f"GeneratedLambdaKernels {factory}()",
+    lines = [f"GeneratedLambdaKernels<{_reference_type(ucc)}> {factory}()",
              "{",
-             "    GeneratedLambdaKernels kernels;",
+             f"    GeneratedLambdaKernels<{_reference_type(ucc)}> kernels;",
              f"    kernels.max_excitation_rank = {max(parse_cc_level(method))};"]
     lines += [f'    kernels.sector_tags.push_back({{{r}, "{tag}"}});' for r, tag, _ in sectors]
     order = [t for _, t in ranked] + [t for _, _, t in sectors]
     lines.append("    kernels.diagonal_scale = {"
                  + ", ".join(repr(float(scales[t])) for t in order) + "};")
     lines += ["    kernels.residuals = [](",
-              "        const CanonicalRHFCCReference &reference,",
+              f"        const {_reference_type(ucc)} &reference,",
               "        const TensorCCBlockCache &mo_blocks,",
               "        const ArbitraryOrderDenominatorCache &denominators,",
               "        const ArbitraryOrderRCCAmplitudes &amplitudes,",
@@ -2191,13 +2199,13 @@ def _emit_density_kernel_bundle(method, equations, shared_ops, ucc=False) -> str
     args = _call_args(True)
     factory = f"make_generated_{'ucc_' if ucc else ''}density_{method}_kernels"
     order = list(equations)
-    lines = [f"GeneratedDensityKernels {factory}()",
+    lines = [f"GeneratedDensityKernels<{_reference_type(ucc)}> {factory}()",
              "{",
-             "    GeneratedDensityKernels kernels;",
+             f"    GeneratedDensityKernels<{_reference_type(ucc)}> kernels;",
              f"    kernels.max_excitation_rank = {max(parse_cc_level(method))};"]
     lines += [f'    kernels.blocks.push_back("{t}");' for t in order]
     lines += ["    kernels.compute = [](",
-              "        const CanonicalRHFCCReference &reference,",
+              f"        const {_reference_type(ucc)} &reference,",
               "        const TensorCCBlockCache &mo_blocks,",
               "        const ArbitraryOrderDenominatorCache &denominators,",
               "        const ArbitraryOrderRCCAmplitudes &amplitudes,",

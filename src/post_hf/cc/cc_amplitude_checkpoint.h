@@ -49,7 +49,7 @@
 //   [8]      n_virt_alpha u64 )     always written; an RHF file writes all
 //   [8]      n_virt_beta  u64 )     four as 0 and nothing reads them for
 //                                    reference_type == RHF, mirroring
-//                                    CanonicalRHFCCReference's own precedent
+//                                    RCCReference / UCCReference's own precedent
 //                                    for the identical problem
 //                                    (tensor_backend.h).
 //   For i in 1..=n_by_rank (amplitudes.by_rank[i-1]):
@@ -126,7 +126,7 @@ namespace HartreeFock::Correlation::CC
         // U0/U1: UCC's four independent occupation counts. Left at 0 (and
         // ignored on write/read) for reference_type == RHF -- an RHF caller
         // sets only n_occ/n_virt above, exactly as before this field
-        // existed. Mirrors CanonicalRHFCCReference's own precedent for the
+        // existed. Mirrors RCCReference / UCCReference's own precedent for the
         // identical restricted-vs-unrestricted split.
         std::uint64_t n_occ_alpha = 0;
         std::uint64_t n_occ_beta = 0;

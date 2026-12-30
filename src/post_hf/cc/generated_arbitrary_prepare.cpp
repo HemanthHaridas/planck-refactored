@@ -55,7 +55,7 @@ namespace HartreeFock::Correlation::CC
         return phys;
     }
 
-    std::expected<ArbitraryOrderTensorCCState, std::string>
+    std::expected<ArbitraryOrderTensorCCState<RCCReference>, std::string>
     prepare_generated_arbitrary_order_state(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
@@ -86,7 +86,7 @@ namespace HartreeFock::Correlation::CC
         try
         {
             const RHFReference partition = ref_res->orbital_partition;
-            ArbitraryOrderTensorCCState state{
+            ArbitraryOrderTensorCCState<RCCReference> state{
                 .reference = std::move(*ref_res),
                 .mo_blocks = rebind_physicist(std::move(*blocks_res)),
                 .denominators = std::move(*denom_res),
@@ -104,7 +104,7 @@ namespace HartreeFock::Correlation::CC
         }
     }
 
-    std::expected<ArbitraryOrderTensorCCState, std::string>
+    std::expected<ArbitraryOrderTensorCCState<UCCReference>, std::string>
     prepare_generated_ucc_state(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
@@ -155,7 +155,7 @@ namespace HartreeFock::Correlation::CC
 
         try
         {
-            ArbitraryOrderTensorCCState state{
+            ArbitraryOrderTensorCCState<UCCReference> state{
                 .reference = std::move(*ref_res),
                 // Rebound to the physicist <pq|rs| the generated kernels index.
                 // Every block is self-sourced: swap_mid_axes on the block stored
@@ -177,11 +177,17 @@ namespace HartreeFock::Correlation::CC
         }
     }
 
+    template <class Reference>
     std::expected<void, std::string>
     seed_arbitrary_order_amplitudes(
-        ArbitraryOrderTensorCCState &state,
+        ArbitraryOrderTensorCCState<Reference> &state,
         const ArbitraryOrderRCCAmplitudes &seed)
     {
         return seed_amplitudes(state.amplitudes, seed);
     }
+
+    template std::expected<void, std::string> seed_arbitrary_order_amplitudes<RCCReference>(
+        ArbitraryOrderTensorCCState<RCCReference> &, const ArbitraryOrderRCCAmplitudes &);
+    template std::expected<void, std::string> seed_arbitrary_order_amplitudes<UCCReference>(
+        ArbitraryOrderTensorCCState<UCCReference> &, const ArbitraryOrderRCCAmplitudes &);
 } // namespace HartreeFock::Correlation::CC

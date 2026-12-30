@@ -14,7 +14,7 @@ namespace HartreeFock::Correlation::CC
     // not generate that rank. The runtime solver
     // (prepare_generated_arbitrary_order_state) is already rank-generic, so no
     // per-rank driver path is needed — the ceiling is PLANCK_CC_MAXORDER alone.
-    std::expected<GeneratedArbitraryOrderKernels, std::string>
+    std::expected<GeneratedArbitraryOrderKernels<RCCReference>, std::string>
     make_generated_rcc_kernels(int rank);
 
     // U5.3: the UNRESTRICTED (spin-block resolved) generated kernels for a rank.
@@ -30,26 +30,30 @@ namespace HartreeFock::Correlation::CC
     // reconfigure, rather than silently falling back to the RCC bundle -- which
     // would run a restricted kernel against an unrestricted reference and produce
     // a plausible wrong number.
-    std::expected<GeneratedArbitraryOrderKernels, std::string>
+    std::expected<GeneratedArbitraryOrderKernels<UCCReference>, std::string>
     make_generated_ucc_kernels(int rank);
 
     // Whether this build carries UCC kernels at all. Lets a caller distinguish
     // "not built" from "built but this rank is out of range".
     [[nodiscard]] bool generated_ucc_kernels_available() noexcept;
 
-    // Λ residual kernels for a rank, restricted or UCC (docs/CC_LAMBDA_SCOPE.md,
+    // Λ residual kernels for a rank, restricted and UCC (docs/CC_LAMBDA_SCOPE.md,
     // 3b). Available for exactly the ranks the T kernels are; the error names
     // the reconfigure when a rank is not built.
-    std::expected<GeneratedLambdaKernels, std::string>
-    make_generated_lambda_kernels(int rank, bool ucc = false);
+    std::expected<GeneratedLambdaKernels<RCCReference>, std::string>
+    make_generated_lambda_kernels(int rank);
+    std::expected<GeneratedLambdaKernels<UCCReference>, std::string>
+    make_generated_ucc_lambda_kernels(int rank);
 
-    // Unrelaxed 1-RDM density kernels, restricted or UCC
+    // Unrelaxed 1-RDM density kernels, restricted and UCC
     // (docs/CC_LAMBDA_SCOPE.md, 3d), for the ranks the Λ kernels are built for.
-    std::expected<GeneratedDensityKernels, std::string>
-    make_generated_density_kernels(int rank, bool ucc = false);
+    std::expected<GeneratedDensityKernels<RCCReference>, std::string>
+    make_generated_density_kernels(int rank);
+    std::expected<GeneratedDensityKernels<UCCReference>, std::string>
+    make_generated_ucc_density_kernels(int rank);
 
     // Rank-4 alias retained for the existing run_rccgen call site.
-    std::expected<GeneratedArbitraryOrderKernels, std::string>
+    std::expected<GeneratedArbitraryOrderKernels<RCCReference>, std::string>
     make_generated_rccsdtq_kernels();
 } // namespace HartreeFock::Correlation::CC
 

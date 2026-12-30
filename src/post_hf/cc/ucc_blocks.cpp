@@ -142,12 +142,12 @@ namespace HartreeFock::Correlation::CC
         return blocks;
     }
 
-    std::expected<CanonicalRHFCCReference, std::string> build_ucc_fock_blocks(
+    std::expected<UCCReference, std::string> build_ucc_fock_blocks(
         const UHFReference &reference,
         const Eigen::MatrixXd &fock_alpha_mo,
         const Eigen::MatrixXd &fock_beta_mo)
     {
-        CanonicalRHFCCReference out;
+        UCCReference out;
 
         // U3b.1: the counts the generated kernels take their loop bounds from.
         // `orbital_partition` is deliberately left default here -- it holds one

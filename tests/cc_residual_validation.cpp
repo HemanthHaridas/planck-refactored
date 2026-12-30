@@ -372,8 +372,8 @@ namespace
                       << kernels_res.error() << '\n';
             return false;
         }
-        ArbitraryOrderTensorCCState state = std::move(*state_res);
-        const GeneratedArbitraryOrderKernels kernels = std::move(*kernels_res);
+        ArbitraryOrderTensorCCState<RCCReference> state = std::move(*state_res);
+        const GeneratedArbitraryOrderKernels<RCCReference> kernels = std::move(*kernels_res);
         ensure_amplitude_sectors(state, kernels);
 
         const int n_occ = state.reference.orbital_partition.n_occ;
