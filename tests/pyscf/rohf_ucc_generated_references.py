@@ -1,5 +1,5 @@
 """PySCF references for generated UCC on an ROHF reference
-(docs/ROHF_CC_GENERATED_SCOPE.md step 1).
+(docs/ROHF_CC_GENERATED_SCOPE.md steps 1 and 3).
 
 - `*_uccsd_gen_*`: cc.UCCSD on the ROHF object, which runs on the ROHF
   orbitals with f_ov != 0, as Planck does.
@@ -7,6 +7,11 @@
   reference, so the reference is fci.FCI.
 - `*_density_*`: PySCF's own lambda and make_rdm1 (unrelaxed), printed as
   Planck logs them (tests/pyscf/cc_lambda_references.py ucc_density).
+- `*_uccsd_t_*` (step 3): cc.UCCSD and ccsd_t on the semicanonical ROHF
+  orbitals (each spin's Fock diagonalized within its occupied and its
+  virtual block). PySCF's uccsd_t contracts f_vo and takes D from the Fock
+  diagonal, so on these orbitals it is ROHF-CCSD(T); on the unrotated ROHF
+  orbitals it would be a different, orbital-dependent number.
 
 Planck's GBS, CODATA 2018 Bohr, cart following basis_type, input frame.
   tests/pyscf/.venv/bin/python tests/pyscf/rohf_ucc_generated_references.py
@@ -23,8 +28,23 @@ from input_utils import build_molecule, parse_input_file
 ROOT = Path(__file__).resolve().parents[2]
 rms = lambda x: float(np.sqrt(np.mean(np.asarray(x) ** 2)))  # noqa: E731
 
+
+
+def semicanonical(mf):
+    """Per-spin semicanonical orbitals of a converged ROHF."""
+    f = mf.get_fock(dm=mf.make_rdm1())
+    C, out = mf.mo_coeff, []
+    for F, n in zip((f.focka, f.fockb), mf.mol.nelec):
+        Cs = C.copy()
+        for blk in (slice(0, n), slice(n, C.shape[1])):
+            _, U = np.linalg.eigh(C[:, blk].T @ F @ C[:, blk])
+            Cs[:, blk] = C[:, blk] @ U
+        out.append(Cs)
+    return tuple(out)
+
+
 paths = sorted((ROOT / "tests/inputs/regression/rohf_correlation").glob("*_rohf_ucc*.hfinp"))
-for path in [p for p in paths if any(k in p.name for k in ("_uccsd_gen", "_ucc3_", "_ucc4_"))]:
+for path in [p for p in paths if any(k in p.name for k in ("_uccsd_gen", "_uccsd_t_", "_ucc3_", "_ucc4_"))]:
     spec = parse_input_file(path)
     mol = build_molecule(spec)
     mol.symmetry = False
@@ -39,10 +59,15 @@ for path in [p for p in paths if any(k in p.name for k in ("_uccsd_gen", "_ucc3_
         e_fci = fci.FCI(mf).kernel()[0]
         print(f"{head}  E_FCI {e_fci:.10f}  e_corr {e_fci - mf.e_tot:.10f}")
         continue
-    mycc = cc.UCCSD(mf)
+    triples = "_uccsd_t_" in path.name
+    mycc = cc.UCCSD(mf, mo_coeff=semicanonical(mf)) if triples else cc.UCCSD(mf)
     mycc.conv_tol, mycc.conv_tol_normt, mycc.max_cycle = 1e-13, 1e-11, 500
     mycc.kernel()
     assert mycc.converged, path.stem
+    if triples:
+        e_t = mycc.ccsd_t()
+        print(f"{head}  e_corr(CCSD) {mycc.e_corr:.10f}  E(T) {e_t:.10f}  E_tot {mycc.e_tot + e_t:.10f}")
+        continue
     print(f"{head}  e_corr {mycc.e_corr:.10f}  E_tot {mycc.e_tot:.10f}")
     if "density" not in path.name:
         continue

@@ -26,7 +26,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 | Basis | Cartesian and spherical through L = 6; Pople, Dunning, def2 with ECPs |
 | RI | RI-JK (HF and DFT) and RI-MP2: energies, gradients, geomopt, frequencies, SOSCF and stability, range-separated included |
 | MP2 | RMP2/UMP2 energies, gradients, geomopt and frequencies, Cartesian and spherical, frozen core included; ROMP2 energies and gradients |
-| Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; ROHF on generated UCC (no ROHF-(T)) |
+| Coupled cluster | RCCSD … RCCSDTQ, arbitrary-order RCC/UCC (generated), CCSD(T) and UCCSD(T), Λ-CC and unrelaxed 1-RDM; ROHF-CC on generated UCC, ROHF-CCSD(T) included |
 | Multireference | FCI, CASSCF, SA-CASSCF, RASSCF energies from RHF or ROHF; gradients for single-state CASSCF only; FCIQMC (validated through N2/STO-3G) |
 | Gradients | analytic for HF, MP2, RI-MP2, single-state CASSCF, KS, PCM, ECP, global double hybrids; semi-numerical frequencies; IC-BFGS and L-BFGS geomopt |
 | DFT | LDA, GGA, global and range-separated hybrids, double hybrids; meta-GGAs (energies, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, polarizability); VV10 (energies, gradients); D3 and D4; TDDFT |
@@ -254,7 +254,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   `ucc2`…`ucc6`, Λ and the unrelaxed 1-RDM take ROHF. Equal to PySCF
   `cc.UCCSD(rohf)` (OH, water⁺, CH3 / 6-31G*), to FCI at full rank (Li
   `ucc3`, triplet Be `ucc4`) and to PySCF `make_rdm1`, every printed digit.
-  No ROHF-(T) yet.
+- **ROHF-CCSD(T)** (2026-12-30, same doc, steps 2 and 3): on semicanonical
+  orbitals, with the f_ov term of V. Equal to PySCF UCCSD(T) on those
+  orbitals (OH, water⁺, CH3 / 6-31G*) and to Psi4 `ccenergy` (OH), every
+  printed digit of E(T).
 - RCC references are canonical (f_ov = 0); the RCC kernels drop the f_ov
   terms.
 

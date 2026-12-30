@@ -276,6 +276,7 @@
 <li class="toc-level-3"><a href="#a-good-open-shell-teaching-test-b-sto-3g">A Good Open-Shell Teaching Test: B/STO-3G</a></li>
 <li class="toc-level-3"><a href="#the-tensor-only-benchmark-bh3-sto-3g">The Tensor-Only Benchmark: BH3/STO-3G</a></li>
 <li class="toc-level-3"><a href="#perturbative-triples-ccsd-t">Perturbative Triples: CCSD(T)</a></li>
+<li class="toc-level-3"><a href="#open-shell-cc-on-an-rohf-reference">Open-Shell CC on an ROHF Reference</a></li>
 <li class="toc-level-3"><a href="#the-equations">The Λ Equations</a></li>
 <li class="toc-level-2"><a href="#17-full-configuration-interaction-fci">17. Full Configuration Interaction (FCI)</a></li>
 <li class="toc-level-3"><a href="#what-fci-is">What FCI Is</a></li>
@@ -3667,6 +3668,70 @@ E_{(T)} = \frac{S_{aaa} + S_{bbb}}{36} + \frac{S_{aab} + S_{abb}}{4}.
 <p>A pure block occurs once in the spin-orbital sum and a mixed block nine times. With α = β this reduces to the restricted formula above. Each block uses its own α or β orbital energies in <span class="math-inline">\(D\)</span>, taken from the diagonal of that spin&#x27;s Fock block.</p>
 <p>OH and water<span class="math-inline">\(^+\)</span> in 6-31G match PySCF&#x27;s UCCSD(T) to the last printed digit, with the same <span class="math-inline">\(\langle S^2\rangle\)</span> in both codes. One more reference trap showed up here: with PySCF&#x27;s UHF converged only on the energy (1e-12), water<span class="math-inline">\(^+\)</span> missed by <span class="math-inline">\(2\times10^{-11}\)</span>. Converging the orbital gradient as well (1e-10) closed it to <span class="math-inline">\(10^{-15}\)</span>. For open-shell references, converge the orbitals, not just the energy.</p>
 <p>UCCSD(T) needs the generated UCC kernels (<code>-DPLANCK_CC_UCC=ON</code>). The hand-written UCCSD is a determinant-space solver and has no amplitude blocks to hand over.</p>
+<h3 id="open-shell-cc-on-an-rohf-reference">Open-Shell CC on an ROHF Reference</h3>
+<p>UHF gives each spin its own orbitals and pays for it with spin contamination. ROHF keeps one set of spatial orbitals and a spin-pure determinant, which makes it the usual reference for open-shell CC. It also breaks an assumption every canonical CC code makes quietly.</p>
+<p><strong>ROHF orbitals diagonalize neither spin Fock.</strong> Each spin still has its own Fock operator, <span class="math-inline">\(F^\alpha\)</span> and <span class="math-inline">\(F^\beta\)</span>, built from its own density. The ROHF equations make only the <em>effective</em> (Roothaan) Fock stationary, so the occupied–virtual blocks of the spin Focks, in the common orbitals,</p>
+<p><span class="math-display">\[
+f^\sigma_{ia} = \langle i | F^\sigma | a \rangle ,
+\]</span></p>
+<p>are in general not zero. On OH / 6-31G\* they are what ROMP2&#x27;s singles correction <span class="math-inline">\(\sum |f_{ia}|^2/(\varepsilon_i-\varepsilon_a)\)</span> measures, −2.7 mE<span class="math-inline">\(_h\)</span>. A canonical HF reference has <span class="math-inline">\(f_{ia}=0\)</span>, the Brillouin condition. Most CC derivations, and many codes, use it to drop every term with an <span class="math-inline">\(f_{ia}\)</span> factor.</p>
+<p><strong>The CC equations do not need the Brillouin condition.</strong> Coupled cluster is defined by projections of the similarity-transformed Hamiltonian,</p>
+<p><span class="math-display">\[
+E = \langle 0 | e^{-T} H e^{T} | 0 \rangle, \qquad
+0 = \langle \Phi_\mu | e^{-T} H e^{T} | 0 \rangle ,
+\]</span></p>
+<p>for <em>any</em> reference determinant <span class="math-inline">\(|0\rangle\)</span>. The <span class="math-inline">\(f_{ia}\)</span> terms are part of <span class="math-inline">\(H\)</span>, and dropping them is only exact when they vanish. Kept, they are a small part of the algebra:</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th></th>
+<th>CCSD</th>
+<th>CCSDT</th>
+<th>CCSDTQ</th>
+</tr></thead>
+<tbody>
+<tr><td>terms with an <span class="math-inline">\(f_{ov}\)</span> factor</td><td>8 of 85</td><td>24 of 510</td><td>81 of 3,253</td></tr>
+<tr><td>their share of the contraction cost (o = 10, v = 50)</td><td>0.36 %</td><td>0.44 %</td><td>0.52 %</td></tr>
+</tbody></table></div>
+<p>Each is a Fock-times-amplitude contraction, lower order than the leading ERI terms. The energy picks up <span class="math-inline">\(\sum_{ia} f_{ia} t_i^a\)</span>, and the singles residual gains a driving term <span class="math-inline">\(f_{ia}\)</span>: <span class="math-inline">\(T_1\)</span> is no longer second-order small.</p>
+<p>The determinant-space solver (above) shows this directly. It builds the full Hamiltonian matrix from <span class="math-inline">\(h_{pq}\)</span> and <span class="math-inline">\(\langle pq||rs\rangle\)</span> and solves the projected equations exactly, so it never sees a Fock block. Handed the ROHF orbitals, it gives PySCF&#x27;s <code>cc.UCCSD(rohf)</code> to every printed digit (<code>uccsd</code>, OH and NH<span class="math-inline">\(_2\)</span> / STO-3G) with no code change but the reference. The generated UCC kernels get the same result once the generator keeps the <span class="math-inline">\(f_{ov}\)</span> terms (<code>uccsd_gen</code>, <code>ucc2</code>…<code>ucc6</code>). The runtime always passed the full <span class="math-inline">\(f_{oo}\)</span>, <span class="math-inline">\(f_{ov}\)</span>, <span class="math-inline">\(f_{vv}\)</span> blocks; only the dressed emit dropped the <span class="math-inline">\(f_{ov}\)</span> terms, because RCC references are canonical.</p>
+<p><strong>Orbital energies are only a preconditioner.</strong> Both solvers update the amplitudes by <span class="math-inline">\(t \leftarrow t + R/D\)</span>, with <span class="math-inline">\(D\)</span> built from orbital energies. <span class="math-inline">\(R\)</span> contains every Fock element, so the converged amplitudes do not depend on <span class="math-inline">\(D\)</span>; it only sets the step. For ROHF, Planck uses <span class="math-inline">\(\varepsilon^\sigma_p = (C^\mathsf{T} F^\sigma C)_{pp}\)</span>, the diagonal of each spin&#x27;s Fock.</p>
+<p><strong>CCSD does not care which orbitals span each space.</strong> The CCSD energy is invariant to rotations among the occupied orbitals of one spin, and among its virtuals. A rotation re-mixes amplitudes, but <span class="math-inline">\(e^{T}|0\rangle\)</span> spans the same states. This is why the unrotated ROHF orbitals serve, even though their <span class="math-inline">\(f_{oo}\)</span> and <span class="math-inline">\(f_{vv}\)</span> blocks are not diagonal: the off-diagonal elements are simply more Fock terms in <span class="math-inline">\(R\)</span>.</p>
+<p><strong>Semicanonical orbitals</strong> (Knowles, Andrews, Amos, Handy and Pople, Chem. Phys. Lett. 186, 130 (1991)) make the choice that perturbation theory needs. For each spin, diagonalize <span class="math-inline">\(F^\sigma\)</span> within that spin&#x27;s occupied block and, separately, its virtual block:</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>spin</th>
+<th>occupied block</th>
+<th>virtual block</th>
+</tr></thead>
+<tbody>
+<tr><td>α</td><td>closed + open</td><td>virtual</td></tr>
+<tr><td>β</td><td>closed</td><td>open + virtual</td></tr>
+</tbody></table></div>
+<p>Afterwards <span class="math-inline">\(f^\sigma_{oo}\)</span> and <span class="math-inline">\(f^\sigma_{vv}\)</span> are diagonal and <span class="math-inline">\(f^\sigma_{ov}\)</span> is still not zero; no rotation that keeps the occupied spaces fixed can remove it. The orbitals are now different for α and β, like UHF&#x27;s, but the determinant, the densities and the ROHF energy are unchanged. <code>SCF::semicanonicalize_rohf</code> (<code>src/scf/semicanonical.cpp</code>) does this for ROMP2 and for generated UCC. In <code>run_uccgen</code> every user of the CC orbitals reads them from the one semicanonical reference: the integral transform, the Fock blocks, the restart, the density&#x27;s AO transform and the amplitude checkpoint. A consumer reading the SCF&#x27;s unrotated coefficients would silently mix two bases.</p>
+<p><strong>(T) is not invariant, so it fixes the orbitals.</strong> The perturbative triples divide by the diagonal <span class="math-inline">\(D_{ijk}^{abc} = \varepsilon_i +
+\varepsilon_j + \varepsilon_k - \varepsilon_a - \varepsilon_b -
+\varepsilon_c\)</span>. That is the right zeroth-order operator only when <span class="math-inline">\(f_{oo}\)</span> and <span class="math-inline">\(f_{vv}\)</span> are diagonal. On any other orbitals, (T) is a different, orbital-dependent number. ROHF-CCSD(T) is defined on semicanonical orbitals (Watts, Gauss and Bartlett, J. Chem. Phys. 98, 8718 (1993)).</p>
+<p><span class="math-inline">\(f_{ov}\)</span> also adds to the disconnected part of the triples. Projecting <span class="math-inline">\(F_N T_2\)</span> onto the triply excited determinants gives</p>
+<p><span class="math-display">\[
+V_{ijk}^{abc} = P(i/jk)\,P(a/bc)\,\bigl[\, t_i^a \langle jk||bc\rangle
+ + f_{ia}\, t_{jk}^{bc} \,\bigr],
+\]</span></p>
+<p>nine new terms beside the nine <span class="math-inline">\(t_1\)</span> terms. They come from the same generator call (<code>build_ccsd_t_equations(general_fock=True)</code>, used by the unrestricted (T)); the restricted (T) keeps <span class="math-inline">\(f_{ov}=0\)</span>. The energy formula is unchanged: <span class="math-inline">\(E_{(T)} = \tfrac{1}{36}\sum (W+V)\,W/D\)</span>.</p>
+<p><strong>Validation, and one trick worth knowing.</strong> PySCF&#x27;s <code>uccsd_t</code> already contracts <span class="math-inline">\(f_{vo}\,t_2\)</span> and takes <span class="math-inline">\(D\)</span> from the Fock diagonal, so it is ROHF-CCSD(T) when handed the semicanonical orbitals (<code>cc.UCCSD(mf, mo_coeff=semicanonical)</code>), and an orbital-dependent number otherwise. Psi4&#x27;s <code>ccenergy</code> semicanonicalizes by itself and serves as an independent check:</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>OH / 6-31G\* (Cartesian)</th>
+<th><span class="math-inline">\(E_\text{corr}\)</span>(CCSD)</th>
+<th><span class="math-inline">\(E_{(T)}\)</span></th>
+</tr></thead>
+<tbody>
+<tr><td>Planck</td><td>−0.1593776844</td><td>−0.0013522907</td></tr>
+<tr><td>PySCF, semicanonical orbitals</td><td>−0.1593776844</td><td>−0.0013522907</td></tr>
+<tr><td>Psi4 <code>ccenergy</code></td><td>−0.1593776861</td><td>−0.0013522908</td></tr>
+</tbody></table></div>
+<p>Psi4 differs in its last digits because it uses its own basis library and Bohr constant, not because of the method.</p>
+<p>Higher ranks have no outside ROHF reference, but they do not need one. CC truncated at the number of electrons is FCI, and FCI does not depend on the reference. So ROHF <code>ucc3</code> on the Li atom (3 electrons) and ROHF <code>ucc4</code> on triplet Be (4 electrons) must equal FCI, and both do, to every printed digit. The same trick tests any CC code at any rank on a reference no other program accepts.</p>
+<p>Cases: <code>tests/inputs/regression/rohf_correlation/<em>_rohf_ucc</em></code>, references in <code>tests/pyscf/rohf_uccsd_references.py</code> and <code>tests/pyscf/rohf_ucc_generated_references.py</code>, design in <code>docs/ROHF_CC_GENERATED_SCOPE.md</code>.</p>
 <h3 id="the-equations">The Λ Equations</h3>
 <p>The CC energy is not variational: it is a projection, <span class="math-inline">\(E = \langle 0|\bar H|0\rangle\)</span> with <span class="math-inline">\(\bar H = e^{-T} H e^{T}\)</span>, and it is not stationary in <span class="math-inline">\(T\)</span>. So the energy alone gives no density and no cheap derivative. The fix is a Lagrangian that <em>is</em> stationary:</p>
 <p><span class="math-display">\[
@@ -5968,7 +6033,7 @@ driver.cpp
 </tr></thead>
 <tbody>
 <tr><td>RHF and UHF SCF</td><td>Complete</td></tr>
-<tr><td>ROHF SCF</td><td>Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So do the static and dynamic polarizability, the analytic Hessian with IR (<code>hessian auto</code>) and SOSCF. ROMP2 gradients take frozen core and frozen virtuals. ROHF-CC and PCM are not yet supported</td></tr>
+<tr><td>ROHF SCF</td><td>Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So do the static and dynamic polarizability, the analytic Hessian with IR (<code>hessian auto</code>) and SOSCF. ROMP2 gradients take frozen core and frozen virtuals. ROHF-CC runs as determinant-space <code>uccsd</code> and on the generated UCC kernels (<code>uccsd_gen</code>, <code>ucc2</code>…<code>ucc6</code>, Λ, the 1-RDM, and <code>uccsd(t)</code> on semicanonical orbitals; see &quot;Open-Shell CC on an ROHF Reference&quot;). ROHF PCM is not yet supported</td></tr>
 <tr><td>Obara-Saika 1e and 2e integrals</td><td>Complete</td></tr>
 <tr><td>Rys quadrature ERIs</td><td>Complete</td></tr>
 <tr><td>Head-Gordon-Pople (HGP) ERI engine</td><td>Complete (VRR-inside / HRR-outside factorization; Cartesian and full-symmetry direct-Fock variants in <code>src/symmetry/hgp_symm.cpp</code>)</td></tr>

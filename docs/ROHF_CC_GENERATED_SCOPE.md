@@ -4,7 +4,7 @@
 `uccsd(t)` run on an ROHF reference at a useful size, past the determinant
 solver's 16 spin orbitals?
 
-Status: step 1 done 2026-12-30 (with step 4); steps 2 and 3 open. Follows step 3 of
+Status: done 2026-12-30 (steps 1–4). Follows step 3 of
 `docs/ROHF_CORRELATION_SCOPE.md`, where the determinant solver showed that
 an exact CC on ROHF orbitals needs no new algebra.
 
@@ -85,7 +85,7 @@ max|f_ov| > 1e-10). That catches it at run time without a new type.
      and no canonical UCC kernel can be linked. Add the guard if one is
      ever emitted again.
    - `METHOD_SUPPORT` admits ROHF for `UCCGEN` (`uccsd_gen`, `uccN`).
-     ROHF with (T) is refused by name until step 3.
+     ROHF with (T) was refused by name until step 3 lifted it.
    - Gates (`tests/pyscf/rohf_ucc_generated_references.py`), all to every
      printed digit:
      - `cc.UCCSD(rohf)`: OH Cartesian 6-31G*, water⁺ spherical 6-31G*,
@@ -98,21 +98,31 @@ max|f_ov| > 1e-10). That catches it at run time without a new type.
        occupations and the dipole. Step 4 needed nothing more.
      - Every UHF UCC, Λ, density and UCCSD(T) case, MPI included, unchanged
        (13 cases).
-2. **Semicanonical ROHF in the CC driver.** Not needed for the energy:
-   CCSD is invariant to occ–occ and vir–vir rotations, and the determinant
-   cases match PySCF without it. Needed for (T) (step 3), and it makes D
-   exact on the diagonal. `SCF::semicanonicalize_rohf` is in
-   `planck_scf_solvers` (Eigen only, policy-free); `planck_cc_blocks_*`
-   (which owns the prepare) may link it, with no cycle. Do it in the
-   prepare, not in `build_uhf_reference`, which is in the policy-free CC
-   core and serves the determinant path unchanged.
-3. **ROHF-(T).**
+2. **Semicanonical ROHF in the CC driver: done (2026-12-30).**
+   `generated_ucc_reference` in `src/post_hf/cc/uccgen.cpp` (the UCC driver,
+   compiled with the executables) semicanonicalizes an ROHF reference with
+   `SCF::semicanonicalize_rohf` and hands it to
+   `prepare_generated_ucc_state`, which now takes the reference instead of
+   building one. Not in `build_uhf_reference`: `planck_cc_core` calls
+   nothing outside CC. Every user of the CC orbitals (integrals, Fock
+   blocks, restart, the density's AO transform, the `.ccamp` checkpoint)
+   reads them from that one reference; three of them had read the SCF's
+   coefficients directly. The CCSD energies, Λ and density pins of step 1
+   are unchanged on the rotated orbitals, as invariance requires.
+3. **ROHF-(T): done (2026-12-30).**
    - W is unchanged.
-   - V gains the f_ov disconnected term: V = P(i/jk)P(a/bc) t_i^a ⟨jk||bc⟩
-     + P(k/ij)P(c/ab) f_kc t_ij^ab, projected from F_N T2 with f_ov kept
-     (`python/ccgen/methods/ccsd_t.py`, `build_ccsd_t_unrestricted`).
-   - D from the semicanonical diagonals (step 2).
-   - `src/post_hf/cc/ccsd_t.cpp` needs no term-dependent change.
+   - V gains the nine disconnected f_ov terms, V = P(i/jk)P(a/bc)
+     [t_i^a ⟨jk||bc⟩ + f_ia t_jk^bc], projected from F_N T2
+     (`build_ccsd_t_equations(general_fock=True)`, used by
+     `build_ccsd_t_unrestricted`; restricted V unchanged at 6 terms). The
+     UCC V block kernel binds the Fock blocks (`_fock_view_bindings`).
+   - D from the semicanonical diagonals (step 2). `ccsd_t.cpp` unchanged.
+   - The ROHF (T) refusal is gone.
+   - Equal to PySCF UCCSD + `ccsd_t` on the semicanonical orbitals to
+     every printed digit: E(T) −0.0013522907 (OH, Cartesian 6-31G*),
+     −0.0013856576 (water⁺, spherical 6-31G*), −0.0021699058 (C1 CH3).
+     Psi4 1.11 `ccenergy` ROHF-CCSD(T) on OH: E(T) −0.0013522908, E_corr
+     1.7e-9 off (its own basis library and Bohr constant).
 4. **Λ and density: done with step 1.** The same line governs `--lambda`;
    the density kernels already kept f_ov.
 

@@ -241,11 +241,6 @@ std::expected<void, std::string> HartreeFock::SCF::validate_method_support(
     if (calculator._scf._ri_jk && calculator._mp2.ri_basis_name.empty())
         return std::unexpected("RI-JK SCF (scf_ri_jk) needs an auxiliary basis: set mp2_ri_basis "
                                "(the same fitting basis RI-MP2 uses).");
-    // ROHF-(T) needs the f_ov term of V and semicanonical denominators
-    // (docs/ROHF_CC_GENERATED_SCOPE.md step 3); the UHF (T) has neither.
-    if (reference == HartreeFock::SCFType::ROHF && calculator._scf._cc_triples)
-        return std::unexpected("(T) is not implemented for ROHF references: run uccsd or ucc2 for the "
-                               "ROHF-CCSD energy.");
     // docs/CASSCF_GRADIENTS_SCOPE.md steps 3 and 5.
     if (derivative && calculator._correlation == PostHF::CASSCF && calculator._active_space.nroots != 1)
         return std::unexpected("State-averaged CASSCF has no nuclear gradient: use nroots 1.");

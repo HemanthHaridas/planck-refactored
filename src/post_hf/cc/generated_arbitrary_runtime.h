@@ -214,6 +214,7 @@ namespace HartreeFock::Correlation::CC
     prepare_generated_ucc_state(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const UHFReference &uhf,
         int max_excitation_rank,
         const std::string &tag = "UCC[GENERATED] :");
 

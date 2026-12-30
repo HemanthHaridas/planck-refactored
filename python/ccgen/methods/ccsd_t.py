@@ -6,8 +6,11 @@ product, no BCH expansion,
     W_ijk^abc = <Phi_ijk^abc | (V_N T2)_C | 0>     connected
     V_ijk^abc = <Phi_ijk^abc | V_N T1 | 0>         disconnected only
 
-and the scalar  E(T) = (1/36) sum (W + V) W / D_ijk^abc  in spin orbitals,
-with a canonical reference (f_ov = 0) so F_N contributes only through D.
+and the scalar  E(T) = (1/36) sum (W + V) W / D_ijk^abc  in spin orbitals.
+With a canonical reference (f_ov = 0) F_N contributes only through D. The
+unrestricted (T) also serves semicanonical ROHF (f_oo, f_vv diagonal, f_ov
+not zero), whose V gains the disconnected <Phi_ijk^abc | F_N T2 | 0> =
+P f_kc t_ij^ab (docs/ROHF_CC_GENERATED_SCOPE.md step 3).
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import re
 from ..algebra import multiply
 from ..cluster import build_tn
 from ..generate import _generate_manifold_equation
-from ..hamiltonian import build_two_body_operator
+from ..hamiltonian import build_fock_operator, build_two_body_operator
 from ..project import AlgebraTerm
 
 
@@ -34,8 +37,11 @@ def _project_triples(product, connected_only: bool) -> list[AlgebraTerm]:
     return canonical
 
 
-def build_ccsd_t_equations() -> dict[str, list[AlgebraTerm]]:
-    """Return ``{"W": [...], "V": [...]}`` triples-manifold term lists."""
+def build_ccsd_t_equations(general_fock: bool = False) -> dict[str, list[AlgebraTerm]]:
+    """Return ``{"W": [...], "V": [...]}`` triples-manifold term lists.
+
+    ``general_fock`` adds the f_ov part of V (<Phi_ijk^abc | F_N T2 | 0>), which
+    a canonical reference zeroes."""
     vn = build_two_body_operator()
     w = _project_triples(multiply(vn, build_tn(2)), connected_only=True)
     # V_N T1 cannot reach triples through a connected product (it tops out at
@@ -45,6 +51,13 @@ def build_ccsd_t_equations() -> dict[str, list[AlgebraTerm]]:
     v_all = _project_triples(multiply(vn, build_tn(1)), connected_only=False)
     assert all(not t.connected for t in v_all), "connected term in V_N T1 triples"
     assert all({f.name for f in t.factors} == {"t1", "v"} for t in v_all)
+    if general_fock:
+        # F_N T2 reaches triples only disconnected, through f_ov: the same
+        # check as for V_N T1.
+        v_f = _project_triples(multiply(build_fock_operator(), build_tn(2)), connected_only=False)
+        assert v_f and all(not t.connected for t in v_f), "connected term in F_N T2 triples"
+        assert all({f.name for f in t.factors} == {"f", "t2"} for t in v_f)
+        v_all = v_all + v_f
     return {"W": w, "V": v_all}
 
 
@@ -88,7 +101,7 @@ def build_ccsd_t_unrestricted() -> dict[str, list[AlgebraTerm]]:
     """
     from ..spin import ucc_adapt_equations
 
-    eqs = build_ccsd_t_equations()
+    eqs = build_ccsd_t_equations(general_fock=True)
     for terms in eqs.values():
         assert {i.name for i in terms[0].free_indices} == set("abcijk")
     return ucc_adapt_equations(eqs)
@@ -539,7 +552,7 @@ def _emit_block_kernel(target: str, terms, ucc: bool = False) -> str:
     the symbol is ``compute_ucc_ccsd_t_<target>_block``.
     """
     from ..emit.planck_tensor_cpp import (
-        _amplitude_view_bindings, _eri_view_bindings, _loop_bound,
+        _amplitude_view_bindings, _eri_view_bindings, _fock_view_bindings, _loop_bound,
         _orbital_count_preamble, _term_coeff_product)
     from ..spin import ucc_term_index_spins
 
@@ -562,6 +575,7 @@ def _emit_block_kernel(target: str, terms, ucc: bool = False) -> str:
     lines += _amplitude_view_bindings(terms)
     if ucc:
         lines += _eri_view_bindings(terms)
+        lines += _fock_view_bindings(terms)
     for n, term in enumerate(terms, 1):
         occ = [i for i in term.free_indices if i.space == "occ"]
         vir = [i for i in term.free_indices if i.space == "vir"]

@@ -51,7 +51,7 @@ The order the chains can close in, following their dependency edges
 | 1 | §2 Double hybrids (item 8) | §5 step 5 (the tight grid) | DH auto-select; RI-DH done 2026-12-29 (`docs/RI_DH_GRADIENT.md`) |
 | 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → ~~frozen-core ROMP2 gradient~~ (2026-12-28) → ~~dynamic α (6b)~~ (2026-12-28) → ~~ROHF Raman (6a)~~ (2026-12-28) |
 | 3 | §3 CC references, B1 | nothing | done 2026-12-29 (`b1/cc-references`): `RCCReference` and `UCCReference` |
-| 4 | §1 ROHF, CC side (item 6) | nothing | ~~determinant-space ROHF-CCSD~~ (2026-12-30) → ~~general-Fock UCC~~ (2026-12-30) → semicanonical prepare → ROHF-(T) |
+| 4 | §1 ROHF, CC side (item 6) | nothing | done 2026-12-30: ~~determinant-space ROHF-CCSD~~ → ~~general-Fock UCC~~ → ~~semicanonical prepare~~ → ~~ROHF-(T)~~ |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
 | 6 | §4 Analytic Hessians (item 12) | nothing | KS Raman, UHF Raman, RI-JK for UHF and KS |
 | 7 | §5 The tight grid (item 13) | its step 1 needs ≥ 12 GB; its step 5 waits on order 1 | V5 design (startable now) |
@@ -149,10 +149,12 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    and the 1-RDM run on ROHF. One bundle: the f_ov terms are ≤ 0.52 % of
    the per-term cost on UHF. Equal to PySCF `cc.UCCSD(rohf)` (OH, water⁺,
    CH3 / 6-31G*), to FCI at full rank (Li `ucc3`, triplet Be `ucc4`) and to
-   PySCF `make_rdm1`, every printed digit. ROHF (T) is refused by name.
-3. Semicanonical ROHF in the generated prepare (for (T)'s denominators).
-4. ROHF-(T): V gains P f_kc t_ij^ab; gated against PySCF on semicanonical
-   orbitals and Psi4 `ccenergy`.
+   PySCF `make_rdm1`, every printed digit.
+3. **Semicanonical ROHF in the generated prepare** (done, 2026-12-30): one
+   reference in `run_uccgen`, read by every user of the CC orbitals.
+4. **ROHF-CCSD(T)** (done, 2026-12-30): V gains P f_ia t_jk^bc; equal to
+   PySCF UCCSD(T) on semicanonical orbitals (OH, water⁺, CH3) and to Psi4
+   `ccenergy` (OH), every printed digit of E(T).
 
 **After the PCM orbital-Hessian term (§7):** ROHF PCM, which first needs PCM
 in the ROHF SCF (refused today).

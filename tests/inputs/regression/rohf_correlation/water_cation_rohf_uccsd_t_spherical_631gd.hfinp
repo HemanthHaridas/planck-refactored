@@ -1,8 +1,9 @@
-# ROHF-(T) is refused until docs/ROHF_CC_GENERATED_SCOPE.md step 3.
+# ROHF-CCSD(T) on semicanonical orbitals (docs/ROHF_CC_GENERATED_SCOPE.md step 3).
+# Reference: tests/pyscf/rohf_ucc_generated_references.py.
 %begin_control
-    basis       sto-3g
+    basis       6-31g*
     calculation energy
-    basis_type  cartesian
+    basis_type  spherical
 %end_control
 
 %begin_scf
@@ -22,8 +23,9 @@
 %end_geom
 
 %begin_coords
-2
-0   2
-O    0.000000    0.000000    0.000000
-H    0.000000    0.000000    0.970000
+3
+1   2
+O     0.000000     0.000000     0.117176
+H     0.000000     0.757200    -0.468704
+H     0.000000    -0.757200    -0.468704
 %end_coords
