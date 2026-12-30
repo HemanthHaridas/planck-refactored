@@ -28,7 +28,7 @@ namespace HartreeFock::Driver
     // The MO table, with irrep labels when they are assigned.
     void log_mo_table(const HartreeFock::Calculator &calculator);
 
-    void log_population_report(const HartreeFock::Calculator &calculator);
+    void log_population_report(HartreeFock::Calculator &calculator);
 
     // Computes the moments, publishes them in Calculator::Results and prints them.
     void log_multipole_report(

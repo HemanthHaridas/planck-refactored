@@ -215,6 +215,7 @@ struct CubeOptions
 {
     bool        cube_mode  = false;
     bool        do_density = false;
+    bool        do_spin_density = false;
     bool        do_casscf_active = false;
     int         mo_index   = 0;     // 1-indexed; 0 = not set
     bool        spin_beta  = false;
@@ -414,6 +415,7 @@ int main(int argc, char* argv[])
         std::cerr << "Usage:\n"
                      "  chkdump <file.hfchk> [output.fchk]\n"
                      "  chkdump <file.hfchk> --density [output.cube]\n"
+                     "  chkdump <file.hfchk> --spin-density [output.cube]\n"
                      "  chkdump <file.hfchk> --mo N   [output.cube]\n"
                      "  chkdump <file.hfchk> --casscf-active [output_dir]\n"
                      "  chkdump <file.hfchk> --natural N [output.cube]\n"
@@ -436,6 +438,11 @@ int main(int argc, char* argv[])
         {
             opts.cube_mode  = true;
             opts.do_density = true;
+        }
+        else if (arg == "--spin-density")
+        {
+            opts.cube_mode       = true;
+            opts.do_spin_density = true;
         }
         else if (arg == "--mo")
         {
@@ -499,23 +506,12 @@ int main(int argc, char* argv[])
     }
 
     // Validate cube option combinations
-    if (opts.cube_mode && opts.do_density && opts.mo_index > 0)
+    const int n_modes = (opts.do_density ? 1 : 0) + (opts.do_spin_density ? 1 : 0)
+                      + (opts.mo_index > 0 ? 1 : 0) + (opts.do_casscf_active ? 1 : 0);
+    if (opts.cube_mode && n_modes != 1)
     {
-        std::cerr << "chkdump: specify exactly one of --density or --mo N\n";
+        std::cerr << "chkdump: specify exactly one of --density, --spin-density, --mo N, --natural N, or --casscf-active\n";
         return EXIT_FAILURE;
-    }
-    if (opts.do_casscf_active && (opts.do_density || opts.mo_index > 0))
-    {
-        std::cerr << "chkdump: --casscf-active cannot be combined with --density or --mo N\n";
-        return EXIT_FAILURE;
-    }
-    if (opts.cube_mode && !opts.do_density && opts.mo_index == 0)
-    {
-        if (!opts.do_casscf_active)
-        {
-            std::cerr << "chkdump: cube mode requires --density, --mo N, or --casscf-active\n";
-            return EXIT_FAILURE;
-        }
     }
     if (opts.use_casscf && opts.mo_index == 0)
     {
@@ -724,6 +720,11 @@ int main(int argc, char* argv[])
             std::cerr << "chkdump: --spin beta: beta spin channel not available for RHF checkpoint\n";
             return EXIT_FAILURE;
         }
+        if (opts.do_spin_density && !is_uhf)
+        {
+            std::cerr << "chkdump: --spin-density requires an open-shell (UHF/ROHF) checkpoint\n";
+            return EXIT_FAILURE;
+        }
         if (!opts.use_natural && opts.mo_index > 0 && static_cast<uint64_t>(opts.mo_index) > nbasis)
         {
             std::cerr << "chkdump: --mo " << opts.mo_index
@@ -761,18 +762,19 @@ int main(int argc, char* argv[])
         const Grid g = make_grid(coords, static_cast<std::size_t>(natoms),
                                  opts.spacing, opts.pad);
 
-        // Build UHF total density matrix if needed
-        Matrix total_density;
-        if (opts.do_density && is_uhf)
+        // Build UHF total or spin density matrix if needed
+        Matrix combined_density;
+        if ((opts.do_density || opts.do_spin_density) && is_uhf)
         {
-            total_density.rows = alpha_density.rows;
-            total_density.cols = alpha_density.cols;
-            total_density.data.resize(alpha_density.data.size());
+            combined_density.rows = alpha_density.rows;
+            combined_density.cols = alpha_density.cols;
+            combined_density.data.resize(alpha_density.data.size());
+            const double sign = opts.do_spin_density ? -1.0 : 1.0;
             for (std::size_t k = 0; k < alpha_density.data.size(); ++k)
-                total_density.data[k] = alpha_density.data[k] + beta_density.data[k];
+                combined_density.data[k] = alpha_density.data[k] + sign * beta_density.data[k];
         }
 
-        const Matrix& density_ref = (opts.do_density && is_uhf) ? total_density : alpha_density;
+        const Matrix& density_ref = ((opts.do_density || opts.do_spin_density) && is_uhf) ? combined_density : alpha_density;
         const Matrix& mo_c_ref    = opts.use_natural ? natural_c :
                                     opts.use_casscf ? casscf_mo_c :
                                     (opts.spin_beta  ? beta_mo_c   : alpha_mo_c);
@@ -844,6 +846,8 @@ int main(int argc, char* argv[])
             const std::string s = stem(in_path);
             if (opts.do_density)
                 opts.out_path = s + "_density.cube";
+            else if (opts.do_spin_density)
+                opts.out_path = s + "_spin_density.cube";
             else
             {
                 const std::string spin_tag = opts.use_natural ? "" : opts.spin_beta ? "_beta" : "_alpha";
@@ -857,7 +861,7 @@ int main(int argc, char* argv[])
             opts.out_path = explicit_out;
         }
 
-        const auto values = opts.do_density
+        const auto values = (opts.do_density || opts.do_spin_density)
             ? eval_grid_values(g, shells, bfs,
                                [&](const std::vector<double>& phi) {
                                    return eval_density(phi, density_ref);
@@ -871,6 +875,11 @@ int main(int argc, char* argv[])
         if (opts.do_density)
         {
             comment1 = "Planck cube file - total electron density";
+            comment2 = "Generated by chkdump from " + in_path;
+        }
+        else if (opts.do_spin_density)
+        {
+            comment1 = "Planck cube file - spin density (alpha - beta)";
             comment2 = "Generated by chkdump from " + in_path;
         }
         else if (opts.use_natural)

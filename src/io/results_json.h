@@ -369,6 +369,28 @@ namespace HartreeFock::IO
         }
         if (calc._results.cc_dipole)
             out << ",\n  \"cc_dipole_au\": " << vec(*calc._results.cc_dipole);
+        if (calc._results.mulliken_charges.size() != 0)
+            out << ",\n  \"mulliken_charges\": " << vec(calc._results.mulliken_charges);
+        if (calc._results.lowdin_charges.size() != 0)
+            out << ",\n  \"lowdin_charges\": " << vec(calc._results.lowdin_charges);
+        if (calc._results.mayer_bond_orders.rows() > 0 && calc._results.mayer_bond_orders.cols() > 0)
+        {
+            const auto &B = calc._results.mayer_bond_orders;
+            out << ",\n  \"mayer_bond_orders\": [";
+            bool first = true;
+            for (Eigen::Index i = 0; i < B.rows(); ++i)
+            {
+                for (Eigen::Index j = i + 1; j < B.cols(); ++j)
+                {
+                    if (std::abs(B(i, j)) >= 0.05)
+                    {
+                        out << (first ? "" : ",") << "[" << i << "," << j << "," << num(B(i, j)) << "]";
+                        first = false;
+                    }
+                }
+            }
+            out << "]";
+        }
         out << "\n}\n";
 
         if (!out)
