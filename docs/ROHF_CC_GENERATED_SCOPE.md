@@ -4,16 +4,17 @@
 `uccsd(t)` run on an ROHF reference at a useful size, past the determinant
 solver's 16 spin orbitals?
 
-Status: scoped 2026-12-30, not started. Follows step 3 of
+Status: step 1 done 2026-12-30 (with step 4); steps 2 and 3 open. Follows step 3 of
 `docs/ROHF_CORRELATION_SCOPE.md`, where the determinant solver showed that
 an exact CC on ROHF orbitals needs no new algebra.
 
 ## Short answer
 
 Less than `vault/Status/Open Work.md` §1 assumed. The runtime already
-supplies the full Fock matrix to every UCC kernel. What is missing is that
-the dressed emit drops the f_ov terms, plus (T)'s f_ov term and
-semicanonical denominators. No third reference type is needed.
+supplies the full Fock matrix to every UCC kernel. What was missing was
+that the dressed emit dropped the f_ov terms (fixed, step 1); what remains is
+(T)'s f_ov term and semicanonical denominators. No third reference type is
+needed.
 
 ## What is already there (read and measured 2026-12-30)
 
@@ -48,9 +49,9 @@ semicanonical denominators. No third reference type is needed.
   Not compiled or run yet.
 - **The reference already reaches the kernels.** Since step 3,
   `build_uhf_reference` accepts ROHF (common orbitals, ε_σ = diag(Cᵀ F_σ C)),
-  and the generated prepare calls it. Only `METHOD_SUPPORT` keeps `uccN`
-  off ROHF today. That refusal is load-bearing: the current kernels would
-  return a wrong energy on ROHF without any error.
+  and the generated prepare calls it. Before step 1, only `METHOD_SUPPORT`
+  kept `uccN` off ROHF, and that refusal was load-bearing: the canonical
+  kernels would have returned a wrong energy on ROHF without any error.
 
 ## Why no third reference type
 
@@ -63,21 +64,40 @@ max|f_ov| > 1e-10). That catches it at run time without a new type.
 
 ## Steps
 
-1. **General-Fock UCC T kernels.**
-   - Let the dressed emit keep f_ov for `--ucc`: a parameter, not a second
-     emit path.
-   - Record it in the generated bundle; the runtime refuses canonical
-     kernels when f_ov ≠ 0.
-   - Decide one bundle or two from measurements:
-     - extra f_ov terms per rank, 2 through 4 (6 if feasible);
-     - compile time of the rank-4 UCC TU;
-     - time per iteration on a UHF fixture, where f_ov = 0.
+1. **General-Fock UCC kernels: done (2026-12-30).**
+   - `print_cpp_planck` keeps f_ov for derived UCC (`general_fock = density
+     or (ucc and dressing == "derived")`), so the UCC T and Λ kernels now
+     carry the f_ov terms. RCC and the reproduction-only `recognized` route
+     still drop them.
+   - One bundle. On UHF the f_ov terms multiply zeros, and they are cheap:
 
-     The f_ov contractions are lower order (CCSD f_kc t_ik^ac is o³v³
-     against o²v⁴), so one always-general bundle is expected to cost
-     noise. Two bundles only if the measurement says otherwise.
-   - Admit ROHF for `UCCGEN` in `METHOD_SUPPORT` and in
-     `tests/hf_capabilities.cpp`.
+     | | CCSD | CCSDT | CCSDTQ |
+     |---|---|---|---|
+     | f_ov terms | 8 / 85 | 24 / 510 | 81 / 3,253 |
+     | share of summed per-term cost (best tree, o = 10, v = 50) | 0.36 % | 0.44 % | 0.52 % |
+     | largest f_ov step | o³v² | o⁴v³ | o⁵v⁴ |
+
+     Emitted UCC lines grow 5 % (CCSD), 3.7 % (CCSDT) and 3.8 % (Λ-CCSD),
+     at unchanged emit time. The kernels read only `spin_block("ov", "aa" |
+     "bb")`, which `build_ucc_fock_blocks` already builds. The incremental
+     rebuild that regenerates every CC kernel took 13.5 min at `-j4`.
+   - No runtime guard: every UCC bundle a build emits is now general-Fock,
+     and no canonical UCC kernel can be linked. Add the guard if one is
+     ever emitted again.
+   - `METHOD_SUPPORT` admits ROHF for `UCCGEN` (`uccsd_gen`, `uccN`).
+     ROHF with (T) is refused by name until step 3.
+   - Gates (`tests/pyscf/rohf_ucc_generated_references.py`), all to every
+     printed digit:
+     - `cc.UCCSD(rohf)`: OH Cartesian 6-31G*, water⁺ spherical 6-31G*,
+       C1 CH3 Cartesian 6-31G*.
+     - OH / STO-3G equal to the determinant-space case.
+     - `ucc3` on doublet Li and `ucc4` on triplet Be, 6-31G: CC at full
+       excitation rank is FCI, so equal to PySCF FCI.
+     - Λ and the unrelaxed 1-RDM (OH / 6-31G) against PySCF `solve_lambda`
+       and `make_rdm1` on ROHF: block rms (D_ov to 3e-12), traces, natural
+       occupations and the dipole. Step 4 needed nothing more.
+     - Every UHF UCC, Λ, density and UCCSD(T) case, MPI included, unchanged
+       (13 cases).
 2. **Semicanonical ROHF in the CC driver.** Not needed for the energy:
    CCSD is invariant to occ–occ and vir–vir rotations, and the determinant
    cases match PySCF without it. Needed for (T) (step 3), and it makes D
@@ -93,9 +113,8 @@ max|f_ov| > 1e-10). That catches it at run time without a new type.
      (`python/ccgen/methods/ccsd_t.py`, `build_ccsd_t_unrestricted`).
    - D from the semicanonical diagonals (step 2).
    - `src/post_hf/cc/ccsd_t.cpp` needs no term-dependent change.
-4. **Λ and density (optional).** Λ is dressed and drops f_ov too (same
-   line). The ROHF CC 1-RDM and dipole need step 1 applied to `--lambda`.
-   The density kernels already keep f_ov.
+4. **Λ and density: done with step 1.** The same line governs `--lambda`;
+   the density kernels already kept f_ov.
 
 ## Gates
 

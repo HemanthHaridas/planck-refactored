@@ -38,8 +38,9 @@ namespace
             return "R";
         case PostHF::UCCSD:
             return "UO"; // ROHF in determinant space (docs/ROHF_CORRELATION_SCOPE.md step 3)
-        case PostHF::UCCSDT:
         case PostHF::UCCGEN:
+            return "UO"; // ROHF on general-Fock kernels (docs/ROHF_CC_GENERATED_SCOPE.md step 1)
+        case PostHF::UCCSDT:
             return "U";
         }
         return "";
@@ -138,6 +139,17 @@ int main()
     }
     calculator._scf._scf = SCFType::RHF;
     calculator._mp2.frozen.clear();
+
+    // ROHF generated UCC runs, but not its (T) (docs/ROHF_CC_GENERATED_SCOPE.md step 3).
+    calculator._calculation = CalculationType::SinglePoint;
+    calculator._correlation = PostHF::UCCGEN;
+    calculator._scf._scf = SCFType::ROHF;
+    calculator._scf._cc_triples = true;
+    refuses("(T) is not implemented for ROHF");
+    calculator._scf._cc_triples = false;
+    if (!HartreeFock::SCF::validate_method_support(calculator))
+        ++failures, std::fprintf(stderr, "FAIL: ROHF generated UCC is refused\n");
+    calculator._scf._scf = SCFType::RHF;
 
     // Requests that exclude each other, whatever the method or functional.
     const auto request = [&](const char *message, auto &&set)
