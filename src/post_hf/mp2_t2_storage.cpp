@@ -9,6 +9,8 @@
 #include <limits>
 #include <mutex>
 
+#include <unistd.h>
+
 namespace HartreeFock::Correlation
 {
     namespace
@@ -187,10 +189,11 @@ namespace HartreeFock::Correlation
         const int npair=no*nv;
         if(no<=0 || nv<=0 || values.size()!=static_cast<std::size_t>(npair)*(npair+1)/2)
             return std::unexpected("RMP2 scratch T2 source: invalid packed amplitude extent.");
+        // The process id keeps MPI ranks on one node apart.
         static std::atomic<unsigned long long> serial{0};
         const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
         const auto path=std::filesystem::temp_directory_path()/
-            ("planck-rmp2-t2-"+std::to_string(stamp)+"-"+std::to_string(serial++)+".bin");
+            ("planck-rmp2-t2-"+std::to_string(::getpid())+"-"+std::to_string(stamp)+"-"+std::to_string(serial++)+".bin");
         std::ofstream stream(path,std::ios::binary|std::ios::trunc);
         if(!stream) return std::unexpected("RMP2 scratch T2 source: cannot create amplitude file.");
         stream.write(reinterpret_cast<const char *>(values.data()),static_cast<std::streamsize>(values.size()*sizeof(double)));

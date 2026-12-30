@@ -184,12 +184,41 @@ namespace DFT::Gradient
             return std::unexpected("DH PT2 tilde tile read: invalid source or rectangle.");
         DHTildeAmplitudePairTile tile{n_virt,p0,q0,rows,cols,
             std::vector<double>(static_cast<std::size_t>(rows)*cols)};
-        for (int ip=0;ip<rows;++ip)
-            for (int iq=0;iq<cols;++iq)
+        if (storage==DHTildeAmplitudeStorage::Materialized)
+        {
+            for (int ip=0;ip<rows;++ip)
+                for (int iq=0;iq<cols;++iq)
+                {
+                    const int p=p0+ip, q=q0+iq;
+                    tile.values[static_cast<std::size_t>(ip)*cols+iq]=
+                        tilde(p/n_virt,q/n_virt,p%n_virt,q%n_virt);
+                }
+            return tile;
+        }
+        // Eq. (39) from bounded reads of the canonical T2, which may be a
+        // scratch file: never one element at a time. The direct t_ij^ab are
+        // this rectangle; within one occupied pair (i,j) their exchange
+        // partners t_ij^ba, for a in [a0,a1) and b in [b0,b1), are the
+        // rectangle (i b0..b1, j a0..a1).
+        const auto direct=HartreeFock::Correlation::read_rmp2_t2_pair_tile(*source_pt2,p0,q0,rows,cols);
+        if (!direct) return std::unexpected("DH PT2 tilde tile read: "+direct.error());
+        for (int i=p0/n_virt;i*n_virt<p0+rows;++i)
+            for (int j=q0/n_virt;j*n_virt<q0+cols;++j)
             {
-                const int p=p0+ip, q=q0+iq;
-                tile.values[static_cast<std::size_t>(ip)*cols+iq]=
-                    tilde(p/n_virt,q/n_virt,p%n_virt,q%n_virt);
+                const int pi=i*n_virt, qj=j*n_virt;
+                const int a0=std::max(p0-pi,0), a1=std::min(p0+rows-pi,n_virt);
+                const int b0=std::max(q0-qj,0), b1=std::min(q0+cols-qj,n_virt);
+                const auto exchange=HartreeFock::Correlation::read_rmp2_t2_pair_tile(
+                    *source_pt2,pi+b0,qj+a0,b1-b0,a1-a0);
+                if (!exchange) return std::unexpected("DH PT2 tilde tile read: "+exchange.error());
+                const double scale=c_pt2*2.0/static_cast<double>(1+(i==j));
+                for (int a=a0;a<a1;++a)
+                    for (int b=b0;b<b1;++b)
+                    {
+                        const std::size_t at=static_cast<std::size_t>(pi+a-p0)*cols+(qj+b-q0);
+                        tile.values[at]=scale*(2.0*direct->values[at]-
+                            exchange->values[static_cast<std::size_t>(b-b0)*(a1-a0)+(a-a0)]);
+                    }
             }
         return tile;
     }
@@ -947,10 +976,25 @@ namespace DFT::Gradient
         DHPairChannel channel{no,nv,no,nv,&mo_coeff,&mo_coeff,{}};
         channel.fill_amplitudes=[&amplitudes,no,nv](int i0,int itile,double *out)
         {
-            for (int il=0; il<itile; ++il) for (int a=0; a<nv; ++a)
-                for (int j=0; j<no; ++j) for (int b=0; b<nv; ++b)
-                    out[((static_cast<std::size_t>(il)*nv+a)*no+j)*nv+b]=
-                        (1+((i0+il)==j))*amplitudes.tilde(i0+il,j,a,b);
+            // One occupied row at a time, so the extra memory is one row's
+            // tile. A failed read becomes NaN, which every consumer refuses.
+            const std::size_t row=static_cast<std::size_t>(nv)*no*nv;
+            for (int il=0; il<itile; ++il)
+            {
+                const int i=i0+il;
+                double *dst=out+static_cast<std::size_t>(il)*row;
+                const auto tile=amplitudes.read_pair_tile(i*nv,0,nv,no*nv);
+                if (!tile)
+                {
+                    std::fill_n(dst,row,std::numeric_limits<double>::quiet_NaN());
+                    continue;
+                }
+                for (int a=0; a<nv; ++a) for (int j=0; j<no; ++j) for (int b=0; b<nv; ++b)
+                {
+                    const std::size_t at=(static_cast<std::size_t>(a)*no+j)*nv+b;
+                    dst[at]=(1+(i==j))*tile->values[at];
+                }
+            }
         };
         return channel;
     }
