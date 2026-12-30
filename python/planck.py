@@ -27,6 +27,14 @@ Schema of the returned dict mirrors src/io/results_json.h (docs/RESULTS_SCHEMA.m
         lists of {direction (+1 forward, -1 backward, 0 the TS), point, arc
         (mass-weighted arc length from the TS, amu^1/2 Bohr), energy,
         grad_max, coordinates_bohr},
+    casscf_natural_occupations, casscf_spin_s2, casscf_root_spin_s2 and
+        casscf_root_energies (state averaging), when CASSCF/RASSCF ran;
+    fciqmc_shift and fciqmc_projected, when FCIQMC ran: {energy, error (blocked
+        standard error), plateau (false: the error is underestimated)};
+        fciqmc_projected is absent when the run suppressed it,
+    excited_states, when linear response ran: every root, ascending, as
+        {excitation_energy (Ha), oscillator_strength, transition_dipole_au},
+    cc_dipole_au, when cc_density ran,
     plus: log, returncode.
 
 A result that was not computed is absent (None here for gradient, dipole_au

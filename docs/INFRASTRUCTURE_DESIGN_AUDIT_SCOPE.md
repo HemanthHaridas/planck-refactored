@@ -33,7 +33,7 @@ delivered milestone's design and evidence live in its own document.
 | 1 | **B1** tensor layout and spin types: the CC references (slice 1, orbital rotations, is merged) | — | CC and response interfaces |
 | 2 | **B2** capability representation: slices 1 (methods, #249) and 2 (functionals and the parser's rules, #253) are merged; slice 3 (the spherical, RI-MP2 and RI-JK checks, 2026-12-28) is in review | — | Input acceptance and method dispatch |
 | — | **B7** runtime provisioning | independent | Startup, caches, offline and MPI use |
-| — | **B8** structured results: slice 1 (schema version, identity, status and failure record, non-finite policy; [RESULTS_SCHEMA.md](RESULTS_SCHEMA.md)) is 2026-12-28 | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
+| — | **B8** structured results: slice 1 (schema version, identity, status and failure record, non-finite policy; [RESULTS_SCHEMA.md](RESULTS_SCHEMA.md)) is 2026-12-28; slice 2 (the omitted FCIQMC, TDDFT, CC-dipole and CASSCF results, from `Calculator::Results`) 2026-12-29; left: migrating `checks` to `json_checks` | independent; `Calculator::Results` (A2) is its source | Frontends, regression tooling |
 | — | **A4** remaining caller obligations | independent | Tensor writers and view consumers |
 | — | **B5** leftovers: a real fork PR, other platforms | a second GitHub account; support commitments | Contributor feedback, CI cost |
 | always | **C1–C6** preservation | — | Numerical and architectural validation |

@@ -277,6 +277,7 @@ namespace HartreeFock::Correlation::CC
         if (!moments)
             return std::unexpected("CC density: " + moments.error());
         const Eigen::Vector3d &mu = moments->total_dipole;
+        calculator._results.cc_dipole = mu;
         HartreeFock::Logger::logging(
             HartreeFock::LogLevel::Info, tag,
             std::format("CC dipole (a.u.) x = {:.10f}  y = {:.10f}  z = {:.10f}", mu.x(), mu.y(), mu.z()));

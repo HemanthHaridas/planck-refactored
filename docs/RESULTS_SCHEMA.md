@@ -1,7 +1,8 @@
 # What does the results JSON contain, and what does it promise?
 
 B8 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b8-regression-automation-depends-on-presentation-text).
-Slice 1, the schema's foundation, is 2026-12-28. Both binaries write the
+Slice 1, the schema's foundation, is 2026-12-28; slice 2, the omitted
+results, 2026-12-29. Both binaries write the
 record with `--json <path>` (`src/io/results_json.h`). `python/planck.py`
 reads it, and so do the regression cases' `json_checks`.
 
@@ -64,11 +65,26 @@ warning there.
 - `gradient`; the Hessian, frequencies, IR and Raman;
 - the IRC path;
 - multipoles; `polarizability_au`;
-- the CASSCF natural occupations, ⟨S²⟩ and root energies; the FCI root ⟨S²⟩.
+- the CASSCF natural occupations, ⟨S²⟩ and root energies; the FCI root ⟨S²⟩;
+- the FCIQMC estimators, the TDDFT roots and the CC dipole (slice 2, below).
 
 Slice 1 adds `correlation_energy`, written when `has_correlation` is true;
 `scf_total_energy + correlation_energy = total_energy`. A field whose name
 carries a unit (`frequencies_cm1`, `dipole_au`, …) keeps it.
+
+Slice 2 adds, each only when computed:
+
+| Field | Value |
+|---|---|
+| `fciqmc_shift`, `fciqmc_projected` | `{energy, error, plateau}`: the mean, its blocked standard error, and whether blocking reached a plateau (`false`: the error is underestimated). The shift is the reported `total_energy`; the projected energy is absent when the run suppressed it (reference too weakly occupied) |
+| `excited_states` | every solved linear-response root, ascending: `{excitation_energy, oscillator_strength, transition_dipole_au}`, the energy in hartree |
+| `cc_dipole_au` | the dipole of the unrelaxed CC 1-RDM (`cc_density`) |
+
+The CASSCF natural occupations and root energies now live in
+`Calculator::Results` (`cas_natural_occupations`, `cas_root_energies`), so a
+geometry move clears them with the rest. `_cas_mo_coefficients` stays on
+`Calculator`: it is orbital state (the checkpoint restores it as a guess, and
+geometry following starts from it), not a published result.
 
 **A counterpoise run** writes its own record (`dump_counterpoise_json`), with
 the same head and identity, then its dimer, monomer, BSSE and interaction
@@ -103,15 +119,21 @@ energies.
 - **`water_dimer_rmp2_fc_cp_631gd`** checks the counterpoise record's head.
 - **`water_spherical_tddft_hf_rejected_json`** checks a refused run's failure
   record: status, exit code and the exact error.
+- **Slice 2** (`json_checks` fields take a dotted path, such as
+  `fciqmc_shift.energy` or `excited_states.0.excitation_energy`):
+  `water_tddft_b3lyp_casida_sto3g` (four root energies, the log's eV pins
+  over Planck's hartree-to-eV constant, and two oscillator strengths),
+  `h2_fciqmc_sto3g` (both estimators equal to the log, both plateaus),
+  `water_rccsd_density_631g` (the CC dipole equal to the log) and
+  `ethylene_casscf_sa2_sto3g` (both SA root energies and the largest
+  natural occupation).
 
 ## Open (later slices)
 
-- **The results the record still omits:** TDDFT roots and oscillator
-  strengths, state-averaged CASSCF root data beyond energies and ⟨S²⟩,
-  FCIQMC estimates with their uncertainties, CC λ density and dipole.
-  `CASSCF` natural occupations and root energies are still read from the
-  older `_cas_*` fields on `Calculator`, which the checkpoint also reads;
-  moving them into `Calculator::Results` is part of that slice.
+- **Results still omitted, deliberately:** the TDDFT dominant
+  contributions (log labels, not results), the CC 1-RDM and natural orbitals
+  themselves (in the checkpoint, for `chkdump --natural`), the FCIQMC
+  coefficient ratios (a diagnostic).
 - **Migrating `checks` to `json_checks`:** case by case, wherever a field
   exists. Log assertions stay where they test presentation or diagnostics.
 - **Checkpoint format evolution** stays separate, as the audit says.

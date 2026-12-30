@@ -1396,7 +1396,7 @@ namespace HartreeFock::Correlation::CASSCF
         const auto &fst = *final_res;
 
         const NaturalOrbitalData natural_orbitals = diagonalize_natural_orbitals(fst.gamma);
-        calc._cas_nat_occ = natural_orbitals.occupations;
+        calc._results.cas_natural_occupations = natural_orbitals.occupations;
         calc._cas_mo_coefficients = C;
         calc._results.total_energy = fst.E_cas;
 
@@ -1426,13 +1426,13 @@ namespace HartreeFock::Correlation::CASSCF
             const Eigen::MatrixXd h_mo = C.transpose() * calc._hcore * C;
             const double E_core = compute_core_energy(h_mo, fst.F_I_mo, n_core);
             const double shared_energy = calc._nuclear_repulsion + E_core;
-            calc._cas_root_energies.resize(nroots);
+            calc._results.cas_root_energies.resize(nroots);
             for (int r = 0; r < nroots; ++r)
-                calc._cas_root_energies(r) = shared_energy + fst.roots[r].ci_energy;
+                calc._results.cas_root_energies(r) = shared_energy + fst.roots[r].ci_energy;
         }
         else
         {
-            calc._cas_root_energies.resize(0);
+            calc._results.cas_root_energies.resize(0);
         }
 
         return {};

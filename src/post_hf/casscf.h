@@ -31,7 +31,7 @@ namespace HartreeFock::Correlation
     //
     // Writes to:
     //   calc._results.total_energy         — final CASSCF total energy
-    //   calc._cas_nat_occ          — active natural occupation numbers (descending)
+    //   calc._results.cas_natural_occupations — active natural occupations (descending)
     //   calc._cas_mo_coefficients  — converged MO coefficients [nb×nb] in the
     //                                 optimization basis
     //
