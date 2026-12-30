@@ -4072,15 +4072,8 @@
    ],
    "json_checks": [
     {"field": "total_energy", "expected": -1.1520727952, "atol": 1e-06},
-    {"field": "point_group", "is": "Dinfh"}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 25.5194499817,
-     "atol": 0.001
-    }
+    {"field": "point_group", "is": "Dinfh"},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.937822489123, "atol": 3.67e-05}
    ],
    "_pyscf_reference": "PySCF 2.12.1 RKS PBE/STO-3G D2h grid level=3: SCF=-1.1520727952 Eh, TDDFT root1=25.5194502 eV. Planck UltraFine matches SCF to 6.3e-8 Eh, root1 to 1.1e-5 eV."
   },
@@ -4101,15 +4094,8 @@
    ],
    "json_checks": [
     {"field": "total_energy", "expected": -1.1520727952, "atol": 1e-06},
-    {"field": "point_group", "is": "Dinfh"}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 16.6114486484,
-     "atol": 0.001
-    }
+    {"field": "point_group", "is": "Dinfh"},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.610459478184, "atol": 3.67e-05}
    ],
    "_pyscf_reference": "PySCF 2.12.1 RKS PBE/STO-3G D2h grid level=3 triplet TDDFT: SCF=-1.1520727952 Eh, root1=16.6114488 eV. Planck UltraFine matches SCF to 6.3e-8 Eh, root1 to 1.2e-5 eV."
   },
@@ -4131,27 +4117,10 @@
    ],
    "json_checks": [
     {"field": "total_energy", "expected": -74.8423097562, "atol": 1e-05},
-    {"field": "point_group", "is": "C2v"}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 3.1889685123,
-     "atol": 0.01
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 3.7383656290,
-     "atol": 0.01
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 7.2398426196,
-     "atol": 0.01
-    }
+    {"field": "point_group", "is": "C2v"},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.117192431267, "atol": 0.000367},
+    {"field": "excited_states.1.excitation_energy", "expected": 0.137382402911, "atol": 0.000367},
+    {"field": "excited_states.2.excitation_energy", "expected": 0.266059308929, "atol": 0.000367}
    ]
   },
   {
@@ -4172,15 +4141,8 @@
    ],
    "json_checks": [
     {"field": "total_energy", "expected": -74.8423097562, "atol": 1e-05},
-    {"field": "point_group", "is": "C2v"}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 3.7383656259,
-     "atol": 0.01
-    }
+    {"field": "point_group", "is": "C2v"},
+    {"field": "excited_states.1.excitation_energy", "expected": 0.137382402797, "atol": 0.000367}
    ]
   },
   {
@@ -4207,32 +4169,6 @@
     "TDDFT / Linear Response :     full Casida singlet solver",
     "Root  3 dominant configurations:",
     "DFT Hybrid XC :               B3LYP exact exchange coefficient = 0.200000"
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 11.6737518476,
-     "atol": 0.0001
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 13.9865151338,
-     "atol": 0.0001
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 14.5135340804,
-     "atol": 0.0001
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 17.8803934076,
-     "atol": 0.0001
-    }
    ]
   },
   {
@@ -4250,32 +4186,7 @@
     "TDDFT / Linear Response :     TDA singlet solver",
     "Root  3 dominant configurations:"
    ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 11.7278228606,
-     "atol": 0.0001
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 13.9950179088,
-     "atol": 0.0001
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 14.6539385714,
-     "atol": 0.0001
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 17.9782657185,
-     "atol": 0.0001
-    }
-   ]
+   "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.430989540723, "atol": 3.67e-06}, {"field": "excited_states.1.excitation_energy", "expected": 0.514307421985, "atol": 3.67e-06}, {"field": "excited_states.2.excitation_energy", "expected": 0.538522309703, "atol": 3.67e-06}, {"field": "excited_states.3.excitation_energy", "expected": 0.660689079049, "atol": 3.67e-06}]
   },
   {
    "id": "water_triplet_uks_tddft_b3lyp_sto3g",
@@ -4309,32 +4220,7 @@
     "Reference :                   RKS",
     "full Casida singlet solver with 0.000000 full-range + 0.250000 short-range"
    ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 11.8513569715,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 14.1345051736,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 14.8228561125,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 18.0786352342,
-     "atol": 0.0005
-    }
-   ]
+   "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.435529335564, "atol": 1.84e-05}, {"field": "excited_states.1.excitation_energy", "expected": 0.519433484418, "atol": 1.84e-05}, {"field": "excited_states.2.excitation_energy", "expected": 0.544729914842, "atol": 1.84e-05}, {"field": "excited_states.3.excitation_energy", "expected": 0.664377590718, "atol": 1.84e-05}]
   },
   {
    "id": "water_tddft_hse06_triplet_casida_sto3g",
@@ -4349,32 +4235,7 @@
    "contains": [
     "full Casida triplet solver with 0.000000 full-range + 0.250000 short-range"
    ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 9.8613860808,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 12.2240754624,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 12.7939481582,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 14.6310759683,
-     "atol": 0.0005
-    }
-   ]
+   "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.362399254182, "atol": 1.84e-05}, {"field": "excited_states.1.excitation_energy", "expected": 0.449226487467, "atol": 1.84e-05}, {"field": "excited_states.2.excitation_energy", "expected": 0.470168922764, "atol": 1.84e-05}, {"field": "excited_states.3.excitation_energy", "expected": 0.537682124536, "atol": 1.84e-05}]
   },
   {
    "id": "water_tddft_camb3lyp_casida_sto3g",
@@ -4389,32 +4250,7 @@
    "contains": [
     "full Casida singlet solver with 0.650000 full-range + -0.460000 short-range"
    ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 11.7792616277,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 14.0890936907,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 14.6108771468,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 17.9912132345,
-     "atol": 0.0005
-    }
-   ]
+   "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.432879880548, "atol": 1.84e-05}, {"field": "excited_states.1.excitation_energy", "expected": 0.517764643203, "atol": 1.84e-05}, {"field": "excited_states.2.excitation_energy", "expected": 0.536939831537, "atol": 1.84e-05}, {"field": "excited_states.3.excitation_energy", "expected": 0.661164891486, "atol": 1.84e-05}]
   },
   {
    "id": "water_tddft_wb97x_tda_sto3g",
@@ -4429,32 +4265,7 @@
    "contains": [
     "TDA singlet solver with 1.000000 full-range + -0.842294 short-range"
    ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 11.9295220969,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 14.1647059816,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 14.9190485089,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 18.2402585247,
-     "atol": 0.0005
-    }
-   ]
+   "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.438401850941, "atol": 1.84e-05}, {"field": "excited_states.1.excitation_energy", "expected": 0.520543343641, "atol": 1.84e-05}, {"field": "excited_states.2.excitation_energy", "expected": 0.548264920208, "atol": 1.84e-05}, {"field": "excited_states.3.excitation_energy", "expected": 0.670317137091, "atol": 1.84e-05}]
   },
   {
    "id": "water_triplet_uks_tddft_camb3lyp_sto3g",
@@ -4470,26 +4281,7 @@
     "Reference :                   UKS",
     "full Casida spin-conserving solver with 0.650000 full-range + -0.460000 short-range"
    ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 2.9513959043,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 3.4832858271,
-     "atol": 0.0005
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 7.0448342159,
-     "atol": 0.0005
-    }
-   ]
+   "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.108461798955, "atol": 1.84e-05}, {"field": "excited_states.1.excitation_energy", "expected": 0.12800839309, "atol": 1.84e-05}, {"field": "excited_states.2.excitation_energy", "expected": 0.258892882274, "atol": 1.84e-05}]
   },
   {
    "id": "water_tddft_camy_b3lyp_rejected_sto3g",
@@ -7101,33 +6893,11 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -76.4067844645, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 8.0728669,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 10.0762857,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 10.556759,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 12.7429909,
-     "atol": 1e-05
-    }
+    {"field": "total_energy", "expected": -76.4067844645, "atol": 1e-09},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.296672386589, "atol": 3.67e-07},
+    {"field": "excited_states.1.excitation_energy", "expected": 0.370296669523, "atol": 3.67e-07},
+    {"field": "excited_states.2.excitation_energy", "expected": 0.387953737622, "atol": 3.67e-07},
+    {"field": "excited_states.3.excitation_energy", "expected": 0.468296278066, "atol": 3.67e-07}
    ]
   },
   {
@@ -7146,33 +6916,11 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -76.4067844645, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 7.3292924,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 9.4544582,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 9.5485905,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 11.4711246,
-     "atol": 1e-05
-    }
+    {"field": "total_energy", "expected": -76.4067844645, "atol": 1e-09},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.269346527727, "atol": 3.67e-07},
+    {"field": "excited_states.1.excitation_energy", "expected": 0.347444930388, "atol": 3.67e-07},
+    {"field": "excited_states.2.excitation_energy", "expected": 0.350904228608, "atol": 3.67e-07},
+    {"field": "excited_states.3.excitation_energy", "expected": 0.421556053642, "atol": 3.67e-07}
    ]
   },
   {
@@ -7192,33 +6940,11 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -76.3305499778, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 8.3937098,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 10.3967999,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 10.9029251,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 13.0846357,
-     "atol": 1e-05
-    }
+    {"field": "total_energy", "expected": -76.3305499778, "atol": 1e-09},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.308463145689, "atol": 3.67e-07},
+    {"field": "excited_states.1.excitation_energy", "expected": 0.382075349121, "atol": 3.67e-07},
+    {"field": "excited_states.2.excitation_energy", "expected": 0.400675107157, "atol": 3.67e-07},
+    {"field": "excited_states.3.excitation_energy", "expected": 0.48085149289, "atol": 3.67e-07}
    ]
   },
   {
@@ -7238,33 +6964,11 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -75.9512104442, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 2.4476834,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 6.5853574,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 13.2499391,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 14.2236962,
-     "atol": 1e-05
-    }
+    {"field": "total_energy", "expected": -75.9512104442, "atol": 1e-09},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.0899507058506, "atol": 3.67e-07},
+    {"field": "excited_states.1.excitation_energy", "expected": 0.242007420734, "atol": 3.67e-07},
+    {"field": "excited_states.2.excitation_energy", "expected": 0.486926280794, "atol": 3.67e-07},
+    {"field": "excited_states.3.excitation_energy", "expected": 0.522711194182, "atol": 3.67e-07}
    ]
   },
   {
@@ -8809,33 +8513,11 @@
     "DFT Energy :"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -298.3926813623, "atol": 1e-09}
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "lr_root1_energy_ev",
-     "expected": 5.4741456,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root2_energy_ev",
-     "expected": 5.4741456,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root3_energy_ev",
-     "expected": 10.7665928,
-     "atol": 1e-05
-    },
-    {
-     "type": "metric_close",
-     "metric": "lr_root4_energy_ev",
-     "expected": 13.0840862,
-     "atol": 1e-05
-    }
+    {"field": "total_energy", "expected": -298.3926813623, "atol": 1e-09},
+    {"field": "excited_states.0.excitation_energy", "expected": 0.201171140291, "atol": 3.67e-07},
+    {"field": "excited_states.1.excitation_energy", "expected": 0.201171140291, "atol": 3.67e-07},
+    {"field": "excited_states.2.excitation_energy", "expected": 0.395664987541, "atol": 3.67e-07},
+    {"field": "excited_states.3.excitation_energy", "expected": 0.480831299138, "atol": 3.67e-07}
    ]
   },
   {
@@ -10005,10 +9687,10 @@
   {"id": "h2o2_cation_uks_m06l_gradient_631gd_sph", "input": "tests/inputs/regression/dft/h2o2_cation_uks_m06l_gradient_631gd_sph.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga", "spherical"], "_pyscf_reference": "UKS M06-L on the H2O2 cation, spherical: PySCF 2.15.0 (libxc 7.1.2) analytic gradient with grid_response, cart=False, conv_tol_grad 1e-9, grids.level 7 (= Planck's grid ultrafine). Equal to every printed digit: the meta-GGA tau gradient through the to_cartesian lift (docs/META_GGA_SCOPE.md step 2).", "expected_exit_code": 0, "json_checks": [{"matrix": "gradient", "expected": [[-0.0656863318, 0.0612158287, -0.0328702046], [0.0615283572, -0.0505027618, 0.0273084873], [0.0045207538, -0.048165238, 0.0246199516], [-0.0003627792, 0.0374521711, -0.0190582343]], "atol": 1e-08}]},
   {"id": "water_rks_r2scan_geomoptfreq_631gd", "input": "tests/inputs/regression/dft/water_rks_r2scan_geomoptfreq_631gd.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "meta_gga", "geomopt"], "_pyscf_reference": "Water RKS r2SCAN 6-31G*, grid ultrafine. PySCF 2.15.0 geometric_solver gau_tight E_opt -76.3663380795 (Planck -76.36633807955, equal to every printed digit) and its analytic RKS Hessian at grids.level 7 with Planck's masses: 1718.51 / 3740.19 / 3871.10 cm^-1. Planck's FD-of-analytic-gradient frequencies (1718.23 / 3740.21 / 3871.19) are within 0.28 cm^-1. docs/META_GGA_SCOPE.md step 2.", "expected_exit_code": 0, "contains": ["Vibrational Frequencies"], "json_checks": [{"field": "total_energy", "expected": -76.3663380795, "atol": 1e-07}, {"field": "frequencies_cm1.0", "expected": 1718.51, "atol": 1.0}, {"field": "frequencies_cm1.1", "expected": 3740.19, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 3871.1, "atol": 1.0}, {"field": "gradient_max", "le": 1.5e-05}]},
   {"id": "water_cation_uks_m06l_geomoptfreq_631gd", "input": "tests/inputs/regression/dft/water_cation_uks_m06l_geomoptfreq_631gd.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "meta_gga", "geomopt"], "_pyscf_reference": "Water cation UKS M06-L 6-31G*, grid ultrafine. PySCF's geometric_solver hit its 100-step limit here (M06-L grid noise), so the reference is taken at Planck's optimum: PySCF energy -75.9507270351 (equal to every printed digit, same residual max|g| 3.96e-6) and the central difference of PySCF's analytic gradients with grid_response, h = 5e-3 Bohr as Planck's Hessian: 1505.18 / 3300.02 / 3362.84 cm^-1, equal to every printed digit. PySCF's analytic UKS Hessian gives 1489.20 / 3303.67 / 3365.90: it omits the grid-weight response, which r2SCAN barely feels (0.3 cm^-1) but M06-L does (16 cm^-1 on the bend). docs/META_GGA_SCOPE.md step 2.", "expected_exit_code": 0, "contains": ["Vibrational Frequencies"], "json_checks": [{"field": "total_energy", "expected": -75.9507270351, "atol": 1e-07}, {"field": "frequencies_cm1.0", "expected": 1505.18, "atol": 0.5}, {"field": "frequencies_cm1.1", "expected": 3300.02, "atol": 0.5}, {"field": "frequencies_cm1.2", "expected": 3362.84, "atol": 0.5}, {"field": "gradient_max", "le": 1.5e-05}]},
-  {"id": "water_rks_r2scan_tddft_631gd", "input": "tests/inputs/regression/dft/water_rks_r2scan_tddft_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS r2SCAN, Casida singlets. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "checks": [{"type": "metric_close", "metric": "lr_root1_energy_ev", "expected": 9.582282, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root2_energy_ev", "expected": 11.407794, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root3_energy_ev", "expected": 11.981794, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root4_energy_ev", "expected": 14.031945, "atol": 2e-06}]},
-  {"id": "water_rks_r2scan_tda_triplet_631gd", "input": "tests/inputs/regression/dft/water_rks_r2scan_tda_triplet_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS r2SCAN, TDA triplets. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "checks": [{"type": "metric_close", "metric": "lr_root1_energy_ev", "expected": 8.737459, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root2_energy_ev", "expected": 10.331445, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root3_energy_ev", "expected": 11.398851, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root4_energy_ev", "expected": 12.743849, "atol": 2e-06}]},
-  {"id": "water_rks_m062x_tddft_631gd", "input": "tests/inputs/regression/dft/water_rks_m062x_tddft_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS M06-2X, Casida singlets: the meta-GGA kernel with exact exchange. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "checks": [{"type": "metric_close", "metric": "lr_root1_energy_ev", "expected": 8.839148, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root2_energy_ev", "expected": 10.865307, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root3_energy_ev", "expected": 10.98959, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root4_energy_ev", "expected": 13.152446, "atol": 2e-06}]},
-  {"id": "water_cation_uks_m06l_tddft_631gd", "input": "tests/inputs/regression/dft/water_cation_uks_m06l_tddft_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "UKS M06-L, Casida spin-conserving: polarized tau couplings. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "checks": [{"type": "metric_close", "metric": "lr_root1_energy_ev", "expected": 2.761505, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root2_energy_ev", "expected": 8.395396, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root3_energy_ev", "expected": 14.483231, "atol": 2e-06}, {"type": "metric_close", "metric": "lr_root4_energy_ev", "expected": 15.638963, "atol": 2e-06}]},
+  {"id": "water_rks_r2scan_tddft_631gd", "input": "tests/inputs/regression/dft/water_rks_r2scan_tddft_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS r2SCAN, Casida singlets. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.352142368396, "atol": 7.35e-08}, {"field": "excited_states.1.excitation_energy", "expected": 0.41922869702, "atol": 7.35e-08}, {"field": "excited_states.2.excitation_energy", "expected": 0.440322807948, "atol": 7.35e-08}, {"field": "excited_states.3.excitation_energy", "expected": 0.515664467556, "atol": 7.35e-08}]},
+  {"id": "water_rks_r2scan_tda_triplet_631gd", "input": "tests/inputs/regression/dft/water_rks_r2scan_tda_triplet_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS r2SCAN, TDA triplets. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.321095695788, "atol": 7.35e-08}, {"field": "excited_states.1.excitation_energy", "expected": 0.379673600845, "atol": 7.35e-08}, {"field": "excited_states.2.excitation_energy", "expected": 0.418900047831, "atol": 7.35e-08}, {"field": "excited_states.3.excitation_energy", "expected": 0.468327812659, "atol": 7.35e-08}]},
+  {"id": "water_rks_m062x_tddft_631gd", "input": "tests/inputs/regression/dft/water_rks_m062x_tddft_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS M06-2X, Casida singlets: the meta-GGA kernel with exact exchange. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.32483269761, "atol": 7.35e-08}, {"field": "excited_states.1.excitation_energy", "expected": 0.39929266748, "atol": 7.35e-08}, {"field": "excited_states.2.excitation_energy", "expected": 0.403859983488, "atol": 7.35e-08}, {"field": "excited_states.3.excitation_energy", "expected": 0.483343475452, "atol": 7.35e-08}]},
+  {"id": "water_cation_uks_m06l_tddft_631gd", "input": "tests/inputs/regression/dft/water_cation_uks_m06l_tddft_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "UKS M06-L, Casida spin-conserving: polarized tau couplings. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.101483436935, "atol": 7.35e-08}, {"field": "excited_states.1.excitation_energy", "expected": 0.308525112396, "atol": 7.35e-08}, {"field": "excited_states.2.excitation_energy", "expected": 0.532248922163, "atol": 7.35e-08}, {"field": "excited_states.3.excitation_energy", "expected": 0.57472128978, "atol": 7.35e-08}]},
   {"id": "water_rks_r2scan_stability_631gd", "input": "tests/inputs/regression/dft/water_rks_r2scan_stability_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS r2SCAN stability (Planck A + B convention; PySCF gen_g_hop_rhf / 2 and _gen_hop_rhf_external). PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "checks": [{"type": "metric_close", "metric": "stability_rks_internal", "expected": 0.3542298, "atol": 2e-07}, {"type": "metric_close", "metric": "stability_rks_triplet", "expected": 0.2895916, "atol": 2e-07}]},
   {"id": "water_cation_uks_m06l_stability_631gd", "input": "tests/inputs/regression/dft/water_cation_uks_m06l_stability_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "UKS M06-L stability (PySCF gen_g_hop_uhf). PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "checks": [{"type": "metric_close", "metric": "stability_uks_internal", "expected": 0.0665602, "atol": 2e-07}]},
   {"id": "water_rks_r2scan_alpha_631gd", "input": "tests/inputs/regression/dft/water_rks_r2scan_alpha_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "meta_gga"], "_pyscf_reference": "RKS r2SCAN static polarizability, pyscf-properties 0.1.0. PySCF 2.15.0 (libxc 7.1.2) on the same unpruned 150 x 590 grid, Planck's GBS and Bohr (tests/pyscf/meta_gga_references.py): equal to every printed digit. The meta-GGA response kernel (docs/META_GGA_SCOPE.md step 3): the tau couplings v2rhotau / v2sigmatau / v2tau2 in prepare_uks_xc_kernel.", "expected_exit_code": 0, "json_checks": [{"field": "polarizability_isotropic_au", "expected": 4.51591686, "atol": 1e-07}, {"field": "polarizability_anisotropy_au", "expected": 2.97971003, "atol": 1e-07}]},

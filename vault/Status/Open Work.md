@@ -319,7 +319,7 @@ semi-numerical Hessian, which is the workaround. Answer:
   RHF only.
 - **Meta-GGAs:** τ's second derivative, on `grid ultrafine` as their
   gradients are; on any other grid only after §5.
-- **Gates not in the suite:** KS with symmetry on, and an ECP radical. KS
+- **Gates not in the suite:** an ECP radical. KS
   under MPI is gated by `water_rks_pbe_analytic_hessian_mpi_smoke` and
   `h2o_cation_uks_pbe_analytic_hessian_mpi_smoke` (on `irc/gs2`).
 - **The KS speedup over the semi-numerical Hessian is not measured.** Since
@@ -466,12 +466,11 @@ complete; B1 (§3) and B2 have their first slices merged. Open:
   and the gradients, frequencies/IR/Raman and counterpoise (533 checks,
   2026-12-30), and `point_group` in the head with its 31 checks
   (2026-12-30), and the derived gradient max/rms and polarizability
-  invariants with their 126 checks (2026-12-30). Next
-  (`docs/RESULTS_SCHEMA.md`): the TDDFT eV pins converted; the stability
-  eigenvalues and convergence diagnostics stay on the log (decided). Found
-  there: a planck-dft saddle search's record has no gradient, because the
-  analytic KS Hessian of its frequency check reruns the reference through
-  `move_to_geometry`, which clears the published results (HF keeps it).
+  invariants with their 126 checks, and the TDDFT roots (69 checks; all
+  2026-12-30). Left (`docs/RESULTS_SCHEMA.md`, "What remains"): unmapped
+  correlated energies, IRC and saddle values, the CC dipole, and checks that
+  need new `json_checks` forms; the stability eigenvalues and convergence
+  diagnostics stay on the log (decided).
 - **B5:** exercise a real fork PR (needs a second GitHub account) and any
   macOS or alternate-compiler runs. **B7:** runtime provisioning.
 - **A4 follow-up:** public tensor fields and raw-pointer view lifetimes still

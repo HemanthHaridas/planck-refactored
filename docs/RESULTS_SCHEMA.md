@@ -195,16 +195,28 @@ energies.
     threshold, the record's `gradient_max` equals the log's "Final max|g|" to its printed digits, so
     the record's gradient is the optimizer's last one. 18 duplicate pins left
     by the earlier steps were removed (`json_checks` 1,155 → 1,248).
-    - **Kept on the log:** `vinyl_alcohol_13shift_b3lyp_tsopt_321g`'s
-      threshold. A planck-dft saddle search's record has no gradient: its
-      frequency check on the analytic KS Hessian reruns the reference SCF
-      through `move_to_geometry`, which clears the published results, and
-      nothing republishes the gradient (HF keeps it). Also kept:
-      `water_radical_cation_ump2_gradient_smoke`'s two presence checks,
-      which nothing else in the case covers.
-  - **The remaining steps, in order** (340 log checks):
-    1. **The TDDFT roots** (~70 checks pinned in eV): convert the pins with
-       Planck's hartree-to-eV constant, as slice 2's gate did.
+    - **Found on the way:** a planck-dft saddle search's record had no
+      gradient. The analytic KS Hessian of its frequency check reran the
+      reference SCF through `move_to_geometry`, which clears the published
+      results. It now works on the reference in place, as the HF one does
+      (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`), and
+      `vinyl_alcohol_13shift_b3lyp_tsopt_321g`'s threshold moved too (log
+      checks 339).
+    - **Kept on the log:** `water_radical_cation_ump2_gradient_smoke`'s two
+      presence checks, which nothing else in the case covers.
+  - **TDDFT roots, done 2026-12-30:** 69 `lr_rootN_energy_ev` checks in 20
+    cases → `excited_states.N-1.excitation_energy`, the value and its atol
+    divided by Planck's `HARTREE_TO_EV` (27.211386245988), as slice 2's gate
+    did; that gate's case already pinned its roots, so its log checks only
+    went. Each ran beside its log check first; all held (log checks 339 →
+    270, `json_checks` 1,263 → 1,328).
+  - **What remains** (270 log checks):
+    1. **Could move, not yet planned:** energies the energy step did not map
+       (the CCSD(T), UCCSD(T), RCCSDTQ, UCCSD and UCCSDT totals and a few
+       more); the IRC energies, the saddle check's imaginary frequency and
+       the CC dipole components, which the record holds under other names;
+       and, with new `json_checks` forms, the FCIQMC σ checks, the
+       in-case orderings and the cross-case comparisons.
     2. **Stay on the log:** the stability eigenvalues (~35 checks; decided
        2026-12-29), SCF and SOSCF iteration counts and last gradients, the
        CASSCF SA gradient norms and other convergence diagnostics, and every
