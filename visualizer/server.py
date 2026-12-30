@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
+import re
 import tempfile
 import urllib.parse
 from http import HTTPStatus
@@ -19,6 +20,22 @@ from .runner import JobManager
 from .volumetric import VolumetricCache
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
+_HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$")
+
+
+def _safe_header_value(value: str) -> str:
+    """Remove characters that could corrupt an HTTP header."""
+    return "".join(
+        ch if ord(ch) >= 32 and ord(ch) != 127 and ch not in "\r\n" else "_"
+        for ch in value
+    )
+
+
+def _is_path_within(directory: Path, candidate: Path) -> bool:
+    """Return whether candidate resolves beneath directory."""
+    base = directory.resolve()
+    target = candidate.resolve()
+    return target == base or base in target.parents
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("application/javascript", ".mjs")
@@ -155,7 +172,8 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
             self.send_header("Connection", "close")
             if extra_headers:
                 for k, v in extra_headers.items():
-                    self.send_header(k, v)
+                    if _HEADER_NAME_RE.fullmatch(k):
+                        self.send_header(k, _safe_header_value(v))
             self.end_headers()
             self.wfile.write(payload)
 
@@ -172,9 +190,10 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
             return json.loads(raw.decode("utf-8"))
 
         def _serve_static(self, rel_path: str) -> None:
-            clean = Path(urllib.parse.unquote(rel_path)).as_posix().lstrip("/")
-            full = (_STATIC_DIR / clean).resolve()
-            if not str(full).startswith(str(_STATIC_DIR.resolve())) or not full.is_file():
+            decoded = urllib.parse.unquote(rel_path)
+            rel_parts = Path(decoded).parts
+            full = (_STATIC_DIR.joinpath(*rel_parts)).resolve()
+            if not _is_path_within(_STATIC_DIR, full) or not full.is_file():
                 self._send_error_json("Static asset not found", HTTPStatus.NOT_FOUND)
                 return
             ctype, _ = mimetypes.guess_type(str(full))
@@ -254,6 +273,8 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
                         mol = d["molecule"]
                         all_frames = qs.get("frames", [""])[0] == "all"
                         chunks: list[str] = []
+                        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", d["name"])
+                        safe_name = safe_name[:128].strip("._") or "run"
 
                         def _fmt_frame(coords: list[list[float]], comment: str) -> str:
                             ls = [str(mol["natoms"]), comment]
@@ -275,7 +296,7 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
                         self._send_bytes(
                             xyz.encode("utf-8"),
                             "chemical/x-xyz; charset=utf-8",
-                            extra_headers={"Content-Disposition": f'attachment; filename="{d["name"]}{suffix}"'},
+                            extra_headers={"Content-Disposition": f'attachment; filename="{safe_name}{suffix}"'},
                         )
                         return
 
