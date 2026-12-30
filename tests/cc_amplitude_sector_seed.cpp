@@ -39,7 +39,7 @@ int main()
     // sectors carries the independent (4, "aaabaaab") block at the SAME
     // shape, pre-allocated at zero -- exactly ensure_amplitude_sectors' output
     // before any seeding happens.
-    ArbitraryOrderTensorCCState state;
+    ArbitraryOrderTensorCCState<RCCReference> state;
     state.max_excitation_rank = 4;
     for (int rank = 1; rank <= 4; ++rank)
         state.amplitudes.by_rank.push_back(
@@ -76,7 +76,7 @@ int main()
     // A seed sector with no live counterpart is skipped, not an error --
     // same degradation policy as an oversized by_rank seed.
     {
-        ArbitraryOrderTensorCCState state2;
+        ArbitraryOrderTensorCCState<RCCReference> state2;
         state2.max_excitation_rank = 4;
         for (int rank = 1; rank <= 4; ++rank)
             state2.amplitudes.by_rank.push_back(
@@ -101,7 +101,7 @@ int main()
     // at all; a lone sector shape mismatch should not abort an otherwise-good
     // restart.
     {
-        ArbitraryOrderTensorCCState state3;
+        ArbitraryOrderTensorCCState<RCCReference> state3;
         state3.max_excitation_rank = 4;
         for (int rank = 1; rank <= 4; ++rank)
             state3.amplitudes.by_rank.push_back(

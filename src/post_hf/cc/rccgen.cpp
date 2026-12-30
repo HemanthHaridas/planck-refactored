@@ -42,7 +42,7 @@ namespace HartreeFock::Correlation::CC
         // optimization, never a correctness gate.
         bool try_restart_from_sidecar(
             HartreeFock::Calculator &calculator,
-            ArbitraryOrderTensorCCState &state,
+            ArbitraryOrderTensorCCState<RCCReference> &state,
             int rank,
             const std::string &tag,
             std::optional<ArbitraryOrderRCCAmplitudes> &lambda_seed)
@@ -159,7 +159,7 @@ namespace HartreeFock::Correlation::CC
             return true;
         }
 
-        std::expected<GeneratedArbitraryOrderSolveResult, std::string>
+        std::expected<GeneratedArbitraryOrderSolveResult<RCCReference>, std::string>
         solve_generated_rcc(
             HartreeFock::Calculator &calculator,
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
@@ -407,14 +407,14 @@ namespace HartreeFock::Correlation::CC
         if (calculator._scf._cc_lambda || calculator._scf._cc_density)
         {
             auto lam = solve_lambda_after_t(calculator, solve_res->state,
-                                            make_generated_lambda_kernels(rank, /*ucc=*/false), tag,
+                                            make_generated_lambda_kernels(rank), tag,
                                             lambda_seed ? &*lambda_seed : nullptr);
             if (!lam)
                 return std::unexpected("run_rccgen: " + lam.error());
             if (calculator._scf._cc_density)
             {
                 auto D = cc_one_particle_density(solve_res->state, lam->lambdas,
-                                                 make_generated_density_kernels(rank, /*ucc=*/false));
+                                                 make_generated_density_kernels(rank));
                 if (!D)
                     return std::unexpected("run_rccgen: " + D.error());
                 const auto &part = solve_res->state.reference.orbital_partition;

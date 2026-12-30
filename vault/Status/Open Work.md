@@ -49,8 +49,8 @@ The order the chains can close in, following their dependency edges
 | Order | Chain | Blocked by | Next step |
 |---|---|---|---|
 | 1 | §2 Double hybrids (item 8) | nothing | RI-DH |
-| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → ~~frozen-core ROMP2 gradient~~ (2026-12-28) → static ROHF Raman (6a) |
-| 3 | §3 CC references, B1 | nothing | explicit RCC/UCC reference types, results unchanged |
+| 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → ~~frozen-core ROMP2 gradient~~ (2026-12-28) → ~~dynamic α (6b)~~ (2026-12-28) → ~~ROHF Raman (6a)~~ (2026-12-28) |
+| 3 | §3 CC references, B1 | nothing | done 2026-12-29 (`b1/cc-references`): `RCCReference` and `UCCReference` |
 | 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
 | 5 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
 | 6 | §4 Analytic Hessians (item 12) | nothing | KS Raman, UHF Raman, RI-JK for UHF and KS |
@@ -104,8 +104,8 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
 2. **ROHF static polarizability** (done, 2026-12-28): α = ½ bᵀ A⁻¹ b on
    `OrbitalHessian::rohf`, all three fields in one GMRES solve
    (`rohf_polarizability`, `src/populations/polarizability.cpp`); gated
-   against a finite field of PySCF's ROHF dipole. The dynamic α is refused
-   by name until item 6 below.
+   against a finite field of PySCF's ROHF dipole. The dynamic α came with
+   item 6b below.
 3. **ROHF analytic Hessian with IR** (done, 2026-12-28,
    `docs/ROHF_ANALYTIC_HESSIAN.md`): the derivative of the ROHF gradient on
    `OrbitalHessian::rohf`, gated against finite differences of PySCF's ROHF
@@ -119,19 +119,21 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    `docs/ROMP2_FROZEN_CORE_GRADIENT.md`): per-spin frozen–active blocks in the
    semicanonical basis from the full Lagrangian, singles included. Equal to FD
    of PySCF frozen-core ROMP2 energies to ≤ 8.7e-9 Ha/Bohr.
-6. **ROHF Raman and the ROHF (A − B)** (scope:
-   `docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md`):
-   - 6a. Static ROHF Raman needs no new theory: the semi-numerical Raman
-     already takes the static ROHF α. Lift the refusal and gate it.
-   - 6b. The ROHF (A − B), for the dynamic α and dynamic Raman: **declined**
-     (2026-12-28), pending the research investigation
-     `docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md`. Its Q1 is answered:
-     the common-orbital response is spin-pure, it is single-CSF MCSCF linear
-     response, and it reaches one of the two spin couplings of each
-     closed→virtual excitation. A determinant-space prototype
-     (`tests/pyscf/rohf_response_q1.py`) is a small-system reference for it.
-     Still open (Q2): an outside check of the open-shell dynamic α. UHF
-     remains the supported route, though not a spin-clean one.
+6. **ROHF Raman and the ROHF (A − B)** (`docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md`):
+   - 6a. ROHF Raman, static and at a laser wavelength: **done** (2026-12-28,
+     that doc's Part A). The refusal is lifted; the semi-numerical Raman
+     takes the ROHF α. Gated against the PySCF route (water⁺, OH) and the
+     RHF run (singlet H2O2).
+   - 6b. The ROHF (A − B) and the dynamic ROHF α: **done** (2026-12-28).
+     Declined and reopened the same day, after
+     `docs/SPIN_ADAPTED_OPEN_SHELL_RESPONSE_SCOPE.md` Q1 (spin-pure,
+     single-CSF MCSCF response) and Q2 (Hettema and Wormer, J. Chem. Phys. 93,
+     3389, 1990: an outside reference, reproduced static and dynamic). Its
+     Q3 (answered): the E_pq response is the whole time-dependent ROHF
+     model, the second spin coupling is not a stationary direction of the
+     ROHF determinant, and TD-UHF differs from it by UHF's contamination
+     (0.3 % water⁺ to 30 % CN, static). No spin-adapted ROHF response is
+     recommended; spin-clean excited states would be CASSCF response.
 
 **CC side** (after B1, §3):
 
@@ -141,8 +143,8 @@ energies, analytic gradients, geomopt and frequencies are done (2026-12-24).
    against PySCF `cc.UCCSD(rohf_mf)`.
 2. ccgen with `canonical_fock=False` (every generated kernel assumes
    f_ov = 0). The semicanonical reference with f_ov ≠ 0 is a third kind of
-   reference: add it to the explicit RCC/UCC types, not to the overloaded
-   `CanonicalRHFCCReference`.
+   reference: a third type beside `RCCReference` and `UCCReference` (B1),
+   not more fields on either.
 3. Tensor ROHF-CCSD.
 4. ROHF-(T): the UHF (T) per spin block plus the f_ov terms, from the same
    generator change.
@@ -172,10 +174,14 @@ range-separated DH gradients, solvent, SCS/DOS, meta-GGA DH, DH TDDFT.
 
 ### CC references (B1) — feeds §1
 
-**B1:** separate restricted and unrestricted CC references (slice 1, orbital
-rotations, merged in #249). The generator emits the type's name, so its
-emitters and tests move too. Results unchanged. Unblocks the ROHF CC side
-(§1). Scope: `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`.
+**B1: done 2026-12-29** (slice 1, orbital rotations, #249; slice 2, the CC
+references, `b1/cc-references`). `RCCReference` and `UCCReference` replace
+`CanonicalRHFCCReference`, each with only its family's fields; the generated-
+kernel runtime is templated on the reference type, and the generator emits
+the family type, so a kernel bound to the wrong family does not compile.
+Every regenerated kernel equals the old one but for the type name. The ROHF
+CC side (§1) is unblocked: its semicanonical reference is a third type.
+Scope: `docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`.
 
 ### CC speed, in order
 
@@ -302,10 +308,14 @@ default grid or finer. Every element equals PySCF. Everything else takes the
 semi-numerical Hessian, which is the workaround. Answer:
 `docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`. Left, most-used first:
 
-- **ROHF:** done (§1 step 3); ROHF Raman waits on the ROHF (A − B).
+- **ROHF:** done (§1 step 3). ROHF Raman runs on the semi-numerical Hessian (§1 6a); the analytic one is Part 2 of `docs/OPEN_SHELL_ANALYTIC_RAMAN_SCOPE.md`.
 - **KS Raman:** ∂α/∂x needs the third functional derivative of E_xc and the
   nuclear derivative of f_xc.
-- **UHF Raman,** and **RI-JK for UHF and KS**. The fitted ERI Hessian twin is
+- **UHF Raman, then ROHF Raman, analytic** (scope:
+  `docs/OPEN_SHELL_ANALYTIC_RAMAN_SCOPE.md`): one derivative of the response
+  Lagrangian for per-spin or tied generators, in full-F̃ (no ε) form; gated by
+  the semi-numerical UHF and ROHF Raman cases. Speed only.
+- **RI-JK for UHF and KS**. The fitted ERI Hessian twin is
   RHF only.
 - **Meta-GGAs:** τ's second derivative, on `grid ultrafine` as their
   gradients are; on any other grid only after §5.

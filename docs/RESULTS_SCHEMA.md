@@ -161,7 +161,9 @@ energies.
     stays.
   - **Fields that existed, done 2026-12-30:** 533 checks in 139 cases (log
     `checks` 1,006 → 473, `json_checks` 528 → 1,061), each run beside its
-    log check first; all held.
+    log check first; all held. Merging `devel` brought ten ROHF and other
+    Raman cases and three ROHF polarizability cases, moved the same way (their
+    six SCF energies to `total_energy`).
     - gradients: 62 `gradient_close` checks → a `matrix` check on
       `gradient`. The record's gradient is the log's printed one, in the same
       frame, symmetry-on cases included;
@@ -173,7 +175,8 @@ energies.
     - counterpoise: 98 `cp_*` checks → `dimer_energy`, `monomer_{a,b}_energy`,
       `monomer_{a,b}_cp_energy` (the log's ghosted E(A)\*, E(B)\*), `bsse`,
       `interaction_cp`, and their `_scf` / `_correlation` parts.
-  - **The remaining steps, in order** (473 log checks):
+  - **The remaining steps, in order** (497 log checks, with the cases that
+    arrived since):
     1. **A schema slice first, then the move:**
        - `point_group` (31 checks) joins the head, beside `basis_type`: it
          names the calculation (decided 2026-12-29);

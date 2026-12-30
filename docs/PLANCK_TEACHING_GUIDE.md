@@ -7130,9 +7130,11 @@ may appear numerically stable.
 
 `tensor_backend.*` is the production-quality `RCCSDT` path. Its key types are:
 
-**`CanonicalRHFCCReference`** — extends `RHFReference` with explicit MO-basis
+**`RCCReference`** — extends `RHFReference` with explicit MO-basis
 Fock diagonal blocks `f_oo`, `f_ov`, `f_vv`. These avoid re-extracting Fock
-matrix elements inside tight contraction loops.
+matrix elements inside tight contraction loops. Its unrestricted sibling,
+`UCCReference`, holds the four spin-resolved orbital counts and the per-spin
+Fock blocks instead; a generated kernel takes the one its family reads.
 
 **`TensorCCBlockCache`** — unlike the teaching `MOBlockCache` (which stores the
 full `(pq|rs)` spatial tensor), this cache stores only the seven integral blocks
@@ -7155,7 +7157,7 @@ report how much of the iteration was seeded from a previous CCSD run.
 The overall tensor backend workflow is:
 
 ```text
-build_canonical_rhf_cc_reference()   -> CanonicalRHFCCReference
+build_canonical_rhf_cc_reference()   -> RCCReference
 build_tensor_cc_block_cache()        -> TensorCCBlockCache (prints memory report)
 allocate_dense_triples_workspace()   -> TensorTriplesWorkspace
 iterate CCSD T1/T2 (warm-start)
@@ -11560,7 +11562,7 @@ The report prints the tensor, the isotropic mean \(\bar\alpha = \tfrac13\mathrm{
 \Delta\alpha = \sqrt{\tfrac12\big[(\alpha_{xx}-\alpha_{yy})^2 + (\alpha_{yy}-\alpha_{zz})^2 + (\alpha_{zz}-\alpha_{xx})^2 + 6(\alpha_{xy}^2+\alpha_{yz}^2+\alpha_{xz}^2)\big]},
 \]
 
-and writes `polarizability_au` to the results JSON. ROHF gives the static α on its own orbital Hessian (α = ½ bᵀ A⁻¹ b, b_pq = 2(n_q − n_p) D_pq, with n the spin-summed occupations); its dynamic α is refused, as there is no ROHF (A − B). PCM, double hybrids (their polarizability needs the PT2 response) and non-single-point runs are refused.
+and writes `polarizability_au` to the results JSON. ROHF gives the static α on its own orbital Hessian (α = ½ bᵀ A⁻¹ b, b_pq = 2(n_q − n_p) D_pq, with n the spin-summed occupations), and its dynamic α as described in "The Dynamic ROHF Response" below. PCM, double hybrids (their polarizability needs the PT2 response) and non-single-point runs are refused.
 
 **How it is checked**
 
@@ -11607,6 +11609,73 @@ For HF \(c_x = 1\). For a global hybrid it is the exact-exchange fraction, and a
 **Code path.** `OrbitalHessian::apply_pair` (HF) and `build_uks_orbital_hessian_pair_op` (KS, `src/dft/ks_orbital_hessian.cpp`) apply \(\mathbf A+\mathbf B\) to one block and \(\mathbf A-\mathbf B\) to another in the same integral pass: the symmetric densities' \(J\) and \(K\) channels and the antisymmetric densities' \(K\) channels go into one batched Fock build, so each GMRES iteration of the dynamic solve costs one pass, not two. Plain \(\mathbf A+\mathbf B\) is the case with no \(\mathbf A-\mathbf B\) block. For a functional with only short-range exact exchange (HSE06, \(c_{\text{fr}}=0\)) the Coulomb pass carries no \(\mathbf A-\mathbf B\) channels and the short-range pass carries both halves. They need an exchange build that accepts a non-symmetric density. `SCF::exchange_matrix` provides it: the fused direct loop accumulates \(K_{ac} \mathrel{+}= P_{bd}\,(ab|cd)\) for every distinct orbit tuple, which assumes nothing about \(\mathbf P\)'s symmetry, and the RI-JK builder takes its dense form. Two traps were checked rather than assumed: the loop's final \((\mathbf G + \mathbf G^{T})/2\) runs only for symmetric densities, and \(\mathbf K\) of an antisymmetric density is itself antisymmetric, so the packing must take the \((a,i)\) element, not \((i,a)\). The KS stability code's packer takes \((i,a)\), which is harmless only for symmetric matrices. `Properties::frequency_response_solver` solves the coupled pair as one symmetric \(2n\) system by GMRES, calling the paired action (`ResponsePair::paired`) once per iteration, preconditioned with the orbital gaps on both halves. `laser_wavelength` (nm) in `%begin_control` turns it on for `polarizability` and `raman`.
 
 **Near a resonance.** \(\boldsymbol\alpha(\omega)\) has poles at the excitation energies. Below the first one, \(\boldsymbol\alpha(\omega)\) grows smoothly from \(\boldsymbol\alpha(0)\). Above it the response changes sign, and a diagonal element can turn negative. The water cation has an excitation near 2 eV, so at 532 nm (2.33 eV) its \(\alpha_{yy}\) comes out negative: that is the resonance, not a bug. Its fixtures use 1064 nm instead. Resonance Raman needs damped response (a complex \(\omega\)) and is out of scope.
+
+### The Dynamic ROHF Response
+
+ROHF has no \(\mathbf X\)/\(\mathbf Y\) amplitudes per spin to borrow from TDHF: one set of spatial orbitals serves both spins, and its rotations come in the three blocks of "ROHF Stability" (Section 6). The dynamic response has to be derived for that parametrization directly, and the derivation shows two things the RHF/UHF form hides: where \(\mathbf A - \mathbf B\) comes from, and why the pair system needs a metric.
+
+**Theory: let the common orbitals rotate in time.** Write the time-dependent ROHF determinant as the reference with its orbitals rotated by a complex generator,
+
+\[
+\mathbf C(t) = \mathbf C\, e^{\mathbf K(t) + i\mathbf L(t)},
+\]
+
+\(\mathbf K\) real antisymmetric and \(\mathbf L\) real symmetric, both over the three nonredundant blocks (\(\mathbf K + i\mathbf L\) is anti-Hermitian, so the rotation is unitary). In second quantization this is \(e^{\hat\kappa}|0\rangle\) with \(\hat\kappa = \sum_{pq}(K + iL)_{pq}E_{pq}\), and \(E_{pq} = \sum_\sigma a^\dagger_{p\sigma}a_{q\sigma}\) is spin-free: whatever the field does, the state stays an eigenfunction of \(\hat S^2\). The quasienergy \(\langle\Phi|\hat H + \hat V(t) - i\partial_t|\Phi\rangle\), expanded to second order, has three parts:
+
+- the energy, \(\tfrac12\mathbf K^{T}\mathbf H_{KK}\mathbf K + \tfrac12\mathbf L^{T}\mathbf H_{LL}\mathbf L\), with \(\mathbf H_{KK}\) the Hessian along real rotations and \(\mathbf H_{LL}\) along imaginary ones (no cross term for a real reference);
+- the field, \(F(t)\,\mathbf b^{T}\mathbf K\): the dipole is real, so it moves only the real rotations;
+- the time-derivative term. With \(\langle 0|[E_{pq}, E_{rs}]|0\rangle = \delta_{qr}\delta_{ps}(n_p - n_q)\) it becomes \(-\sum_k m_k(K_k\dot L_k - L_k\dot K_k)\), with \(m_k = n_p - n_q\) the difference of the *spin-summed* occupations of the pair.
+
+That last factor is the metric. For a closed-shell rotation \(m = 2\) everywhere, a constant that divides out, so RHF never shows it. For ROHF it varies by block:
+
+| Block | \(n_p - n_q\) |
+|---|---|
+| virtual ← closed | 2 |
+| virtual ← open | 1 |
+| open ← closed | 1 |
+
+The Euler–Lagrange equations for \(\mathbf K\) and \(\mathbf L\) at frequency \(\omega\), in Planck's convention \(\mathbf A\pm\mathbf B = \tfrac12\mathbf H_{KK}, \tfrac12\mathbf H_{LL}\) and with the same \(\mathbf b\) as the static ROHF \(\boldsymbol\alpha\), are
+
+\[
+(\mathbf A+\mathbf B)\,\mathbf U - \omega\,\mathbf M\mathbf W = -\mathbf b,
+\qquad
+(\mathbf A-\mathbf B)\,\mathbf W - \omega\,\mathbf M\mathbf U = 0,
+\qquad
+\alpha = -\tfrac12\,\mathbf b^{T}\mathbf U,
+\]
+
+the RHF/UHF pair with \(\mathbf M = \mathrm{diag}(m_k)\) in place of the identity. Eliminating \(\mathbf W\) gives \(\big[(\mathbf A+\mathbf B) - \omega^2\mathbf M(\mathbf A-\mathbf B)^{-1}\mathbf M\big]\mathbf U = -\mathbf b\), whose poles are the excitation energies of the model. At \(\omega = 0\) the metric drops out entirely: the static α is blind to it.
+
+**\(\mathbf A - \mathbf B\) is the Hessian along an imaginary rotation.** The real rotation \(e^{\kappa}\) gives the operator of Section 6. For \(e^{i\lambda}\), \(\lambda\) symmetric, carry every factor of \(i\) by hand:
+
+- the rotation densities are \(i[\lambda, n_\sigma]\), and \([\lambda, n_\sigma]\) is *antisymmetric*;
+- an antisymmetric density has no diagonal and no \(\rho(\mathbf r)\), so \(\mathbf J\) vanishes and the two-electron part is \(-\mathbf K(\mathbf D_\sigma)\), exactly as in the RHF/UHF \(\mathbf A - \mathbf B\) above;
+- the Fock part keeps the same commutator form with \(\lambda\) for \(\kappa\), and the two factors of \(i\) multiply to \(-1\) in the packing:
+
+\[
+\mathbf Y = \sum_\sigma \tfrac12\big([d_\sigma, F_\sigma] + [n_\sigma, [F_\sigma, \lambda]]\big) + [n_\sigma, G_\sigma],
+\quad G_\sigma = -\mathbf C^{T}\mathbf K(\mathbf D_\sigma)\mathbf C,
+\quad \big((\mathbf A-\mathbf B)y\big)_{pq} = -\tfrac12(Y_{qp} + Y_{pq}).
+\]
+
+Compare \(\tfrac12(Y_{qp} - Y_{pq})\) for \(\mathbf A+\mathbf B\): the sign and the symmetry of the packing are the whole difference. In the closed-shell limit \(\mathbf A_{\text{ROHF}} = 2\mathbf A_{\text{RHF}}\), \(\mathbf b = 4\mathbf D\) and \(\mathbf M = 2\), which divide out to the RHF pair exactly.
+
+**What the response leaves out, and why that is not its fault.** A closed→virtual excitation from an open shell has two spin couplings of the right total spin; \(E_{ai}|0\rangle\) is one fixed combination, and the other (the open shell recoupled) is outside the span of single \(E_{pq}\). It is tempting to call this a defect of the response, but the derivation above is the time-dependent variational principle applied to the ROHF determinant itself, so this response is the complete linear response of the ROHF model, and its static limit is exactly the ROHF energy's second derivative in the field. The second coupling belongs to a different wavefunction. The ROHF determinant is not even stationary along it: in the water cation's full determinant space the Brillouin condition holds along every \(E_{ai}\) to \(2\times10^{-11}\), while the second coupling couples to the reference by up to 0.069 \(E_h\). A response built on that direction would not be the response of any stationary energy. TD-UHF contains both couplings, on a spin-contaminated reference; it agrees with this response to 0.3–0.5 % where UHF is nearly pure (water cation, CH\(_3\)) and parts from it as the contamination grows, 30 % in the static α of CN (\(\langle S^2\rangle = 1.26\)).
+
+The same response has a literature: it is the "half-open-shell" time-dependent coupled HF of Hettema and Wormer (J. Chem. Phys. 93, 3389, 1990), derived as the single-configuration case of Olsen and Jørgensen's MCSCF response (J. Chem. Phys. 82, 3235, 1985). Their Eq. 21 is the metric above.
+
+**Code path.** `OrbitalHessian::apply_rohf_pair` ([src/post_hf/orbital_hessian.cpp](../src/post_hf/orbital_hessian.cpp)) builds the plus columns' \(\kappa\) and the minus columns' \(\lambda\) from the same packed vectors (both put \(x\) in the strictly lower triangle; \(\kappa\) mirrors it with \(-\), \(\lambda\) with \(+\)) and sends their \(J/K\) and \(K\)-only channels through one `SCF::fock_batch` pass, so `apply_pair` costs one integral pass, as for RHF and UHF. `OrbitalHessian::metric()` returns \(\mathbf M\) in that packing, and `ResponsePair::metric` carries it into `solve_frequency_response`. An empty metric means the identity and runs the RHF/UHF arithmetic unchanged, so no other path moved. `rohf_polarizability` ([src/populations/polarizability.cpp](../src/populations/polarizability.cpp)) solves the pair when `laser_wavelength` is set.
+
+**How it is checked.** No program at hand computes this response (PySCF has no ROHF response; Psi4's TDSCF refuses ROHF), so the references were built:
+
+- **An independent prototype** on PySCF integrals (`tests/pyscf/rohf_dynamic_response_prototype.py`), written from the quasienergy above in real variables, matrix-free, sharing no code with Planck. It equals `pyscf-properties` RHF α(ω) for a closed shell to \(10^{-10}\).
+- **A determinant-space construction** (`tests/pyscf/rohf_response_q1.py`): single-CSF MCSCF response from commutators in the full CI space of the water cation / STO-3G, with no orbital algebra at all. The prototype equals it to \(2\times10^{-10}\) from the static limit to 532 nm, which lies just above the first pole.
+- **The published numbers.** Hettema and Wormer give Cauchy moments, \(\alpha(\omega) = \sum_k \omega^{2k}S(-2k-2)\), for NH, OH\(^+\) and the N atom in their own basis (rebuilt from NASA technical memoranda, `basis-sets/hettema-wormer-1990`). The prototype reproduces \(S(-4)\) and \(S(-6)\) to \(\le 1.4\times10^{-4}\).
+- **Planck against all of these**, to every printed digit, including the closed-shell limit against `pyscf-properties`.
+
+The lesson is in which number tests what. A wrong metric (\(\mathbf M = 1\)) leaves NH's static \(S(-2)\) untouched and moves \(S(-4)\) by 18 %: the static α, the number every earlier ROHF gate used, cannot see the one structural change of the dynamic response. A frequency-dependent reference was required, and the Cauchy moments, a ladder of frequency derivatives, test it more sharply than α at any single \(\omega\).
+
+**Raman, for free.** Section 21's semi-numerical Raman differences \(\boldsymbol\alpha\) along the displacements of the frequency loop, and it gets \(\boldsymbol\alpha\) from `compute_scf_polarizability`, which already dispatches ROHF to `rohf_polarizability`. So once the ROHF α existed, static and dynamic, ROHF Raman needed no code, only the removal of a refusal whose stated reason ("no ROHF orbital Hessian for the polarizability") had stopped being true, and gates. The analytic ROHF Hessian has no polarizability derivatives, so `hessian auto` sends ROHF Raman runs to the semi-numerical Hessian. The reference repeats the same finite differences on PySCF quantities: its analytic ROHF gradient and dipole, and the prototype's α at each displaced geometry. Singlet ROHF H\(_2\)O\(_2\) reproduces the RHF Raman spectrum digit for digit, static and at 532 nm.
 
 ### Many Right-Hand Sides at Once: the Block Response Solve
 
@@ -12061,7 +12130,8 @@ driver.cpp
 | Dipole / quadrupole AO integrals | `src/integrals/multipole.cpp` | `os_1d_moments`, `_compute_multipole_matrices` |
 | Multipole moments (traceless) | `src/integrals/multipole.cpp` | `_compute_multipole_moments` |
 | Uniform electric field in H_core / nuclear energy | `src/integrals/base.h`, `src/base/types.h` | `_compute_potential`, `_compute_nuclear_repulsion`, `Molecule::symmetry_blocker` |
-| Static and dynamic polarizability (assembly, CPHF, α(ω)) | `src/populations/polarizability.cpp` | `polarizability_from_response`, `compute_scf_polarizability`, `frequency_response_solver` |
+| Static and dynamic polarizability (assembly, CPHF, α(ω)) | `src/populations/polarizability.cpp` | `polarizability_from_response`, `compute_scf_polarizability`, `frequency_response_solver`, `rohf_polarizability` |
+| ROHF (A + B), (A − B) and dynamic metric | `src/post_hf/orbital_hessian.cpp` | `OrbitalHessian::rohf`, `apply_rohf_pair`, `metric` |
 | Polarizability (CPKS), KS orbital Hessian | `src/dft/ks_response.cpp` | `compute_ks_polarizability`, `build_spin_conserving_ks_hessian` |
 | (A + B) and (A − B) in one pass for dynamic response | `src/post_hf/orbital_hessian.cpp`, `src/dft/ks_orbital_hessian.cpp`, `src/scf/scf.cpp` | `OrbitalHessian::apply_pair`, `build_uks_orbital_hessian_pair_op`, `SCF::fock_batch` |
 | IR intensities, Raman activities and cross-sections | `src/freq/hessian.cpp` | `compute_hessian` (property columns), `vibrational_properties`, `vibrational_intensities`, `log_vibrational_spectrum` |
@@ -12085,7 +12155,7 @@ driver.cpp
 | Feature | Status |
 |---|---|
 | RHF and UHF SCF | Complete |
-| ROHF SCF | Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So do the static polarizability, the analytic Hessian with IR (`hessian auto`) and SOSCF. ROMP2 gradients take frozen core and frozen virtuals. ROHF-CC and PCM are not yet supported |
+| ROHF SCF | Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So do the static and dynamic polarizability, the analytic Hessian with IR (`hessian auto`) and SOSCF. ROMP2 gradients take frozen core and frozen virtuals. ROHF-CC and PCM are not yet supported |
 | Obara-Saika 1e and 2e integrals | Complete |
 | Rys quadrature ERIs | Complete |
 | Head-Gordon-Pople (HGP) ERI engine | Complete (VRR-inside / HRR-outside factorization; Cartesian and full-symmetry direct-Fock variants in `src/symmetry/hgp_symm.cpp`) |
@@ -12133,9 +12203,9 @@ driver.cpp
 | Transition-state search (`calculation tsopt`, P-RFO with Bofill updates) | Complete in both binaries for every method with an analytic gradient (Section 20): the method's Hessian at the start, then a frequency check that refuses anything but one imaginary mode. Equal to PySCF + geomeTRIC on HCN ⇌ HNC and a C1 1,3-H shift (RHF and B3LYP). PCM and constraints refused by name; IRC is the next step (`docs/IRC_SCOPE.md`) |
 | Semi-numerical Hessian | Complete. Every displaced SCF starts from the reference density; only symmetry-unique atoms are displaced (image columns from \(\mathbf H_{:,b} = \mathbf D_R \mathbf H_{:,a}\mathbf R^T\), full point group); under `planck-mpi` the displacements are split across ranks, bitwise equal to serial (Section 21) |
 | Finite electric field (`electric_field`) | Complete for single-point energies in both binaries; symmetry off; \(-\partial E/\partial F\) gated against the analytic dipole for RHF/UHF/RKS/UKS. No field gradients; post-HF energies in a field read the same H_core but are not gated |
-| Static dipole polarizability (`polarizability`) | Complete for RHF/UHF (CPHF) and RKS/UKS (CPKS: LDA, GGA, global and range-separated hybrids), Cartesian and spherical; equal to `pyscf-properties` to every printed digit (KS on the same grid). Static ROHF on the ROHF orbital Hessian, equal to a finite field of PySCF's ROHF dipole to ≤ 3.1e-7 a.u. PCM and double hybrids refused (Section 25) |
-| IR intensities and Raman activities | Complete for HF and KS frequency runs (IR always; Raman with `raman .true.`), RHF/UHF/RKS/UKS, Cartesian and spherical, with symmetry and MPI; equal to the same analysis from PySCF quantities to ≤ 5e-5 km/mol and ≤ 1.4e-5 Å⁴/amu (Section 21, `docs/IR_RAMAN_SPECTRA.md`). No IR for correlated gradients |
-| Dynamic polarizability α(ω) and Raman at a laser wavelength | Complete: `laser_wavelength` with `polarizability` or `raman`, the (A + B)/(A − B) response pair (HF, pure, hybrid, range-separated, RI-JK; RHF/UHF/RKS/UKS, Cartesian and spherical), Stokes cross-sections; equal to `pyscf-properties` `polarizability_with_freq` to 1e-8 (Sections 21, 25) |
+| Static dipole polarizability (`polarizability`) | Complete for RHF/UHF (CPHF) and RKS/UKS (CPKS: LDA, GGA, global and range-separated hybrids), Cartesian and spherical; equal to `pyscf-properties` to every printed digit (KS on the same grid). Static ROHF on the ROHF orbital Hessian, equal to a finite field of PySCF's ROHF dipole to ≤ 3.1e-7 a.u. and to Hettema and Wormer's published values. PCM and double hybrids refused (Section 25) |
+| IR intensities and Raman activities | Complete for HF and KS frequency runs (IR always; Raman with `raman .true.`), RHF/UHF/RKS/UKS, Cartesian and spherical, with symmetry and MPI; equal to the same analysis from PySCF quantities to ≤ 5e-5 km/mol and ≤ 1.4e-5 Å⁴/amu (Section 21, `docs/IR_RAMAN_SPECTRA.md`). ROHF Raman, static and dynamic, on the semi-numerical Hessian (Section 25, "The Dynamic ROHF Response"). No IR for correlated gradients |
+| Dynamic polarizability α(ω) and Raman at a laser wavelength | Complete: `laser_wavelength` with `polarizability` or `raman`, the (A + B)/(A − B) response pair (HF, pure, hybrid, range-separated, RI-JK; RHF/UHF/RKS/UKS, Cartesian and spherical), Stokes cross-sections; equal to `pyscf-properties` `polarizability_with_freq` to 1e-8 (Sections 21, 25). ROHF dynamic α on the ROHF (A − B) and metric, equal to an independent prototype, a determinant-space response and (through the prototype) Hettema and Wormer's moments; ROHF Raman, static and at a laser wavelength, on the semi-numerical Hessian |
 | Harmonic vibrational analysis | Complete |
 | Analytic RHF and RI-JK Hessian | The default for closed-shell RHF and RHF RI-JK frequency runs (`hessian auto`), Cartesian or spherical, with ECPs, symmetry and MPI; every element equals PySCF `hessian.RHF` / `df.hessian.rhf` to ≤ 8e-10 / 3.2e-9 Ha/Bohr² (Section 21, `docs/ANALYTIC_HESSIAN.md`, `docs/RI_JK_HESSIAN.md`). IR intensities and both static and dynamic (laser-wavelength) Raman activities from analytic dipole and polarizability derivatives (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`, `docs/ANALYTIC_DYNAMIC_RAMAN.md`). 6.7× faster than semi-numerical on 18-atom cyclohexane, 6.3× at equal MPI ranks. UHF, RKS and UKS run on the same route per spin, and ROHF on its own assembly (`docs/ROHF_ANALYTIC_HESSIAN.md`), all with IR. PCM, correlated methods and Raman outside RHF fall back to the semi-numerical Hessian |
 | Checkpoint save/restart | Complete |

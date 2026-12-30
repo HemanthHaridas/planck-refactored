@@ -90,10 +90,11 @@ Design rule:
 
 The four UCC occupation counts (`n_occ_alpha`, `n_occ_beta`, `n_virt_alpha`,
 `n_virt_beta`) are always present in the byte stream and always read,
-defaulting to 0 and unread for `reference_type == RHF`. This mirrors an
-existing precedent in this codebase (`CanonicalRHFCCReference`, which added
-the same four counts alongside `orbital_partition` rather than repurposing
-it) specifically so RCC's existing reads stay byte-identical.
+defaulting to 0 and unread for `reference_type == RHF`, so RCC's existing
+reads stay byte-identical. (The in-memory CC reference was split instead:
+`RCCReference` and `UCCReference` each carry only their own family's fields,
+docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md B1; the serialized layout did not
+need to change.)
 
 Design rule:
 

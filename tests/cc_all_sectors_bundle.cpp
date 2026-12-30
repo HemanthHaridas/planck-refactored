@@ -39,9 +39,11 @@
 
 using HartreeFock::Correlation::CC::ArbitraryOrderDenominatorCache;
 using HartreeFock::Correlation::CC::ArbitraryOrderRCCAmplitudes;
-using HartreeFock::Correlation::CC::ArbitraryOrderTensorCCState;
+using HartreeFock::Correlation::CC::UCCReference;
+using HartreeFock::Correlation::CC::RCCReference;
+using ArbitraryOrderTensorCCState = HartreeFock::Correlation::CC::ArbitraryOrderTensorCCState<UCCReference>;
 using HartreeFock::Correlation::CC::evaluate_generated_arbitrary_order_residuals;
-using HartreeFock::Correlation::CC::GeneratedArbitraryOrderKernels;
+using GeneratedArbitraryOrderKernels = HartreeFock::Correlation::CC::GeneratedArbitraryOrderKernels<UCCReference>;
 using HartreeFock::Correlation::CC::TensorND;
 
 namespace
@@ -117,7 +119,7 @@ int main()
         const auto ucc = make_all_sectors_bundle(UCC_BLOCKS);
         check(ucc.is_all_sectors(), "a UCC bundle reports all-sectors");
 
-        GeneratedArbitraryOrderKernels rcc;
+        HartreeFock::Correlation::CC::GeneratedArbitraryOrderKernels<RCCReference> rcc;
         rcc.max_excitation_rank = 2;
         rcc.residuals_by_rank.resize(2);
         check(!rcc.is_all_sectors(), "a bundle with per-rank residuals does not");

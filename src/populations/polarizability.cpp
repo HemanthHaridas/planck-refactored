@@ -148,6 +148,9 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Properties::solve_frequ
         B.topRows(n) = Bu;
         if (!pair.paired)
             return std::unexpected("dynamic response: the operator has no (A − B).");
+        const bool metric = pair.metric.size() > 0;
+        if (metric && pair.metric.size() != n)
+            return std::unexpected("dynamic response: the metric does not match the rotations.");
         const BatchResponseAction action =
             [&](const Eigen::MatrixXd &X) -> std::expected<Eigen::MatrixXd, std::string>
         {
@@ -155,8 +158,16 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Properties::solve_frequ
             if (!pm)
                 return std::unexpected(pm.error());
             Eigen::MatrixXd Y(2 * n, X.cols());
-            Y.topRows(n) = pm->first - omega * X.bottomRows(n);
-            Y.bottomRows(n) = pm->second - omega * X.topRows(n);
+            if (metric)
+            {
+                Y.topRows(n) = pm->first - omega * (pair.metric.asDiagonal() * X.bottomRows(n));
+                Y.bottomRows(n) = pm->second - omega * (pair.metric.asDiagonal() * X.topRows(n));
+            }
+            else
+            {
+                Y.topRows(n) = pm->first - omega * X.bottomRows(n);
+                Y.bottomRows(n) = pm->second - omega * X.topRows(n);
+            }
             return Y;
         };
         Eigen::VectorXd diag(2 * n);
@@ -237,14 +248,17 @@ namespace
     // (D_l)_pq, n the spin-summed occupation, so A U = −b gives
     //   α_kl = ½ b_kᵀ A⁻¹ b_l = −½ b_k · U_l,
     // which is the RHF formula with no open shell (A = 2 A_RHF, b = 4 D).
-    // ROHF has no (A − B), so there is no dynamic α.
+    // At a laser frequency the same b drives the pair system on the ROHF
+    // (A + B), (A − B) and metric M = n_p − n_q (OrbitalHessian::apply_pair,
+    // metric; docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md Part B):
+    //   (A + B) U − ω M W = −b,  (A − B) W − ω M U = 0,  α = −½ bᵀU,
+    // the common-orbital (half-open-shell TDCHF) response of Hettema and
+    // Wormer, J. Chem. Phys. 93, 3389 (1990).
     std::expected<Eigen::Matrix3d, std::string> rohf_polarizability(
         HartreeFock::Calculator &calculator, const std::vector<HartreeFock::ShellPair> &shell_pairs)
     {
         if (!calculator._info._is_converged)
             return std::unexpected("polarizability: the SCF did not converge.");
-        if (HartreeFock::Properties::laser_frequency(calculator) > 0.0)
-            return std::unexpected("polarizability: ROHF has no dynamic response (no ROHF (A - B)).");
         const int n_electrons = calculator._molecule.total_nuclear_charge() - calculator._molecule.charge;
         const int n_open = static_cast<int>(calculator._molecule.multiplicity) - 1;
         const int n_closed = (n_electrons - n_open) / 2;
@@ -279,12 +293,37 @@ namespace
                 return std::unexpected("orbital Hessian action failed");
             return Y;
         };
-        auto solve = DFT::Response::gmres_batch(action, Eigen::MatrixXd(-b), hessian.diagonal(), 1e-10);
-        if (!solve)
-            return std::unexpected("polarizability: " + solve.error());
-        if (!solve->converged)
-            return std::unexpected("polarizability: the ROHF response did not converge.");
-        const Eigen::Matrix3d alpha = -0.5 * b.transpose() * solve->x;
+        Eigen::MatrixXd U;
+        const double omega = HartreeFock::Properties::laser_frequency(calculator);
+        if (omega > 0.0)
+        {
+            HartreeFock::Properties::ResponsePair pair;
+            pair.plus = action;
+            pair.paired = [&hessian](const Eigen::MatrixXd &Xp, const Eigen::MatrixXd &Xm)
+                -> std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string>
+            {
+                auto Y = hessian.apply_pair(Xp, Xm);
+                if (!Y.first.allFinite() || !Y.second.allFinite())
+                    return std::unexpected("orbital Hessian action failed");
+                return Y;
+            };
+            pair.diagonal = hessian.diagonal();
+            pair.metric = hessian.metric();
+            auto x = HartreeFock::Properties::solve_frequency_response(pair, omega, Eigen::MatrixXd(-b));
+            if (!x)
+                return std::unexpected("polarizability: " + x.error());
+            U = x->topRows(b.rows());
+        }
+        else
+        {
+            auto solve = DFT::Response::gmres_batch(action, Eigen::MatrixXd(-b), hessian.diagonal(), 1e-10);
+            if (!solve)
+                return std::unexpected("polarizability: " + solve.error());
+            if (!solve->converged)
+                return std::unexpected("polarizability: the ROHF response did not converge.");
+            U = std::move(solve->x);
+        }
+        const Eigen::Matrix3d alpha = -0.5 * b.transpose() * U;
         return (0.5 * (alpha + alpha.transpose())).eval();
     }
 } // namespace

@@ -29,8 +29,9 @@ The work came in six steps, and code comments and tests cite them by number:
 
 - IR for correlated gradients (MP2, double hybrids). Their dipole is the
   relaxed correlated one, so those runs print no intensities and say why.
-- Raman for ROHF, PCM, correlated methods or double hybrids, each refused
-  by name.
+- Raman for PCM, correlated methods or double hybrids, each refused by
+  name. (ROHF Raman runs, static and dynamic, on the semi-numerical Hessian:
+  `docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md` Part A.)
 - Resonance Raman, because a laser above the first excitation needs damped,
   complex-ω response.
 
@@ -98,8 +99,10 @@ perturbation, so U^α = U^β, which gives the RHF factor −4.
     stable pointers.
   - All 35 stability and polarizability cases passed unchanged after that
     refactor.
-- **Refused:** ROHF, PCM, double hybrids (they need the PT2 response) and
-  runs that are not single points.
+- **Refused:** PCM, double hybrids (they need the PT2 response) and runs
+  that are not single points. ROHF has its own route on its orbital Hessian
+  (`rohf_polarizability`), static and, since 2026-12-28, dynamic
+  (`docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md` Part B).
 
 Gates (core):
 
@@ -341,8 +344,9 @@ Three changes did this.
   `pyscf-nwchem-2.13@fine` since 2026-11-29
   (`docs/DFT_DEFAULT_GRID_SCOPE.md`), so DFT Raman runs need no grid
   override.
-- **PCM** needs the PCM response term in the CPHF operator. **ROHF** needs
-  an orbital-response operator for the effective Roothaan Fock. **MP2/CC
+- **PCM** needs the PCM response term in the CPHF operator. (**ROHF** Raman
+  runs on the semi-numerical Hessian with the ROHF α, static and dynamic:
+  `docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md` Part A.) **MP2/CC
   and double hybrids** need a relaxed correlated dipole and α. Each is
   refused by name.
 - **Resonance Raman, ROA, hyper-Raman, and vibronic or anharmonic effects**

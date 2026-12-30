@@ -1,0 +1,37 @@
+# Water cation ROHF 6-31G* (docs/ROHF_RESPONSE_A_MINUS_B_SCOPE.md Part A).
+# IR intensities and Raman activities at 1064 nm (below the first pole) on the semi-numerical Hessian (hessian auto:
+# the analytic ROHF Hessian has no Raman), against finite differences of PySCF's
+# ROHF gradient and dipole and of the common-orbital ROHF alpha
+# (tests/pyscf/rohf_dynamic_response_prototype.py) at the same displaced geometries
+# (tests/pyscf/vibrational_spectrum_references.py).
+%begin_control
+    basis          6-31g*
+    calculation    frequency
+    verbosity      normal
+    basis_type     cartesian
+    raman          .true.
+    laser_wavelength 1064
+%end_control
+
+%begin_scf
+    scf_type          rohf
+    guess             hcore
+    max_cycles        100
+    tol_energy        1.0e-10
+    tol_density       1.0e-10
+    save_checkpoint   .false.
+%end_scf
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+3
+1 2
+O 0.000000 0.000000 0.000000
+H 0.758602 0.000000 0.504284
+H -0.758602 0.000000 0.504284
+%end_coords

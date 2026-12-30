@@ -35,64 +35,43 @@ namespace HartreeFock::Correlation::CC
         std::size_t bytes = 0;
     };
 
-    // The production tensor path should not depend directly on the more
-    // pedagogical RHF reference slices. This wrapper makes the canonical orbital
-    // partition explicit and also snapshots the MO-basis Fock blocks that later
-    // tensor kernels will reuse heavily.
-    struct CanonicalRHFCCReference
+    // The CC references (docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md B1). One type
+    // per family, each with only the fields its kernels read: a generated RCC
+    // kernel takes an RCCReference, a generated UCC kernel a UCCReference, and a
+    // kernel bound to the wrong family does not compile. A semicanonical ROHF
+    // reference (f_ov != 0) is a third type, not more fields here.
+
+    // Restricted closed-shell: the canonical orbital partition and the
+    // spin-free MO-basis Fock blocks the tensor kernels reuse heavily.
+    struct RCCReference
     {
         RHFReference orbital_partition;
         Tensor2D f_oo;
         Tensor2D f_ov;
         Tensor2D f_vv;
+    };
 
-        // U3b.1: the four spin-resolved orbital counts, for the UCC path.
-        //
-        // `orbital_partition` carries ONE (n_occ, n_virt) pair, which is all a
-        // restricted reference needs. A generated UCC kernel needs four: a loop
-        // over an alpha-occupied index runs to `n_occ_alpha` and a beta-occupied
-        // one to `n_occ_beta`, and under UHF those differ.
-        //
-        // Added ALONGSIDE `orbital_partition` rather than replacing it. The RCC
-        // kernels read `orbital_partition.n_occ` / `.n_virt` (measured: 6 reads
-        // each in the rank-3 TU) and must keep doing so byte-identically, so this
-        // is additive by construction. On an RCC reference the four stay 0 and
-        // nothing reads them; on a UCC reference they are set and
-        // `orbital_partition` stays default -- which is exactly the state that
-        // made every UCC kernel allocate a (0,0) result before this landed.
+    // Unrestricted: the four spin-resolved orbital counts and the spin-resolved
+    // Fock blocks. A loop over an alpha-occupied index runs to n_occ_alpha and a
+    // beta-occupied one to n_occ_beta; under UHF those differ.
+    struct UCCReference
+    {
         int n_occ_alpha = 0;
         int n_occ_beta = 0;
         int n_virt_alpha = 0;
         int n_virt_beta = 0;
 
         // The occupied/virtual count for one spin. `spin` is 'a' or 'b'; anything
-        // else is a caller bug and returns an error rather than a plausible count,
-        // because a silently-wrong bound is the defect U3b exists to remove.
+        // else is a caller bug and returns an error rather than a plausible count.
         [[nodiscard]] std::expected<int, std::string> occupied_count(char spin) const;
         [[nodiscard]] std::expected<int, std::string> virtual_count(char spin) const;
 
-        // U3.3: spin-resolved Fock blocks for the UCC path, keyed (space, tag)
-        // where tag is "aa" or "bb". The three untagged members above stay the
-        // RCC storage and are untouched; a UCC build populates `spin_blocks`
-        // instead and leaves them empty.
-        //
-        // Simpler than the ERI case and deliberately so: the Fock is two-index,
-        // so both slots carry the SAME spin and there is no mixed block, no
-        // permutation-validity question, and no orbit to enumerate. `f_ov` and
-        // `f_vo` still collapse onto one stored block because the Fock is
-        // symmetric -- that reorder is spin-safe here precisely because a
-        // two-index tag cannot mix spins the way <ab|ab> does.
-        //
-        // This is where the spin resolution WITHDRAWN from U2's reference-variant
-        // belongs: the kernels only ever touch f_oo/f_ov/f_vv and
-        // orbital_partition, so resolving those three is the whole job, and it
-        // costs no kernel-signature change.
+        // Spin-resolved Fock blocks keyed (space, tag), tag "aa" or "bb". The Fock
+        // is two-index, so both slots carry the same spin: there is no mixed
+        // block, and f_ov / f_vo collapse onto one stored block (symmetric Fock).
         std::vector<std::pair<std::pair<std::string, std::string>, Tensor2D>> spin_blocks;
 
-        // The stored Fock block for (space, tag). No fallback to the untagged
-        // members, for the same reason TensorCCBlockCache::spin_block has none:
-        // on a UCC build they are empty, and on an RHF build they are the
-        // spin-free matrix, which is a different quantity.
+        // The stored Fock block for (space, tag); an error if absent.
         [[nodiscard]] std::expected<const Tensor2D *, std::string> spin_block(
             const std::string &space,
             const std::string &tag) const;
@@ -154,7 +133,7 @@ namespace HartreeFock::Correlation::CC
 
     struct TensorRCCSDTState
     {
-        CanonicalRHFCCReference reference;
+        RCCReference reference;
         TensorCCBlockCache mo_blocks;
         DenominatorCache denominators;
         std::size_t estimated_t3_elements = 0;
@@ -164,13 +143,13 @@ namespace HartreeFock::Correlation::CC
         unsigned int warm_start_iterations = 0;
     };
 
-    std::expected<CanonicalRHFCCReference, std::string> build_canonical_rhf_cc_reference(
+    std::expected<RCCReference, std::string> build_canonical_rhf_cc_reference(
         HartreeFock::Calculator &calculator);
 
     std::expected<TensorCCBlockCache, std::string> build_tensor_cc_block_cache(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        const CanonicalRHFCCReference &reference,
+        const RCCReference &reference,
         const std::string &tag);
 
     // U3.3: the spin-resolved Fock blocks for the UCC path. Takes the MO-basis
@@ -179,7 +158,7 @@ namespace HartreeFock::Correlation::CC
     //
     // Deliberately takes the MO matrices rather than a Calculator: the slicing is
     // the part that can be wrong, and it is gateable without an SCF.
-    std::expected<CanonicalRHFCCReference, std::string> build_ucc_fock_blocks(
+    std::expected<UCCReference, std::string> build_ucc_fock_blocks(
         const UHFReference &reference,
         const Eigen::MatrixXd &fock_alpha_mo,
         const Eigen::MatrixXd &fock_beta_mo);

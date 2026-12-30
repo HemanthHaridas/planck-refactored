@@ -278,12 +278,12 @@ namespace
         // the per-rank reference residuals, and the matching sector_tags entry
         // that feeds the allocator (B1). The sector kernel is invokable and its
         // (rank, tag) route it to the correct amplitude block for B4.
-        GeneratedArbitraryOrderKernels kernels;
+        GeneratedArbitraryOrderKernels<RCCReference> kernels;
         kernels.max_excitation_rank = 4;
         kernels.sector_tags.push_back({4, "aaabaaab"});
         kernels.sector_residuals.push_back(
             {4, "aaabaaab",
-             [](const CanonicalRHFCCReference &,
+             [](const RCCReference &,
                 const TensorCCBlockCache &,
                 const ArbitraryOrderDenominatorCache &,
                 const ArbitraryOrderRCCAmplitudes &) -> TensorND
@@ -303,7 +303,7 @@ namespace
                     "Sector residual must be keyed (4, aaabaaab)"))
             return false;
         // the kernel is callable and returns the sector-shaped residual
-        CanonicalRHFCCReference ref;
+        RCCReference ref;
         TensorCCBlockCache blocks;
         ArbitraryOrderDenominatorCache denoms;
         ArbitraryOrderRCCAmplitudes amps;
@@ -315,7 +315,7 @@ namespace
 
     bool test_generated_runtime_driver_converges_with_mock_kernels()
     {
-        ArbitraryOrderTensorCCState state;
+        ArbitraryOrderTensorCCState<RCCReference> state;
         state.max_excitation_rank = 4;
         state.denominators.by_rank = {
             TensorND({1, 1}, std::vector<double>{2.0}),
@@ -332,10 +332,10 @@ namespace
 
         const std::vector<double> targets{1.0, -2.0, 4.0, -8.0};
 
-        GeneratedArbitraryOrderKernels kernels;
+        GeneratedArbitraryOrderKernels<RCCReference> kernels;
         kernels.max_excitation_rank = 4;
         kernels.energy =
-            [](const CanonicalRHFCCReference &,
+            [](const RCCReference &,
                const TensorCCBlockCache &,
                const ArbitraryOrderDenominatorCache &,
                const ArbitraryOrderRCCAmplitudes &amps) -> double
@@ -350,7 +350,7 @@ namespace
         for (int rank = 1; rank <= 4; ++rank)
         {
             kernels.residuals_by_rank.push_back(
-                [rank, targets](const CanonicalRHFCCReference &,
+                [rank, targets](const RCCReference &,
                                 const TensorCCBlockCache &,
                                 const ArbitraryOrderDenominatorCache &denoms,
                                 const ArbitraryOrderRCCAmplitudes &amps) -> TensorND
@@ -392,7 +392,7 @@ namespace
         // through ensure_amplitude_sectors -> validate -> the full solve loop.
         // The sector amplitude must converge to its own fixed point (residual 0),
         // proving evaluate + update + DIIS all handle the sector block.
-        ArbitraryOrderTensorCCState state;
+        ArbitraryOrderTensorCCState<RCCReference> state;
         state.max_excitation_rank = 4;
         for (int rank = 1; rank <= 4; ++rank)
         {
@@ -402,10 +402,10 @@ namespace
             state.amplitudes.by_rank.emplace_back(dims, std::vector<double>{0.0});
         }
 
-        GeneratedArbitraryOrderKernels kernels;
+        GeneratedArbitraryOrderKernels<RCCReference> kernels;
         kernels.max_excitation_rank = 4;
         kernels.energy =
-            [](const CanonicalRHFCCReference &, const TensorCCBlockCache &,
+            [](const RCCReference &, const TensorCCBlockCache &,
                const ArbitraryOrderDenominatorCache &,
                const ArbitraryOrderRCCAmplitudes &amps) -> double
         {
@@ -421,7 +421,7 @@ namespace
         // reference residuals: drive each rank to 0 amplitude (R = -D*t)
         for (int rank = 1; rank <= 4; ++rank)
             kernels.residuals_by_rank.push_back(
-                [rank](const CanonicalRHFCCReference &, const TensorCCBlockCache &,
+                [rank](const RCCReference &, const TensorCCBlockCache &,
                        const ArbitraryOrderDenominatorCache &denoms,
                        const ArbitraryOrderRCCAmplitudes &amps) -> TensorND
                 {
@@ -437,7 +437,7 @@ namespace
         kernels.sector_tags.push_back({4, "aaabaaab"});
         kernels.sector_residuals.push_back(
             {4, "aaabaaab",
-             [](const CanonicalRHFCCReference &, const TensorCCBlockCache &,
+             [](const RCCReference &, const TensorCCBlockCache &,
                 const ArbitraryOrderDenominatorCache &denoms,
                 const ArbitraryOrderRCCAmplitudes &amps) -> TensorND
              {
@@ -508,7 +508,7 @@ bool test_corrupt_storage_is_rejected()
                 return false;
         }
 
-        ArbitraryOrderTensorCCState state;
+        ArbitraryOrderTensorCCState<RCCReference> state;
         state.max_excitation_rank = 1;
         state.amplitudes.by_rank.emplace_back(std::vector<int>{2, 3}, 1.0);
         state.denominators.by_rank.emplace_back(std::vector<int>{2, 3}, 2.0);
@@ -519,7 +519,7 @@ bool test_corrupt_storage_is_rejected()
         }
         bool called = false;
         bool malformed_output = false;
-        GeneratedArbitraryOrderKernels kernels;
+        GeneratedArbitraryOrderKernels<RCCReference> kernels;
         kernels.max_excitation_rank = 1;
         kernels.energy = [](const auto &, const auto &, const auto &, const auto &) { return 0.0; };
         auto kernel = [&](const auto &, const auto &, const auto &, const auto &) {

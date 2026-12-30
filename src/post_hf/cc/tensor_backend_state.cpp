@@ -77,7 +77,7 @@ namespace HartreeFock::Correlation::CC::detail
 
 namespace HartreeFock::Correlation::CC
 {
-    std::expected<CanonicalRHFCCReference, std::string> build_canonical_rhf_cc_reference(
+    std::expected<RCCReference, std::string> build_canonical_rhf_cc_reference(
         HartreeFock::Calculator &calculator)
     {
         auto ref_res = build_rhf_reference(calculator);
@@ -96,7 +96,7 @@ namespace HartreeFock::Correlation::CC
         // Keep both views of the RHF reference: the original occupied/virtual
         // partition plus explicit oo/ov/vv Fock blocks that the tensor CC
         // kernels consume directly without repeated MO slicing.
-        CanonicalRHFCCReference reference{
+        RCCReference reference{
             .orbital_partition = std::move(*ref_res),
             .f_oo = Tensor2D(base.n_occ, base.n_occ, 0.0),
             .f_ov = Tensor2D(base.n_occ, base.n_virt, 0.0),
@@ -121,7 +121,7 @@ namespace HartreeFock::Correlation::CC
     std::expected<TensorCCBlockCache, std::string> build_tensor_cc_block_cache(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        const CanonicalRHFCCReference &reference,
+        const RCCReference &reference,
         const std::string &tag)
     {
         std::vector<double> eri_local;

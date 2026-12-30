@@ -1,5 +1,7 @@
 #include "post_hf/cc/generated_arbitrary_runtime.h"
 
+#include <type_traits>
+
 #include <Eigen/Eigenvalues>
 
 #include <algorithm>
@@ -13,9 +15,10 @@ namespace HartreeFock::Correlation::CC
 {
     namespace
     {
+        template <class Reference>
         std::expected<void, std::string> validate_kernel_bundle(
-            const ArbitraryOrderTensorCCState &state,
-            const GeneratedArbitraryOrderKernels &kernels)
+            const ArbitraryOrderTensorCCState<Reference> &state,
+            const GeneratedArbitraryOrderKernels<Reference> &kernels)
         {
             if (state.max_excitation_rank < 1)
                 return std::unexpected("validate_kernel_bundle: state max_excitation_rank must be at least 1.");
@@ -101,9 +104,10 @@ namespace HartreeFock::Correlation::CC
             return {};
         }
 
+        template <class Reference>
         std::expected<double, std::string> evaluate_generated_arbitrary_order_energy(
-            const ArbitraryOrderTensorCCState &state,
-            const GeneratedArbitraryOrderKernels &kernels,
+            const ArbitraryOrderTensorCCState<Reference> &state,
+            const GeneratedArbitraryOrderKernels<Reference> &kernels,
             [[maybe_unused]] const char *context)
         {
             return kernels.energy(
@@ -135,9 +139,10 @@ namespace HartreeFock::Correlation::CC
         return tensor;
     }
 
+    template <class Reference>
     void ensure_amplitude_sectors(
-        ArbitraryOrderTensorCCState &state,
-        const GeneratedArbitraryOrderKernels &kernels)
+        ArbitraryOrderTensorCCState<Reference> &state,
+        const GeneratedArbitraryOrderKernels<Reference> &kernels)
     {
         for (const auto &[rank, tag] : kernels.sector_tags)
         {
@@ -180,10 +185,11 @@ namespace HartreeFock::Correlation::CC
         }
     }
 
+    template <class Reference>
     std::expected<ArbitraryOrderResiduals, std::string>
     evaluate_generated_arbitrary_order_residuals(
-        const ArbitraryOrderTensorCCState &state,
-        const GeneratedArbitraryOrderKernels &kernels)
+        const ArbitraryOrderTensorCCState<Reference> &state,
+        const GeneratedArbitraryOrderKernels<Reference> &kernels)
     {
         auto valid = validate_kernel_bundle(state, kernels);
         if (!valid)
@@ -226,7 +232,7 @@ namespace HartreeFock::Correlation::CC
                     "evaluate_generated_arbitrary_order_residuals: all_residuals returned {} "
                     "tensors, the bundle declares {}.", all.size(), expected));
         }
-        const auto residual = [&](const GeneratedArbitraryOrderKernels::ResidualKernel &kernel) {
+        const auto residual = [&](const typename GeneratedArbitraryOrderKernels<Reference>::ResidualKernel &kernel) {
             if (kernels.all_residuals)
                 return std::move(all[next++]);
             return kernel(state.reference, state.mo_blocks, state.denominators, state.amplitudes);
@@ -344,10 +350,11 @@ namespace HartreeFock::Correlation::CC
         return {};
     }
 
+    template <class Reference>
     std::expected<GeneratedLambdaSolveResult, std::string>
     run_generated_lambda_iterations(
-        const ArbitraryOrderTensorCCState &state,
-        const GeneratedLambdaKernels &kernels,
+        const ArbitraryOrderTensorCCState<Reference> &state,
+        const GeneratedLambdaKernels<Reference> &kernels,
         unsigned int max_iterations,
         double tol_residual,
         double damping,
@@ -460,11 +467,12 @@ namespace HartreeFock::Correlation::CC
         return result;
     }
 
+    template <class Reference>
     std::expected<GeneratedLambdaSolveResult, std::string>
     solve_lambda_after_t(
         HartreeFock::Calculator &calculator,
-        const ArbitraryOrderTensorCCState &state,
-        const std::expected<GeneratedLambdaKernels, std::string> &kernels,
+        const ArbitraryOrderTensorCCState<Reference> &state,
+        const std::expected<GeneratedLambdaKernels<Reference>, std::string> &kernels,
         const std::string &tag,
         const ArbitraryOrderRCCAmplitudes *initial_lambdas)
     {
@@ -499,10 +507,11 @@ namespace HartreeFock::Correlation::CC
         return res;
     }
 
+    template <class Reference>
     std::expected<std::vector<Eigen::MatrixXd>, std::string>
-    cc_one_particle_density(const ArbitraryOrderTensorCCState &state,
+    cc_one_particle_density(const ArbitraryOrderTensorCCState<Reference> &state,
                             const ArbitraryOrderRCCAmplitudes &lambdas,
-                            const std::expected<GeneratedDensityKernels, std::string> &kernels)
+                            const std::expected<GeneratedDensityKernels<Reference>, std::string> &kernels)
     {
         if (!kernels)
             return std::unexpected(kernels.error());
@@ -515,11 +524,21 @@ namespace HartreeFock::Correlation::CC
         if (blocks.size() != kernels->blocks.size() || kernels->blocks.empty())
             return std::unexpected("cc_one_particle_density: kernel output count differs from its block list.");
 
-        // "f_oo" (RCC, spin-summed) or "f_aa_oo" / "f_bb_oo" (UCC, per spin).
-        const bool ucc = kernels->blocks.front().size() == 7;
+        // "f_oo" (RCC, spin-summed) or "f_aa_oo" / "f_bb_oo" (UCC, per spin):
+        // the family is the reference type.
+        constexpr bool ucc = std::is_same_v<Reference, UCCReference>;
         const auto &ref = state.reference;
-        const int no[2] = {ucc ? ref.n_occ_alpha : ref.orbital_partition.n_occ, ref.n_occ_beta};
-        const int nv[2] = {ucc ? ref.n_virt_alpha : ref.orbital_partition.n_virt, ref.n_virt_beta};
+        int no[2] = {0, 0}, nv[2] = {0, 0};
+        if constexpr (ucc)
+        {
+            no[0] = ref.n_occ_alpha; no[1] = ref.n_occ_beta;
+            nv[0] = ref.n_virt_alpha; nv[1] = ref.n_virt_beta;
+        }
+        else
+        {
+            no[0] = ref.orbital_partition.n_occ;
+            nv[0] = ref.orbital_partition.n_virt;
+        }
         std::vector<Eigen::MatrixXd> D;
         for (int s = 0; s < (ucc ? 2 : 1); ++s)
             D.push_back(Eigen::MatrixXd::Zero(no[s] + nv[s], no[s] + nv[s]));
@@ -572,10 +591,11 @@ namespace HartreeFock::Correlation::CC
                 std::format("CC natural occupation {}{} = {:.10f}", k + 1, suffix, occ(k)));
     }
 
-    std::expected<GeneratedArbitraryOrderSolveResult, std::string>
+    template <class Reference>
+    std::expected<GeneratedArbitraryOrderSolveResult<Reference>, std::string>
     run_generated_arbitrary_order_iterations(
-        ArbitraryOrderTensorCCState state,
-        const GeneratedArbitraryOrderKernels &kernels,
+        ArbitraryOrderTensorCCState<Reference> state,
+        const GeneratedArbitraryOrderKernels<Reference> &kernels,
         unsigned int max_iterations,
         double tol_energy,
         double tol_residual,
@@ -603,7 +623,7 @@ namespace HartreeFock::Correlation::CC
         // Moved, not copied: the state holds every integral block (vvvv is
         // 0.96 GB on the water dimer in cc-pVTZ), and `state` is not used
         // again below.
-        GeneratedArbitraryOrderSolveResult result{
+        GeneratedArbitraryOrderSolveResult<Reference> result{
             .state = std::move(state),
             .correlation_energy = previous_energy,
         };
@@ -680,4 +700,33 @@ namespace HartreeFock::Correlation::CC
             "run_generated_arbitrary_order_iterations: generated tensor iterations did not converge within " +
             std::to_string(max_iterations) + " iterations.");
     }
+
+    // The two families (docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md B1).
+#define PLANCK_CC_RUNTIME_INSTANTIATE(R)                                                          \
+    template void ensure_amplitude_sectors<R>(ArbitraryOrderTensorCCState<R> &,                    \
+                                              const GeneratedArbitraryOrderKernels<R> &);         \
+    template std::expected<ArbitraryOrderResiduals, std::string>                                  \
+    evaluate_generated_arbitrary_order_residuals<R>(const ArbitraryOrderTensorCCState<R> &,       \
+                                                    const GeneratedArbitraryOrderKernels<R> &);   \
+    template std::expected<GeneratedLambdaSolveResult, std::string>                               \
+    run_generated_lambda_iterations<R>(const ArbitraryOrderTensorCCState<R> &,                    \
+                                       const GeneratedLambdaKernels<R> &, unsigned int, double,   \
+                                       double, bool, int, const std::string &,                    \
+                                       const ArbitraryOrderRCCAmplitudes *);                      \
+    template std::expected<GeneratedLambdaSolveResult, std::string>                               \
+    solve_lambda_after_t<R>(HartreeFock::Calculator &, const ArbitraryOrderTensorCCState<R> &,    \
+                            const std::expected<GeneratedLambdaKernels<R>, std::string> &,        \
+                            const std::string &, const ArbitraryOrderRCCAmplitudes *);            \
+    template std::expected<std::vector<Eigen::MatrixXd>, std::string>                             \
+    cc_one_particle_density<R>(const ArbitraryOrderTensorCCState<R> &,                            \
+                               const ArbitraryOrderRCCAmplitudes &,                               \
+                               const std::expected<GeneratedDensityKernels<R>, std::string> &);   \
+    template std::expected<GeneratedArbitraryOrderSolveResult<R>, std::string>                    \
+    run_generated_arbitrary_order_iterations<R>(ArbitraryOrderTensorCCState<R>,                   \
+                                                const GeneratedArbitraryOrderKernels<R> &,        \
+                                                unsigned int, double, double, double, bool, int,  \
+                                                const std::string &);
+    PLANCK_CC_RUNTIME_INSTANTIATE(RCCReference)
+    PLANCK_CC_RUNTIME_INSTANTIATE(UCCReference)
+#undef PLANCK_CC_RUNTIME_INSTANTIATE
 } // namespace HartreeFock::Correlation::CC

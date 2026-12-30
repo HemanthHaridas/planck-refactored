@@ -39,7 +39,7 @@ namespace
         return static_cast<std::size_t>(std::llround(result));
     }
     using HartreeFock::Correlation::CC::AmplitudeDIIS;
-    using HartreeFock::Correlation::CC::CanonicalRHFCCReference;
+    using HartreeFock::Correlation::CC::RCCReference;
     using HartreeFock::Correlation::CC::RCCSDAmplitudes;
     using HartreeFock::Correlation::CC::RCCSDTAmplitudes;
     using HartreeFock::Correlation::CC::RHFReference;
@@ -235,7 +235,7 @@ namespace
     }
 
     [[nodiscard]] DeterminantBackstopDecision choose_determinant_backstop(
-        const CanonicalRHFCCReference &reference) noexcept
+        const RCCReference &reference) noexcept
     {
         constexpr int kMaxBackstopSpinOrbitals = 16;
         // NH3/STO-3G already lands at 8008 determinants, which is still
@@ -299,7 +299,7 @@ namespace
     }
 
     [[nodiscard]] double d3_on_demand(
-        const CanonicalRHFCCReference &reference,
+        const RCCReference &reference,
         int i, int j, int k,
         int a, int b, int c) noexcept
     {
@@ -345,7 +345,7 @@ namespace
     }
 
     ProductionSpinOrbitalReference build_spin_orbital_reference(
-        const CanonicalRHFCCReference &reference)
+        const RCCReference &reference)
     {
         const auto &base = reference.orbital_partition;
         ProductionSpinOrbitalReference so;
@@ -392,7 +392,7 @@ namespace
 
     std::expected<ProductionSpinOrbitalBlocks, std::string> build_spin_orbital_blocks(
         const HartreeFock::Calculator &calculator,
-        const CanonicalRHFCCReference &reference,
+        const RCCReference &reference,
         const TensorCCBlockCache &spatial)
     {
         const auto so = build_spin_orbital_reference(reference);
@@ -516,7 +516,7 @@ namespace
     }
 
     ProductionSpinOrbitalChemistsBlocks build_spin_orbital_chemists_blocks(
-        const CanonicalRHFCCReference &reference,
+        const RCCReference &reference,
         const TensorCCBlockCache &spatial)
     {
         const auto so = build_spin_orbital_reference(reference);
@@ -614,7 +614,7 @@ namespace
     build_spin_orbital_chemists_system(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        const CanonicalRHFCCReference &reference)
+        const RCCReference &reference)
     {
         std::vector<double> eri_local;
         const std::vector<double> &eri_ao =
@@ -689,7 +689,7 @@ namespace
     build_restricted_spatial_system(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        const CanonicalRHFCCReference &reference)
+        const RCCReference &reference)
     {
         std::vector<double> eri_local;
         const std::vector<double> &eri_ao =
@@ -2216,7 +2216,7 @@ namespace
     }
 
     [[nodiscard]] double update_t3_from_r3_jacobi(
-        const CanonicalRHFCCReference &reference,
+        const RCCReference &reference,
         TensorTriplesWorkspace &triples,
         double damping)
     {

@@ -42,6 +42,12 @@ using HartreeFock::Correlation::CC::ucc_canonical_blocks;
 using HartreeFock::Correlation::CC::Tensor4D;
 using HartreeFock::Correlation::CC::TensorCCBlockCache;
 using HartreeFock::Correlation::CC::UHFReference;
+using HartreeFock::Correlation::CC::UCCReference;
+
+template <class Reference>
+concept has_orbital_partition = requires(const Reference &r) { r.orbital_partition; };
+static_assert(has_orbital_partition<HartreeFock::Correlation::CC::RCCReference>,
+              "the concept detects the restricted partition");
 
 namespace
 {
@@ -919,13 +925,11 @@ int main()
             check(!ref->virtual_count('\0').has_value(),
                   "virtual_count rejects a non-spin character");
 
-            // orbital_partition stays DEFAULT on a UCC reference. Filling it with
-            // either spin's counts would be a plausible wrong answer, and the
-            // emitter must be made to stop reading it (U3b.2) rather than be fed
-            // a value that happens to work for one spin.
-            check(ref->orbital_partition.n_occ == 0 &&
-                      ref->orbital_partition.n_virt == 0,
-                  "orbital_partition is left default on a UCC reference");
+            // A UCC reference has no restricted orbital_partition at all
+            // (UCCReference, B1): a kernel that reads one does not compile, which
+            // replaces the runtime check that it was left default.
+            static_assert(!has_orbital_partition<UCCReference>,
+                          "UCCReference must not carry the restricted partition");
         }
     }
 

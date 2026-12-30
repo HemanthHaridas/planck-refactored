@@ -92,7 +92,7 @@ namespace HartreeFock::Correlation::CC
         return PLANCK_CC_UCC != 0;
     }
 
-    std::expected<GeneratedArbitraryOrderKernels, std::string>
+    std::expected<GeneratedArbitraryOrderKernels<UCCReference>, std::string>
     make_generated_ucc_kernels(int rank)
     {
         if (rank < 2)
@@ -141,7 +141,7 @@ namespace HartreeFock::Correlation::CC
 #endif
     }
 
-    std::expected<GeneratedArbitraryOrderKernels, std::string>
+    std::expected<GeneratedArbitraryOrderKernels<RCCReference>, std::string>
     make_generated_rcc_kernels(int rank)
     {
         // Rank 2 (the CCSD behind ccsd(t)) is generated in every build. Rank 3
@@ -191,90 +191,66 @@ namespace HartreeFock::Correlation::CC
             rank, PLANCK_CC_MAXORDER, rank));
     }
 
-    std::expected<GeneratedLambdaKernels, std::string>
-    make_generated_lambda_kernels(int rank, bool ucc)
+    std::expected<GeneratedLambdaKernels<RCCReference>, std::string>
+    make_generated_lambda_kernels(int rank)
     {
-        // Built for exactly the ranks the T kernels are (make_generated_rcc_kernels,
-        // make_generated_ucc_kernels); those name the reconfigure when a rank is missing.
-        if (ucc)
+        // Built for exactly the ranks the T kernels are (make_generated_rcc_kernels);
+        // that names the reconfigure when a rank is missing.
+        switch (rank)
         {
-#if PLANCK_CC_UCC
-            switch (rank)
-            {
-            case 2: return make_generated_ucc_lambda_ccsd_kernels();
-#if PLANCK_CC_MAXORDER >= 3
-            case 3: return make_generated_ucc_lambda_ccsdt_kernels();
-#endif
-#if PLANCK_CC_MAXORDER >= 4
-            case 4: return make_generated_ucc_lambda_ccsdtq_kernels();
-#endif
-#if PLANCK_CC_MAXORDER >= 5
-            case 5: return make_generated_ucc_lambda_cc5_kernels();
-#endif
-#if PLANCK_CC_MAXORDER >= 6
-            case 6: return make_generated_ucc_lambda_cc6_kernels();
-#endif
-            default: break;
-            }
-#endif
-        }
-        else
-        {
-            switch (rank)
-            {
-            case 2: return make_generated_lambda_ccsd_kernels();
+        case 2: return make_generated_lambda_ccsd_kernels();
 #if PLANCK_CC_ARBITRARY_LOWER_RANKS
-            case 3: return make_generated_lambda_ccsdt_kernels();
+        case 3: return make_generated_lambda_ccsdt_kernels();
 #endif
 #if PLANCK_CC_MAXORDER >= 4
-            case 4: return make_generated_lambda_ccsdtq_kernels();
+        case 4: return make_generated_lambda_ccsdtq_kernels();
 #endif
 #if PLANCK_CC_MAXORDER >= 5
-            case 5: return make_generated_lambda_cc5_kernels();
+        case 5: return make_generated_lambda_cc5_kernels();
 #endif
 #if PLANCK_CC_MAXORDER >= 6
-            case 6: return make_generated_lambda_cc6_kernels();
+        case 6: return make_generated_lambda_cc6_kernels();
 #endif
-            default: break;
-            }
+        default: break;
         }
-        if (auto t = ucc ? make_generated_ucc_kernels(rank) : make_generated_rcc_kernels(rank); !t)
+        if (auto t = make_generated_rcc_kernels(rank); !t)
             return std::unexpected(t.error());
         return std::unexpected(std::format(
-            "Generated {}Λ kernels are not available for rank {} in this build.",
-            ucc ? "UCC " : "", rank));
+            "Generated Λ kernels are not available for rank {} in this build.", rank));
     }
 
-    std::expected<GeneratedDensityKernels, std::string>
-    make_generated_density_kernels(int rank, bool ucc)
+    std::expected<GeneratedLambdaKernels<UCCReference>, std::string>
+    make_generated_ucc_lambda_kernels(int rank)
     {
-        // Built for exactly the ranks the Λ kernels are.
-        if (ucc)
-        {
 #if PLANCK_CC_UCC
-            switch (rank)
-            {
-            case 2: return make_generated_ucc_density_ccsd_kernels();
+        switch (rank)
+        {
+        case 2: return make_generated_ucc_lambda_ccsd_kernels();
 #if PLANCK_CC_MAXORDER >= 3
-            case 3: return make_generated_ucc_density_ccsdt_kernels();
+        case 3: return make_generated_ucc_lambda_ccsdt_kernels();
 #endif
 #if PLANCK_CC_MAXORDER >= 4
-            case 4: return make_generated_ucc_density_ccsdtq_kernels();
+        case 4: return make_generated_ucc_lambda_ccsdtq_kernels();
 #endif
 #if PLANCK_CC_MAXORDER >= 5
-            case 5: return make_generated_ucc_density_cc5_kernels();
+        case 5: return make_generated_ucc_lambda_cc5_kernels();
 #endif
 #if PLANCK_CC_MAXORDER >= 6
-            case 6: return make_generated_ucc_density_cc6_kernels();
+        case 6: return make_generated_ucc_lambda_cc6_kernels();
 #endif
-            default: break;
-            }
-#endif
-            if (auto t = make_generated_ucc_kernels(rank); !t)
-                return std::unexpected(t.error());
-            return std::unexpected(std::format(
-                "Generated UCC density kernels are not available for rank {} in this build.", rank));
+        default: break;
         }
+#endif
+        if (auto t = make_generated_ucc_kernels(rank); !t)
+            return std::unexpected(t.error());
+        return std::unexpected(std::format(
+            "Generated UCC Λ kernels are not available for rank {} in this build.", rank));
+    }
+
+    std::expected<GeneratedDensityKernels<RCCReference>, std::string>
+    make_generated_density_kernels(int rank)
+    {
+        // Built for exactly the ranks the Λ kernels are.
         switch (rank)
         {
         case 2: return make_generated_density_ccsd_kernels();
@@ -298,7 +274,35 @@ namespace HartreeFock::Correlation::CC
             "Generated density kernels are not available for rank {} in this build.", rank));
     }
 
-    std::expected<GeneratedArbitraryOrderKernels, std::string>
+    std::expected<GeneratedDensityKernels<UCCReference>, std::string>
+    make_generated_ucc_density_kernels(int rank)
+    {
+#if PLANCK_CC_UCC
+        switch (rank)
+        {
+        case 2: return make_generated_ucc_density_ccsd_kernels();
+#if PLANCK_CC_MAXORDER >= 3
+        case 3: return make_generated_ucc_density_ccsdt_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 4
+        case 4: return make_generated_ucc_density_ccsdtq_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 5
+        case 5: return make_generated_ucc_density_cc5_kernels();
+#endif
+#if PLANCK_CC_MAXORDER >= 6
+        case 6: return make_generated_ucc_density_cc6_kernels();
+#endif
+        default: break;
+        }
+#endif
+        if (auto t = make_generated_ucc_kernels(rank); !t)
+            return std::unexpected(t.error());
+        return std::unexpected(std::format(
+            "Generated UCC density kernels are not available for rank {} in this build.", rank));
+    }
+
+    std::expected<GeneratedArbitraryOrderKernels<RCCReference>, std::string>
     make_generated_rccsdtq_kernels()
     {
         // Rank-4 alias, kept for the existing run_rccgen call site.

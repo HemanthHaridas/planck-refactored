@@ -26,10 +26,13 @@ namespace HartreeFock::Correlation::CC
     // Takes the converged generated RCCSD state (cc2): its reference, MO
     // integral blocks and amplitudes, so (T) builds no second set of blocks
     // (docs/CCSD_T_SIZE_SCOPE.md, step 3).
+    struct RCCReference;
+    struct UCCReference;
+    template <class Reference>
     struct ArbitraryOrderTensorCCState;
     std::expected<double, std::string> compute_rccsd_t_energy(
         const HartreeFock::Calculator &calculator,
-        const ArbitraryOrderTensorCCState &state);
+        const ArbitraryOrderTensorCCState<RCCReference> &state);
 
     // Open-shell (T) from a converged generated UCCSD state (ucc2): t1_aa/bb and
     // t2_aaaa/abab/bbbb sectors, spin-blocked physicist ERIs and the per-spin
@@ -42,7 +45,7 @@ namespace HartreeFock::Correlation::CC
     // difference from the full-tensor kernels.
     std::expected<double, std::string> compute_uccsd_t_energy(
         const HartreeFock::Calculator &calculator,
-        const ArbitraryOrderTensorCCState &state);
+        const ArbitraryOrderTensorCCState<UCCReference> &state);
 } // namespace HartreeFock::Correlation::CC
 
 #endif // HF_POSTHF_CC_CCSD_T_H
