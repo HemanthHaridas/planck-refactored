@@ -69,7 +69,12 @@ warning there.
 - the FCIQMC estimators, the TDDFT roots and the CC dipole (slice 2, below).
 
 Slice 1 adds `correlation_energy`, written when `has_correlation` is true;
-`scf_total_energy + correlation_energy = total_energy`. A field whose name
+`scf_total_energy + correlation_energy = total_energy`. CASSCF and RASSCF
+publish theirs this way too (2026-12-29), as FCI does: `scf_total_energy` is
+the SCF reference and `total_energy` the CASSCF energy. Before, a CASSCF run
+overwrote the SCF energy, so `scf_total_energy` held the CASSCF energy and
+the record had no reference energy; `water_casscf44_spherical_631gd` gates
+the split. A field whose name
 carries a unit (`frequencies_cm1`, `dipole_au`, …) keeps it.
 
 Slice 2 adds, each only when computed:
