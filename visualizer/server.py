@@ -172,7 +172,19 @@ def _make_handler(state: WorkbenchState) -> type[BaseHTTPRequestHandler]:
             return json.loads(raw.decode("utf-8"))
 
         def _serve_static(self, rel_path: str) -> None:
-            clean = Path(urllib.parse.unquote(rel_path)).as_posix().lstrip("/")
+            decoded = urllib.parse.unquote(rel_path)
+            candidate = Path(decoded)
+
+            if candidate.is_absolute() or "\\" in decoded:
+                self._send_error_json("Static asset not found", HTTPStatus.NOT_FOUND)
+                return
+
+            parts = [p for p in candidate.as_posix().split("/") if p]
+            if any(p in {".", ".."} for p in parts):
+                self._send_error_json("Static asset not found", HTTPStatus.NOT_FOUND)
+                return
+
+            clean = "/".join(parts)
             base = _STATIC_DIR.resolve()
             full = (base / clean).resolve()
             try:
