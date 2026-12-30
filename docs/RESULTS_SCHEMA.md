@@ -1,0 +1,117 @@
+# What does the results JSON contain, and what does it promise?
+
+B8 of [the infrastructure audit](INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md#b8-regression-automation-depends-on-presentation-text).
+Slice 1, the schema's foundation, is 2026-12-28. Both binaries write the
+record with `--json <path>` (`src/io/results_json.h`). `python/planck.py`
+reads it, and so do the regression cases' `json_checks`.
+
+## Short answer
+
+Every record carries `schema_version`, `program` and `status`:
+- **`"ok"`:** the calculation ran. The record names the calculation, then
+  gives its results.
+- **`"failed"`:** the run stopped. The record gives the exit code and the
+  error, and no results.
+
+Three rules hold for every field:
+- **Not computed means absent.** A result the run did not compute is left
+  out, never written as zero.
+- **Non-finite means `null`.** NaN and ±Inf are written as `null`, because
+  JSON has no such numbers. A `null` means "computed, not finite".
+- **Full precision.** Numbers carry 17 significant digits, enough for energy
+  finite differences.
+
+Before slice 1:
+- the record had no version, status or method identity;
+- a failed run wrote nothing;
+- a non-finite number was written as a bare `nan` or `inf`, which `json.loads`
+  rejects.
+
+## The record
+
+**Head, on every record:**
+
+| Field | Value |
+|---|---|
+| `schema_version` | `1`. It is bumped when a field is renamed or removed, or its meaning or unit changes; adding a field does not bump it |
+| `program` | `"hartree-fock"` or `"planck-dft"` |
+| `status` | `"ok"` or `"failed"` |
+
+**A failed run** adds only `exit_code` and `error`. `error` is the last error
+the binary logged (`Logger::last_error`), label and message, for example
+`"Method : Linear response (TDDFT) needs a density functional: …"`.
+`FailureRecord` writes it on any exit that did not produce results, including
+input-parsing failures before the driver starts, and only on MPI rank 0.
+
+**An `"ok"` record** then names the calculation:
+
+| Field | Value |
+|---|---|
+| `calculation` | `single_point`, `gradient`, `geomopt`, `frequency`, `geomopt_frequency`, `imaginary_follow`, `linear_response`, `transition_state`, `irc`, `tsirc` |
+| `reference` | `rhf`, `uhf`, `rohf` (`hartree-fock`); `rks`, `uks` (`planck-dft`) |
+| `method` (`hartree-fock`) | `none`, `rmp2`, `ump2`, `rccsd`, `uccsd`, `rccsdt`, `uccsdt`, `rccgen`, `uccgen`, `casscf`, `rasscf`, `fci`, `fciqmc` |
+| `functional` (`planck-dft`) | `{exchange, exchange_id, correlation, correlation_id}`: the named functional, or `custom` with its libxc ID (0 means "named") |
+| `basis`, `basis_type` | the input's basis name; `cartesian` or `spherical` |
+| `scf_converged` | whether the last SCF converged |
+| `units` | the unit of each unsuffixed quantity: energy hartree, length bohr, gradient hartree/bohr, Hessian hartree/bohr², multipoles and polarizability atomic units, IRC arc amu^½ bohr |
+
+These are stable machine tokens, not the log's labels. Each comes from a
+switch over its enum in `results_json.h`, so a new enum value is a compiler
+warning there.
+
+**The results** follow the head, as before slice 1:
+- the energies;
+- `gradient`; the Hessian, frequencies, IR and Raman;
+- the IRC path;
+- multipoles; `polarizability_au`;
+- the CASSCF natural occupations, ⟨S²⟩ and root energies; the FCI root ⟨S²⟩.
+
+Slice 1 adds `correlation_energy`, written when `has_correlation` is true;
+`scf_total_energy + correlation_energy = total_energy`. A field whose name
+carries a unit (`frequencies_cm1`, `dipole_au`, …) keeps it.
+
+**A counterpoise run** writes its own record (`dump_counterpoise_json`), with
+the same head and identity, then its dimer, monomer, BSSE and interaction
+energies.
+
+## Who reads it
+
+- **`python/planck.py`:**
+  - parses strictly: a `NaN` or `Infinity` token is an error, not a float;
+  - checks `schema_version` against the one it knows;
+  - raises `RuntimeError` with the failure record's error and the log when a
+    run fails.
+- **`tests/run_regressions.py`:**
+  - parses every `json_checks` record strictly, so each such case also checks
+    the record's syntax;
+  - has a check `{"field": f, "is": v}`, which compares a string, boolean or
+    integer exactly. It is type-strict, because in Python `1 == True`.
+
+## Gates
+
+- **`planck-results-json` (unit test)** writes records with NaN and Inf
+  energies and gradients, and finds `null` and no bare token. It also checks:
+  - every identity field;
+  - the DFT functional block and KS reference;
+  - the escaping of quotes, backslashes and newlines in an error;
+  - that `FailureRecord` writes a failure record with the last error when a
+    run exits without results, and none on success.
+- **`h2_rmp2_sto3g`** checks the HF identity, and that `scf_total_energy +
+  correlation_energy` equals `total_energy`. Its existing checks compare JSON
+  energies with the log's printed ones, the audit's JSON-versus-log gate.
+- **`water_rks_b3lyp_d3bj_sto3g`** checks the `planck-dft` identity.
+- **`water_dimer_rmp2_fc_cp_631gd`** checks the counterpoise record's head.
+- **`water_spherical_tddft_hf_rejected_json`** checks a refused run's failure
+  record: status, exit code and the exact error.
+
+## Open (later slices)
+
+- **The results the record still omits:** TDDFT roots and oscillator
+  strengths, state-averaged CASSCF root data beyond energies and ⟨S²⟩,
+  FCIQMC estimates with their uncertainties, CC λ density and dipole.
+  `CASSCF` natural occupations and root energies are still read from the
+  older `_cas_*` fields on `Calculator`, which the checkpoint also reads;
+  moving them into `Calculator::Results` is part of that slice.
+- **Migrating `checks` to `json_checks`:** case by case, wherever a field
+  exists. Log assertions stay where they test presentation or diagnostics.
+- **Checkpoint format evolution** stays separate, as the audit says.

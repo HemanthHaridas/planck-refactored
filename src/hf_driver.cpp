@@ -1309,7 +1309,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
             return EXIT_FAILURE;
         }
         if (!json_path.empty())
-            if (auto written = HartreeFock::BSSE::dump_counterpoise_json(*res, json_path); !written)
+            if (auto written = HartreeFock::BSSE::dump_counterpoise_json(calculator, *res, json_path, "hartree-fock"); !written)
             {
                 HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "JSON Output Failed :", written.error());
                 return EXIT_FAILURE;
@@ -1425,7 +1425,7 @@ std::expected<int, std::string> HartreeFock::Driver::run(
 
     if (!json_path.empty())
     {
-        if (auto res = HartreeFock::IO::dump_results_json(calculator, json_path); !res)
+        if (auto res = HartreeFock::IO::dump_results_json(calculator, json_path, "hartree-fock"); !res)
         {
             HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "JSON Output Failed :", res.error());
             return EXIT_FAILURE;

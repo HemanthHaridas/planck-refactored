@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "io/results_json.h"
 #include "bsse/counterpoise.h"
 
 #include "base/tables.h"
@@ -256,13 +257,14 @@ namespace HartreeFock
             return r;
         }
 
-        std::expected<void, std::string> dump_counterpoise_json(const CounterpoiseResult &result,
-                                                                const std::string &path)
+        std::expected<void, std::string> dump_counterpoise_json(const HartreeFock::Calculator &calculator,
+                                                                const CounterpoiseResult &result,
+                                                                const std::string &path, std::string_view program)
         {
             std::ofstream out(path);
             if (!out)
                 return std::unexpected("Failed to open JSON output file: " + path);
-            const auto num = [](double v) { return std::format("{:.17g}", v); };
+            const auto num = HartreeFock::IO::json_number;
             const std::pair<const char *, double CounterpoiseEnergies::*> fields[] = {
                 {"dimer_energy", &CounterpoiseEnergies::dimer},
                 {"monomer_a_energy", &CounterpoiseEnergies::mono_a},
@@ -273,7 +275,8 @@ namespace HartreeFock
                 {"interaction_raw", &CounterpoiseEnergies::interaction_raw},
                 {"interaction_cp", &CounterpoiseEnergies::interaction_cp},
             };
-            out << "{\n  \"counterpoise\": true,\n  \"has_correlation\": " << (result.correlated ? "true" : "false");
+            out << "{\n" << HartreeFock::IO::results_identity(calculator, program);
+            out << "  \"counterpoise\": true,\n  \"has_correlation\": " << (result.correlated ? "true" : "false");
             for (std::size_t i = 0; i < std::size(fields); ++i)
             {
                 const auto &[key, field] = fields[i];

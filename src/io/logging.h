@@ -7,6 +7,7 @@
 #include <iomanip>
 #include <iostream>
 #include <mutex>
+#include <sstream>
 #include <string>
 
 #include "base/tables.h"
@@ -36,6 +37,10 @@ namespace HartreeFock
         inline int process_rank = 0;
 
         inline void set_rank(int rank) noexcept { process_rank = rank; }
+
+        // The last error logged ("Label message"): the failure record of the
+        // results JSON (io/results_json.h) carries it.
+        inline std::string last_error;
 
         inline bool is_silenced() noexcept
         {
@@ -67,6 +72,15 @@ namespace HartreeFock
                 return;
 
             std::lock_guard<std::mutex> lock(log_mutex);
+
+            if (level == Error)
+            {
+                std::ostringstream text;
+                text << label << ' ';
+                if constexpr (sizeof...(Args) > 0)
+                    (text << ... << message);
+                last_error = text.str();
+            }
 
             std::ostream &out_stream =
                 (level == Info || level == Error) ? std::cout : std::cerr;

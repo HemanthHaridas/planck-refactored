@@ -4,6 +4,7 @@
 #include <fstream>
 #include <string>
 
+#include "io/results_json.h"
 #include "base/malloc_env.h"
 #include "driver.h"
 
@@ -57,6 +58,9 @@ int main(int argc, const char *argv[])
             return EXIT_FAILURE;
         }
     }
+    // From here on every exit with --json leaves a record: the results, or
+    // the failure (io/results_json.h, B8).
+    HartreeFock::IO::FailureRecord json_record(json_path, "hartree-fock");
     if (input_file.empty())
     {
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Usage :",
@@ -100,7 +104,7 @@ int main(int argc, const char *argv[])
     if (!result)
     {
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Error, "Driver Failed :", result.error());
-        return EXIT_FAILURE;
+        return json_record.exit(EXIT_FAILURE);
     }
-    return *result;
+    return json_record.exit(*result);
 }

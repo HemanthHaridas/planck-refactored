@@ -226,6 +226,10 @@ class CaseResult:
     output: str = ""  # the full output, written by --failure-log-dir when the case fails
 
 
+def _reject_json_constant(name: str) -> Any:
+    raise ValueError(f"non-JSON number {name}")
+
+
 def load_manifest(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
@@ -687,18 +691,28 @@ def run_case(
 
     if json_path is not None:
         try:
-            payload = json.loads(json_path.read_text())
+            # Strict: a bare NaN or Infinity is not JSON (results_json.h writes null).
+            payload = json.loads(json_path.read_text(), parse_constant=_reject_json_constant)
         except (OSError, ValueError) as exc:
             payload = None
             passed = False
             details.append(f"results JSON unreadable: {exc}")
         for check in case.get("json_checks", []) if payload is not None else []:
+            # {"field": f, "is": v}: a string, boolean or integer field equal to v, or
             # {"field": f, "expected": x, "atol": t}: one field, or
             # {"field": f, "equals_metric": m, "atol": t}: compare with the printed result, or
             # {"sum": [f, ...], "equals": g, "atol": t}: fields add up to field g, or
             # {"matrix": f, "expected": [[...]], "atol": t}: every element of a
             # matrix field (e.g. the Hessian against a PySCF reference).
             atol = float(check.get("atol", 1e-12))
+            if "is" in check:
+                label = check["field"]
+                value = payload.get(label, object())
+                # Type-strict: in Python 1 == True, and a schema field must not drift between them.
+                if type(value) is not type(check["is"]) or value != check["is"]:
+                    passed = False
+                    details.append(f"results JSON {label}: {payload.get(label, '<missing>')!r} != {check['is']!r}")
+                continue
             if "matrix" in check:
                 label = check["matrix"]
                 if label not in payload:

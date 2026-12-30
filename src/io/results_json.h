@@ -4,31 +4,224 @@
 // front end (python/planck.py). Keep the schema here in sync with that file,
 // NOT with the human log output, which is free to change.
 //
-// Hand-written (no JSON dependency): the payload is a handful of scalars plus
-// two N×3 arrays. Both binaries (hartree-fock, planck-dft) write the same shape.
+// Hand-written (no JSON dependency). Both binaries (hartree-fock, planck-dft)
+// write the same shape (B8, docs/RESULTS_SCHEMA.md):
+//   - schema_version, program and status ("ok" or "failed") on every record;
+//   - on "ok", the calculation's identity (workflow, reference, method,
+//     basis) and a units block, then the results;
+//   - a result that was not computed is absent, never zero;
+//   - a non-finite number is written as null (JSON has no NaN or Inf).
+// A failed run writes only the failure record (dump_failure_json).
 
+#include <cmath>
 #include <expected>
 #include <format>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 #include <Eigen/Dense>
 
 #include "base/types.h"
+#include "io/logging.h"
 
 namespace HartreeFock::IO
 {
+    // Bump on a change a reader must know about: a field renamed, removed or
+    // given a new meaning or unit. Adding a field does not need it.
+    inline constexpr int kResultsSchemaVersion = 1;
+
+    // Round-trip double precision (energy finite differences need it); a
+    // non-finite value is null, which every JSON parser reads.
+    inline std::string json_number(double v)
+    {
+        return std::isfinite(v) ? std::format("{:.17g}", v) : std::string("null");
+    }
+
+    inline std::string json_string(std::string_view text)
+    {
+        std::string s = "\"";
+        for (const char c : text)
+        {
+            if (c == '"' || c == '\\')
+                s += '\\', s += c;
+            else if (c == '\n')
+                s += "\\n";
+            else if (static_cast<unsigned char>(c) < 0x20)
+                s += std::format("\\u{:04x}", static_cast<unsigned>(static_cast<unsigned char>(c)));
+            else
+                s += c;
+        }
+        return s + "\"";
+    }
+
+    // Stable machine tokens, not the log's labels (which may change). Each
+    // switch covers its enum, so a new value is a compiler warning here.
+    inline std::string_view token(HartreeFock::CalculationType c)
+    {
+        using C = HartreeFock::CalculationType;
+        switch (c)
+        {
+        case C::SinglePoint: return "single_point";
+        case C::Gradient: return "gradient";
+        case C::GeomOpt: return "geomopt";
+        case C::Frequency: return "frequency";
+        case C::GeomOptFrequency: return "geomopt_frequency";
+        case C::ImaginaryFollow: return "imaginary_follow";
+        case C::LinearResponse: return "linear_response";
+        case C::TransitionState: return "transition_state";
+        case C::Irc: return "irc";
+        case C::TsIrc: return "tsirc";
+        }
+        return "unknown";
+    }
+    inline std::string_view token(HartreeFock::PostHF m)
+    {
+        using M = HartreeFock::PostHF;
+        switch (m)
+        {
+        case M::None: return "none";
+        case M::RMP2: return "rmp2";
+        case M::UMP2: return "ump2";
+        case M::RCCSD: return "rccsd";
+        case M::UCCSD: return "uccsd";
+        case M::RCCSDT: return "rccsdt";
+        case M::UCCSDT: return "uccsdt";
+        case M::RCCGEN: return "rccgen";
+        case M::UCCGEN: return "uccgen";
+        case M::CASSCF: return "casscf";
+        case M::RASSCF: return "rasscf";
+        case M::FCI: return "fci";
+        case M::FCIQMC: return "fciqmc";
+        }
+        return "unknown";
+    }
+    inline std::string_view token(HartreeFock::XCExchangeFunctional x)
+    {
+        using X = HartreeFock::XCExchangeFunctional;
+        switch (x)
+        {
+        case X::Custom: return "custom";
+        case X::Slater: return "slater";
+        case X::B88: return "b88";
+        case X::PW91: return "pw91";
+        case X::PBE: return "pbe";
+        case X::B3LYP: return "b3lyp";
+        case X::PBE0: return "pbe0";
+        }
+        return "unknown";
+    }
+    inline std::string_view token(HartreeFock::XCCorrelationFunctional x)
+    {
+        using X = HartreeFock::XCCorrelationFunctional;
+        switch (x)
+        {
+        case X::Custom: return "custom";
+        case X::VWN5: return "vwn5";
+        case X::LYP: return "lyp";
+        case X::P86: return "p86";
+        case X::PW91: return "pw91";
+        case X::PBE: return "pbe";
+        }
+        return "unknown";
+    }
+
+    // The record's head: schema version, program and status, then, for a
+    // calculation that ran, what it was and the units every unsuffixed field
+    // uses. Each line ends with ",\n".
+    inline std::string results_identity(const HartreeFock::Calculator &calc, std::string_view program)
+    {
+        const bool dft = program == "planck-dft";
+        const bool unrestricted = calc._scf._scf == HartreeFock::SCFType::UHF;
+        const std::string reference =
+            dft ? (unrestricted ? "uks" : "rks")
+                : (calc._scf._scf == HartreeFock::SCFType::UHF    ? "uhf"
+                   : calc._scf._scf == HartreeFock::SCFType::ROHF ? "rohf"
+                                                                  : "rhf");
+        std::string method;
+        if (dft)
+            method = std::format("{{\"exchange\": {}, \"exchange_id\": {}, \"correlation\": {}, \"correlation_id\": {}}}",
+                                 json_string(token(calc._dft._exchange)), calc._dft._exchange_id,
+                                 json_string(token(calc._dft._correlation)), calc._dft._correlation_id);
+        else
+            method = json_string(token(calc._correlation));
+        std::string s;
+        s += std::format("  \"schema_version\": {},\n", kResultsSchemaVersion);
+        s += std::format("  \"program\": {},\n", json_string(program));
+        s += "  \"status\": \"ok\",\n";
+        s += std::format("  \"calculation\": {},\n", json_string(token(calc._calculation)));
+        s += std::format("  \"reference\": {},\n", json_string(reference));
+        s += std::format("  \"{}\": {},\n", dft ? "functional" : "method", method);
+        s += std::format("  \"basis\": {},\n", json_string(calc._basis._basis_name));
+        s += std::format("  \"basis_type\": {},\n",
+                         json_string(calc._shells._spherical ? "spherical" : "cartesian"));
+        s += std::format("  \"scf_converged\": {},\n", calc._info._is_converged ? "true" : "false");
+        s += "  \"units\": {\"energy\": \"hartree\", \"length\": \"bohr\", \"gradient\": \"hartree/bohr\", "
+             "\"hessian\": \"hartree/bohr^2\", \"multipole\": \"atomic\", \"polarizability\": \"atomic\", "
+             "\"irc_arc\": \"amu^1/2 bohr\"},\n";
+        return s;
+    }
+
+    // A run that did not finish: what failed and with which exit code. No
+    // results, so a reader cannot take a partial run for a finished one.
+    inline std::expected<void, std::string> dump_failure_json(const std::string &path, std::string_view program,
+                                                              int exit_code, std::string_view error)
+    {
+        std::ofstream out(path);
+        if (!out)
+            return std::unexpected("Failed to open JSON output file: " + path);
+        out << "{\n";
+        out << std::format("  \"schema_version\": {},\n", kResultsSchemaVersion);
+        out << std::format("  \"program\": {},\n", json_string(program));
+        out << "  \"status\": \"failed\",\n";
+        out << std::format("  \"exit_code\": {},\n", exit_code);
+        out << std::format("  \"error\": {}\n", json_string(error));
+        out << "}\n";
+        if (!out)
+            return std::unexpected("Failed while writing JSON output file: " + path);
+        return {};
+    }
+
+    // Writes the failure record when the binary exits without having written
+    // its results: every early return of main() included. Arm it once the
+    // --json path is known; call finished() when the results are written.
+    class FailureRecord
+    {
+    public:
+        FailureRecord(std::string path, std::string_view program) : path_(std::move(path)), program_(program) {}
+        FailureRecord(const FailureRecord &) = delete;
+        FailureRecord &operator=(const FailureRecord &) = delete;
+        void finished() noexcept { finished_ = true; }
+        // The exit code main() returns, so the record carries it.
+        int exit(int code) noexcept
+        {
+            code_ = code;
+            if (code == 0)
+                finished_ = true;
+            return code;
+        }
+        ~FailureRecord()
+        {
+            if (!finished_ && !path_.empty() && HartreeFock::Logger::process_rank == 0)
+                (void)dump_failure_json(path_, program_, code_, HartreeFock::Logger::last_error);
+        }
+
+    private:
+        std::string path_;
+        std::string_view program_;
+        int code_ = 1;
+        bool finished_ = false;
+    };
+
     inline std::expected<void, std::string>
-    dump_results_json(const HartreeFock::Calculator &calc, const std::string &path)
+    dump_results_json(const HartreeFock::Calculator &calc, const std::string &path, std::string_view program)
     {
         std::ofstream out(path);
         if (!out)
             return std::unexpected("Failed to open JSON output file: " + path);
 
         const auto &mol = calc._molecule;
-        // Round-trip double precision is needed for molecular energy finite
-        // differences; use the normal results API rather than debug logs.
-        auto num = [](double v) { return std::format("{:.17g}", v); };
+        const auto num = json_number;
         auto mat_rows = [&](const Eigen::MatrixXd &m) -> std::string
         {
             std::string s = "[";
@@ -50,6 +243,7 @@ namespace HartreeFock::IO
         };
 
         out << "{\n";
+        out << results_identity(calc, program);
         out << "  \"natoms\": " << mol.natoms << ",\n";
         out << "  \"charge\": " << mol.charge << ",\n";
         out << "  \"multiplicity\": " << mol.multiplicity << ",\n";
@@ -70,6 +264,8 @@ namespace HartreeFock::IO
         out << "  \"scf_total_energy\": " << num(calc._results.total_energy) << ",\n";
         out << "  \"total_energy\": " << num(calc.current_total_energy()) << ",\n";
         out << "  \"has_correlation\": " << (calc._results.have_correlated_total_energy ? "true" : "false");
+        if (calc._results.have_correlated_total_energy)
+            out << ",\n  \"correlation_energy\": " << num(calc._results.correlation_energy);
         // Gradient (Ha/Bohr), natoms×3 — only present when a gradient ran.
         if (calc._results.gradient.size() != 0)
             out << ",\n  \"gradient\": " << mat_rows(calc._results.gradient);

@@ -1524,6 +1524,14 @@ if(BUILD_TESTING)
     planck_consumer(planck-hf-capabilities serial scf)
     target_link_libraries(planck-hf-capabilities planck_eigen)
 
+    # The results JSON contract (io/results_json.h, B8): non-finite policy,
+    # identity, escaping and the failure record.
+    add_executable(planck-results-json
+        ${CMAKE_SOURCE_DIR}/tests/results_json.cpp
+    )
+    planck_consumer(planck-results-json serial scf)
+    target_link_libraries(planck-results-json planck_eigen)
+
     add_executable(planck-symmetry-units
         ${CMAKE_SOURCE_DIR}/tests/symmetry_units.cpp
     )
@@ -2069,6 +2077,11 @@ if(BUILD_TESTING)
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF
     )
+    set_target_properties(planck-results-json PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
     set_target_properties(planck-symmetry-units PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
@@ -2451,6 +2464,10 @@ if(BUILD_TESTING)
     add_test(
         NAME planck-hf-capabilities
         COMMAND planck-hf-capabilities
+    )
+    add_test(
+        NAME planck-results-json
+        COMMAND planck-results-json
     )
     add_test(
         NAME planck-symmetry-units
