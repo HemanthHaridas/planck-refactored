@@ -48,7 +48,7 @@ The order the chains can close in, following their dependency edges
 
 | Order | Chain | Blocked by | Next step |
 |---|---|---|---|
-| 1 | §2 Double hybrids (item 8) | nothing | RI-DH |
+| 1 | §2 Double hybrids (item 8) | §5 step 5 (the tight grid) | DH auto-select; RI-DH done 2026-12-29 (`docs/RI_DH_GRADIENT.md`) |
 | 2 | §1 ROHF, orbital-Hessian side (items 6, 12) | nothing | ~~ROHF stability~~ (#275) → ~~polarizability~~ (static, 2026-12-28) → ~~analytic Hessian~~ (2026-12-28) → ~~SOSCF~~ (2026-12-28) → ~~frozen-core ROMP2 gradient~~ (2026-12-28) → ~~dynamic α (6b)~~ (2026-12-28) → ~~ROHF Raman (6a)~~ (2026-12-28) |
 | 3 | §3 CC references, B1 | nothing | done 2026-12-29 (`b1/cc-references`): `RCCReference` and `UCCReference` |
 | 4 | §1 ROHF, CC side (item 6) | order 3 (the determinant-space check is free now) | does `solve_determinant_cc` accept f_ov ≠ 0? |
@@ -162,7 +162,11 @@ Scopes: `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`, `docs/DH_IMPLEMENTATION.md`
 §9. Spherical, the cc-pVDZ UKS qualification and frozen-core PT2 (RKS and
 UKS, frozen virtuals too) are done (2026-12-23).
 
-1. **RI-DH (O9):** the route that drops the conventional N⁴ ERI tensor.
+1. **RI-DH (O9): done 2026-12-29** (`docs/RI_DH_GRADIENT.md`). RI PT2 and
+   the RI-JK reference, RKS and UKS, Cartesian, spherical and frozen core,
+   FD-gated; with both a DH gradient has no four-centre integral. Left there:
+   RI-DH under MPI, and the conventional Eq. 47 traversal (per AO quartet,
+   mostly one thread).
 2. **DH auto-select:** waits on the tight grid (§5 step 5), which re-qualifies
    the UKS DH gradient on it.
 
