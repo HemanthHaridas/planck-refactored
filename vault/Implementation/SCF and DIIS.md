@@ -59,7 +59,7 @@ ROHF is available for SCF and checkpoint/restart workflows, but downstream suppo
 - UHF: spin-conserving internal plus a diagonal-approximation external GHF check
 - ROHF: internal, on `Correlation::OrbitalHessian::rohf` over the closed→open, closed→virtual and open→virtual rotations of the common orbitals, reported as half its eigenvalue (the RHF scale; PySCF `rohf_internal` / 4). No ROHF → UHF channel: ROHF is not a stationary point of UHF.
 
-With `stability_follow .true.`, the driver rotates along the lowest unstable mode and re-runs SCF. For RHF external triplet instabilities, the restart promotes the reference to UHF before re-converging; ROHF rotates its common orbitals by the full generator. `check_stability` (`src/hf_driver.cpp`) re-runs the analysis after each follow and follows again while unstable, up to four times: one follow can land on another saddle (NO2 / STO-3G ROHF needs two, as PySCF does). `planck-dft` follows once.
+With `stability_follow .true.`, the driver rotates along the lowest unstable mode and re-runs SCF. For RHF external triplet instabilities, the restart promotes the reference to UHF before re-converging; ROHF rotates its common orbitals by the full generator. `check_stability` (`src/hf_driver.cpp`) re-runs the analysis after each follow and follows again while unstable, up to four times: one follow can land on another saddle (NO2 / STO-3G ROHF needs two, as PySCF does). `planck-dft` follows once. Every follow, HF and KS, runs the mode and its negative (`SCF::follow_both_directions`) and keeps the lower energy: the eigenvector's sign is arbitrary and differs between machines, and the two directions can reach different minima.
 
 ## Key Files
 

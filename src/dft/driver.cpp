@@ -64,31 +64,45 @@ namespace DFT::Driver
                 log_stability_report(*report);
                 if (report->any_unstable && calculator._scf._stability_follow)
                 {
-                    // Follow the most negative channel once, as HF does: rotate (or,
-                    // for RKS -> UKS, promote to UKS), re-converge, re-check.
+                    // Follow the most negative channel once, both ways, as HF does:
+                    // rotate (or, for RKS -> UKS, promote to UKS), re-converge, keep
+                    // the lower solution, re-check.
                     const auto &ch = *std::min_element(
                         report->channels.begin(), report->channels.end(),
                         [](const auto &x, const auto &y) { return x.lowest_eigenvalue < y.lowest_eigenvalue; });
-                    auto moved = ch.label.find("RKS -> UKS") != std::string::npos
-                                     ? HartreeFock::SCF::promote_rhf_to_uhf_along_triplet_mode(calculator, ch)
-                                     : HartreeFock::SCF::rotate_along_internal_mode(calculator, ch);
-                    if (!moved)
-                        return std::unexpected("KS stability follow: " + moved.error());
-                    if (ch.label.find("RKS -> UKS") != std::string::npos)
-                    {
-                        // Now UKS for the rest of the run: polarized handles, and the
-                        // workflow re-validated for a UKS reference.
-                        auto polarized = initialize_functionals(calculator);
-                        if (!polarized)
-                            return std::unexpected("KS stability follow: " + polarized.error());
-                        functionals = std::move(*polarized);
-                        if (auto ok = validate_functional_support(calculator, functionals, options); !ok)
-                            return std::unexpected("after the RKS -> UKS stability follow: " + ok.error());
-                    }
-                    result = run_ks_scf_scaffold(calculator, *prepared, functionals.exchange,
-                                                 functionals.correlation);
-                    if (!result)
-                        return result;
+                    const bool promote = ch.label.find("RKS -> UKS") != std::string::npos;
+                    std::vector<Result> converged; // of the directions, in order
+                    auto outcome = HartreeFock::SCF::follow_both_directions(
+                        calculator, ch,
+                        [&](const HartreeFock::SCF::StabilityChannel &direction) -> std::expected<double, std::string>
+                        {
+                            converged.emplace_back();
+                            auto moved = promote
+                                             ? HartreeFock::SCF::promote_rhf_to_uhf_along_triplet_mode(calculator, direction)
+                                             : HartreeFock::SCF::rotate_along_internal_mode(calculator, direction);
+                            if (!moved)
+                                return std::unexpected(moved.error());
+                            if (promote)
+                            {
+                                // Now UKS for the rest of the run: polarized handles, and
+                                // the workflow re-validated for a UKS reference.
+                                auto polarized = initialize_functionals(calculator);
+                                if (!polarized)
+                                    return std::unexpected(polarized.error());
+                                functionals = std::move(*polarized);
+                                if (auto ok = validate_functional_support(calculator, functionals, options); !ok)
+                                    return std::unexpected("after the RKS -> UKS stability follow: " + ok.error());
+                            }
+                            auto run = run_ks_scf_scaffold(calculator, *prepared, functionals.exchange,
+                                                           functionals.correlation);
+                            if (!run)
+                                return std::unexpected(run.error());
+                            converged.back() = std::move(*run);
+                            return converged.back().total_energy;
+                        });
+                    if (!outcome)
+                        return std::unexpected("KS stability follow: " + outcome.error());
+                    result = std::move(converged[outcome->mirrored ? 1 : 0]);
                     HartreeFock::Logger::logging(
                         HartreeFock::LogLevel::Info, "Stability :",
                         std::format("Re-converged after follow: E = {:.10f} Eh", result->total_energy));

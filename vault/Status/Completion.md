@@ -79,7 +79,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   Hessian; 2026-12-27), Cartesian and spherical. Eigenvalues match PySCF;
   follows reach PySCF's broken-symmetry or ground-state solutions. The HF
   driver re-analyzes after each follow and follows again while unstable (up
-  to four), since one follow can land on another saddle (NO2 ROHF).
+  to four), since one follow can land on another saddle (NO2 ROHF). Each
+  follow tries both directions of the mode and keeps the lower energy, so the
+  result does not depend on the eigenvector's arbitrary sign (2026-12-31).
 - **Symmetry:** point-group detection, MO irrep labels, SAO-blocked
   diagonalization. Labels of linear molecules in a spherical basis were
   unreliable before 2026-12-18 (an out-of-bounds read, fixed in #247); energies

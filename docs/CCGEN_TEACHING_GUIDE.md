@@ -74,11 +74,12 @@ Named method string
   → DIAGRAM enumeration (diagram.py)              §21   -- not BCH + Wick
   → algebraic equations (generate.py)                     [GCC: spin orbitals]
   → SPIN ADAPTATION (spin.py)                     §22
-      → spin_adapt_equations   -> RCC, spatial tensors    [PLANCK_CC_SPIN_ADAPT]
+      → spin_adapt_equations   -> RCC, spatial tensors    [always ON; PLANCK_CC_SPIN_ADAPT=1]
       → ucc_adapt_equations    -> UCC, per-spin blocks    [PLANCK_CC_UCC]
   → optional operator derivation (optimization/factorize.py)  §23
-  → Planck C++ emit (emit/planck_tensor_cpp.py)
-      → build/generated/cc/*_planck_generated.cpp
+  → Planck C++ emit (emit/planck_tensor_cpp.py + emit/shard.py)
+      → build/generated/cc/<stem>.h + <stem>_s0.cpp ... _s<N-1>.cpp
+        (single-file ccsd_t_planck_generated.cpp for perturbative triples)
 ```
 
 Two things a newcomer should take from this: the **engine** (§21) and the **spin
@@ -553,16 +554,18 @@ This solves the standard symbolic-equivalence problem:
 
 ### Sorting and Merge
 
-`canonicalize_term()` does the full pipeline:
+`canonicalize_term()` (`python/ccgen/canonicalize.py`) does the pipeline:
 
 1. canonicalize each tensor
 2. zero out any term containing an antisymmetric repeat
-3. relabel dummies once before sorting so temporary fresh suffixes cannot affect order
-4. sort factors by tensor name and index tuple
-5. relabel dummies again so the final term uses first-appearance ordering
+3. sort factors by tensor name and index tuple (`_tensor_sort_key`)
+4. relabel dummies once after sorting (`relabel_term_dummies`) so the term uses
+   first-appearance ordering
 
-`merge_like_terms()` then buckets by tensor structure and free-index signature,
-adding coefficients when the terms are identical.
+Because a single pass is not always idempotent, `generate.py` wraps it in
+`canonicalize_term_to_fixed_point()`. `merge_like_terms()` then buckets by
+tensor structure and free-index signature, adding coefficients when the terms
+are identical.
 
 ### 10. Connectivity Analysis
 
@@ -605,10 +608,11 @@ nests by 30-40% in typical CCSD/CCSDT equations.
 
 ### Implicit Antisymmetry Exploitation
 
-`exploit_antisymmetry()` in `optimization/symmetry.py` is an experimental pass
-that exploits `v(p,q,r,s) = -v(q,p,r,s)` before canonicalization to emit only
-unique index orderings, potentially reducing pre-canonicalization term count by
-30-50%.
+`exploit_antisymmetry()` in `optimization/symmetry.py` is an experimental
+post-merge pass (wired in `generate.py` after canonicalization and
+`merge_like_terms`, with `engine="wick"` and `exploit_symmetry=True`) that
+exploits `v(p,q,r,s) = -v(q,p,r,s)` to combine antisymmetry-related index
+orderings.
 
 ### Intermediate Tensor Detection
 
@@ -739,7 +743,9 @@ It returns:
 dict[str, list[AlgebraTerm]]
 ```
 
-The optimization flags control post-canonicalization passes:
+The optimization flags control post-canonicalization passes (supported only with
+`engine="wick"`; passing them under the default `engine="diagram"` raises
+`ValueError`):
 
 - `collect_denominators=True`: collect diagonal Fock terms into denominator tensors
 - `permutation_grouping=True`: merge terms related by index permutations
@@ -748,15 +754,15 @@ The optimization flags control post-canonicalization passes:
 
 Other flags:
 
-- `engine="wick"` (default) or `"diagram"`: which generation engine to use. The
-  `"diagram"` engine builds equations from canonical Kállay–Surján diagrams
-  instead of BCH + Wick — same equations (residual-equal), far less work at high
-  rank. See section 21.
+- `engine="diagram"` (default) or `"wick"`: which generation engine to use. The
+  default `"diagram"` engine builds equations from canonical Kállay–Surján
+  diagrams instead of BCH + Wick — same equations (residual-equal), far less
+  work at high rank. See section 21.
 - `canonical_fock=True`: drop terms whose Fock factor spans an occupied-virtual
   block (`f_ov`/`f_vo` = 0 for a canonical HF reference).
-- `factorize_tau=True`: fold `t2 + ½P(t1t1)` groupings into a `τ` intermediate
-  (default off; the wider dressed-intermediate work is retired in favour of the
-  diagram representation — see section 21).
+
+(Note: `factorize_tau=True`, which folds `t2 + ½P(t1t1)` groupings into a `τ`
+intermediate, is a flag on `print_cpp_planck()`, not `generate_cc_equations()`.)
 
 ### `generate_cc_contractions()`
 
@@ -774,7 +780,7 @@ parameters:
 
 ### `PipelineStats`
 
-When `debug=True` is passed to `generate_cc_equations()`, a `PipelineStats`
+When `engine="wick", debug=True` is passed to `generate_cc_equations()`, a `PipelineStats`
 object is stored in `ccgen.generate.last_stats`. It records term counts and
 timing at every pipeline stage (BCH expansion, Wick projection,
 canonicalization, merge, and each optimization pass). Call `.summary()` for
@@ -800,7 +806,7 @@ This is the human-facing printer. It emits expressions such as:
 ```text
 R1(i,a) =
   + f(a,i)
-  + 1/4 sum(j,b) f(j,b) t2(a,b,i,j)
+  + sum(j,b) f(j,b) t2(a,b,i,j)
 ```
 
 This is the best format for inspecting algebraic structure while debugging.
@@ -817,7 +823,7 @@ The module also provides `format_equations_with_intermediates()`, which adds:
 This backend turns each `AlgebraTerm` into a NumPy-style `einsum` call:
 
 ```python
-R1 += 1/4 * np.einsum('jb,abij->ia', F, T2)
+R1 += np.einsum('jb,abij->ia', F_OV, T2)
 ```
 
 When `opt_einsum` is installed and `use_opt_einsum=True` is passed, the emitter
@@ -852,6 +858,9 @@ The files in `python/ccgen/methods/` are intentionally thin.
 - `ccd.py` returns energy + doubles
 - `ccsd.py` returns energy + singles + doubles
 - `ccsdt.py` returns energy + singles + doubles + triples
+- `ccsd_t.py` builds perturbative triples (`build_ccsd_t_equations`,
+  `build_ccsd_t_restricted`, `build_ccsd_t_unrestricted`,
+  `emit_planck_ccsd_t_translation_unit`)
 
 These wrappers exist mainly so users can import a named builder without needing
 to know the generic driver API.
@@ -862,19 +871,24 @@ Calling
 
 ```python
 from ccgen.generate import generate_cc_equations
-eqs = generate_cc_equations("ccsd")
+eqs = generate_cc_equations("ccsd")                  # default: engine="diagram"
+eqs_wick = generate_cc_equations("ccsd", engine="wick")
 ```
 
-does the following:
+With the default `engine="diagram"`, `generate_cc_equations("ccsd")` dispatches
+to `_generate_diagram_equations()` (§21), enumerating canonical Kállay–Surján
+diagrams for `energy`, `singles`, and `doubles` and expanding their orbits into
+canonicalized, merged `AlgebraTerm`s.
+
+With `engine="wick"`, the textbook BCH + Wick path runs:
 
 1. `parse_cc_level("ccsd")` returns `[1, 2]`
 2. `build_hamiltonian()` returns `F_N + V_N`
 3. `build_cluster("ccsd")` returns `T_1 + T_2`
-4. `bch_expand()` builds the formal \(\bar H\)
-5. `project(..., "energy")` generates the energy terms
-6. `project(..., "singles")` generates `R1`
-7. `project(..., "doubles")` generates `R2`
-8. each manifold is canonicalized and merged
+4. `bch_levels()` / `bch_result_from_levels()` builds the formal \(\bar H\)
+5. `bucket_terms_by_manifold()` / `iter_projected_terms_from_terms()` projects
+   the `"energy"`, `"singles"`, and `"doubles"` manifolds
+6. each manifold is canonicalized (`canonicalize_term_to_fixed_point`) and merged
 
 The current CCSD energy reduces to the familiar three-term expression:
 
@@ -923,9 +937,9 @@ something that looks plausible.
   they are different: `lowering/restricted_closed_shell.py` *annotates* terms with
   spatial-orbital layout, while `spin.py` (§22) performs a genuine spin-adapted
   **derivation** to RCC or UCC. The latter is what production runs.
-- The wick (default) engine's BCH layer builds the full formal expansion before
-  projection — the reason the diagram engine (section 21) is far faster at high
-  rank.
+- The `wick` reference engine's BCH layer builds the full formal expansion
+  before projection — the reason the default `diagram` engine (section 21) is
+  far faster at high rank.
 - Intermediate detection is heuristic-based (threshold on reuse count); it does
   not perform global optimal factorization (which is NP-hard).
 - Implicit antisymmetry exploitation is experimental and requires extensive
@@ -1012,8 +1026,10 @@ sys.path.insert(0, "python")
 
 from ccgen.generate import generate_cc_equations
 
-# Apply denominator collection + pipeline instrumentation
-eqs = generate_cc_equations("ccsd", collect_denominators=True, debug=True)
+# Apply denominator collection + pipeline instrumentation (wick-engine passes)
+eqs = generate_cc_equations(
+    "ccsd", engine="wick", collect_denominators=True, debug=True
+)
 ```
 
 ### Generate Explicit Contractions
@@ -1116,8 +1132,8 @@ class DiagramString:
 | field | meaning | range |
 |---|---|---|
 | `mu1` | excitation level of the operator (the *n* of `T_n`) | `>= 1` |
-| `mu2` | how many of its lines contract internally with the Hamiltonian | `0 .. 2*mu1` |
-| `mu3` | how many of those internal connections are **particle** lines | `0 .. mu1` |
+| `mu2` | how many of its lines contract internally with the Hamiltonian | `1 .. 2*mu1` (`is_wellformed` / `enumerate_vertices`) |
+| `mu3` | how many of those internal connections are **particle** lines | `0 .. min(mu1, mu2)` |
 
 An operator of level `mu1` carries `mu1` particle and `mu1` hole lines, which is
 where those bounds come from. A `T_2` with both particle lines into the
@@ -1125,10 +1141,12 @@ Hamiltonian and nothing else is `(2, 2, 2)`.
 
 **Why this representation is the whole point: diagrams are canonical by
 construction.** Two diagrams are equal iff their triplet strings are equal
-(`canonical`, `key`, `equivalent`), so duplicates are *never generated* — there is
-no dedup pass because there is nothing to dedup. Compare the wick path, where
-canonicalization (§9) is a substantial stage that exists precisely to collapse
-the redundancy enumeration created.
+(`canonical`, `key`, `equivalent`), so duplicate diagrams are *never generated*
+(no diagram-level dedup pass is needed; after expanding each diagram's
+external-antisymmetrizer orbit into `AlgebraTerm`s, `_generate_diagram_equations`
+still runs `canonicalize_term_to_fixed_point` and `merge_term_into_buckets`).
+Compare the wick path, where canonicalization (§9) is a substantial stage that
+exists precisely to collapse the redundancy enumeration created.
 
 #### The pipeline
 
@@ -1143,7 +1161,7 @@ is_wellformed / matches_manifold / closes_internally
         |                      # topological admissibility, not algebraic survival
 enumerate_diagrams(...)        # the surviving DiagramStrings
         |
-diagram_weights(...)           # sign x magnitude, from topology alone
+diagram_signed_weight(...)     # sign x magnitude, from topology alone (via diagram_orbit_terms)
         |
 diagram_manifold_terms(...)    # expand into the AlgebraTerms the rest consumes
 ```
@@ -1252,7 +1270,7 @@ ucc = ucc_adapt_equations(gcc_equations)    # unrestricted -> per-spin blocks
 | output tensors | one spatial `t2` | `t2aa`, `t2ab`, `t2bb` — separate arrays |
 | collapse steps | three (see below) | **none** |
 | target keys | `doubles`, `doubles_aaabaaab` … | `doubles_aaaa`, `doubles_abab`, … |
-| build flag | `PLANCK_CC_SPIN_ADAPT=ON` (default) | `PLANCK_CC_UCC=ON` (off by default) |
+| build flag | always enabled (`PLANCK_CC_SPIN_ADAPT=1`; `OFF` is a `FATAL_ERROR`) | `PLANCK_CC_UCC=ON` (off by default) |
 
 **UCC is RCC minus the collapse.** That is the cleanest way to hold the two in
 mind: the same integration machinery runs, but UCC keeps the spin blocks resolved
@@ -1314,19 +1332,24 @@ and keep the virtuals-first convention the C++ runtime's `rank_dims` depends on.
 
 **Two conventions worth memorising**, both of which have cost investigations:
 
-- The spatial representative block is **`aabaab`**, not all-alpha.
+- For rank 3 (triples), the spatial representative block is **`aabaab`**, not
+  all-alpha (rank 2 uses `abab`; rank 4 uses `aabbaabb` and `aaabaaab`).
 - ccgen amplitudes are `(vir..., occ...)`; the C++ runtime is `(occ..., vir...)`.
   The bridge transposes.
 
 #### Where this sits in the build
 
-`PLANCK_CC_SPIN_ADAPT` defaults **ON**, and leaving it off is not a stylistic
-choice — the generated correlation energy is ~4× wrong, because the raw
-spin-orbital algebra gets bound to spatial storage. It shipped OFF for a while
-"for byte-compatibility with the historical emit", and the entire investigation in
-`docs/CCGEN_SPIN_ADAPT_DEFAULT.md` was conducted under that defective emit before
-anyone checked the flag. **A default that preserves historical rather than correct
-behaviour is a bug with a changelog entry.**
+Spin adaptation is now **unconditionally enabled** for RCC:
+`cmake/PlanckCCConfiguration.cmake` rejects `-DPLANCK_CC_SPIN_ADAPT=OFF` with
+`FATAL_ERROR`, `CMakeLists.txt` unconditionally defines `PLANCK_CC_SPIN_ADAPT=1`,
+and `python/ccgen/configuration.py` raises `ValueError` for `spin_adapt=False`
+on RCC. Turning it off is not a stylistic choice — the generated correlation
+energy is ~4× wrong, because the raw spin-orbital algebra gets bound to spatial
+storage. It shipped OFF for a while "for byte-compatibility with the historical
+emit", and the entire investigation in `docs/CCGEN_SPIN_ADAPT_DEFAULT.md` was
+conducted under that defective emit before anyone checked the flag. **A default
+that preserves historical rather than correct behaviour is a bug with a
+changelog entry.**
 
 Further reading: `docs/CCGEN_SPIN_ADAPTATION.md` (why the layer exists at all,
 and four traps that each passed a gate first), `docs/CCGEN_UNRESTRICTED_CC.md`
@@ -1375,7 +1398,7 @@ with a sorted order-invariant name. `identify_tree` classifies every node;
   399 CCSDT-triples and 2672 CCSDTQ-quadruples trees pass.
 - **Determinism.** 41% of triples terms admit more than one minimum-peak tree, so
   the selection needs a *total order* —
-  `(peak.total, peak.n_vir, −max_intermediate_build_flops, canonical_tree_signature)`
+  `(peak.total, peak.n_vir, -_tree_max_build_flops(sub_root), _tree_signature(sub_root))`
   — or operator identity would depend on factor input order. With sorted derived
   names the operator multiset is a deterministic function of the terms.
 
@@ -1392,7 +1415,9 @@ in `docs/CCGEN_HIGHER_OPERATOR_REUSE.md`; gated by `tests/test_factorize.py`.
 #### Production derived dressing and distributive operand-read merging (`R2` / `R2b` / `P1`)
 
 Production builds enable the derivation route via `-DPLANCK_CC_DRESS_OPERATORS=ON`
-(and unconditionally for rank-2 `ccsd(t)` and Λ/density kernels; hand-seeded
+(and unconditionally for the rank-2 RCCSD kernel that feeds `ccsd(t)` and for
+Λ/density kernels — while `ccsd_t_planck_generated.cpp` itself is emitted
+directly by `methods/ccsd_t.py` without `--dressing derived`; hand-seeded
 recognition in `optimization/dressing.py` is retired and rejected by B6 in
 `docs/CC_GENERATOR_MODES.md`). Running *after* spin adaptation (spatial RCC) or
 spin-block splitting (UCC), the live pipeline applies three layers in sequence:

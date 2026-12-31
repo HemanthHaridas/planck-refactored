@@ -119,10 +119,19 @@ class ParsedRun:
     # --- metadata ---
     calculation_type: Optional[str] = None
     scf_type: Optional[str] = None
+    reference: Optional[str] = None
+    exchange: Optional[str] = None
+    dft_correlation: Optional[str] = None
     basis: Optional[str] = None
     point_group: Optional[str] = None
     charge: Optional[int] = None
     multiplicity: Optional[int] = None
+    input_file_path: Optional[str] = None
+
+    # --- MO energies & dipole parsed from log tables ---
+    mo_energies_alpha: list[float] = field(default_factory=list)
+    mo_energies_beta: list[float] = field(default_factory=list)
+    dipole_au: Optional[list[float]] = None
 
     # --- geometry ---
     input_atoms: list[AtomCoord] = field(default_factory=list)
@@ -266,6 +275,14 @@ _GRAD_LABEL_RE = re.compile(r'^Atom\s+(\d+)\s*:')
 _GRAD_MSG_RE = re.compile(
     r'^\s*([-\d.eE+]+)\s+([-\d.eE+]+)\s+([-\d.eE+]+)\s*$'
 )
+
+_READING_INPUT_RE = re.compile(r'^\s*Reading input from\s+(.+?)\s*$')
+_SCF_HEADER_ROW_RE = re.compile(r'^\s*Iter\s+Energy\s+DeltaE\b')
+_DFT_ENERGY_RE = re.compile(r'([-+\d.eE]+)\s*Eh')
+_DFT_SYMM_PG_RE = re.compile(r'Detected point group\s+(\S+)')
+_MO_ROW_RE = re.compile(r'^\s*(\d+)\s+(?:[A-Za-z0-9\'"]+\s+)?([-+\d.]+)(?:\s+<--.*)?\s*$')
+_DIPOLE_HEADER_RE = re.compile(r'^\s*Dipole Moment\b')
+_DIPOLE_COMP_RE = re.compile(r'^\s*([XYZ])\s+[-+\d.]+\s+[-+\d.]+\s+([-+\d.]+)\s+[-+\d.]+\s*$')
 
 # Raw energy table lines.
 _ELECTRONIC_ENERGY_RE = re.compile(r'^\s*Electronic Energy\s+([-+\d.eE]+)')
@@ -624,8 +641,15 @@ def _consume_post_scf_raw_line(ctx: _ParseContext, raw: str) -> bool:
     return False
 
 
+    # Text metadata labels
+_TEXT_LABEL_FIELDS_EXTRA = {
+    "Reference :": "reference",
+    "Exchange :": "exchange",
+    "Correlation :": "dft_correlation",
+}
+
 def _consume_named_line(ctx: _ParseContext, line: _StructuredLine) -> bool:
-    field_name = _TEXT_LABEL_FIELDS.get(line.label)
+    field_name = _TEXT_LABEL_FIELDS.get(line.label) or _TEXT_LABEL_FIELDS_EXTRA.get(line.label)
     if field_name is not None:
         setattr(ctx.run, field_name, line.message.strip())
         return True
@@ -634,12 +658,26 @@ def _consume_named_line(ctx: _ParseContext, line: _StructuredLine) -> bool:
         ctx.run.point_group = line.message.strip()
         return True
 
+    if line.label == "DFT Symmetry :" and ctx.run.point_group is None:
+        m_pg = _DFT_SYMM_PG_RE.search(line.message)
+        if m_pg:
+            ctx.run.point_group = m_pg.group(1)
+        return True
+
+    if line.label in ("DFT Energy :", "RKS Converged :", "UKS Converged :"):
+        m_e = _DFT_ENERGY_RE.search(line.message)
+        if m_e:
+            ctx.run.total_energy = float(m_e.group(1))
+        return True
+
     field_name = _INT_LABEL_FIELDS.get(line.label)
     if field_name is not None:
         _set_int_field(ctx.run, field_name, line.message)
         return True
 
-    if line.label == "Begin SCF Cycles :":
+    if line.label == "Begin SCF Cycles :" or (
+        line.label == "DFT Driver :" and "entering KS-SCF" in line.message
+    ):
         if not ctx.scf_done:
             ctx.scf_armed = True
         return True
@@ -929,6 +967,62 @@ def _load_uvvis_points(log_path: Path, run: ParsedRun) -> None:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _parse_auxiliary_log_sections(raw_lines: list[str], run: ParsedRun) -> None:
+    """Extract input path, MO tables, and Dipole table from raw log lines."""
+    mo_mode: Optional[str] = None  # "alpha" or "beta"
+    mo_seen_rows = False
+    in_dipole = False
+    dip: dict[str, float] = {}
+
+    for raw in raw_lines:
+        if run.input_file_path is None:
+            m_in = _READING_INPUT_RE.match(raw)
+            if m_in:
+                run.input_file_path = m_in.group(1).strip()
+
+        # MO table header detection
+        stripped = raw.strip()
+        if re.search(r'\b(?:RKS|RHF|ROHF)\s+MOs\s*:', stripped) or re.search(r'\b(?:UKS|UHF)\s+Alpha\s+MOs\s*:', stripped):
+            mo_mode = "alpha"
+            mo_seen_rows = False
+            run.mo_energies_alpha.clear()
+            continue
+        if re.search(r'\b(?:UKS|UHF)\s+Beta\s+MOs\s*:', stripped):
+            mo_mode = "beta"
+            mo_seen_rows = False
+            run.mo_energies_beta.clear()
+            continue
+
+        if mo_mode is not None:
+            m_mo = _MO_ROW_RE.match(raw)
+            if m_mo:
+                val = float(m_mo.group(2))
+                if mo_mode == "alpha":
+                    run.mo_energies_alpha.append(val)
+                else:
+                    run.mo_energies_beta.append(val)
+                mo_seen_rows = True
+                continue
+            if mo_seen_rows and (not stripped or stripped.startswith("[INF]") or stripped.startswith("Dipole")):
+                mo_mode = None
+
+        # Dipole Moment table detection
+        if _DIPOLE_HEADER_RE.match(raw):
+            in_dipole = True
+            dip.clear()
+            continue
+        if in_dipole:
+            m_d = _DIPOLE_COMP_RE.match(raw)
+            if m_d:
+                dip[m_d.group(1)] = float(m_d.group(2))
+                if len(dip) == 3:
+                    run.dipole_au = [dip["X"], dip["Y"], dip["Z"]]
+                    in_dipole = False
+                continue
+            if stripped.startswith("|mu|") or stripped.startswith("Quadrupole"):
+                in_dipole = False
+
+
 def parse_log(path: str | Path) -> ParsedRun:
     """Parse a Planck log file and return a ParsedRun.
 
@@ -938,8 +1032,14 @@ def parse_log(path: str | Path) -> ParsedRun:
     """
     log_path = Path(path)
     ctx = _ParseContext()
+    raw_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
 
-    for raw in log_path.read_text(encoding="utf-8").splitlines():
+    for raw in raw_lines:
+        if not ctx.scf_done and ctx.state != _State.SCF_TABLE and _SCF_HEADER_ROW_RE.match(raw):
+            ctx.state = _State.SCF_TABLE
+            ctx.scf_dashes = 0
+            continue
+
         if _consume_separator_line(ctx, raw):
             continue
 
@@ -964,6 +1064,7 @@ def parse_log(path: str | Path) -> ParsedRun:
 
         _consume_blank_line(ctx, line.message)
 
+    _parse_auxiliary_log_sections(raw_lines, ctx.run)
     ctx.run.n_imaginary = sum(
         1 for mode in ctx.run.freq_modes if mode.frequency < 0
     )

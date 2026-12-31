@@ -258,6 +258,11 @@ function selectRun(runId) {
     properties: run.properties,
     gradient: run.gradient,
   });
+  if (!run.molecule?.natoms) {
+    showHud('No 3D coordinates in this log — drop the matching .hfinp, .json, or .hfchk to display geometry');
+  } else {
+    showHud('');
+  }
 
   // Volumetric section visibility + attached .cube files
   const cubes = run.artifacts?.cubes || [];
