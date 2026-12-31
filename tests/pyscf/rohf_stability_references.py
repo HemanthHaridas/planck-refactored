@@ -7,14 +7,16 @@ rohf_internal / 4 (on a closed shell the two coincide). Planck's GBS, CODATA
 2018 Bohr, cart following basis_type, input frame, init_guess '1e' (Planck's
 guess hcore), symmetry off.
 
-The follow case starts from the H_core saddle; the reference minimum is
-reached by following rohf_internal until it reports stable.
+The follow case starts from the H_core saddle. Each follow tries the lowest mode
+and its negative (an eigenvector's sign is arbitrary) and keeps the lower energy,
+until the solution is stable, as Planck does.
   tests/pyscf/.venv/bin/python tests/pyscf/rohf_stability_references.py
 """
 from pathlib import Path
 
 import numpy as np
 from pyscf import scf
+from pyscf.scf.stability import _rotate_mo
 from pyscf.soscf import newton_ah
 
 from input_utils import build_molecule, parse_input_file
@@ -53,10 +55,12 @@ for name in ("water_cation_rohf_stability_631g", "water_cation_rohf_stability_sp
 
 name = "no2_rohf_stability_follow_sto3g"
 mf = converge(load(name))
-lam, _ = lowest(mf)
+lam, mode = lowest(mf)
 print(f"{name}: saddle E = {mf.e_tot:.10f}  lambda = {lam:+.7f}")
 while lam < -1e-5:
-    mo, _ = mf.stability(internal=True, external=False, return_status=True)[:2]
-    mf = converge(mf.mol, mf.make_rdm1(mo, mf.mo_occ))
-    lam, _ = lowest(mf)
-    print(f"  followed: E = {mf.e_tot:.10f}  lambda = {lam:+.7f}")
+    both = [converge(mf.mol, mf.make_rdm1(_rotate_mo(mf.mo_coeff, mf.mo_occ, sign * mode), mf.mo_occ))
+            for sign in (1, -1)]
+    print("  both ways: E =", *(f"{m.e_tot:.10f}" for m in both))
+    mf = min(both, key=lambda m: m.e_tot)
+    lam, mode = lowest(mf)
+    print(f"  kept: E = {mf.e_tot:.10f}  lambda = {lam:+.8f}")

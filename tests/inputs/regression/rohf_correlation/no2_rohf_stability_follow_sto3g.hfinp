@@ -1,5 +1,6 @@
 # ROHF stability follow: the H_core ROHF of NO2 is a saddle (PySCF 1e lands on the
-# same one); two follows reach the stable minimum, as PySCF rohf_internal does.
+# same one); two follows reach a stable minimum. The second follow's two directions
+# end in different minima, 3.7e-5 Eh apart; the lower one is kept.
 # Reference: tests/pyscf/rohf_stability_references.py.
 %begin_control
     basis       sto-3g

@@ -149,10 +149,7 @@
 </head> <body>
   <div class="page">
     <section class="hero">
-      <h1>Planck</h1>  <p>A  teaching-first,  theory-linked  walkthrough  of  the
-      Planck codebase
-         and  its  quantum  chemistry  algorithms  — from Gaussian integrals to
-         CASSCF and vibrational analysis.</p>
+      <h1>Planck</h1>  <p>A teaching-first, theory-linked walkthrough of the Planck codebase and its quantum chemistry algorithms — from Gaussian integrals to CASSCF and vibrational analysis.</p>
     </section> <div class="layout">
       <aside class="sidebar">
         <button             class="toc-toggle"            aria-expanded="false"
@@ -209,7 +206,7 @@
 <li class="toc-level-3"><a href="#12-contraction-ir-lowering">12. Contraction IR Lowering</a></li>
 <li class="toc-level-3"><a href="#tensorslot">`TensorSlot`</a></li>
 <li class="toc-level-3"><a href="#indexcontraction">`IndexContraction`</a></li>
-<li class="toc-level-3"><a href="#backendterm">`BackendTerm`</a></li>
+<li class="toc-level-3"><a href="#backendterm-2">`BackendTerm`</a></li>
 <li class="toc-level-3"><a href="#backendtermex">`BackendTermEx`</a></li>
 <li class="toc-level-3"><a href="#blashint">`BLASHint`</a></li>
 <li class="toc-level-3"><a href="#13-top-level-api">13. Top-Level API</a></li>
@@ -303,11 +300,12 @@ Named method string
   → DIAGRAM enumeration (diagram.py)              §21   -- not BCH + Wick
   → algebraic equations (generate.py)                     [GCC: spin orbitals]
   → SPIN ADAPTATION (spin.py)                     §22
-      → spin_adapt_equations   -&gt; RCC, spatial tensors    [PLANCK_CC_SPIN_ADAPT]
+      → spin_adapt_equations   -&gt; RCC, spatial tensors    [always ON; PLANCK_CC_SPIN_ADAPT=1]
       → ucc_adapt_equations    -&gt; UCC, per-spin blocks    [PLANCK_CC_UCC]
   → optional operator derivation (optimization/factorize.py)  §23
-  → Planck C++ emit (emit/planck_tensor_cpp.py)
-      → build/generated/cc/*_planck_generated.cpp
+  → Planck C++ emit (emit/planck_tensor_cpp.py + emit/shard.py)
+      → build/generated/cc/&lt;stem&gt;.h + &lt;stem&gt;_s0.cpp ... _s&lt;N-1&gt;.cpp
+        (single-file ccsd_t_planck_generated.cpp for perturbative triples)
 </code></pre>
 <p>Two things a newcomer should take from this: the <strong>engine</strong> (§21) and the <strong>spin representation</strong> (§22) are independent axes — diagram-vs-wick does not change which of GCC/RCC/UCC you get — and <code>emit/planck_tensor_cpp.py</code>, not <code>emit/cpp_loops.py</code>, is what the build actually compiles.</p>
 <h3 id="directory-summary">Directory Summary</h3>
@@ -626,15 +624,14 @@ a_{a_1}^\dagger \cdots a_{a_n}^\dagger a_{i_n}\cdots a_{i_1}
 \sum_{ld} v_{al}^{id} t_{lj}^{db}
 \]</span></p>
 <h3 id="sorting-and-merge">Sorting and Merge</h3>
-<p><code>canonicalize_term()</code> does the full pipeline:</p>
+<p><code>canonicalize_term()</code> (<code>python/ccgen/canonicalize.py</code>) does the pipeline:</p>
 <ol>
 <li>canonicalize each tensor</li>
 <li>zero out any term containing an antisymmetric repeat</li>
-<li>relabel dummies once before sorting so temporary fresh suffixes cannot affect order</li>
-<li>sort factors by tensor name and index tuple</li>
-<li>relabel dummies again so the final term uses first-appearance ordering</li>
+<li>sort factors by tensor name and index tuple (<code>_tensor_sort_key</code>)</li>
+<li>relabel dummies once after sorting (<code>relabel_term_dummies</code>) so the term uses first-appearance ordering</li>
 </ol>
-<p><code>merge_like_terms()</code> then buckets by tensor structure and free-index signature, adding coefficients when the terms are identical.</p>
+<p>Because a single pass is not always idempotent, <code>generate.py</code> wraps it in <code>canonicalize_term_to_fixed_point()</code>. <code>merge_like_terms()</code> then buckets by tensor structure and free-index signature, adding coefficients when the terms are identical.</p>
 <h3 id="10-connectivity-analysis">10. Connectivity Analysis</h3>
 <p><code>connectivity.py</code> is small but conceptually important.</p>
 <p>Each Wick contraction adds an edge between the two blocks participating in that contraction. The package then runs a union-find connectivity test. For residual equations, the bra projector block is ignored and the remaining contraction graph must be connected. This matches the standard connected-cluster working equations.</p>
@@ -650,7 +647,7 @@ After:   D(i,j,a,b) * t2(a,b,i,j)    where D = ε_a + ε_b - ε_i - ε_j
 <h3 id="permutation-based-term-grouping">Permutation-Based Term Grouping</h3>
 <p><code>apply_permutation_grouping()</code> in <code>optimization/permutation.py</code> detects groups of terms that differ only by index permutations (possibly with sign changes from antisymmetry) and merges them. For example, two terms differing only by <code>a↔b</code> in an antisymmetric integral are combined with a factor of 2. This reduces loop nests by 30-40% in typical CCSD/CCSDT equations.</p>
 <h3 id="implicit-antisymmetry-exploitation">Implicit Antisymmetry Exploitation</h3>
-<p><code>exploit_antisymmetry()</code> in <code>optimization/symmetry.py</code> is an experimental pass that exploits <code>v(p,q,r,s) = -v(q,p,r,s)</code> before canonicalization to emit only unique index orderings, potentially reducing pre-canonicalization term count by 30-50%.</p>
+<p><code>exploit_antisymmetry()</code> in <code>optimization/symmetry.py</code> is an experimental post-merge pass (wired in <code>generate.py</code> after canonicalization and <code>merge_like_terms</code>, with <code>engine=&quot;wick&quot;</code> and <code>exploit_symmetry=True</code>) that exploits <code>v(p,q,r,s) = -v(q,p,r,s)</code> to combine antisymmetry-related index orderings.</p>
 <h3 id="intermediate-tensor-detection">Intermediate Tensor Detection</h3>
 <p><code>detect_intermediates()</code> in <code>optimization/intermediates.py</code> scans all residual equations for sub-contractions that appear in multiple terms and extracts them as reusable intermediate tensors (e.g., W_oovv, F_ov). Each intermediate is described by an <code>IntermediateSpec</code> with:</p>
 <ul>
@@ -682,7 +679,7 @@ f(i,a)\, t_1(a,i)
 <li>one for <code>i</code>, tying <code>f</code> axis 0 to <code>t1</code> axis 1</li>
 <li>one for <code>a</code>, tying <code>f</code> axis 1 to <code>t1</code> axis 0</li>
 </ul>
-<h3 id="backendterm"><code>BackendTerm</code></h3>
+<h3 id="backendterm-2"><code>BackendTerm</code></h3>
 <p>This lowered form is the bridge between symbolic derivation and code generation. It still stores the original tensor factors, but it now also says exactly how their slots connect. This is what makes later backends possible:</p>
 <ul>
 <li>loop emitters</li>
@@ -738,7 +735,7 @@ class BLASHint:
 <pre><code class="language-python">
 dict[str, list[AlgebraTerm]]
 </code></pre>
-<p>The optimization flags control post-canonicalization passes:</p>
+<p>The optimization flags control post-canonicalization passes (supported only with <code>engine=&quot;wick&quot;</code>; passing them under the default <code>engine=&quot;diagram&quot;</code> raises <code>ValueError</code>):</p>
 <ul>
 <li><code>collect_denominators=True</code>: collect diagonal Fock terms into denominator tensors</li>
 <li><code>permutation_grouping=True</code>: merge terms related by index permutations</li>
@@ -747,10 +744,10 @@ dict[str, list[AlgebraTerm]]
 </ul>
 <p>Other flags:</p>
 <ul>
-<li><code>engine=&quot;wick&quot;</code> (default) or <code>&quot;diagram&quot;</code>: which generation engine to use. The <code>&quot;diagram&quot;</code> engine builds equations from canonical Kállay–Surján diagrams instead of BCH + Wick — same equations (residual-equal), far less work at high rank. See section 21.</li>
+<li><code>engine=&quot;diagram&quot;</code> (default) or <code>&quot;wick&quot;</code>: which generation engine to use. The default <code>&quot;diagram&quot;</code> engine builds equations from canonical Kállay–Surján diagrams instead of BCH + Wick — same equations (residual-equal), far less work at high rank. See section 21.</li>
 <li><code>canonical_fock=True</code>: drop terms whose Fock factor spans an occupied-virtual block (<code>f_ov</code>/<code>f_vo</code> = 0 for a canonical HF reference).</li>
-<li><code>factorize_tau=True</code>: fold <code>t2 + ½P(t1t1)</code> groupings into a <code>τ</code> intermediate (default off; the wider dressed-intermediate work is retired in favour of the diagram representation — see section 21).</li>
 </ul>
+<p>(Note: <code>factorize_tau=True</code>, which folds <code>t2 + ½P(t1t1)</code> groupings into a <code>τ</code> intermediate, is a flag on <code>print_cpp_planck()</code>, not <code>generate_cc_equations()</code>.)</p>
 <h3 id="generate-cc-contractions"><code>generate_cc_contractions()</code></h3>
 <p>Runs <code>generate_cc_equations()</code> and lowers the result into basic <code>BackendTerm</code>s via <code>lower_equations()</code>.</p>
 <h3 id="generate-cc-contractions-ex"><code>generate_cc_contractions_ex()</code></h3>
@@ -760,7 +757,7 @@ dict[str, list[AlgebraTerm]]
 <li><code>tile_occ</code>, <code>tile_vir</code>: tile sizes for blocking hints</li>
 </ul>
 <h3 id="pipelinestats"><code>PipelineStats</code></h3>
-<p>When <code>debug=True</code> is passed to <code>generate_cc_equations()</code>, a <code>PipelineStats</code> object is stored in <code>ccgen.generate.last_stats</code>. It records term counts and timing at every pipeline stage (BCH expansion, Wick projection, canonicalization, merge, and each optimization pass). Call <code>.summary()</code> for a human-readable report.</p>
+<p>When <code>engine=&quot;wick&quot;, debug=True</code> is passed to <code>generate_cc_equations()</code>, a <code>PipelineStats</code> object is stored in <code>ccgen.generate.last_stats</code>. It records term counts and timing at every pipeline stage (BCH expansion, Wick projection, canonicalization, merge, and each optimization pass). Call <code>.summary()</code> for a human-readable report.</p>
 <h3 id="formatting-helpers">Formatting Helpers</h3>
 <ul>
 <li><code>print_equations()</code> uses <code>emit/pretty.py</code> for basic readable output</li>
@@ -776,7 +773,7 @@ dict[str, list[AlgebraTerm]]
 <pre><code class="language-text">
 R1(i,a) =
   + f(a,i)
-  + 1/4 sum(j,b) f(j,b) t2(a,b,i,j)
+  + sum(j,b) f(j,b) t2(a,b,i,j)
 </code></pre>
 <p>This is the best format for inspecting algebraic structure while debugging.</p>
 <p>The module also provides <code>format_equations_with_intermediates()</code>, which adds:</p>
@@ -789,7 +786,7 @@ R1(i,a) =
 <h3 id="emit-einsum-py"><code>emit/einsum.py</code></h3>
 <p>This backend turns each <code>AlgebraTerm</code> into a NumPy-style <code>einsum</code> call:</p>
 <pre><code class="language-python">
-R1 += 1/4 * np.einsum(&#x27;jb,abij-&gt;ia&#x27;, F, T2)
+R1 += np.einsum(&#x27;jb,abij-&gt;ia&#x27;, F_OV, T2)
 </code></pre>
 <p>When <code>opt_einsum</code> is installed and <code>use_opt_einsum=True</code> is passed, the emitter uses <code>opt_einsum.contract()</code> with optimized contraction paths instead of vanilla <code>np.einsum()</code>.</p>
 <p>The module also supports intermediate tensor emission via <code>format_equations_with_intermediates_einsum()</code>.</p>
@@ -804,24 +801,25 @@ R1 += 1/4 * np.einsum(&#x27;jb,abij-&gt;ia&#x27;, F, T2)
 <li><code>ccd.py</code> returns energy + doubles</li>
 <li><code>ccsd.py</code> returns energy + singles + doubles</li>
 <li><code>ccsdt.py</code> returns energy + singles + doubles + triples</li>
+<li><code>ccsd_t.py</code> builds perturbative triples (<code>build_ccsd_t_equations</code>, <code>build_ccsd_t_restricted</code>, <code>build_ccsd_t_unrestricted</code>, <code>emit_planck_ccsd_t_translation_unit</code>)</li>
 </ul>
 <p>These wrappers exist mainly so users can import a named builder without needing to know the generic driver API.</p>
 <h3 id="16-worked-example-generate-cc-equations-ccsd">16. Worked Example: <code>generate_cc_equations(&quot;ccsd&quot;)</code></h3>
 <p>Calling</p>
 <pre><code class="language-python">
 from ccgen.generate import generate_cc_equations
-eqs = generate_cc_equations(&quot;ccsd&quot;)
+eqs = generate_cc_equations(&quot;ccsd&quot;)                  # default: engine=&quot;diagram&quot;
+eqs_wick = generate_cc_equations(&quot;ccsd&quot;, engine=&quot;wick&quot;)
 </code></pre>
-<p>does the following:</p>
+<p>With the default <code>engine=&quot;diagram&quot;</code>, <code>generate_cc_equations(&quot;ccsd&quot;)</code> dispatches to <code>_generate_diagram_equations()</code> (§21), enumerating canonical Kállay–Surján diagrams for <code>energy</code>, <code>singles</code>, and <code>doubles</code> and expanding their orbits into canonicalized, merged <code>AlgebraTerm</code>s.</p>
+<p>With <code>engine=&quot;wick&quot;</code>, the textbook BCH + Wick path runs:</p>
 <ol>
 <li><code>parse_cc_level(&quot;ccsd&quot;)</code> returns <code>[1, 2]</code></li>
 <li><code>build_hamiltonian()</code> returns <code>F_N + V_N</code></li>
 <li><code>build_cluster(&quot;ccsd&quot;)</code> returns <code>T_1 + T_2</code></li>
-<li><code>bch_expand()</code> builds the formal <span class="math-inline">\(\bar H\)</span></li>
-<li><code>project(..., &quot;energy&quot;)</code> generates the energy terms</li>
-<li><code>project(..., &quot;singles&quot;)</code> generates <code>R1</code></li>
-<li><code>project(..., &quot;doubles&quot;)</code> generates <code>R2</code></li>
-<li>each manifold is canonicalized and merged</li>
+<li><code>bch_levels()</code> / <code>bch_result_from_levels()</code> builds the formal <span class="math-inline">\(\bar H\)</span></li>
+<li><code>bucket_terms_by_manifold()</code> / <code>iter_projected_terms_from_terms()</code> projects the <code>&quot;energy&quot;</code>, <code>&quot;singles&quot;</code>, and <code>&quot;doubles&quot;</code> manifolds</li>
+<li>each manifold is canonicalized (<code>canonicalize_term_to_fixed_point</code>) and merged</li>
 </ol>
 <p>The current CCSD energy reduces to the familiar three-term expression:</p>
 <p><span class="math-display">\[
@@ -852,11 +850,11 @@ f_i^a t_i^a
 <h3 id="18-current-limitations">18. Current Limitations</h3>
 <ul>
 <li>The symbolic derivation is spin-orbital (GCC). Two things then act on it, and they are different: <code>lowering/restricted_closed_shell.py</code> <em>annotates</em> terms with spatial-orbital layout, while <code>spin.py</code> (§22) performs a genuine spin-adapted <strong>derivation</strong> to RCC or UCC. The latter is what production runs.</li>
-<li>The wick (default) engine&#x27;s BCH layer builds the full formal expansion before projection — the reason the diagram engine (section 21) is far faster at high rank.</li>
+<li>The <code>wick</code> reference engine&#x27;s BCH layer builds the full formal expansion before projection — the reason the default <code>diagram</code> engine (section 21) is far faster at high rank.</li>
 <li>Intermediate detection is heuristic-based (threshold on reuse count); it does not perform global optimal factorization (which is NP-hard).</li>
 <li>Implicit antisymmetry exploitation is experimental and requires extensive validation before production use.</li>
 <li>The generated kernels <strong>are</strong> compiled into the binary and run — this bullet said otherwise until 2026-08-30, and it was the stalest claim in the guide. They are emitted at build time into <code>build/generated/cc/</code>, validated against PySCF and FCI through CCSDTQ, and gated end to end by <code>lih_rccsdt_generated_sto3g</code>, <code>ch4_rccsdt_generated_sto3g</code> and <code>be_rccsdtq_sto3g</code>. The hand-written <code>src/post_hf/cc/*.cpp</code> solvers still exist and still run for the non-generated routes. Status: <code>docs/CCGEN_GENERATION_AND_VALIDATION.md</code> and <code>vault/Status/Completion.md</code>.</li>
-<li>The generated path is slower than the hand-written one, and the gap is a **real open question**, not a constant tax: <code>docs/CCGEN_GENERATED_CC_COST.md</code>. Two levers have landed since (dressed-operator derivation, ~3.5x; OpenMP, 3.22x) — but note the two paths are different <em>solvers</em>, so their wall-clock is not a like-for-like ratio.</li>
+<li>The generated path is slower than the hand-written one, and the gap is a <strong>real open question</strong>, not a constant tax: <code>docs/CCGEN_GENERATED_CC_COST.md</code>. Two levers have landed since (dressed-operator derivation, ~3.5x; OpenMP, 3.22x) — but note the two paths are different <em>solvers</em>, so their wall-clock is not a like-for-like ratio.</li>
 </ul>
 <h3 id="19-how-to-extend-the-package">19. How to Extend the Package</h3>
 <h3 id="to-add-a-new-method">To Add a New Method</h3>
@@ -915,8 +913,10 @@ sys.path.insert(0, &quot;python&quot;)
 
 from ccgen.generate import generate_cc_equations
 
-# Apply denominator collection + pipeline instrumentation
-eqs = generate_cc_equations(&quot;ccsd&quot;, collect_denominators=True, debug=True)
+# Apply denominator collection + pipeline instrumentation (wick-engine passes)
+eqs = generate_cc_equations(
+    &quot;ccsd&quot;, engine=&quot;wick&quot;, collect_denominators=True, debug=True
+)
 </code></pre>
 <h3 id="generate-explicit-contractions">Generate Explicit Contractions</h3>
 <pre><code class="language-python">
@@ -997,11 +997,11 @@ class DiagramString:
 </tr></thead>
 <tbody>
 <tr><td><code>mu1</code></td><td>excitation level of the operator (the <em>n</em> of <code>T_n</code>)</td><td><code>&gt;= 1</code></td></tr>
-<tr><td><code>mu2</code></td><td>how many of its lines contract internally with the Hamiltonian</td><td><code>0 .. 2*mu1</code></td></tr>
-<tr><td><code>mu3</code></td><td>how many of those internal connections are <strong>particle</strong> lines</td><td><code>0 .. mu1</code></td></tr>
+<tr><td><code>mu2</code></td><td>how many of its lines contract internally with the Hamiltonian</td><td><code>1 .. 2*mu1</code> (<code>is_wellformed</code> / <code>enumerate_vertices</code>)</td></tr>
+<tr><td><code>mu3</code></td><td>how many of those internal connections are <strong>particle</strong> lines</td><td><code>0 .. min(mu1, mu2)</code></td></tr>
 </tbody></table></div>
 <p>An operator of level <code>mu1</code> carries <code>mu1</code> particle and <code>mu1</code> hole lines, which is where those bounds come from. A <code>T_2</code> with both particle lines into the Hamiltonian and nothing else is <code>(2, 2, 2)</code>.</p>
-<p><strong>Why this representation is the whole point: diagrams are canonical by construction.</strong> Two diagrams are equal iff their triplet strings are equal (<code>canonical</code>, <code>key</code>, <code>equivalent</code>), so duplicates are <em>never generated</em> — there is no dedup pass because there is nothing to dedup. Compare the wick path, where canonicalization (§9) is a substantial stage that exists precisely to collapse the redundancy enumeration created.</p>
+<p><strong>Why this representation is the whole point: diagrams are canonical by construction.</strong> Two diagrams are equal iff their triplet strings are equal (<code>canonical</code>, <code>key</code>, <code>equivalent</code>), so duplicate diagrams are <em>never generated</em> (no diagram-level dedup pass is needed; after expanding each diagram&#x27;s external-antisymmetrizer orbit into <code>AlgebraTerm</code>s, <code>_generate_diagram_equations</code> still runs <code>canonicalize_term_to_fixed_point</code> and <code>merge_term_into_buckets</code>). Compare the wick path, where canonicalization (§9) is a substantial stage that exists precisely to collapse the redundancy enumeration created.</p>
 <h4 id="the-pipeline">The pipeline</h4>
 <pre><code>
 enumerate_vertices(mu1)        # admissible (mu1, mu2, mu3) for one operator
@@ -1014,7 +1014,7 @@ is_wellformed / matches_manifold / closes_internally
         |                      # topological admissibility, not algebraic survival
 enumerate_diagrams(...)        # the surviving DiagramStrings
         |
-diagram_weights(...)           # sign x magnitude, from topology alone
+diagram_signed_weight(...)     # sign x magnitude, from topology alone (via diagram_orbit_terms)
         |
 diagram_manifold_terms(...)    # expand into the AlgebraTerms the rest consumes
 </code></pre>
@@ -1025,7 +1025,7 @@ diagram_manifold_terms(...)    # expand into the AlgebraTerms the rest consumes
 <li><strong>magnitude</strong> = <code>equivalent_vertex_factor · ∏(1/n_ext!) / 2^(equivalent_line_pairs + vertex_pairs)</code></li>
 <li><strong>sign</strong> = <code>(-1)^bra_level · external_pairing_parity · (-1)^loops · (-1 if the Fock line contracts a hole)</code></li>
 </ul>
-<p>These are the standard diagrammatic rules (Crawford &amp; Schaefer); the per-piece validation is in <code>docs/CCGEN_DIAGRAM_REPRESENTATION_SCOPE.md</code>. The practical consequence is that a diagram&#x27;s coefficient is a <em>local</em> property — you can check one diagram in isolation, which is why the weight rules could be validated piecewise rather than only through the assembled residual.</p>
+<p>These are the standard diagrammatic rules (Crawford &amp; Schaefer); the per-piece validation is in <code>docs/CCGEN_DIAGRAM_REPRESENTATION.md</code>. The practical consequence is that a diagram&#x27;s coefficient is a <em>local</em> property — you can check one diagram in isolation, which is why the weight rules could be validated piecewise rather than only through the assembled residual.</p>
 <h4 id="why-the-two-engines-agree-and-how-it-is-checked">Why the two engines agree — and how it is checked</h4>
 <p><strong>They emit different term multisets and the same residual tensor.</strong> Measured on <code>ccsd</code> with a canonical Fock:</p>
 <div class="table-wrap"><table>
@@ -1092,7 +1092,7 @@ ucc = ucc_adapt_equations(gcc_equations)    # unrestricted -&gt; per-spin blocks
 <tr><td>output tensors</td><td>one spatial <code>t2</code></td><td><code>t2aa</code>, <code>t2ab</code>, <code>t2bb</code> — separate arrays</td></tr>
 <tr><td>collapse steps</td><td>three (see below)</td><td><strong>none</strong></td></tr>
 <tr><td>target keys</td><td><code>doubles</code>, <code>doubles_aaabaaab</code> …</td><td><code>doubles_aaaa</code>, <code>doubles_abab</code>, …</td></tr>
-<tr><td>build flag</td><td><code>PLANCK_CC_SPIN_ADAPT=ON</code> (default)</td><td><code>PLANCK_CC_UCC=ON</code> (off by default)</td></tr>
+<tr><td>build flag</td><td>always enabled (<code>PLANCK_CC_SPIN_ADAPT=1</code>; <code>OFF</code> is a <code>FATAL_ERROR</code>)</td><td><code>PLANCK_CC_UCC=ON</code> (off by default)</td></tr>
 </tbody></table></div>
 <p><strong>UCC is RCC minus the collapse.</strong> That is the cleanest way to hold the two in mind: the same integration machinery runs, but UCC keeps the spin blocks resolved where RCC folds them into one spatial tensor. They are deliberately <em>not</em> one function with a flag — the drivers differ in what they iterate over.</p>
 <h4 id="the-rcc-pipeline-per-external-block">The RCC pipeline, per external block</h4>
@@ -1124,11 +1124,11 @@ if terms and not adapted:
 <p>Dressed intermediates hit exactly this (<code>Wmbej</code> is <code>ovvo</code>, not virtuals-first), which is why <code>templates</code> exists — it lets a caller pass the operator&#x27;s declared index order so its physical line pairing survives. Residual targets pass <code>None</code> and keep the virtuals-first convention the C++ runtime&#x27;s <code>rank_dims</code> depends on.</p>
 <p><strong>Two conventions worth memorising</strong>, both of which have cost investigations:</p>
 <ul>
-<li>The spatial representative block is <strong><code>aabaab</code></strong>, not all-alpha.</li>
+<li>For rank 3 (triples), the spatial representative block is <strong><code>aabaab</code></strong>, not all-alpha (rank 2 uses <code>abab</code>; rank 4 uses <code>aabbaabb</code> and <code>aaabaaab</code>).</li>
 <li>ccgen amplitudes are <code>(vir..., occ...)</code>; the C++ runtime is <code>(occ..., vir...)</code>. The bridge transposes.</li>
 </ul>
 <h4 id="where-this-sits-in-the-build">Where this sits in the build</h4>
-<p><code>PLANCK_CC_SPIN_ADAPT</code> defaults <strong>ON</strong>, and leaving it off is not a stylistic choice — the generated correlation energy is ~4× wrong, because the raw spin-orbital algebra gets bound to spatial storage. It shipped OFF for a while &quot;for byte-compatibility with the historical emit&quot;, and the entire investigation in <code>docs/CCGEN_SPIN_ADAPT_DEFAULT.md</code> was conducted under that defective emit before anyone checked the flag. <strong>A default that preserves historical rather than correct behaviour is a bug with a changelog entry.</strong></p>
+<p>Spin adaptation is now <strong>unconditionally enabled</strong> for RCC: <code>cmake/PlanckCCConfiguration.cmake</code> rejects <code>-DPLANCK_CC_SPIN_ADAPT=OFF</code> with <code>FATAL_ERROR</code>, <code>CMakeLists.txt</code> unconditionally defines <code>PLANCK_CC_SPIN_ADAPT=1</code>, and <code>python/ccgen/configuration.py</code> raises <code>ValueError</code> for <code>spin_adapt=False</code> on RCC. Turning it off is not a stylistic choice — the generated correlation energy is ~4× wrong, because the raw spin-orbital algebra gets bound to spatial storage. It shipped OFF for a while &quot;for byte-compatibility with the historical emit&quot;, and the entire investigation in <code>docs/CCGEN_SPIN_ADAPT_DEFAULT.md</code> was conducted under that defective emit before anyone checked the flag. <strong>A default that preserves historical rather than correct behaviour is a bug with a changelog entry.</strong></p>
 <p>Further reading: <code>docs/CCGEN_SPIN_ADAPTATION.md</code> (why the layer exists at all, and four traps that each passed a gate first), <code>docs/CCGEN_UNRESTRICTED_CC.md</code> (the UCC route end to end), <code>docs/CCGEN_GCC_TO_UCC_BRIDGE.md</code> (the term bridge), <code>docs/CCGEN_SPIN_ADAPTER_CONTRACT.md</code> (the slot/block contract).</p>
 <h3 id="23-factorization-and-operator-derivation-optimization-factorize-py">23. Factorization and Operator Derivation (<code>optimization/factorize.py</code>)</h3>
 <p>Recognition (§11&#x27;s intermediate detection) starts from a <em>curated</em> operator set and folds matching sub-contractions out. Factorization comes at the same operators from the other direction: <strong>re-associate each residual contraction into the binary tree that minimizes the FLOP exponent; the reused sub-contractions those trees expose ARE the operators</strong> — matched against the CCSD set when they coincide (reuse), recorded as new when they do not (derivation).</p>
@@ -1139,10 +1139,18 @@ if terms and not adapted:
 <h4 id="two-invariants-that-took-work">Two invariants that took work</h4>
 <ul>
 <li><strong>Exactness (<code>tree_preserves_term</code>).</strong> A tree is valid iff every raw factor is one leaf and every summed index is consumed at exactly one node — associativity then guarantees it equals the raw n-ary contraction, coefficient untouched. All 399 CCSDT-triples and 2672 CCSDTQ-quadruples trees pass.</li>
-<li><strong>Determinism.</strong> 41% of triples terms admit more than one minimum-peak tree, so the selection needs a <em>total order</em> — <code>(peak.total, peak.n_vir, −max_intermediate_build_flops, canonical_tree_signature)</code> — or operator identity would depend on factor input order. With sorted derived names the operator multiset is a deterministic function of the terms.</li>
+<li><strong>Determinism.</strong> 41% of triples terms admit more than one minimum-peak tree, so the selection needs a <em>total order</em> — <code>(peak.total, peak.n_vir, -_tree_max_build_flops(sub_root), _tree_signature(sub_root))</code> — or operator identity would depend on factor input order. With sorted derived names the operator multiset is a deterministic function of the terms.</li>
 </ul>
 <h4 id="the-result-rank-locality">The result: rank locality</h4>
 <p>Running this over CCSDT and CCSDTQ produces a rank-locality theorem: each excitation rank reuses every lower-rank operator verbatim and adds only its own <code>V·Tₙ</code> family (the <code>t3·v</code> operators at rank 3, <code>t4·v</code> at rank 4). A high-rank <em>term</em> can still reuse a <em>low-rank</em> operator (association order routes it through a low-rank intermediate first) — operator composition, operator reuse, and excitation rank are three distinct concepts. Full statement, proofs, and tables in <code>docs/CCGEN_HIGHER_OPERATOR_REUSE.md</code>; gated by <code>tests/test_factorize.py</code>.</p>
+<h4 id="production-derived-dressing-and-distributive-operand-read-merging-r2-r2b-p1">Production derived dressing and distributive operand-read merging (<code>R2</code> / <code>R2b</code> / <code>P1</code>)</h4>
+<p>Production builds enable the derivation route via <code>-DPLANCK_CC_DRESS_OPERATORS=ON</code> (and unconditionally for the rank-2 RCCSD kernel that feeds <code>ccsd(t)</code> and for Λ/density kernels — while <code>ccsd_t_planck_generated.cpp</code> itself is emitted directly by <code>methods/ccsd_t.py</code> without <code>--dressing derived</code>; hand-seeded recognition in <code>optimization/dressing.py</code> is retired and rejected by B6 in <code>docs/CC_GENERATOR_MODES.md</code>). Running <em>after</em> spin adaptation (spatial RCC) or spin-block splitting (UCC), the live pipeline applies three layers in sequence:</p>
+<ol>
+<li><strong>Binary-subtree derivation + transpose merging</strong> (<code>factorize_equations(..., merge_transposes=True)</code>): extracts reused sub-contractions directly in the adapted basis, folds transpose-equivalent builders onto one shared array (<code>optimization/operator_identity.py</code>), and emits each builder&#x27;s own body as a factored contraction tree (<code>factor_builder_bodies=True</code>).</li>
+<li><strong>Distributive common-operand merging</strong> (<code>merge_operand_reads</code>, <code>factorize.py</code>): rewrites sums sharing the same outer operand read $\sum_n c_n A(P)\,R_n \to A(P)\,Y$ with $Y = \sum_n c_n R_n$, using only exact sign-<code>+1</code> symmetries: - <code>t2</code> (pair-swap on spatial/same-spin; identity on <code>abab</code>) and <code>v</code> (inlining single-use intermediates, which forms $\tau = t_2 + t_1 t_1$ automatically) — <code>R2</code>/<code>R2b</code>. - <code>t3</code> (exact <code>AAB</code> pair-swap <code>(a↔b, i↔j)</code> for spatial <code>t3_aab</code> — <strong>never</strong> full $S_3$; identity for UCC <code>t3_*</code>), <code>t4</code> (identity), and Λ multipliers <code>l2</code> / <code>l1</code> — <code>P1</code> (<code>docs/CCGEN_DRESSING_RESEARCH_SCOPE.md</code>, cutting FLOPs 2.71× on RCCSDT, 2.15× on UCCSDT, and 1.27× on Λ-CCSD).</li>
+<li><strong>GEMM lowering &amp; OpenMP</strong> (<code>cc_gemm_contract</code> + <code>PLANCK_EIGEN_BLAS=ON</code> + <code>PLANCK_CC_OMP_COLLAPSE=3</code>): collapses the merged high-rank contractions onto BLAS3 products and sharded C++ TUs (<code>emit/shard.py</code>).</li>
+</ol>
+<p>Gated numerically on asymmetric, basis-matched fixtures (<code>no=3, nv=4</code>, <code>ucc_closed_shell_tensors</code>) by <code>tests/test_factorize_value_preservation.py</code> and <code>tests/test_merged_amplitude_reads.py</code> (including an explicit mutation check proving unsound $S_3$ <code>t3</code> spellings fail).</p>
 <h3 id="24-mental-model-for-contributors">24. Mental Model for Contributors</h3>
 <p>The easiest way to understand <code>ccgen</code> is to think of it as six stacked layers:</p>
 <ol>
