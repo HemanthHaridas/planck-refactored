@@ -359,36 +359,12 @@ namespace DFT
     DHFittedJK::separable_gradient(const Gradient::DHEq33TwoParticleSource &source) const
     {
         namespace RI = HartreeFock::Correlation::RI;
-        // f(X, terms) = build_ri_scf_two_electron_gradient(X, 0, terms) is
-        // 1/4 sum over ordered quartets of Gamma(X) d with
-        // Gamma = 2 X(mu nu)X(kappa tau) - 2k X(mu kappa)X(nu tau): quadratic in
-        // X, so its bilinear part gives each Eq. (46) piece,
-        //   sum D(mu nu)P(kappa tau) d = C(D+P) - C(D) - C(P),  C = f(., {}),
-        //   sum D(mu kappa)P(nu tau) d = -[E(D+P) - E(D) - E(P)],  E = f(., {K}) - C.
-        // ponytail: 3 + 6 RI gradient passes per exchange term; a bilinear
-        // three-index density would take one, if this ever shows in a profile.
-        const auto zero = [&](const Eigen::MatrixXd &w) { return Eigen::MatrixXd::Zero(w.rows(), w.cols()); };
-        const std::vector<RI::RIExchangeTerm> none, unit{{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}};
-        const auto f = [&](const Eigen::MatrixXd &w, const std::vector<RI::RIExchangeTerm> &terms)
-        { return RI::build_ri_scf_two_electron_gradient(*calculator_, w, zero(w), terms); };
-        const auto bilinear = [&](const Eigen::MatrixXd &d, const Eigen::MatrixXd &p,
-                                  const std::vector<RI::RIExchangeTerm> &terms)
-            -> std::expected<Eigen::MatrixXd, std::string>
-        {
-            const Eigen::MatrixXd dw = working(d), pw = working(p);
-            auto a = f(dw + pw, terms), b = f(dw, terms), c = f(pw, terms);
-            if (!a || !b || !c) return std::unexpected(!a ? a.error() : !b ? b.error() : c.error());
-            return Eigen::MatrixXd(*a - *b - *c);
-        };
-        auto total = bilinear(source.coulomb_d, source.coulomb_p, none);
-        if (!total) return std::unexpected("DH Eq. 46 RI: " + total.error());
+        std::vector<RI::RIBilinearExchange> exchange;
         for (const auto &x : source.exchange)
-        {
-            auto with_k = bilinear(x.d, x.p, unit), without = bilinear(x.d, x.p, none);
-            if (!with_k || !without)
-                return std::unexpected("DH Eq. 46 RI: " + (!with_k ? with_k.error() : without.error()));
-            *total -= x.factor * (*with_k - *without);
-        }
+            exchange.push_back({working(x.d), working(x.p), x.factor});
+        const auto total = RI::build_ri_bilinear_two_electron_gradient(
+            *calculator_, working(source.coulomb_d), working(source.coulomb_p), exchange);
+        if (!total) return std::unexpected("DH Eq. 46 RI: " + total.error());
         Eigen::VectorXd out(3 * total->rows());
         for (Eigen::Index atom = 0; atom < total->rows(); ++atom)
             for (int q = 0; q < 3; ++q)

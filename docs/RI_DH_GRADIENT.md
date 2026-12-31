@@ -32,7 +32,7 @@ step 3 of `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`. Builds on
 |---|---|---|---|
 | Eq. 40 sectors | `transform_eri` of the AO tensor | one `fitted_gram` of two fitted MO blocks per sector | `build_dh_eq40_mo_eri_blocks`, `dh_eq40_integral_source` |
 | Eq. 47 pair term | shared screened gradient loop, by bra-shell batch | `build_ri_gamma3_from_pair_blocks` + `build_ri_two_electron_gradient` | `contract_dh_eq47_fitted` |
-| Eq. 46 separable | shared screened gradient loop | bilinear form of `build_ri_scf_two_electron_gradient` | `DHFittedJK::separable_gradient` |
+| Eq. 46 separable | shared screened gradient loop | `build_ri_bilinear_two_electron_gradient` | `DHFittedJK::separable_gradient` |
 | Z-vector response J/K | direct J/K builds | `build_ri_j`, `build_ri_k` | `DHFittedJK`, `make_dh_fitted_response` |
 
 All in `src/dft/dh_integrals.cpp`; the RI core in `src/post_hf/ri/ri_eri.cpp`.
@@ -57,12 +57,11 @@ All in `src/dft/dh_integrals.cpp`; the RI core in `src/post_hf/ri/ri_eri.cpp`.
   matrix exactly, D_w = G⁻¹ C D_cart Cᵀ G⁻¹ with G = C Cᵀ, and maps a working
   result back as Cᵀ G⁻¹ M_w G⁻¹ C, so every contraction with a lifted matrix
   sees the fitted working-basis operator (identity maps in a Cartesian basis).
-- **Eq. 46 by polarization.** f(X) = `build_ri_scf_two_electron_gradient`(X,
-  0, terms) is ¼ Σ Γ(X) d, quadratic in X. Its bilinear part gives each
-  piece: Σ D(μν)P(κτ) d = C(D+P) − C(D) − C(P) with C = f(·, {}), and
-  Σ D(μκ)P(ντ) d = −[E(D+P) − E(D) − E(P)] with E = f(·, {K}) − C. This costs
-  3 + 6 RI gradient passes per exchange term (`ponytail:` in the code; a
-  bilinear three-index density would take one).
+- **Eq. 46 in one pass.** `build_ri_bilinear_two_electron_gradient` builds one
+  three-index density, linear in D and in P, for the Coulomb term and every
+  exchange term, and contracts it once. Until 2026-12-31 the term was taken by
+  polarization of the SCF gradient, in 3 + 6 passes per exchange term
+  (`docs/DH_GRADIENT_PARALLEL_SCOPE.md` step 5).
 - **The KS response stays exact under RI PT2 alone.** The RI-MP2 lesson: a
   response operator that is not the SCF's misses the energy FD by ~4e-6.
   Under RI-JK the response is fitted because the SCF is.

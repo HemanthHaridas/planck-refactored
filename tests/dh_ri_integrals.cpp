@@ -18,8 +18,8 @@
 // here from the 3c and 2c derivative tensors. Two channels: one frame twice,
 // scale 1, and a spin pair with unequal counts, scale 2.
 //
-// Step 6: the separable Eq. 46 term under scf_ri_jk (DHFittedJK by
-// polarization of build_ri_scf_two_electron_gradient) against the same dense
+// Step 6: the separable Eq. 46 term under scf_ri_jk
+// (build_ri_bilinear_two_electron_gradient, through DHFittedJK) against the same dense
 // fitted derivative, with a Coulomb pair and two exchange terms.
 
 #include <Eigen/Dense>

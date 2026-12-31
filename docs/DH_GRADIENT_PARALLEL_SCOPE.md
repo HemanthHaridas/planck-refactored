@@ -1,6 +1,6 @@
 # How should a double-hybrid gradient use more than one thread and one rank?
 
-Scoped 2026-12-30. Steps 1–4 are done; step 5 is not started. Open Work §2 item 1: RI-DH
+Scoped 2026-12-30. All five steps are done; what is left is the MPI scaling measurement (cluster). Open Work §2 item 1: RI-DH
 under MPI, and the conventional Eq. 47 traversal. Builds on
 `docs/RI_DH_GRADIENT.md`, `docs/RI_MPI_SCOPE.md`, `docs/HPC_MPI.md` and
 `docs/DH_IMPLEMENTATION.md` (its §9 extension rules).
@@ -25,7 +25,7 @@ under MPI, and the conventional Eq. 47 traversal. Builds on
 | 2 (done) | Admit UKS under MPI; MPI gates | UKS, all later steps | small |
 | 3 (done) | Split the grid terms over ranks | RI-DH under MPI | medium |
 | 4 (done) | Eq. 47 through the shared gradient loop | conventional DH; MPI for HF, KS and MP2 gradients too | medium |
-| 5 | Eq. 46 under RI-JK in one pass | RI-JK DH, larger bases | small; 20 % of the cc-pVTZ run |
+| 5 (done) | Eq. 46 under RI-JK in one pass | RI-JK DH, larger bases | small; 20 % of the cc-pVTZ run |
 
 ## Where it stood (measured 2026-12-30, before steps 1–4)
 
@@ -230,12 +230,30 @@ systems should use RI.
   Ha/Bohr); an error injected on one rank ends the run on all of them. MPI
   scaling is not measured.
 
-## Step 5 — Eq. 46 under RI-JK in one pass
+## Step 5 — Eq. 46 under RI-JK in one pass (done 2026-12-31)
 
-`DHFittedJK::separable_gradient` gets the bilinear term by polarization: nine
-RI gradient passes for RKS and fifteen for UKS. It is 20 % of
-the cc-pVTZ run after step 1. A three-index density bilinear in (D, P) needs one
-pass.
+`DHFittedJK::separable_gradient` got the bilinear term by polarization of the SCF
+gradient: nine RI gradient passes for RKS and fifteen for UKS. Now
+`build_ri_bilinear_two_electron_gradient` (`src/post_hf/ri/ri_eri.cpp`) builds one
+three-index density for the whole term and contracts it once:
+
+    γ3[Q] = D c^P_Q + P c^D_Q + Σ_x f_x (D_x X[Q] P_x + P_x X[Q] D_x)
+
+c^P_Q projects P on fit function Q. D and P must be symmetric. P is an SCF density
+of rank o, so each D X[Q] P costs nb²·o.
+
+**Result.** C1 H2O2, B2PLYP, spherical cc-pVTZ, RI-JK + RI PT2, single runs:
+13.5 → 11.3 s on one thread and 5.6 → 4.9 s on four.
+
+**Gates**
+
+- `planck-dh-ri-integrals`: 1.8e-15 against the dense fitted derivative (5.8e-15
+  before), with two exchange terms, as UKS has.
+- The RI-JK DH gradients (H2O2 RKS, CH3 UKS) agree with the old route to
+  7e-15 Ha/Bohr, cc-pVTZ to 3e-14, identical at 1 and 4 threads.
+- 14 RI-JK SCF gradients and frequency runs are byte-identical: they share two
+  helpers with the new builder.
+- The two RI-JK DH MPI cases cover its split over fit functions.
 
 ## Not in this scope
 
