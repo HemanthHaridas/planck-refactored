@@ -15,15 +15,18 @@ commits behind and conflicts in three files.
   gradient loop never sends them a screened kernel.
 - **D2 must not be ported as written.** It would make coupled-cluster results depend
   on the thread count on Linux. A safer form is as fast where it matters.
+- **Step 6 is new work, not from the branch.** Checking D2's memory showed that
+  setting up a CC run needs 2.6 times the documented peak. D2 is not the cause.
 
 | Step | Piece | What it does | Gain | State on the branch |
 |---|---|---|---|---|
-| 1 | A2 + addition | Block kernels for erf/erfc four-centre integrals and derivatives | 4–10× on range-separated hybrids | ported; new gates to add |
+| 1 | A2 + addition | Block kernels for erf/erfc four-centre integrals and derivatives | 4–10× on range-separated hybrids | ported, gated |
 | 2 | D1 | Davidson keeps H·V between iterations | 2.3–3.2× on FCI | ported |
 | 2 | A1 | RI-K does one product per fit function, not two | 1.08–1.13× on RI-JK | ported |
 | 3 | B1, KS part | J and full-range K in one integral pass | 1.2–1.5× on hybrid KS | ported |
 | 4 | B1, UKS double-hybrid part | The same for the UKS response | not measured | not started; rewrite |
-| 5 | D2, safer form | Less overhead per CC contraction | 1.06× on CCSD(T) | ported; optional, thread gate to add |
+| 5 | D2, safer form | Less overhead per CC contraction | 1.06× on CCSD(T) | ported, gated; optional |
+| 6 | CC setup memory (new) | One copy of each integral block, and the AO tensor freed earlier | water dimer peak 3.75 → about 2.0 GB expected | not started |
 | – | B2 | Threaded RKS f_xc kernel | superseded by #272 | – |
 | – | A3 | Conventional ERI tensor on the block kernels | superseded by #302 | – |
 
@@ -75,10 +78,13 @@ per-component fallback for quartets the chain declines. The fallback matters: wi
 it, a declined screened quartet would silently get Coulomb derivatives.
 
 - **Gates.** Existing: `h2_hse06_ccpvtz_gradient_engine_os_vs_auto`,
-  `planck-eri-engine-validation`, `planck-eri-derivative-kernels`. New: an
-  `os,auto` gradient comparison on a C1 molecule with d functions, for HSE06 (erfc)
-  and CAM-B3LYP (Coulomb plus erfc), and a UKS one.
-- **Mutation:** pass Coulomb instead of the screened kernel; the new cases must fail.
+  `planck-eri-engine-validation`, `planck-eri-derivative-kernels`. Added: `os,auto`
+  comparisons on C1 molecules with d shells, `h2o2_hse06_`,
+  `h2o2_camb3lyp_spherical_` and `water_cation_uks_hse06_gradient_engine_os_vs_auto`.
+- **Mutation, done:** with the Coulomb kernel in place of the screened one, all four
+  cases fail by 0.07–0.12 Ha/Bohr.
+- **Not covered:** the per-component fallback for a declined screened quartet. No case
+  reaches it.
 - **Docs.** This is C5 of `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md` for the HGP kernel.
   Update that table, `docs/RI_KERNEL_PERFORMANCE.md`, and the "Coulomb only" comments
   in the kernel headers.
@@ -148,14 +154,92 @@ its XC part to sum over MPI ranks.
 The safer form keeps Planck's own loops. It matches the original on the water dimer and
 gives up most of the gain on runs under half a second.
 
-- **Gates:** `planck-cc-gemm-contract`, the CC cases, and a new CCSD(T) pair at 1 and 4
-  threads, compared at zero tolerance on Linux.
-- **Check memory.** The reused scratch stays allocated at the size of the last product.
-  Compare peak memory on the water dimer (1.43 GB before) and drop the reuse if it
-  grew.
+- **Gates:** `planck-cc-gemm-contract`, the CC cases, and
+  `water_rccsd_t_spherical_ccpvdz_threads{1,4}`, compared at zero tolerance. Only Linux
+  CI can fail that pair for the reason above.
+- **Memory, checked.** The reused scratch stays allocated at the size of the last
+  product. The water dimer still iterates at 1.2–1.45 GB, as documented; the run's peak
+  comes earlier (step 6).
 - **Cost:** every generated CC kernel recompiles.
 - If the large product is wanted later, for CCSD(T) speed (Open Work §3), settle the
   thread-count question first.
+
+## Step 6 — Memory while a CC run is set up
+
+`docs/CCSD_T_SIZE_SCOPE.md` gives a 1.43 GB peak for the water dimer CCSD(T) / cc-pVTZ.
+That is right for the iterations, where it was measured, but the run peaks earlier, at
+**3.75 GB**. For scale, PySCF's figure in that document is 1.94 GB.
+
+### Where it goes
+
+Two large objects set it: the spherical AO tensor (116⁴ doubles, 1.45 GB) and the
+`vvvv` block (106⁴, 1.01 GB). The remaining blocks add 0.12 GB.
+
+| Moment | Alive | Model | Measured |
+|---|---|---:|---:|
+| `transform_eri` builds `vvvv` | AO tensor, `vvvv` | 2.58 GB | 2.66 GB |
+| `rebind_physicist` copies it | AO tensor, `vvvv` twice | 3.71 GB | **3.75 GB** |
+| Iterations | `vvvv`, amplitudes | – | 1.2–1.5 GB |
+
+- **The second `vvvv`.** The transform gives (pq|rs) and the kernels read ⟨pq|rs⟩ =
+  (pr|qs). `rebind_physicist` makes a full copy of every block before it frees any.
+- **The AO tensor.** `release_eri` runs in `rccgen.cpp` and `uccgen.cpp`, after the
+  whole setup, so the tensor is still alive at the peak.
+- **UCC is worse.** `rebind_physicist_ucc` copies all spin blocks the same way, so three
+  `vvvv` blocks (αα, αβ, ββ) exist twice beside the AO tensor.
+
+Both copies were there when 1.43 GB was recorded, so this is not a regression.
+
+### 6a — One copy of each block (small)
+
+- Reorder in place when the two middle dimensions are equal, which covers `oooo`,
+  `vvvv` and every same-spin UCC block of that shape: for each p, transpose the (q, r)
+  matrix of s-vectors.
+- Otherwise copy one block at a time, and free each source as soon as it is copied.
+  `oovv` and `ovov` trade places, so take those two together.
+- Use one function for RCC and UCC. Today each has its own copy of the loop
+  (`swap_mid_axes`, `ucc_swap_mid_axes`). The hand-written solver reads the
+  original order and is not affected.
+- **Expected:** 3.75 → about 2.7 GB. Results stay bitwise identical.
+
+### 6b — Free the AO tensor before `vvvv` exists (medium)
+
+Build `vvvv` last, in two halves:
+
+1. Transform the ket: (μν|bd) for μ ≥ ν and b ≥ d. Both pairs are symmetric, so this
+   is 0.31 GB.
+2. Free the AO tensor.
+3. Transform the bra for each (b, d), and write ⟨ab|cd⟩ = (ac|bd) straight into
+   physicist order. `vvvv` then needs no reordering at all.
+
+- **Expected:** about 2.0 GB at the peak, with the AO tensor and the half-transformed
+  integrals alive, then 1.4–1.5 GB. It also uses symmetry the current transform
+  ignores, so it may be faster; measure it.
+- **UCC:** make the αα and ββ kets first (0.31 GB each), free the tensor, then build the
+  three blocks. αβ comes from either ket.
+- **Warm starts and restarts.** `solve_generated_rcc` prepares a rank, then recurses
+  into the rank below, which needs the AO tensor again. `ensure_eri` would rebuild it:
+  correct, but one more integral build. Prepare the lower rank first, or share its
+  blocks, which also avoids holding two sets.
+- Results change in the last bits, because the operations run in another order.
+
+**Stop after 6a if** 6b's gain does not hold up on the dimer. Going below 2 GB would
+mean building `vvvv` straight from the integrals, without the AO tensor. The SCF itself
+already needs 1.46 GB, so that is not worth doing here.
+
+### Gates
+
+- **Blocks:** every RCC and UCC block against the current route: identical for 6a, to
+  1e-12 for 6b. Use unequal α and β counts, so that a wrong pairing cannot cancel.
+- **Mutation:** swap b and d in one write of step 3; the block test must fail on αβ,
+  where that is not a symmetry.
+- **Runs:** the CC cases (RCC, UCC, Λ, density, (T), restart and warm start), Cartesian
+  and spherical, direct and conventional SCF. The direct route owns its AO tensor
+  locally, so it frees it in a different place.
+- **Threads:** the 1- and 4-thread CCSD(T) pair stays identical.
+- **Memory:** `/usr/bin/time -l` on the water dimer and on a UCC radical of similar
+  size, over the whole run. Correct the peak in `docs/CCSD_T_SIZE_SCOPE.md`, and say
+  that it covers the whole run.
 
 ## Before the branch merges
 
