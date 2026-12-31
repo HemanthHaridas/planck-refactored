@@ -133,6 +133,14 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   block kernel per shell-quartet class. HGP handles Coulomb, long-range and
   short-range kernels natively everywhere, gated OS↔HGP on SCF energies,
   gradients and geomopt.
+- **Conventional ERI tensor** (2026-12-30): the full `nb⁴` build
+  (`RysQuad::_compute_2e_auto`, and `_compute_2e_spherical` under `engine
+  auto`) runs every quartet the Auto block chain accepts through it, as the
+  fused Fock loop does: closed forms to L = 3, the Rys2D block, the HGP block.
+  It had used the older per-quartet hoisted HGP/Rys kernels, about 8× the
+  cost of one direct pass. Water tetramer / cc-pVDZ (nb 100, 4 threads):
+  build ~0.7 → ~0.1 s, conventional SCF 1.29 → 0.50 s against direct's
+  0.86 s. Auto against OS 2.2e-16 (`planck-compute-2e`).
 - **Fock builds:** a fused direct loop that digests whole blocks, with
   incremental builds and density-weighted screening that switches off for the
   SCF tail. Memory-direct J and K for KS.

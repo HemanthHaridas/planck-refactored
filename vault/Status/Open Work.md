@@ -523,9 +523,8 @@ CC and ccgen speed is §3; CASSCF is §6.
   - A joint J+K pass. J and K are ~41 % of a naphthalene B3LYP gradient run.
 - **SCF and ERI kernels** (`docs/ERI_KERNEL_VS_LIBCINT.md`,
   `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md`, `docs/SCF_VS_PYSCF.md`): rerun the
-  Planck-vs-PySCF tables; route the conventional Auto hoist through Rys2D;
-  G0, R1b, C5 and F3, each behind its stated threshold; the redundant
-  primitives in the `-RIFIT` files.
+  Planck-vs-PySCF tables; G0, R1b, C5 and F3, each behind its stated
+  threshold; the redundant primitives in the `-RIFIT` files.
 - **Shell-pair granularity** (`docs/SHELLPAIR_GRANULARITY_HANDOFF.md`), in
   order: B-4, Phase C, derivative block fallbacks, then Phase E last.
 - **RI-JK and BLAS** (`docs/ERI_FOCK_BLAS_SCOPE.md`): the unpacked `B_Q` is

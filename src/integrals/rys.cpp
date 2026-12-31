@@ -162,6 +162,63 @@ namespace
         return groups;
     }
 
+    // The Auto block chain (auto_block_eri.h) for the ERI tensor builds, fed as
+    // the fused Fock loop feeds it: first-component pairs, component views and
+    // per-component norm ratios. prepare() returns false where the chain
+    // declines (screened kernels, total L > 12); the caller then takes its
+    // per-engine hoisted or per-component path. The request is the caller's
+    // and must outlive the value() reads: a block kernel keeps a pointer to
+    // it (ClosedFormBlockKernel reads the component views through it).
+    struct AutoTensorBlocks
+    {
+        const std::vector<const HartreeFock::ContractedView *> &ao_views;
+        const std::vector<RysShellGroup> &groups;
+        std::size_t nb;
+        std::vector<const HartreeFock::ShellPair *> pair_of; // (A._index, B._index), A <= B
+        std::vector<double> norm_ratio;                     // component norm / first component's
+        std::vector<int> group_L;
+
+        AutoTensorBlocks(const std::vector<HartreeFock::ShellPair> &shell_pairs, std::size_t nbasis,
+                         const std::vector<const HartreeFock::ContractedView *> &views,
+                         const std::vector<RysShellGroup> &shell_groups)
+            : ao_views(views), groups(shell_groups), nb(nbasis), pair_of(nbasis * nbasis, nullptr),
+              norm_ratio(nbasis, 1.0), group_L(shell_groups.size(), 0)
+        {
+            for (const auto &sp : shell_pairs)
+                pair_of[sp.A._index * nb + sp.B._index] = &sp;
+            for (std::size_t g = 0; g < groups.size(); ++g)
+            {
+                const HartreeFock::ContractedView &first = *ao_views[groups[g].first_ao];
+                group_L[g] = first._cartesian[0] + first._cartesian[1] + first._cartesian[2];
+                for (std::size_t c = 0; c < groups[g].n_components; ++c)
+                    norm_ratio[groups[g].first_ao + c] =
+                        ao_views[groups[g].first_ao + c]->_component_norm / first._component_norm;
+            }
+        }
+
+        bool prepare(HartreeFock::Integrals::AutoBlockKernel &block, HartreeFock::Integrals::BlockEriRequest &r,
+                     std::size_t sA, std::size_t sB, std::size_t sC, std::size_t sD,
+                     HartreeFock::ERIKernel kernel, double omega) const
+        {
+            r = {};
+            r.ab = pair_of[groups[sA].first_ao * nb + groups[sB].first_ao];
+            r.cd = pair_of[groups[sC].first_ao * nb + groups[sD].first_ao];
+            if (!r.ab || !r.cd)
+                return false;
+            const std::size_t s4[4] = {sA, sB, sC, sD};
+            for (int s = 0; s < 4; ++s)
+            {
+                r.views[s] = &ao_views[groups[s4[s]].first_ao];
+                r.n[s] = groups[s4[s]].n_components;
+                r.L[s] = group_L[s4[s]];
+            }
+            r.norm_ratio = norm_ratio.data();
+            r.kernel = kernel;
+            r.omega = omega;
+            return block.prepare(r);
+        }
+    };
+
     static void canonicalize_pair(std::size_t &i, std::size_t &j)
     {
         if (i > j)
@@ -1360,7 +1417,17 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
         qmax[gp] = m;
     }
 
-#pragma omp parallel for schedule(dynamic, 8)
+    // Each quartet the Auto block chain accepts is evaluated in one block, as
+    // in the fused Fock build (docs/ERI_SHELL_QUARTET_FOCK_BUILD.md); the rest
+    // keep the hoisted or per-component engine path below.
+    const AutoTensorBlocks auto_blocks(shell_pairs, nb, ao_views, groups);
+    const HartreeFock::Integrals::AutoBlockKernel auto_proto = HartreeFock::Integrals::auto_block_kernel();
+
+#pragma omp parallel
+    {
+    HartreeFock::Integrals::AutoBlockKernel auto_block = auto_proto; // per thread: it owns scratch
+    HartreeFock::Integrals::BlockEriRequest auto_request;            // read by value(): lives here
+#pragma omp for schedule(dynamic, 8)
     for (std::size_t bra = 0; bra < ngp; ++bra)
     {
         if (mpi_size > 1 &&
@@ -1405,6 +1472,10 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
             // HGP- and Rys-chosen quartets each use a single shared hoisted
             // contraction (one block, filled lazily on the first surviving
             // component); OS-chosen quartets stay on the per-component path.
+            // -1 not yet asked, 0 declined, 1 prepared: asked at the first
+            // component that survives the filters, so a screened quartet pays
+            // nothing.
+            int auto_state = -1;
             std::vector<double> hoist_block; // filled lazily on first survivor
             bool hoist_block_ready = false;
             auto ensure_hoist_block = [&]()
@@ -1480,8 +1551,17 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
                                     continue;
                             }
 
+                            if (auto_state < 0)
+                                auto_state = auto_blocks.prepare(auto_block, auto_request, group_pairs[bra].a, group_pairs[bra].b,
+                                                                 group_pairs[ket].a, group_pairs[ket].b,
+                                                                 kernel, omega)
+                                                 ? 1
+                                                 : 0;
+
                             double val;
-                            if (quartet_uses_hgp || quartet_uses_rys)
+                            if (auto_state == 1)
+                                val = auto_block.value(ca, cb, cc, cd);
+                            else if (quartet_uses_hgp || quartet_uses_rys)
                             {
                                 ensure_hoist_block();
                                 val = hoist_block[((ca * gB.n_components + cb) * nCq + cc) * nDq + cd];
@@ -1514,6 +1594,7 @@ std::vector<double> HartreeFock::RysQuad::_compute_2e_auto(
             }
         }
     }
+    } // omp parallel
 
     HartreeFock::Mpi::allreduce_inplace(eri.data(), eri.size());
     return eri;
@@ -1607,9 +1688,17 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
     const int mpi_rank = HartreeFock::Mpi::rank();
     const int mpi_size = HartreeFock::Mpi::size();
 
+    // Auto: each quartet the block chain accepts is one block, as in the
+    // Cartesian build; the rest keep the per-engine path below.
+    const bool use_auto_blocks = engine == HartreeFock::IntegralMethod::Auto;
+    const AutoTensorBlocks auto_blocks(shell_pairs, nc, ao_views, groups);
+    const HartreeFock::Integrals::AutoBlockKernel auto_proto = HartreeFock::Integrals::auto_block_kernel();
+
 #pragma omp parallel
     {
         std::vector<double> cart, t1, t2;
+        HartreeFock::Integrals::AutoBlockKernel auto_block = auto_proto; // per thread: it owns scratch
+        HartreeFock::Integrals::BlockEriRequest auto_request;            // read by value(): lives here
 
 #pragma omp for schedule(dynamic, 8)
         for (std::size_t bra = 0; bra < ngp; ++bra)
@@ -1649,7 +1738,16 @@ std::expected<std::vector<double>, std::string> HartreeFock::RysQuad::_compute_2
                 if (engine == HartreeFock::IntegralMethod::Auto)
                     quartet_engine = _auto_engine(total_L(*vA[0]) + total_L(*vB[0]),
                                                   total_L(*vC[0]) + total_L(*vD[0]));
-                if (quartet_engine == HartreeFock::IntegralMethod::HeadGordonPople)
+                if (use_auto_blocks && auto_blocks.prepare(auto_block, auto_request, sa, sb, sc, sd, kernel, omega))
+                {
+                    std::size_t idx = 0;
+                    for (std::size_t a = 0; a < nA; ++a)
+                        for (std::size_t b = 0; b < nB; ++b)
+                            for (std::size_t c = 0; c < nC; ++c)
+                                for (std::size_t d = 0; d < nD; ++d, ++idx)
+                                    cart[idx] = auto_block.value(a, b, c, d);
+                }
+                else if (quartet_engine == HartreeFock::IntegralMethod::HeadGordonPople)
                     HartreeFock::HeadGordonPople::_contracted_eri_block_hoisted_views(
                         vA, nA, vB, nB, vC, nC, vD, nD, kernel, omega, cart.data());
                 else if (quartet_engine == HartreeFock::IntegralMethod::RysQuadrature)
