@@ -1,0 +1,35 @@
+# Range-separated gradient, engine os against auto (tests/engine_gradient_compare.py rewrites the
+# engine line): Auto sends erf/erfc derivative quartets to the block kernels
+# (docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md step 1). Coarse grid: only the engines are compared.
+# C1 water cation, d shells, UKS HSE06.
+%begin_control
+    basis       6-31g*
+    calculation gradient
+    basis_type  cartesian
+%end_control
+%begin_scf
+    scf_type        uhf
+    engine          os
+    guess           sad
+    max_cycles      200
+    tol_energy      1.0e-10
+    tol_density     1.0e-9
+    save_checkpoint .false.
+%end_scf
+%begin_dft
+    grid        coarse
+    exchange    hse06
+    correlation pbe
+%end_dft
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+%begin_coords
+3
+1   2
+O 0.030000 -0.020000 0.110000
+H 0.780000 0.110000 -0.460000
+H -0.700000 0.240000 -0.520000
+%end_coords

@@ -1985,6 +1985,9 @@
     "PASS"
    ]
   },
+  {"id": "h2o2_hse06_gradient_engine_os_vs_auto", "input": "tests/inputs/regression/dft/h2o2_rks_hse06_engine_gradient_631gd.hfinp", "executable": "tests/engine_gradient_compare.py", "args": ["--engines", "os,auto", "--atol", "2e-8"], "tags": ["core", "extended"], "expected_exit_code": 0, "contains": ["OS gradient (Ha/Bohr):", "AUTO gradient (Ha/Bohr):", "PASS"], "_note": "C1 molecule with d shells: erf/erfc derivative quartets through the block kernels against the per-component OS path. Printed gradients have 8 decimals."},
+  {"id": "h2o2_camb3lyp_spherical_gradient_engine_os_vs_auto", "input": "tests/inputs/regression/dft/h2o2_rks_camb3lyp_engine_gradient_spherical_631gd.hfinp", "executable": "tests/engine_gradient_compare.py", "args": ["--engines", "os,auto", "--atol", "2e-8"], "tags": ["extended"], "expected_exit_code": 0, "contains": ["OS gradient (Ha/Bohr):", "AUTO gradient (Ha/Bohr):", "PASS"], "_note": "C1 molecule with d shells: erf/erfc derivative quartets through the block kernels against the per-component OS path. Printed gradients have 8 decimals."},
+  {"id": "water_cation_uks_hse06_gradient_engine_os_vs_auto", "input": "tests/inputs/regression/dft/water_cation_uks_hse06_engine_gradient_631gd.hfinp", "executable": "tests/engine_gradient_compare.py", "args": ["--engines", "os,auto", "--atol", "2e-8"], "tags": ["core", "extended"], "expected_exit_code": 0, "contains": ["OS gradient (Ha/Bohr):", "AUTO gradient (Ha/Bohr):", "PASS"], "_note": "C1 molecule with d shells: erf/erfc derivative quartets through the block kernels against the per-component OS path. Printed gradients have 8 decimals."},
   {
    "id": "h2_hse06_ccpvtz_gradient_engine_os_vs_auto",
    "input": "tests/inputs/regression/dft/h2_dft_hse06_gradient.hfinp",
@@ -5963,6 +5966,8 @@
     }
    ]
   },
+  {"id": "water_rccsd_t_spherical_ccpvdz_threads1", "env": {"OMP_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "checks": [{"type": "metric_close", "metric": "rccsd_t_total_energy", "expected": -76.2431380861, "atol": 1e-09}]},
+  {"id": "water_rccsd_t_spherical_ccpvdz_threads4", "env": {"OMP_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "checks": [{"type": "metric_close_case", "metric": "rccsd_t_total_energy", "case": "water_rccsd_t_spherical_ccpvdz_threads1", "atol": 0}], "_note": "CCSD(T) must not depend on the thread count: cc_gemm_contract threads its own blocks and issues no large BLAS product from serial code, which OpenMP OpenBLAS would thread and round differently (docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md step 5)."},
   {
    "id": "water_cation_uccsd_t_spherical_ccpvdz",
    "input": "tests/inputs/regression/post_hf/water_cation_uccsd_t_spherical_ccpvdz.hfinp",
