@@ -28,10 +28,11 @@ OPT_GEOM_LINE_RE = re.compile(
 
 def render_with_engine(template: str, engine: str) -> str:
     text, count = re.subn(
-        r"(engine\s+)\S+",
+        r"^([ \t]*engine[ \t]+)\S+",  # the keyword line, never a comment
         rf"\g<1>{engine}",
         template,
         count=1,
+        flags=re.MULTILINE,
     )
     if count == 0:
         raise SystemExit("could not find `engine` line in input to rewrite")
