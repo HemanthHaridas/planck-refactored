@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <expected>
+#include <initializer_list>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -42,6 +44,74 @@ namespace DFT
         const Eigen::Index end = begin + base + (rank < rem ? 1 : 0);
         return {begin, end};
     }
+
+    // This rank's share of the main grid as a grid of its own: whole AO blocks,
+    // so every block a rank evaluates is a block of the full grid. A term that
+    // is a sum over grid points (the f_xc response, XC-II, the KS XC gradient)
+    // runs unchanged on `grid` and `ao`, and its caller sums the parts with
+    // reduce(). Serial, inside Mpi::ScopedLocal, or with fewer blocks than
+    // ranks, it is the full grid, not copied, and reduce() does nothing.
+    // It borrows `prepared` when not split: do not outlive it.
+    // ponytail: copies its share of the AO blocks (1/size of what every rank
+    // already holds); make ScreenedAOGrid a view if that memory ever matters.
+    struct RankGrid
+    {
+        std::shared_ptr<const MolecularGrid> grid;
+        std::shared_ptr<const ScreenedAOGrid> ao;
+        bool split = false;
+
+        explicit RankGrid(const PreparedSystem &prepared)
+            : grid(std::shared_ptr<const void>{}, &prepared.molecular_grid), ao(prepared.ao_blocks_shared())
+        {
+            const ScreenedAOGrid &full = *ao;
+            const Eigen::Index nblocks = full.nblocks();
+            if (!HartreeFock::Mpi::distributed() || nblocks < HartreeFock::Mpi::size() ||
+                grid->points.rows() != full.npoints())
+                return;
+            split = true;
+            const auto [b0, b1] = mpi_grid_slice(nblocks);
+            const Eigen::Index p0 = b0 * kAOBlock;
+            const Eigen::Index n = std::min(b1 * kAOBlock, full.npoints()) - p0;
+
+            MolecularGrid g;
+            g.points = grid->points.middleRows(p0, n);
+            g.owner = grid->owner.segment(p0, n);
+            g.atomic_weights = grid->atomic_weights.segment(p0, n);
+            g.partition_weights = grid->partition_weights.segment(p0, n);
+
+            ScreenedAOGrid a;
+            a.npts = n;
+            a.nb = full.nb;
+            a.cols.assign(full.cols.begin() + b0, full.cols.begin() + b1);
+            a.offset.assign(full.offset.begin() + b0, full.offset.begin() + b1);
+            const std::size_t first = a.offset.front();
+            const std::size_t last = b1 < nblocks ? full.offset[static_cast<std::size_t>(b1)] : full.buffer.size();
+            for (auto &o : a.offset)
+                o -= first;
+            a.buffer.assign(full.buffer.begin() + static_cast<std::ptrdiff_t>(first),
+                            full.buffer.begin() + static_cast<std::ptrdiff_t>(last));
+
+            grid = std::make_shared<const MolecularGrid>(std::move(g));
+            ao = std::make_shared<const ScreenedAOGrid>(std::move(a));
+        }
+
+        // Sums the ranks' parts in place. Every rank must call it, a failed one
+        // with its error (and no parts): then all ranks fail, instead of the
+        // others waiting in a reduction the failed rank never reaches.
+        [[nodiscard]] std::expected<void, std::string>
+        reduce(const std::string &error, std::initializer_list<Eigen::MatrixXd *> parts) const
+        {
+            double failed = error.empty() ? 0.0 : 1.0;
+            if (split)
+                HartreeFock::Mpi::allreduce_inplace(&failed, 1);
+            if (failed != 0.0)
+                return std::unexpected(error.empty() ? "the grid term failed on another MPI rank" : error);
+            if (split)
+                for (Eigen::MatrixXd *m : parts)
+                    HartreeFock::Mpi::allreduce_inplace(m->data(), static_cast<std::size_t>(m->size()));
+            return {};
+        }
+    };
 
     // Sum the slice-local XC energy scalars across ranks so the full-grid totals
     // feed the SCF energy and the electron-count check. Per-point arrays inside

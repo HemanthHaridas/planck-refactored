@@ -99,6 +99,7 @@ namespace DFT::Driver
         build_dh_eq41_response_and_solve_zvector(
             HartreeFock::Calculator &calculator,
             const PreparedSystem &prepared,
+            const RankGrid &rank_grid,
             const XC::Functional &exchange_functional,
             const XC::Functional &correlation_functional,
             double exact_exchange_coefficient,
@@ -226,18 +227,10 @@ namespace DFT::Driver
             const PreparedSystem &prepared,
             const InitializedFunctionals &functionals)
         {
-            auto xc_grid = evaluate_current_density_and_xc(
-                calculator,
-                prepared,
-                functionals.exchange,
-                functionals.correlation);
-            if (!xc_grid)
-                return std::unexpected("DFT analytic gradient: XC evaluation failed: " + xc_grid.error());
-
             const HartreeFock::Gradient::ExchangeGradientKernel exchange_kernel{
-                .full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient,
-                .short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient,
-                .range_separation_omega = xc_grid->range_separation_omega};
+                .full_range_exchange_coefficient = functionals.exchange.fock_exchange_coefficient(),
+                .short_range_exchange_coefficient = functionals.exchange.short_range_exchange_coefficient(),
+                .range_separation_omega = functionals.exchange.range_separation_omega()};
 
             // Assemble the KS gradient as HF-like derivative terms plus the XC
             // grid derivative. Range separation only changes the exchange-kernel
@@ -276,24 +269,32 @@ namespace DFT::Driver
             if (!P_alpha || !P_beta)
                 return std::unexpected("DFT XC nuclear gradient: " +
                                        (P_alpha ? P_beta.error() : P_alpha.error()));
+            // The density, the XC values and the gradient on this rank's points.
+            const RankGrid rank_grid(prepared);
+            auto xc_grid = uks ? evaluate_xc_on_grid(*rank_grid.grid, *rank_grid.ao, *P_alpha, *P_beta,
+                                                     functionals.exchange, functionals.correlation)
+                               : evaluate_xc_on_grid(*rank_grid.grid, *rank_grid.ao, *P_alpha,
+                                                     functionals.exchange, functionals.correlation);
             auto xc_grad =
-                uks ? DFT::Gradient::compute_xc_nuclear_gradient_uks(
+                !xc_grid ? std::expected<Eigen::MatrixXd, std::string>(
+                               std::unexpected("XC evaluation failed: " + xc_grid.error()))
+                : uks ? DFT::Gradient::compute_xc_nuclear_gradient_uks(
                           calculator._molecule,
                           calculator._shells,
-                          prepared.molecular_grid,
-                          prepared.ao_blocks(),
+                          *rank_grid.grid,
+                          *rank_grid.ao,
                           *xc_grid,
                           *P_alpha,
                           *P_beta)
                     : DFT::Gradient::compute_xc_nuclear_gradient_rks(
                           calculator._molecule,
                           calculator._shells,
-                          prepared.molecular_grid,
-                          prepared.ao_blocks(),
+                          *rank_grid.grid,
+                          *rank_grid.ao,
                           *xc_grid,
                           *P_alpha);
-            if (!xc_grad)
-                return std::unexpected("DFT XC nuclear gradient failed: " + xc_grad.error());
+            if (auto summed = rank_grid.reduce(xc_grad ? "" : xc_grad.error(), {xc_grad ? &*xc_grad : nullptr}); !summed)
+                return std::unexpected("DFT XC nuclear gradient failed: " + summed.error());
 
             // VV10 (docs/META_GGA_SCOPE.md step 4) on its own grid, for the
             // total density: the ordinary XC nuclear gradient with the VV10
@@ -405,8 +406,9 @@ namespace DFT::Driver
                 return std::unexpected("DFT double-hybrid density lift failed: " + P.error());
             // Default options: matrix-free GMRES. The dense backend is a test oracle only.
             const Gradient::DHZVectorOptions z_options;
+            const RankGrid rank_grid(prepared);
             auto zvector = build_dh_eq41_response_and_solve_zvector(
-                calculator, prepared, functionals.exchange, functionals.correlation,
+                calculator, prepared, rank_grid, functionals.exchange, functionals.correlation,
                 functionals.implemented_exact_exchange_coefficient,
                 pt2_result, C, *P, functionals.perturbative_correlation_coefficient, z_options);
             if (!zvector)
@@ -416,8 +418,8 @@ namespace DFT::Driver
                 return std::unexpected("DFT double-hybrid derivative-integral construction failed: " + derivatives.error());
             // XC-II runs per AO block, each with its own AO Hessian.
             const Gradient::DHEq33XCFixedDensityInputs xc_inputs{
-                &calculator._molecule, &calculator._shells, &prepared.molecular_grid,
-                &prepared.ao_blocks(), *P,
+                &calculator._molecule, &calculator._shells, rank_grid.grid.get(),
+                rank_grid.ao.get(), *P,
                 &functionals.exchange, &functionals.correlation};
             const auto workspace = std::make_shared<const Gradient::DHGradientGeometryWorkspace>(
                 Gradient::DHGradientGeometryWorkspace{{}, std::move(*derivatives)});
@@ -425,10 +427,16 @@ namespace DFT::Driver
                 &pt2_result, functionals.perturbative_correlation_coefficient,
                 C, pt2_result.mo_energy, workspace,
                 zvector->response_operator, zvector->z_ai, xc_inputs, pt2_result.mo_coeff};
-            const auto contract = Gradient::build_dh_gradient_driver_contract(contract_inputs,
+            auto contract = Gradient::build_dh_gradient_driver_contract(contract_inputs,
                 std::move(static_cast<Gradient::DHStationaryProducts &>(*zvector)));
-            if (!contract)
-                return std::unexpected("DFT double-hybrid gradient contract failed: " + contract.error());
+            // XC-II, the contract's last term, holds this rank's grid points only.
+            auto *xc_ii = contract ? &contract->xc_ii_gradient : nullptr;
+            auto summed = xc_ii
+                ? rank_grid.reduce("", {&xc_ii->p_side_fixed, &xc_ii->d_side_ao, &xc_ii->becke_partition,
+                                        &xc_ii->point_translation, &xc_ii->total})
+                : rank_grid.reduce(contract.error(), {});
+            if (!summed)
+                return std::unexpected("DFT double-hybrid gradient contract failed: " + summed.error());
             const auto contract_action = Gradient::apply_dh_eq27_hessian(
                 zvector->z_ai, C.leftCols(pt2_result.n_occ),
                 C.rightCols(pt2_result.n_virt), pt2_result.mo_energy,
@@ -567,6 +575,7 @@ namespace DFT::Driver
     build_dh_eq41_response_and_solve_zvector(
         HartreeFock::Calculator &calculator,
         const PreparedSystem &prepared,
+        const RankGrid &rank_grid,
         const XC::Functional &exchange_functional,
         const XC::Functional &correlation_functional,
         double exact_exchange_coefficient,
@@ -598,11 +607,19 @@ namespace DFT::Driver
                 pt2_result.mo_coeff.rows(), pt2_result.mo_coeff.cols(), pt2_result.mo_energy.size(), nao, nwork));
 
         const Gradient::DHEq41XCInputs xc_inputs{
-            &prepared.molecular_grid, prepared.ao_blocks_shared(), density,
+            rank_grid.grid.get(), rank_grid.ao, density,
             &exchange_functional, &correlation_functional};
-        const auto xc_response = Gradient::make_dh_eq41_xc_response_callback(xc_inputs);
-        if (!xc_response)
-            return std::unexpected("DH Eq. 41/Z-vector: XC response construction failed: " + xc_response.error());
+        auto xc_part = Gradient::make_dh_eq41_xc_response_callback(xc_inputs);
+        if (auto ready = rank_grid.reduce(xc_part ? "" : xc_part.error(), {}); !ready)
+            return std::unexpected("DH Eq. 41/Z-vector: XC response construction failed: " + ready.error());
+        const Gradient::DHResponseFn xc_response = [rank_grid, part = std::move(*xc_part)](
+            const Eigen::Ref<const Eigen::MatrixXd> &d) -> std::expected<Eigen::MatrixXd, std::string>
+        {
+            auto v = part(d);
+            if (auto summed = rank_grid.reduce(v ? "" : v.error(), {v ? &*v : nullptr}); !summed)
+                return std::unexpected(summed.error());
+            return v;
+        };
         // Under RI-JK the fitted operator the SCF used.
         auto fitted = make_dh_fitted_response(calculator);
         if (!fitted)
@@ -611,7 +628,7 @@ namespace DFT::Driver
             &prepared.shell_pairs, static_cast<std::size_t>(nao), calculator._integral._engine,
             calculator._integral._tol_eri,
             calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr,
-            exact_exchange_coefficient, *xc_response, fitted->coulomb, fitted->exchange});
+            exact_exchange_coefficient, xc_response, fitted->coulomb, fitted->exchange});
         if (!response)
             return std::unexpected("DH Eq. 41/Z-vector: direct response construction failed: " + response.error());
 

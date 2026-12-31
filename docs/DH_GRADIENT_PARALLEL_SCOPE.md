@@ -1,18 +1,17 @@
 # How should a double-hybrid gradient use more than one thread and one rank?
 
-Scoped 2026-12-30. Steps 1 and 2 are done; steps 3–5 are not started. Open Work §2 item 1: RI-DH
+Scoped 2026-12-30. Steps 1–3 are done; steps 4 and 5 are not started. Open Work §2 item 1: RI-DH
 under MPI, and the conventional Eq. 47 traversal. Builds on
 `docs/RI_DH_GRADIENT.md`, `docs/RI_MPI_SCOPE.md`, `docs/HPC_MPI.md` and
 `docs/DH_IMPLEMENTATION.md` (its §9 extension rules).
 
 ## Short answer
 
-- **RI-DH under MPI is already correct, but extra ranks do not pay.** RKS
-  matches serial to every printed digit at 1, 2 and 4 ranks. UKS was refused by
-  one condition until step 2; it matches serial at 2 and 3 ranks.
-- **The RI pieces are not what is left to split; the grid is.** The f_xc
-  response, XC-II and the KS XC gradient are 60 % of a 6-31G\* RI-DH gradient,
-  and every rank runs them whole.
+- **RI-DH under MPI is correct, RKS and UKS**, and matches serial at 2 and 3
+  ranks. UKS was refused by one condition until step 2.
+- **The grid was the large part left to split (done, step 3).** The f_xc
+  response, XC-II and the KS XC gradient were 60 % of a 6-31G\* RI-DH gradient,
+  and every rank ran them whole. The speedup is not measured yet.
 - **A serial defect came first (fixed, step 1).** The T2 amplitudes were read
   from the scratch file one element at a time: 15–17 % of the run in 6-31G\*,
   37 % in cc-pVTZ.
@@ -25,13 +24,13 @@ under MPI, and the conventional Eq. 47 traversal. Builds on
 |---|---|---|---|
 | 1 (done) | Read T2 by tile | every RKS DH gradient | small |
 | 2 (done) | Admit UKS under MPI; MPI gates | UKS, all later steps | small |
-| 3 | Split the grid terms over ranks | RI-DH under MPI | medium |
+| 3 (done) | Split the grid terms over ranks | RI-DH under MPI | medium |
 | 4 | Eq. 47 through the shared gradient loop | conventional DH; MPI for HF, KS and MP2 gradients too | medium |
 | 5 | Eq. 46 under RI-JK in one pass | RI-JK DH, larger bases | small; 20 % of the cc-pVTZ run |
 
-Step 3 uses the gates of step 2. Step 4 is independent.
+Step 4 is independent of the others.
 
-## Where it stood (measured 2026-12-30, before steps 1 and 2)
+## Where it stood (measured 2026-12-30, before steps 1–3)
 
 C1 H2O2, B2PLYP, spherical 6-31G\*, default grid (133,036 points), M-series
 laptop with 4 performance cores and 8 GB. Wall seconds, single runs:
@@ -53,7 +52,7 @@ RI-JK + RI PT2 ≤ 4.3e-14, at 2 and 3 ranks.
 **Profiles**, one thread, inclusive share of the run (`sample`, 5 ms; the
 profiles ran side by side, so use the shares, not the times):
 
-| Phase | Conv. 6-31G\* | RI 6-31G\* | RI-JK + RI 6-31G\* | RI-JK + RI cc-pVTZ | Split over ranks today |
+| Phase | Conv. 6-31G\* | RI 6-31G\* | RI-JK + RI 6-31G\* | RI-JK + RI cc-pVTZ | Split over ranks then |
 |---|---:|---:|---:|---:|---|
 | Eq. 47, four-centre | 86 % | – | – | – | no |
 | XC-II | 4 % | 27 % | 31 % | 16 % | no |
@@ -122,46 +121,56 @@ All ranks run the same GMRES, so they must take the same number of iterations.
 They do because every reduced operator is the same on every rank. Any new
 split must keep that: reduce before the result reaches the solver.
 
-## Step 3 — split the grid terms
+## Step 3 — split the grid terms (done 2026-12-31)
 
 Each of the three terms is a sum over grid points whose integrand needs only
-that point's densities. So a rank can evaluate its own blocks of points and one
-small reduce finishes the term:
+that point's densities. So each rank evaluates its own points, and one small
+reduce finishes the term:
 
-| Term | Where | Reduced |
-|---|---|---|
-| f_xc response | `RKSXCKernel::apply_batch`, `UKSXCKernel::apply_batch` | nb² per trial density |
-| XC-II, RKS | the builders under `build_dh_eq33_complete_xc_ii_gradient` | natoms × 3 per part |
-| XC-II, UKS | `build_udh_{lda,gga}_complete_xc_ii_gradient` | natoms × 3 per part |
-| KS XC gradient | `compute_xc_nuclear_gradient_{rks,uks}` | natoms × 3 |
+| Term | Reduced |
+|---|---|
+| f_xc response, RKS and UKS | nb² per spin and trial density |
+| XC-II, RKS and UKS | natoms × 3 per part |
+| KS XC gradient (every KS gradient, not only double hybrids) | natoms × 3 |
 
-**The library boundary decides the shape.** The f_xc kernels, UKS XC-II and
-the KS XC gradient are in `planck_dft_xc_*`, which ignores `USE_MPI` by design
-(`cmake/PlanckPolicyLibraries.cmake`). A `Mpi::` call there, or in
-`ao_grid.h`, would silently be the serial one. Follow the SCF instead: the XC
-function takes a point range, and the caller in `planck_dft_core_*` or
-`planck_dft_workflow_*` passes this rank's range and reduces.
+**A rank's share is a grid of its own.** `DFT::RankGrid`
+(`src/dft/ks_potential.h`) cuts this rank's whole 128-point blocks out of the
+molecular grid and the screened AO blocks. The XC code sums over the grid it is
+given, so it runs unchanged, and densities and libxc values are split with it.
+The scope first planned a point range through every XC function. That would have
+touched each builder and the by-point LDA loops, where a missed range counts a
+term once per rank.
 
-- **Range in whole 128-point blocks.** `mpi_grid_slice` splits by point, but
-  these loops run by AO block. Add a block-aligned slice beside it.
-- **`evaluate_density_on_grid` already takes a range.** The densities stay
-  local to the rank and are never reduced.
-- **The RKS and UKS response callbacks are the reduce points**, so the Z-vector,
-  R(D′) and the overlap density all inherit the split.
-- **The LDA moving-grid loops run by point**, not through
-  `sum_dense_ao_blocks`, and need the range too. LDA double hybrids are rare,
-  but an unsliced term beside a reduce would count k times.
-- **Other callers keep the whole grid** (SOSCF, stability, polarizability,
-  analytic Hessians). The default range is everything. Splitting them later is
-  one line each at their callers.
+- **The reduces are in the callers.** The XC code is in `planck_dft_xc_*`, which
+  ignores `USE_MPI` by design (`cmake/PlanckPolicyLibraries.cmake`): a `Mpi::`
+  call there would silently be the serial one. `RankGrid` may be included only
+  from `planck_dft_core_*` and the libraries above it.
+- **The response callbacks reduce**, so the Z-vector, R(D′) and the overlap
+  density inherit the split, and every rank's GMRES sees the same operator.
+- **A failure on one rank fails all of them.** `RankGrid::reduce` sums an error
+  flag first; otherwise the other ranks would wait in a reduction that the
+  failed one never reaches.
+- **UKS also rebuilds its physical Fock matrix on the SCF's slice**, which
+  already existed.
+- **Not split:** the VV10 part of a KS gradient, and the other f_xc callers
+  (SOSCF, stability, polarizability, analytic Hessians). They keep the whole
+  grid on every rank.
+- **Memory:** a rank copies its share of the AO blocks, 1/size of the full set
+  it already holds.
+- Serial runs, and displacements under `ScopedLocal`, use the full grid without
+  a copy.
 
-**Expected.** On the RI-JK + RI 6-31G\* profile, the grid terms add 60 % of
-the run to what is split, and step 1 has removed most of another 17 %. This is a
-bound from shares, not a measured speedup.
+**Gates.** Serial results JSON is byte-identical, old against new, on 12 energy
+and gradient inputs (RKS and UKS; double hybrid, hybrid, meta-GGA, VV10, ECP;
+Cartesian and spherical). The six cases of step 2 pass at 2 and 3 ranks, and so
+do two new ones for plain KS gradients: `water_dft_b3lyp_gradient_mpi_smoke` and
+`water_cation_uks_wb97mv_gradient_mpi_smoke`. Dropping any one of the five
+reduces fails its case (gradient off by 9e-4 to 0.2 Ha/Bohr, or no Z-vector
+convergence). An error injected on one rank ends the run on all of them.
 
-**Gate:** the step 2 cases; serial output bitwise unchanged; drop each reduce
-in turn and check that a case fails. Scaling is measured on the cluster with
-the runs of `docs/FREQUENCY_CLOSURE_SCOPE.md` piece D.
+**Not measured: the speedup.** The grid terms were 60 % of the RI-JK + RI 6-31G\*
+profile before step 1, which bounds the gain. Scaling needs the cluster, with the
+runs of `docs/FREQUENCY_CLOSURE_SCOPE.md` piece D.
 
 ## Step 4 — Eq. 47 through the shared gradient loop
 

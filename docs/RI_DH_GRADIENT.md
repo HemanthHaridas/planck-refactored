@@ -135,8 +135,8 @@ energies above.
 - Range-separated DH gradients, solvent, SCS/DOS, meta-GGA DH, DH TDDFT
   (Open Work §2, nice to have). Under RI-JK they would also need the
   attenuated fits in `DHFittedJK`, which takes one Coulomb-kernel exchange.
-- RI-DH under MPI: the RI pieces split over ranks (`docs/RI_MPI_SCOPE.md`),
-  but the DH Z-vector and XC terms are not gated under MPI.
+- RI-DH scaling under MPI is not measured. The RI pieces and the grid terms
+  split over ranks and are gated (`docs/DH_GRADIENT_PARALLEL_SCOPE.md`).
 - The conventional Eq. 47 traversal is still per AO quartet and mostly on
   one thread; RI replaces it, but threading or shell-grouping it would speed
   up conventional DH gradients.

@@ -48,7 +48,8 @@ efficiency, near-linear to 16 ranks. DFT runs at 46–65 %, and its efficiency
 | MPI surface | `src/base/mpi_env.h` — `Mpi::rank`, `size`, `distributed`, `allreduce_inplace`; no-ops in the serial binaries |
 | HF/DFT Fock stripe + reduce | `src/integrals/fused_fock.h` (stripe on `mpi_rank`/`mpi_size`, `allreduce_inplace` on `G` / `Ga`,`Gb`) |
 | DFT J and K | `_compute_2e_j_direct`, `_compute_2e_k_direct` (`src/integrals/base.h`), accumulators in `src/integrals/fock_accumulate.h` |
-| DFT grid slice | `src/dft/driver.cpp` (rank/size slice of the grid, XC matrix and scalars reduced in rank order) |
+| DFT grid slice, SCF | `mpi_grid_slice` in `src/dft/ks_potential.h` (XC matrix and scalars reduced) |
+| DFT grid slice, gradients | `RankGrid` in `src/dft/ks_potential.h`: this rank's AO blocks as a grid of their own (`docs/DH_GRADIENT_PARALLEL_SCOPE.md` step 3) |
 | Build | `option(BUILD_MPI ...)` in `CMakeLists.txt` |
 | Gates | `water_rhf_mpi_smoke`, `water_dft_mpi_smoke`, `water_uks_mpi_grid_smoke` |
 | Scaling harness | `tests/benchmarks/scale_bench.py`; data `scale.json` (post-#156) and `docs/scale_notchpeak.json` (pre-#151) |
@@ -113,9 +114,10 @@ it is a property of the orbit enumeration, not of which term is accumulated.
 
 Linear response still builds the `nb⁴` AO tensor for its AO→MO transform. For
 range-separated functionals it builds a second, short-range one too. That is
-correct, but it means TDDFT neither saves memory nor distributes. The DFT
-analytic-gradient grid and the TDDFT kernel builds also run on the whole grid on
-every rank: only the two SCF-energy grid call sites opt into the slice.
+correct, but it means TDDFT neither saves memory nor distributes. The TDDFT
+kernel builds also run on the whole grid on every rank, as do the f_xc kernels of
+SOSCF, stability, polarizability and the analytic KS Hessian. The SCF, the KS XC
+gradient and the double-hybrid response and XC-II split it.
 
 ### 5. Diagonalization is replicated, and that is the soft ceiling
 
