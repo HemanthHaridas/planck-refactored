@@ -21,6 +21,7 @@ from visualizer.server import _is_path_within, _safe_header_value, create_server
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _HF_BIN = _REPO_ROOT / "build" / "hartree-fock"
+_DFT_BIN = _REPO_ROOT / "build" / "planck-dft"
 _CHKDUMP_BIN = _REPO_ROOT / "build" / "chkdump"
 
 
@@ -372,6 +373,64 @@ H  -0.757000   0.586000   0.000000
             finally:
                 server.shutdown()
                 server.server_close()
+
+    @unittest.skipUnless(_DFT_BIN.is_file(), "Requires built planck-dft")
+    def test_planck_dft_log_parsing_with_hfinp_geometry_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            inp = td_path / "water_dft.hfinp"
+            log = td_path / "water_dft.log"
+            inp.write_text(
+                """%begin_control
+    basis       sto-3g
+    calculation energy
+    verbosity   normal
+    basis_type  cartesian
+%end_control
+%begin_scf
+    scf_type        rhf
+    save_checkpoint .false.
+%end_scf
+%begin_dft
+    exchange    b3lyp
+    correlation lyp
+%end_dft
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .true.
+%end_geom
+%begin_coords
+3
+0 1
+O   0.000000   0.000000   0.000000
+H   0.757000   0.586000   0.000000
+H  -0.757000   0.586000   0.000000
+%end_coords
+""",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [str(_DFT_BIN), str(inp)],
+                cwd=str(_REPO_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            log.write_text(proc.stdout + proc.stderr, encoding="utf-8")
+
+            bundle = RunBundle.from_path(log)
+            data = bundle.to_api_dict()
+            self.assertEqual(data["identity"]["program"], "planck-dft")
+            self.assertEqual(data["identity"]["reference"], "rks")
+            self.assertEqual(data["identity"]["point_group"], "C2v")
+            self.assertEqual(data["molecule"]["formula"], "H2O")
+            self.assertEqual(data["molecule"]["natoms"], 3)
+            self.assertLess(data["energies"]["total_energy"], -75.0)
+            self.assertGreater(len(data["scf"]["history"]), 3)
+            self.assertEqual(len(data["orbitals"]["energies_alpha_ev"]), 7)
+            self.assertGreater(data["properties"]["dipole_mag_debye"], 1.0)
 
 
 if __name__ == "__main__":

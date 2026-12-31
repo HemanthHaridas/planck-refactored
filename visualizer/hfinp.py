@@ -2,7 +2,65 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+
+from .chemistry import BOHR_TO_ANGSTROM, symbol_to_z
+
+
+def parse_hfinp_geometry(path: str | Path) -> dict[str, Any]:
+    """Extract atomic_numbers, coords_ang, charge, and multiplicity from an .hfinp file."""
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    bohr = False
+    in_coords = False
+    coord_lines: list[str] = []
+
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        low = line.lower()
+        if low.startswith("coord_units") and "bohr" in low:
+            bohr = True
+        elif low == "%begin_coords":
+            in_coords = True
+            coord_lines = []
+        elif low == "%end_coords":
+            in_coords = False
+        elif in_coords:
+            coord_lines.append(line)
+
+    if len(coord_lines) < 3:
+        return {}
+
+    try:
+        natoms = int(coord_lines[0].split()[0])
+        q_parts = coord_lines[1].split()
+        charge = int(q_parts[0])
+        mult = int(q_parts[1]) if len(q_parts) > 1 else 1
+    except (ValueError, IndexError):
+        return {}
+
+    scale = BOHR_TO_ANGSTROM if bohr else 1.0
+    zs: list[int] = []
+    coords_ang: list[list[float]] = []
+    for row in coord_lines[2 : 2 + natoms]:
+        parts = row.split()
+        if len(parts) < 4:
+            continue
+        sym = parts[0]
+        z = int(sym) if sym.isdigit() else symbol_to_z(sym)
+        zs.append(z)
+        coords_ang.append([float(parts[1]) * scale, float(parts[2]) * scale, float(parts[3]) * scale])
+
+    if not zs:
+        return {}
+    return {
+        "atomic_numbers": zs,
+        "coords_ang": coords_ang,
+        "charge": charge,
+        "multiplicity": mult,
+    }
 
 
 def _bool(v: Any) -> str:
