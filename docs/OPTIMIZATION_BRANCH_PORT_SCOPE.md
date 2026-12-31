@@ -30,9 +30,8 @@ commits behind and conflicts in three files.
 | – | B2 | Threaded RKS f_xc kernel | superseded by #272 | – |
 | – | A3 | Conventional ERI tensor on the block kernels | superseded by #302 | – |
 
-The branch starts from #304 with `devel` merged in (`d83ff9f66`), because step 1 edits
-the gradient loop #304 changed. It cannot merge before #304. Each step is its own
-commit, so a step can be dropped or split out.
+The branch contains `devel` as of the merge of #304 (`5cea628af`), whose gradient loop
+step 1 edits. Each step is its own commit, so a step can be dropped or split out.
 
 ## What was measured
 
@@ -244,7 +243,7 @@ already needs 1.46 GB, so that is not worth doing here.
 
 ## Before the branch merges
 
-- Merge `devel` in once #304 has landed.
+- Merge the current `devel` in.
 - Compare old and new results on the inputs each step touches: serial, and at 1 and 4
   threads.
 - Run the whole regression manifest, the unit tests and the MPI cases.
