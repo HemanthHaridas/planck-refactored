@@ -15,8 +15,8 @@
 // the component norm of the unraised function applies (as in the
 // per-component path).
 //
-// Coulomb only, like the energy block kernel, unless allow_attenuated (the RI
-// derivative loops): erf and erfc as in hgp_block::kernel_passes.
+// Coulomb, and erf/erfc with allow_attenuated (the Auto chain and the RI
+// derivative loops), as in hgp_block::kernel_passes.
 #pragma once
 
 #include <array>

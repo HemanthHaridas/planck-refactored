@@ -133,6 +133,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   block kernel per shell-quartet class. HGP handles Coulomb, long-range and
   short-range kernels natively everywhere, gated OS↔HGP on SCF energies,
   gradients and geomopt.
+  Since 2026-12-31 Auto runs erf/erfc quartets on the HGP block kernels, energies
+  and gradients (`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md`): benzene HSE06 / 6-31G\*
+  energy 58 → 7.5 s, gradient 109 → 11 s at four threads. Gated os↔auto on C1
+  molecules with d shells.
 - **Conventional ERI tensor** (2026-12-30): the full `nb⁴` build
   (`RysQuad::_compute_2e_auto`, and `_compute_2e_spherical` under `engine
   auto`) runs every quartet the Auto block chain accepts through it, as the
@@ -143,7 +147,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   0.86 s. Auto against OS 2.2e-16 (`planck-compute-2e`).
 - **Fock builds:** a fused direct loop that digests whole blocks, with
   incremental builds and density-weighted screening that switches off for the
-  SCF tail. Memory-direct J and K for KS.
+  SCF tail. Memory-direct J and K for KS, in one pass for hybrids
+  (2026-12-31; benzene B3LYP / cc-pVDZ 10.1 → 6.6 s).
 - **Determinism:** the fused Fock loop, FCI sigma build, DFT grid phases and
   RDM reductions sum in fixed order and give identical results at any thread
   count.
@@ -245,7 +250,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   and lower large contractions to GEMMs.
 - **CCSD(T) and UCCSD(T)** (`docs/CCSD_T_SCOPE.md`, `CCSD_T_SIZE_SCOPE.md`):
   generated CCSD plus a batched (T), equal to PySCF on water, H2O2, OH and
-  water⁺, Cartesian and spherical. Water dimer / cc-pVTZ in ~37 s, 1.43 GB.
+  water⁺, Cartesian and spherical. Water dimer / cc-pVTZ in ~18 s, peak 2.75 GB while
+  the integral blocks are built and 1.43 GB in the iterations. The energy is the same
+  at 1 and 4 threads (gated).
 - **Λ-CC and the unrelaxed 1-RDM** (`docs/CC_LAMBDA_SCOPE.md`): any rank,
   RCC and UCC (`cc_lambda`, `cc_density`), with the CC dipole and natural
   orbitals. Equal to PySCF `make_rdm1`.
@@ -272,7 +279,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 ## Multireference
 
 - **FCI** over the full MO space (RHF or ROHF reference), threaded sigma
-  build, and **FCIDUMP** export.
+  build, a Davidson solver that applies H only to new vectors (2026-12-31, 2.3–3.2×),
+  and **FCIDUMP** export.
 - **CASSCF, SA-CASSCF, RASSCF** from RHF or ROHF references
   (`docs/CASSCF_PERFORMANCE.md`): exact CI-relaxed orbital Hessian solved
   matrix-free, trust region, shared-κ state-averaged solve. Open-shell

@@ -10,8 +10,10 @@ the last resort, under the conditions in "Last resort".
 
 ## Answer
 
-**Time is the limit, not memory.** On the water dimer in cc-pVTZ every phase
-holds one large object and the run peaks at 1.43 GB. The remaining gap to
+**Time is the limit, not memory.** On the water dimer in cc-pVTZ the CCSD
+iterations peak at 1.43 GB. The whole run peaks earlier, at 2.75 GB, while the CC
+blocks are built beside the AO tensor (3.75 GB until 2026-12-31;
+`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` step 6). The remaining gap to
 PySCF is the CCSD's per-iteration time; (T) is faster than PySCF.
 
 | Water dimer / cc-pVTZ `ccsd(t)`, 4 threads (nb 116 sph / 130 cart, o 10, v 106) | Planck | PySCF 2.15 |
@@ -20,7 +22,7 @@ PySCF is the CCSD's per-iteration time; (T) is faster than PySCF.
 | CCSD per iteration | 0.79–0.80 s × 18 | 0.32 s × 23 (2.5× per iteration) |
 | (T) | 4.5–4.8 s | 6.0 s |
 | whole run | 35.8–37.1 s | |
-| peak footprint | 1.43 GB | 1.94 GB |
+| peak footprint | 2.75 GB (iterations 1.43 GB) | 1.94 GB |
 
 Where it started (2026-11-21): the same run did not fit in 8 GiB (6.7 GB
 footprint, paging), and once it did it took 512 s, CCSD 29× and (T) 47×
@@ -52,6 +54,7 @@ The next walls:
 | Phase | Largest object | Peak footprint (dimer cc-pVTZ) |
 |---|---|---|
 | SCF | spherical AO ERI tensor, ns⁴ (1.38 GB) | 1.31 GB |
+| CC setup | AO tensor and `vvvv` together | 2.75 GB |
 | CCSD | `vvvv`, v⁴ (0.96 GB), with the other blocks and amplitudes | 1.43 GB |
 | (T) | `vvvv` and blocks, kept by the state | 1.14 GB |
 
@@ -444,8 +447,10 @@ to `dgemm`; no CC code changed. Water dimer / cc-pVTZ: CCSD iteration
 0.82 → 0.59 s (1.4×), (T) unchanged, run 37.4–38.7 → 32.9–34.4 s, energies
 equal to every printed digit. Not the 2.5–4× expected: the isolated products
 gain 6–12×, but most run inside the helper's OpenMP loops, where the threads
-share Accelerate's matrix unit. A follow-up worth measuring is one large
-product per contraction outside the loop, letting BLAS thread it.
+share Accelerate's matrix unit. One large product
+per contraction outside the loop was measured on 2026-12-31: 5 % on this run, and
+on Linux it could make results depend on the thread count, so it was declined
+(`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` step 5).
 
 **R2c, shared builder combinations.** The four `W_t2v_oovv_{c3cc,68d5,6ae9,
 7b99}` are t2·v. With the ERI pair swap v(l,k,d,c) = v(k,l,c,d) they form a

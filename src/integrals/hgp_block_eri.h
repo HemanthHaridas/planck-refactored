@@ -24,10 +24,9 @@
 //                 + e_j/(2(zeta+eta)) [e-1_j|f]^{m+1}
 //   (a, b+1_i| = (a+1_i, b| + (A-B)_i (a, b|        and the same on the ket.
 //
-// Coulomb only for the 4-centre loops, like the closed forms: screened
-// kernels decline and stay on eri_elem there. The RI 3c/2c builds
-// (docs/RI_KERNEL_PERFORMANCE.md) set allow_attenuated: erf is one pass at
-// omega (vrr_lanes), erfc the Coulomb pass minus the erf pass.
+// Coulomb, and erf/erfc with allow_attenuated, which the Auto chain and the RI
+// 3c/2c builds (docs/RI_KERNEL_PERFORMANCE.md) set: erf is one pass at omega
+// (vrr_lanes), erfc the Coulomb pass minus the erf pass.
 #pragma once
 
 #include <algorithm>
@@ -309,7 +308,7 @@ namespace HartreeFock::Integrals
     {
         int min_l = 0; // handle total L in [min_l, max_l]
         int max_l = 4 * MAX_L;
-        bool allow_attenuated = false; // erf/erfc kernels (the RI builds); see the header
+        bool allow_attenuated = false; // erf/erfc kernels; see the header
 
         explicit HgpBlockKernel(int lo = 0, int hi = 4 * MAX_L, bool attenuated = false) noexcept
             : min_l(lo), max_l(hi), allow_attenuated(attenuated) {}
