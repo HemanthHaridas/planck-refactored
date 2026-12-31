@@ -20,6 +20,7 @@ from .chemistry import (
     sphere_radius,
     vdw_radius,
 )
+from .hfinp import parse_hfinp_geometry
 from .parser import ParsedRun, parse_log
 from .readers.hfchk import read_hfchk
 from .readers.results_json import read_results_json
@@ -41,6 +42,7 @@ class RunBundle:
     json_path: Path | None = None
     chk_path: Path | None = None
     log_path: Path | None = None
+    hfinp_path: Path | None = None
     cube_paths: list[Path] = field(default_factory=list)
     xyz_path: Path | None = None
 
@@ -71,6 +73,8 @@ class RunBundle:
             bundle.cube_paths.append(p)
         elif ext == ".xyz":
             bundle.xyz_path = p
+        elif ext == ".hfinp":
+            bundle.hfinp_path = p
         else:
             # Treat unknown text file as log
             bundle.log_path = p
@@ -81,6 +85,7 @@ class RunBundle:
             (".hfchk", "chk_path"),
             (".log", "log_path"),
             (".out", "log_path"),
+            (".hfinp", "hfinp_path"),
         ):
             if getattr(bundle, attr) is None:
                 cand = root_dir / f"{stem}{cand_ext}"
@@ -148,9 +153,26 @@ class RunBundle:
 
         if self.parsed_log:
             atoms = self.parsed_log.opt_atoms or self.parsed_log.standard_atoms or self.parsed_log.input_atoms
-            zs = [int(a.Z) for a in atoms]
-            coords_ang = [[float(a.x), float(a.y), float(a.z)] for a in atoms]
-            return zs, coords_ang, [0] * len(zs)
+            if atoms:
+                zs = [int(a.Z) for a in atoms]
+                coords_ang = [[float(a.x), float(a.y), float(a.z)] for a in atoms]
+                return zs, coords_ang, [0] * len(zs)
+
+        # Fallback: sibling .hfinp or the input path logged by hartree-fock / planck-dft
+        hfinp_candidates: list[Path] = []
+        if self.hfinp_path and self.hfinp_path.is_file():
+            hfinp_candidates.append(self.hfinp_path)
+        if self.parsed_log and self.parsed_log.input_file_path:
+            p_in = Path(self.parsed_log.input_file_path)
+            if p_in.is_file() and p_in not in hfinp_candidates:
+                hfinp_candidates.append(p_in)
+        for cand in hfinp_candidates:
+            try:
+                g = parse_hfinp_geometry(cand)
+                if g.get("atomic_numbers"):
+                    return g["atomic_numbers"], g["coords_ang"], [0] * len(g["atomic_numbers"])
+            except Exception as exc:
+                self.errors.append(f"hfinp: {exc}")
 
         if self.xyz_path and self.xyz_path.is_file():
             from .chemistry import symbol_to_z
@@ -235,9 +257,19 @@ class RunBundle:
         }
 
         # Identity
-        program = rj.get("program", "hartree-fock")
-        reference = rj.get("reference") or (lg.scf_type.lower() if lg and lg.scf_type else ("uhf" if ck.get("is_uhf") else "rhf"))
+        is_dft_log = bool(lg and ((lg.reference or "").upper() in ("RKS", "UKS") or lg.exchange))
+        program = rj.get("program") or ("planck-dft" if is_dft_log else "hartree-fock")
+        reference = (
+            rj.get("reference")
+            or (lg.reference.lower() if lg and lg.reference else None)
+            or (lg.scf_type.lower() if lg and lg.scf_type else ("uhf" if ck.get("is_uhf") else "rhf"))
+        )
         functional = rj.get("functional")
+        if functional is None and is_dft_log and lg:
+            functional = {
+                "exchange": (lg.exchange or "custom").lower(),
+                "correlation": (lg.dft_correlation or "none").lower(),
+            }
         method = rj.get("method")
         basis = rj.get("basis") or ck.get("basis") or (lg.basis if lg else None) or "unknown"
         basis_type = rj.get("basis_type") or ck.get("basis_type") or "cartesian"
@@ -321,10 +353,10 @@ class RunBundle:
                 "history": [],
             }
 
-        # Orbitals (from .hfchk or results_json)
+        # Orbitals (from .hfchk, results_json, or log MO table)
         orbitals = None
-        mo_a = rj.get("mo_energies_alpha") or ck.get("mo_energies_alpha")
-        mo_b = rj.get("mo_energies_beta") or ck.get("mo_energies_beta")
+        mo_a = rj.get("mo_energies_alpha") or ck.get("mo_energies_alpha") or (lg.mo_energies_alpha if lg and lg.mo_energies_alpha else None)
+        mo_b = rj.get("mo_energies_beta") or ck.get("mo_energies_beta") or (lg.mo_energies_beta if lg and lg.mo_energies_beta else None)
         if mo_a:
             orbitals = {
                 "unrestricted": mo_b is not None,
@@ -481,8 +513,9 @@ class RunBundle:
 
         # Multipoles & Polarizability
         properties: dict[str, Any] = {}
-        if rj.get("dipole_au"):
-            d = rj["dipole_au"]
+        dip_au = rj.get("dipole_au") or (lg.dipole_au if lg else None)
+        if dip_au:
+            d = dip_au
             mag_au = math.sqrt(sum(v * v for v in d))
             properties["dipole_au"] = d
             properties["dipole_debye"] = [v * AU_TO_DEBYE for v in d]
