@@ -14,6 +14,7 @@
 
 #include <Eigen/Dense>
 
+#include "base/mpi_env.h"
 #include "base/types.h"
 #include "gradient/gradient.h"
 #include "integrals/auto_deriv_block_eri.h"
@@ -21,6 +22,13 @@
 
 namespace HartreeFock::Gradient
 {
+    // The bra AO pairs (i <= j) one call covers, by their first AO: entry i says
+    // whether this call takes them. For a caller that builds Γ for a few bra
+    // shells at a time and splits them over MPI ranks itself: it then also sums
+    // the gradient over ranks. Whole shells only. Null (the default) takes every
+    // bra pair, split over ranks and summed here.
+    using BraSubset = std::vector<char>;
+
     namespace detail
     {
         using HartreeFock::Gradient::compute_eri_deriv_dispatch;
@@ -54,6 +62,52 @@ namespace HartreeFock::Gradient
             if (ii != jj && kk != ll)
                 gamma += gamma_fn(jj, ii, ll, kk);
             return gamma;
+        }
+
+        // The callback the loops take: Γ of the unordered quartet (ij|kl), i <= j and
+        // k <= l, summed over its distinct index permutations. This one makes it
+        // from an elementwise Γ.
+        template <typename GammaFn>
+        auto folded_gamma(const GammaFn &gamma_fn)
+        {
+            return [&gamma_fn](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+            {
+                double gamma = pair_permuted_gamma(gamma_fn, i, j, k, l);
+                if (i != k || j != l)
+                    gamma += pair_permuted_gamma(gamma_fn, k, l, i, j);
+                return gamma;
+            };
+        }
+
+        // The bra units this call works on, out of n: the subset's, or this rank's
+        // round-robin share. All of them, in order, in a serial run.
+        template <typename FirstAo>
+        std::vector<std::size_t> owned_bra_units(std::size_t n, const BraSubset *subset, const FirstAo &first_ao)
+        {
+            const HartreeFock::Mpi::Stripe stripe;
+            std::vector<std::size_t> owned;
+            for (std::size_t u = 0; u < n; ++u)
+                if (subset ? (*subset)[first_ao(u)] != 0 : stripe.owns(u))
+                    owned.push_back(u);
+            return owned;
+        }
+
+        // Adds the bins in bin order, summed over ranks when this loop split the bra
+        // units itself. grad may already hold other terms, so only the bins are reduced.
+        inline void add_gradient_bins(Eigen::MatrixXd &grad, const std::vector<Eigen::MatrixXd> &partial,
+                                      const BraSubset *subset)
+        {
+            if (subset || !HartreeFock::Mpi::distributed())
+            {
+                for (const auto &g : partial)
+                    grad += g;
+                return;
+            }
+            Eigen::MatrixXd sum = Eigen::MatrixXd::Zero(grad.rows(), 3);
+            for (const auto &g : partial)
+                sum += g;
+            HartreeFock::Mpi::allreduce_inplace(sum.data(), static_cast<std::size_t>(sum.size()));
+            grad += sum;
         }
 
         // One quartet's contribution: each centre's derivative goes to its own atom.
@@ -90,7 +144,8 @@ namespace HartreeFock::Gradient
             const std::vector<int> &bf_shell,
             const Eigen::MatrixXd &schwarz_q,
             Eigen::MatrixXd &grad,
-            const GammaFn &gamma_fn)
+            const GammaFn &folded,
+            const BraSubset *subset)
         {
             using HartreeFock::Integrals::BlockEriRequest;
             const std::size_t nb = calc._shells.nbasis();
@@ -132,6 +187,7 @@ namespace HartreeFock::Gradient
                     gpairs.push_back({a, b, q});
                 }
             const std::size_t ngp = gpairs.size();
+            const auto owned = owned_bra_units(ngp, subset, [&](std::size_t P) { return groups[gpairs[P].a].first_ao; });
 
             std::vector<Eigen::MatrixXd> partial(kGradientBins, Eigen::MatrixXd::Zero(grad.rows(), 3));
         #pragma omp parallel
@@ -145,8 +201,8 @@ namespace HartreeFock::Gradient
                 for (int bin = 0; bin < kGradientBins; ++bin)
                 {
                     Eigen::MatrixXd &g = partial[bin];
-                    for (std::size_t P = bin; P < ngp; P += kGradientBins)
-                        for (std::size_t Q = P; Q < ngp; ++Q)
+                    for (std::size_t u = bin; u < owned.size(); u += kGradientBins)
+                        for (std::size_t P = owned[u], Q = P; Q < ngp; ++Q)
                         {
                             if (gpairs[P].qmax * gpairs[Q].qmax < tol_eri)
                                 continue;
@@ -177,9 +233,7 @@ namespace HartreeFock::Gradient
                                                 continue;
                                             if (schwarz_q(i, j) * schwarz_q(k, l) < tol_eri)
                                                 continue;
-                                            double gamma = pair_permuted_gamma(gamma_fn, i, j, k, l);
-                                            if (i != k || j != l)
-                                                gamma += pair_permuted_gamma(gamma_fn, k, l, i, j);
+                                            const double gamma = folded(i, j, k, l);
                                             if (std::abs(gamma) < 1e-14)
                                                 continue;
 
@@ -201,21 +255,22 @@ namespace HartreeFock::Gradient
                 }
             }
 
-            for (const auto &g : partial)
-                grad += g;
+            add_gradient_bins(grad, partial, subset);
         }
 
+        // folded(i, j, k, l): see folded_gamma.
         template <typename GammaFn>
-        void accumulate_shell_pair_eri_gradient(
+        void accumulate_folded_eri_gradient(
             const HartreeFock::Calculator &calc,
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const std::vector<int> &shell_atom,
             const std::vector<int> &bf_shell,
             const Eigen::MatrixXd &schwarz_q,
             Eigen::MatrixXd &grad,
-            const GammaFn &gamma_fn,
-            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
-            double omega = 0.0)
+            const GammaFn &folded,
+            HartreeFock::ERIKernel kernel,
+            double omega,
+            const BraSubset *subset)
         {
             // Auto + Coulomb takes the shell-quartet path; explicit engines and screened
             // kernels keep the per-component AO loop (so the cross-engine comparators
@@ -223,7 +278,7 @@ namespace HartreeFock::Gradient
             if (calc._integral._engine == HartreeFock::IntegralMethod::Auto &&
                 kernel == HartreeFock::ERIKernel::Coulomb)
             {
-                accumulate_block_eri_gradient(calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, gamma_fn);
+                accumulate_block_eri_gradient(calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, folded, subset);
                 return;
             }
 
@@ -232,6 +287,7 @@ namespace HartreeFock::Gradient
             // only adds its Γ. Any Γ works, symmetric or not.
             constexpr int kBins = kGradientBins;
             const std::size_t npairs = shell_pairs.size();
+            const auto owned = owned_bra_units(npairs, subset, [&](std::size_t p) { return shell_pairs[p].A._index; });
             const double tol_eri = calc._integral._tol_eri;
             std::vector<Eigen::MatrixXd> partial(kBins, Eigen::MatrixXd::Zero(grad.rows(), 3));
 
@@ -239,8 +295,9 @@ namespace HartreeFock::Gradient
             for (int bin = 0; bin < kBins; ++bin)
             {
                 Eigen::MatrixXd &g = partial[bin];
-                for (std::size_t p = bin; p < npairs; p += kBins)
+                for (std::size_t u = bin; u < owned.size(); u += kBins)
                 {
+                    const std::size_t p = owned[u];
                     const auto &spAB = shell_pairs[p];
                     const std::size_t ii = spAB.A._index;
                     const std::size_t jj = spAB.B._index;
@@ -256,9 +313,7 @@ namespace HartreeFock::Gradient
                         if (schwarz_q(ii, jj) * schwarz_q(kk, ll) < tol_eri)
                             continue;
 
-                        double gamma = pair_permuted_gamma(gamma_fn, ii, jj, kk, ll);
-                        if (q != p)
-                            gamma += pair_permuted_gamma(gamma_fn, kk, ll, ii, jj);
+                        const double gamma = folded(ii, jj, kk, ll);
                         if (std::abs(gamma) < 1e-14)
                             continue;
 
@@ -271,20 +326,39 @@ namespace HartreeFock::Gradient
                 }
             }
 
-            for (const auto &g : partial)
-                grad += g;
+            add_gradient_bins(grad, partial, subset);
+        }
+
+        // The same for an elementwise Γ, over every bra pair.
+        template <typename GammaFn>
+        void accumulate_shell_pair_eri_gradient(
+            const HartreeFock::Calculator &calc,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const std::vector<int> &shell_atom,
+            const std::vector<int> &bf_shell,
+            const Eigen::MatrixXd &schwarz_q,
+            Eigen::MatrixXd &grad,
+            const GammaFn &gamma_fn,
+            HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+            double omega = 0.0)
+        {
+            accumulate_folded_eri_gradient(calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad,
+                                           folded_gamma(gamma_fn), kernel, omega, nullptr);
         }
     }
 
     // ¼ Σ_pqrs Γ(p,q,r,s) d(pq|rs)/dR over ordered AO quartets, as a natoms x 3
-    // matrix. Γ need not be symmetric.
-    template <typename GammaFn>
-    std::expected<Eigen::MatrixXd, std::string> two_electron_gradient(
+    // matrix, from Γ already summed over each unordered quartet's distinct
+    // permutations (detail::folded_gamma). With a subset, only the quartets whose
+    // canonical bra pair is in it: the subsets of a partition add up to the whole.
+    template <typename FoldedFn>
+    std::expected<Eigen::MatrixXd, std::string> two_electron_gradient_folded(
         const HartreeFock::Calculator &calc,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
-        const GammaFn &gamma_fn,
+        const FoldedFn &folded,
         HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
-        double omega = 0.0)
+        double omega = 0.0,
+        const BraSubset *subset = nullptr)
     {
         const auto &basis = calc._shells;
         const std::size_t nb = basis.nbasis();
@@ -305,16 +379,29 @@ namespace HartreeFock::Gradient
                 if (bfs[mu]._shell == &shells[s])
                     bf_shell[mu] = static_cast<int>(s);
 
-        detail::accumulate_shell_pair_eri_gradient(
+        detail::accumulate_folded_eri_gradient(
             calc,
             shell_pairs,
             shell_atom,
             bf_shell,
             schwarz_q,
             grad,
-            gamma_fn,
+            folded,
             kernel,
-            omega);
+            omega,
+            subset);
         return grad;
+    }
+
+    // The same for an elementwise Γ(p,q,r,s), which need not be symmetric.
+    template <typename GammaFn>
+    std::expected<Eigen::MatrixXd, std::string> two_electron_gradient(
+        const HartreeFock::Calculator &calc,
+        const std::vector<HartreeFock::ShellPair> &shell_pairs,
+        const GammaFn &gamma_fn,
+        HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
+        double omega = 0.0)
+    {
+        return two_electron_gradient_folded(calc, shell_pairs, detail::folded_gamma(gamma_fn), kernel, omega);
     }
 }

@@ -152,7 +152,7 @@ of the normal gradient lifetime.
 5. `DHGradientGeometryWorkspace` shares geometry-dependent derivative inputs.
    Its dense MO-ERI storage is empty in normal production and populated only by
    reference callers.
-6. `DHEq47TiledExecution` is call-scoped. It may borrow amplitudes and MO
+6. `DHEq47PairInputs` is call-scoped. It may borrow amplitudes and MO
    coefficients only during a synchronous direct Eq. 33 contraction; no
    returned object may retain those pointers.
 
@@ -255,17 +255,20 @@ There is no normal-production full MO-ERI tensor.
 ### AO-side derivative contractions
 
 Eq. 46 is evaluated from quadratic `D`, `P`, and `a_x` data during the
-ERI-derivative traversal. Eq. 47 uses
-`for_each_dh_pair_ao_block`, the spin-general generator the UKS path also uses: it emits bounded AO blocks that
-the direct derivative consumer contracts immediately. Neither a final raw nor
-a symmetrized AO four-index pair tensor survives in the production result.
+ERI-derivative traversal. Eq. 47, for RKS and UKS, is `contract_dh_eq47_direct`
+(`src/dft/dh_integrals.cpp`): it builds the pair density for a few bra shells at
+a time and contracts each batch through the shared gradient loop
+(`two_electron_gradient_folded`), so it has that loop's screening, permutational
+symmetry, threads and engines. A batch is bounded by a memory budget and is at
+least one shell, at most 15 nb³ doubles for a g shell. No AO four-index pair
+tensor is formed (`docs/DH_GRADIENT_PARALLEL_SCOPE.md` step 4).
 
 There is no dense path. `DHEq46_47TwoParticleDensity` holds only `D`, `P`
 and `a_x`; `DHEq33NonXCDerivatives` holds only the two direct callbacks; and a
 contract built from a workspace without them fails with a named error. The
 dense AO tensors (raw and symmetrized Eq. 46/47, dense h/S/ERI derivatives)
-exist only in the tests, rebuilt from the production stream by
-`tests/dh_dense_oracle.h`, so a test allocation cannot become a production
+exist only in the tests, rebuilt by `tests/dh_dense_oracle.h` from the AO tile
+stream in `tests/dh_pair_stream.h` (the production path before step 4), so a test allocation cannot become a production
 retention requirement.
 
 ---
@@ -282,12 +285,13 @@ only from cancellation in a final molecular gradient.
 - Dense and matrix-free Eq. 27 actions, Z solutions, sign convention, and
   refreshed residual.
 - Eq. 42–45 raw blocks, orientations, symmetric adapter, and contractions.
-- Eq. 46/47 raw, symmetric, tiled, and direct derivative-contraction equality,
-  against dense tensors rebuilt test-side from the production stream.
+- Eq. 46/47 raw, symmetric and tiled equality test-side, and the production
+  Eq. 47 contraction against the literal sum over ordered quartets
+  (`planck-dh-ri-integrals`).
 - Source-view versus materialized tilde values and D-prime matrices.
 - Fixed-grid and moving-grid XC-II channels, including rigid translation.
 - Ownership and storage contracts: no copied T2, no retained legacy MO-ERI,
-  and bounded Eq. 47 workspace.
+  and a bounded Eq. 47 batch.
 
 ### Molecular acceptance
 

@@ -83,9 +83,9 @@ Analytic CC gradients contract Γ twice:
 
 1. **With the derivative ERIs, in the AO basis.** That needs Γ
    back-transformed. Planck's MP2 gradient does this with a dense n_ao⁴ AO
-   buffer, which fits only small systems. The alternative is to stream it in
-   AO tiles, as the double-hybrid gradient streams its pair density
-   (`for_each_dh_pair_ao_block`).
+   buffer, which fits only small systems. The alternative is to build it
+   for a few bra shells at a time, as the double-hybrid gradient does
+   (`contract_dh_eq47_direct` with `two_electron_gradient_folded`).
 2. **In the orbital Lagrangian** X_pq = Σ Γ_prst g_qrst. This is an n⁵-type
    contraction, v⁵ through the vvvv block.
 

@@ -61,9 +61,12 @@ namespace DFT
     // result supplies direct h/S and ERI contractions rather than retaining
     // all-coordinate AO derivative arrays; dense arrays remain available to
     // the typed reference/test adapter. Coordinates are atom-major:
-    // index = 3 * atom + Cartesian component.
+    // index = 3 * atom + Cartesian component. pair_density_bytes bounds the
+    // conventional Eq. 47 pair density held at once (at least one bra shell's);
+    // it does not change the result beyond roundoff.
     [[nodiscard]] std::expected<Gradient::DHEq33NonXCDerivatives, std::string>
-    build_dh_eq33_derivative_integrals(const HartreeFock::Calculator &calculator);
+    build_dh_eq33_derivative_integrals(const HartreeFock::Calculator &calculator,
+        std::size_t pair_density_bytes = std::size_t{256} << 20);
 
     // Where the Eq. 40 sectors come from: the conventional AO tensor, or,
     // under mp2_use_ri, the fitted pair factors B, (pq|rs) = sum_Q B_pq,Q B_rs,Q

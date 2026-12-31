@@ -497,7 +497,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   `docs/RI_DH_GRADIENT.md` steps 1–5): energies equal PySCF DF-MP2 to
   1.6e-11 Eh; gradients, RKS and UKS, Cartesian, spherical and frozen core,
   equal the energy FD to ≤ 3.8e-9 Ha/Bohr, with no four-centre AO tensor and
-  no per-quartet Eq. 47 traversal (spherical H2O2 6-31G\* 34 → 2.3 s).
+  no Eq. 47 four-centre pass. The conventional Eq. 47 term runs on the shared
+  gradient loop (2026-12-31; spherical H2O2 6-31G\* 31.4 → 1.8 s at four threads).
   **RI-JK in the KS reference** (`scf_ri_jk`, step 6): the response and the
   separable Eq. 46 term on the fitted J/K, through an exact working-basis
   mapping in a spherical basis; energy equal to PySCF `density_fit` + DF-MP2

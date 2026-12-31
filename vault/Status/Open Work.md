@@ -24,7 +24,7 @@ standard spherical basis sets): **necessary** (broken or misleading without it),
 | Order | Chain | Next step | Waits on |
 |---|---|---|---|
 | 1 | §4 Analytic Hessians (item 12) | UHF, then ROHF, analytic Raman | nothing; scoped |
-| 2 | §13 The `optimization` branch | port the five pieces `devel` lacks | nothing |
+| 2 | §13 The `optimization` port | finish the last two steps on `perf/optimization-port` | nothing |
 | 3 | §6 CASSCF gradients | state-averaged gradient | nothing |
 | 4 | §5 Tight DFT grid (item 13) | design V5 | its qualification runs need ≥ 12 GB |
 | 5 | §7 PCM response | the PCM term of the orbital Hessian | nothing; not scoped |
@@ -32,8 +32,7 @@ standard spherical basis sets): **necessary** (broken or misleading without it),
 §9 (SCF robustness) is the only **necessary** item. It is not in the table because
 it cannot be reproduced on the 8 GB laptop.
 
-**In review:** #304, double-hybrid gradients on threads and MPI ranks (§2);
-#303, visualizer parsing fixes.
+**In review:** #303, visualizer parsing fixes.
 
 **Waiting on hardware**
 
@@ -72,7 +71,7 @@ spin-adapted ROHF response is not recommended
 ## 2. Double hybrids (item 8) — expected
 
 - **MPI scaling** of the gradients (cluster). Results match serial; the speedup is
-  not measured (`docs/DH_GRADIENT_PARALLEL_SCOPE.md`, #304).
+  not measured (`docs/DH_GRADIENT_PARALLEL_SCOPE.md`).
 - **Automatic grid choice** for UKS gradients, which need the V4 grid at 135
   radial shells today. It waits on the tight grid (§5 step 5).
 - **Wider UKS fixtures.** The gradient is qualified on small radicals only (CH3,
@@ -289,13 +288,16 @@ level shift, EDIIS+DIIS (`docs/SCF_CONVERGENCE_MEDIUM_SYSTEMS_SCOPE.md`).
 
 None of these affects correctness. Take one up only with a current profile.
 
-- **The `optimization` branch** (#239–#246, merged there and not into `devel`). Two
-  of its seven pieces are superseded: the conventional ERI build (A3, by #302) and
-  the RKS f_xc kernel (B2, by #272). Still missing from `devel`: attenuated kernels
-  in Auto (A2), the fused J+K pass for hybrid KS (B1; J and K are ~41 % of a
-  naphthalene B3LYP gradient run), the redundant GEMM in RI-K (A1), the CC GEMM path
-  (D2) and incremental Davidson products (D1). The branch is 213 commits behind and
-  conflicts in three files, so port piece by piece, each with its own gates.
+- **The `optimization` port.** Seven changes (#239–#246) were merged into an old branch
+  and never reached `devel`. Two are superseded (by #272 and #302). The rest are being
+  ported on `perf/optimization-port`; the plan and measurements are in
+  `docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` on that branch. Ported there:
+  range-separated hybrids on the block kernels (benzene HSE06 / 6-31G\* gradient
+  109 → 11 s), incremental Davidson products (FCI 2–3×), J and K in one pass for hybrid
+  KS (up to 1.5×), RI-K and the CC contraction helper. Left: measure the UKS
+  double-hybrid response, cut the memory CC setup needs (the water dimer CCSD(T) run
+  peaks at 3.75 GB, not the 1.43 GB of its iterations), and run the full suite. Then
+  delete `optimization`.
 - **DFT:** point sorting and shell prescreening in the AO screening
   (`docs/DFT_DEFAULT_GRID_SCOPE.md`); the double-hybrid XC-II blocks on their kept
   AOs (`docs/DFT_DENSE_AO_RETIREMENT.md`).

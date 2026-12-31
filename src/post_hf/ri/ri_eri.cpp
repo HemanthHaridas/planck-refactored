@@ -2174,6 +2174,24 @@ namespace HartreeFock::Correlation::RI
 
     namespace
     {
+        // Column Q of a packed (μ ≥ ν) pair × aux matrix as a symmetric matrix.
+        void unpack_pair_column(const Eigen::MatrixXd &X, Eigen::Index Q, Eigen::MatrixXd &XQ)
+        {
+            for (Eigen::Index mu = 0, r = 0; mu < XQ.rows(); ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                    XQ(mu, nu) = XQ(nu, mu) = X(r, Q);
+        }
+
+        // c_Q = Σ_λσ P_λσ X_{λσ,Q} over all λσ, for a symmetric P.
+        Eigen::RowVectorXd project_on_fit(const Eigen::MatrixXd &P, const Eigen::MatrixXd &X)
+        {
+            Eigen::VectorXd packed(X.rows());
+            for (Eigen::Index mu = 0, r = 0; mu < P.rows(); ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                    packed(r) = (mu == nu ? 1.0 : 2.0) * P(mu, nu);
+            return packed.transpose() * X;
+        }
+
         // The SCF three-index density of one fit (X = J V⁻¹ packed, working
         // basis). build_ri_two_electron_gradient returns ½ Σ G d(μν|λσ)_fit
         // for the three-index density of G; the SCF term is ¼ Σ Γ d, so
@@ -2219,13 +2237,7 @@ namespace HartreeFock::Correlation::RI
             const Eigen::Index naux = X.cols();
             Eigen::RowVectorXd c = Eigen::RowVectorXd::Zero(naux);
             if (coulomb)
-            {
-                Eigen::VectorXd pt_packed(npair);
-                for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
-                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                        pt_packed(r) = (mu == nu ? 1.0 : 2.0) * Pt(mu, nu);
-                c = pt_packed.transpose() * X;
-            }
+                c = project_on_fit(Pt, X);
 
             const HartreeFock::Mpi::Stripe stripe;
             Eigen::MatrixXd gamma3 = Eigen::MatrixXd::Zero(npair, naux);
@@ -2235,9 +2247,7 @@ namespace HartreeFock::Correlation::RI
                 if (!stripe.owns(static_cast<std::size_t>(Q)))
                     continue;
                 Eigen::MatrixXd XQ(n, n);
-                for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
-                    for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
-                        XQ(mu, nu) = XQ(nu, mu) = X(r, Q);
+                unpack_pair_column(X, Q, XQ);
                 Eigen::MatrixXd K = Eigen::MatrixXd::Zero(n, n);
                 if (k != 0.0)
                     K = same_spin ? Eigen::MatrixXd(2.0 * sandwich(Pa, fa, XQ))
@@ -2296,6 +2306,65 @@ namespace HartreeFock::Correlation::RI
             *two_e += *part;
         }
         return two_e;
+    }
+
+    std::expected<Eigen::MatrixXd, std::string> build_ri_bilinear_two_electron_gradient(
+        const HartreeFock::Calculator &calculator,
+        const Eigen::MatrixXd &coulomb_d,
+        const Eigen::MatrixXd &coulomb_p,
+        const std::vector<RIBilinearExchange> &exchange)
+    {
+        const auto n = static_cast<Eigen::Index>(calculator.working_nbasis());
+        const Eigen::Index npair = n * (n + 1) / 2;
+        if (!calculator._ri_metric_factor || calculator._ri_pair_factors.rows() != npair)
+            return std::unexpected("RI bilinear gradient: the RI cache is not ready for this basis.");
+        const auto square = [n](const Eigen::MatrixXd &m) { return m.rows() == n && m.cols() == n; };
+        bool sized = square(coulomb_d) && square(coulomb_p);
+        for (const auto &x : exchange)
+            sized = sized && square(x.d) && square(x.p);
+        if (!sized)
+            return std::unexpected("RI bilinear gradient: density size does not match the AO basis.");
+
+        // build_ri_two_electron_gradient returns ½ Σ G d, and G must be symmetric
+        // under μ<->ν and bra<->ket, so G is twice the symmetrized density:
+        //   gamma3_{μν,Q} = D_μν c^P_Q + P_μν c^D_Q + Σ_x f_x (D X[Q] P + P X[Q] D)_μν.
+        // With P = U s Uᵀ of rank o (an SCF density), D X[Q] P = (D X[Q] U s) Uᵀ
+        // costs nb²·o.
+        const Eigen::MatrixXd X = build_ri_x_pair_factors(calculator);
+        const Eigen::RowVectorXd cd = project_on_fit(coulomb_d, X), cp = project_on_fit(coulomb_p, X);
+        struct Factored
+        {
+            Eigen::MatrixXd Us, Ut; // P = Us Ut
+        };
+        std::vector<Factored> p_factors;
+        for (const auto &x : exchange)
+        {
+            Eigen::MatrixXd U;
+            Eigen::VectorXd s;
+            if (symmetric_low_rank(x.p, U, s) && U.cols() < n)
+                p_factors.push_back({U * s.asDiagonal(), U.transpose()});
+            else
+                p_factors.push_back({x.p, Eigen::MatrixXd::Identity(n, n)});
+        }
+
+        const HartreeFock::Mpi::Stripe stripe;
+        Eigen::MatrixXd gamma3 = Eigen::MatrixXd::Zero(npair, X.cols());
+#pragma omp parallel for schedule(dynamic)
+        for (Eigen::Index Q = 0; Q < X.cols(); ++Q)
+        {
+            if (!stripe.owns(static_cast<std::size_t>(Q)))
+                continue;
+            Eigen::MatrixXd XQ(n, n);
+            unpack_pair_column(X, Q, XQ);
+            Eigen::MatrixXd K = Eigen::MatrixXd::Zero(n, n);
+            for (std::size_t k = 0; k < exchange.size(); ++k)
+                K += exchange[k].factor * ((exchange[k].d * (XQ * p_factors[k].Us)) * p_factors[k].Ut);
+            for (Eigen::Index mu = 0, r = 0; mu < n; ++mu)
+                for (Eigen::Index nu = 0; nu <= mu; ++nu, ++r)
+                    gamma3(r, Q) = coulomb_d(mu, nu) * cp(Q) + coulomb_p(mu, nu) * cd(Q) + K(mu, nu) + K(nu, mu);
+        }
+        sum_over_ranks(gamma3);
+        return build_ri_two_electron_gradient(calculator, gamma3, X);
     }
 
     namespace

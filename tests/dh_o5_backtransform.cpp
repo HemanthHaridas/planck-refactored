@@ -11,6 +11,8 @@
 namespace
 {
     using namespace DFT::Gradient;
+    using TestOracle::DHEq47BlockWorkspace;
+    using TestOracle::for_each_dh_eq47_nonseparable_raw_ao_block;
     std::size_t four(int p,int q,int r,int s,int n)
     { return ((static_cast<std::size_t>(p)*n+q)*n+r)*n+s; }
     std::size_t amp(int i,int j,int a,int b,int o,int v)
@@ -165,7 +167,7 @@ namespace
             ok &= std::abs(dot(ref,dx.eri_ao.back())-dot(sym,dx.eri_ao.back()))<2e-11;
         }
         const auto callbacks=TestOracle::callbacks_from_dense(dx);
-        const DHEq47TiledExecution tiles{&d,&c};
+        const DHEq47PairInputs tiles{&d,&c};
         const auto gradient=build_dh_eq33_non_xc_gradient(relaxed,w,*gamma,c,callbacks,tiles);
         if(!gradient) return false;
         for(int axis=0;axis<3;++axis)

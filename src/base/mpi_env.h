@@ -96,6 +96,16 @@ namespace HartreeFock::Mpi
 #endif
     }
 
+    // True on every rank when `failed` is true on any. Call it before a reduction
+    // whose input one rank may have failed to make: that rank would return, and
+    // the others wait in the reduction forever.
+    inline bool any_rank(bool failed) noexcept
+    {
+        double count = failed ? 1.0 : 0.0;
+        allreduce_inplace(&count, 1);
+        return count != 0.0;
+    }
+
     // While alive, comm() is MPI_COMM_SELF: rank()/size() read 0/1 and every
     // reduction is local, so each rank computes alone with the serial code
     // path. Take any Stripe over the outer work before entering. Not
