@@ -101,10 +101,8 @@ namespace DFT
         [[nodiscard]] std::expected<void, std::string>
         reduce(const std::string &error, std::initializer_list<Eigen::MatrixXd *> parts) const
         {
-            double failed = error.empty() ? 0.0 : 1.0;
-            if (split)
-                HartreeFock::Mpi::allreduce_inplace(&failed, 1);
-            if (failed != 0.0)
+            const bool failed = !error.empty();
+            if (split ? HartreeFock::Mpi::any_rank(failed) : failed)
                 return std::unexpected(error.empty() ? "the grid term failed on another MPI rank" : error);
             if (split)
                 for (Eigen::MatrixXd *m : parts)

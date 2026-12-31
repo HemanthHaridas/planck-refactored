@@ -6037,7 +6037,7 @@ a contraction can consume its operands piece by piece.
 |---|---|
 | \(h^x\), \(S^x\), \(V^x\) per coordinate | Contracted as each derivative integral is computed (`contract_dh_eq33_one_electron_overlap_direct`, `contract_dh_eq33_two_electron_direct`) |
 | \(\Gamma^{\mathrm{sep}}\) | Never stored. It is a product of the matrices D and P with the scalar \(a_x\), so its coefficient is evaluated on the fly during the ERI-derivative traversal |
-| \(\Gamma^{\mathrm{NS}}\) | Back-transformed in bounded AO blocks (`for_each_dh_eq47_nonseparable_raw_ao_block`), each consumed by the derivative contraction immediately |
+| \(\Gamma^{\mathrm{NS}}\) | Back-transformed for a few bra shells at a time and contracted by the shared gradient loop (`contract_dh_eq47_direct`) |
 | Full MO ERI tensor | Only the five MO sectors the Eq. 40 RHS reads: `ovov`, `vvov`, `ooov`, `ovvv`, `ovoo` (`DHMolecularERIBlocks`) |
 | Canonical \(t_{ij}^{ab}\) | A pair-packed, scratch-backed tile source (`RMP2T2TileSource`), with no resident amplitude array |
 | Orbital Hessian \(A\) | Applied matrix-free inside GMRES (previous subsections) |
@@ -6047,8 +6047,8 @@ None of this is an approximation. A contraction \(\sum_{\mu\nu\kappa\tau}
 whether \(\Gamma\) arrives whole or in blocks. Only the summation order
 changes, which is why the water and C1 H2O2 finite-difference gates were
 re-run after each step of the streaming work rather than relaxed. The
-blocked Eq. 47 producer is also checked tile-for-tile against the dense
-reference tensor on small AO dimensions.
+Eq. 47 contraction is also checked against the literal sum over all ordered AO
+quartets on a small basis.
 
 One \(N_{AO}^4\) object remains: the conventional AO ERI tensor from which
 the five MO sectors are transformed. Removing it, and the
@@ -6201,7 +6201,7 @@ That term is the easiest one in the unrestricted XC-II to drop.
 
 **It shares the restricted engines, except for the amplitudes.** The memory
 work of the previous subsection carries over spin by spin. The AO pair
-density is streamed through the same bounded blocks, the Z-vector goes
+density is contracted in the same bra-shell batches, the Z-vector goes
 through the same matrix-free GMRES, and the MO integrals are the same five
 Eq. 40 sectors, built once for each spin pair (\(\alpha\alpha\),
 \(\alpha\beta\), \(\beta\beta\)). What remains is that the UMP2 amplitudes

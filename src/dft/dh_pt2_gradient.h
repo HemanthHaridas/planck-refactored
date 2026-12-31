@@ -428,32 +428,14 @@ namespace DFT::Gradient
     // chemists' ordering [mu,nu,kappa,tau], kept factorized: no n_ao^4
     // tensor exists. The separable Eq. (46) part is D P - a_x/2 D P, with a_x
     // from the same KS reference as the response operator, never the SCF
-    // reference terms. Eq. (47) is streamed from the amplitudes in bounded AO
-    // blocks (DHEq47TiledExecution) by the direct derivative contraction.
+    // reference terms. Eq. (47) is contracted from the amplitudes
+    // (DHEq47PairInputs) a few bra shells at a time.
     struct DHEq46_47TwoParticleDensity
     {
         int n_ao = 0;
         Eigen::MatrixXd relaxed_difference_ao;
         Eigen::MatrixXd ground_density_ao;
         double exact_exchange = 0.0;
-    };
-
-    // O7.4.4: bounded four-index output tiles.  The producer streams
-    // [local_mu, local_nu, local_kappa, local_tau] blocks and never creates
-    // the former [i,nu,kappa,tau] penultimate tensor.
-    using DHEq47RawAOBlockConsumer = std::function<std::expected<void, std::string>(
-        int mu_begin, int mu_count, int nu_begin, int nu_count,
-        int kappa_begin, int kappa_count, int tau_begin, int tau_count,
-        const std::vector<double> &tile)>;
-
-    // Optional conservative ledger for the O7.4.4 producer. It counts the
-    // largest simultaneous vector payload, including a transform's input and
-    // output while that replacement is in flight, plus an emitted mu tile.
-    struct DHEq47BlockWorkspace
-    {
-        std::size_t peak_live_elements = 0;
-        std::size_t peak_output_slab_elements = 0;
-        std::size_t peak_emitted_tile_elements = 0;
     };
 
     // One (ia|jb)-paired amplitude block, in either spin treatment. The AO
@@ -480,23 +462,6 @@ namespace DFT::Gradient
     [[nodiscard]] DHPairChannel make_dh_eq47_pair_channel(
         const DHPT2AmplitudeDensity &amplitudes, const Eigen::MatrixXd &mo_coeff);
 
-    // Streams bounded AO blocks of the summed channels, so one derivative
-    // traversal serves every channel. A channel with an empty extent adds zero.
-    [[nodiscard]] std::expected<void, std::string>
-    for_each_dh_pair_ao_block(
-        int n_ao, const std::vector<DHPairChannel> &channels,
-        int occupied_tile, int mu_tile, int nu_tile, int kappa_tile, int tau_tile,
-        const DHEq47RawAOBlockConsumer &consumer,
-        DHEq47BlockWorkspace *workspace = nullptr);
-
-    [[nodiscard]] std::expected<void, std::string>
-    for_each_dh_eq47_nonseparable_raw_ao_block(
-        const DHPT2AmplitudeDensity &amplitudes,
-        const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff,
-        int occupied_tile, int mu_tile, int nu_tile, int kappa_tile, int tau_tile,
-        const DHEq47RawAOBlockConsumer &consumer,
-        DHEq47BlockWorkspace *workspace = nullptr);
-
     // The ERI-derivative coefficient of Eq. (33) for either spin treatment:
     // separable = D_c(mu,nu) P_c(kappa,tau) + sum_x f_x D_x(mu,kappa) P_x(nu,tau),
     // pair = the summed channels. RKS has one exchange term (f = -a_x/2, total
@@ -515,8 +480,6 @@ namespace DFT::Gradient
         Eigen::MatrixXd coulomb_d, coulomb_p;
         std::vector<Exchange> exchange;
         std::vector<DHPairChannel> pair;
-        int occupied_tile = 16, mu_tile = 32, nu_tile = 16, kappa_tile = 16, tau_tile = 16;
-        DHEq47BlockWorkspace *workspace = nullptr;
 
         [[nodiscard]] double separable(int mu, int nu, int kappa, int tau) const
         {
@@ -530,8 +493,7 @@ namespace DFT::Gradient
         {
             const auto square = [this](const Eigen::MatrixXd &m)
             { return m.rows() == n_ao && m.cols() == n_ao && m.allFinite(); };
-            if (n_ao <= 0 || !square(coulomb_d) || !square(coulomb_p) || occupied_tile <= 0 ||
-                mu_tile <= 0 || nu_tile <= 0 || kappa_tile <= 0 || tau_tile <= 0)
+            if (n_ao <= 0 || !square(coulomb_d) || !square(coulomb_p))
                 return false;
             for (const auto &x : exchange)
                 if (!square(x.d) || !square(x.p) || !std::isfinite(x.factor))
@@ -545,18 +507,10 @@ namespace DFT::Gradient
     // member of DHEq46_47TwoParticleDensity or DHGradientDriverContract:
     // retaining it would either dangle after contract assembly or require a
     // duplicate O(o^2 v^2) amplitude allocation.
-    struct DHEq47TiledExecution
+    struct DHEq47PairInputs
     {
         const DHPT2AmplitudeDensity *amplitudes = nullptr;
         const Eigen::MatrixXd *mo_coeff = nullptr;
-        int mu_tile = 32;
-        int occupied_tile = 16;
-        int nu_tile = 16;
-        int kappa_tile = 16;
-        int tau_tile = 16;
-        // Optional call-scoped O7.6.5 ledger.  The direct consumer records
-        // its bounded Eq. (47) workspace here; the pointer never escapes.
-        DHEq47BlockWorkspace *workspace = nullptr;
         // mo_coeff in the working basis, for the RI contraction
         // (DHPairChannel::c_s_working); mo_coeff itself is Cartesian.
         const Eigen::MatrixXd *working_mo_coeff = nullptr;
@@ -636,7 +590,7 @@ namespace DFT::Gradient
         const DHEq46_47TwoParticleDensity &two_particle,
         const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff,
         const DHEq33NonXCDerivatives &derivatives,
-        const DHEq47TiledExecution &eq47_tiled);
+        const DHEq47PairInputs &eq47_pair);
 
     // Explicit XC-II term in Eq. (33): D_relaxed : d V_XC[P] / dx, with
     // both the relaxed density and quadrature grid held fixed.  This is the
@@ -832,7 +786,6 @@ namespace DFT::Gradient
         // Snapshot of the production-relevant retained owners after Eq. (33).
         // It is data-only: reporting it cannot extend any workspace lifetime.
         DHAmplitudeOwnershipAudit amplitude_ownership;
-        DHEq47BlockWorkspace eq47_workspace;
         std::size_t reference_mo_eri_bytes = 0;
     };
 

@@ -22,15 +22,16 @@ step 3 of `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`. Builds on
   below), energies equal to PySCF density fitting to 1.6e-11 Eh. PySCF has no
   DF-DH gradient, so FD is the gradient reference.
 - **Speed:** C1 H2O2 B2PLYP / spherical 6-31G* gradient 34 s conventional,
-  2.3 s with RI PT2. The conventional time is nearly all the per-quartet
-  Eq. 47 traversal, which RI replaces.
+  2.3 s with RI PT2 (2026-12-29). That conventional time was nearly all a
+  per-quartet Eq. 47 traversal, since replaced: the run now takes 1.8 s on four threads
+  (`docs/DH_GRADIENT_PARALLEL_SCOPE.md` step 4).
 
 ## The pieces
 
 | Piece | Conventional | Fitted | Where |
 |---|---|---|---|
 | Eq. 40 sectors | `transform_eri` of the AO tensor | one `fitted_gram` of two fitted MO blocks per sector | `build_dh_eq40_mo_eri_blocks`, `dh_eq40_integral_source` |
-| Eq. 47 pair term | per-quartet derivative traversal | `build_ri_gamma3_from_pair_blocks` + `build_ri_two_electron_gradient` | `contract_dh_eq47_fitted` |
+| Eq. 47 pair term | shared screened gradient loop, by bra-shell batch | `build_ri_gamma3_from_pair_blocks` + `build_ri_two_electron_gradient` | `contract_dh_eq47_fitted` |
 | Eq. 46 separable | shared screened gradient loop | bilinear form of `build_ri_scf_two_electron_gradient` | `DHFittedJK::separable_gradient` |
 | Z-vector response J/K | direct J/K builds | `build_ri_j`, `build_ri_k` | `DHFittedJK`, `make_dh_fitted_response` |
 
@@ -137,6 +138,3 @@ energies above.
   attenuated fits in `DHFittedJK`, which takes one Coulomb-kernel exchange.
 - RI-DH scaling under MPI is not measured. The RI pieces and the grid terms
   split over ranks and are gated (`docs/DH_GRADIENT_PARALLEL_SCOPE.md`).
-- The conventional Eq. 47 traversal is still per AO quartet and mostly on
-  one thread; RI replaces it, but threading or shell-grouping it would speed
-  up conventional DH gradients.

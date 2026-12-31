@@ -50,6 +50,7 @@ efficiency, near-linear to 16 ranks. DFT runs at 46–65 %, and its efficiency
 | DFT J and K | `_compute_2e_j_direct`, `_compute_2e_k_direct` (`src/integrals/base.h`), accumulators in `src/integrals/fock_accumulate.h` |
 | DFT grid slice, SCF | `mpi_grid_slice` in `src/dft/ks_potential.h` (XC matrix and scalars reduced) |
 | DFT grid slice, gradients | `RankGrid` in `src/dft/ks_potential.h`: this rank's AO blocks as a grid of their own (`docs/DH_GRADIENT_PARALLEL_SCOPE.md` step 3) |
+| Two-electron gradient | `owned_bra_units`, `add_gradient_bins` in `src/gradient/two_electron_gradient.h`: bra pairs round-robin, natoms × 3 reduced (HF, KS, MP2, CASSCF, exact integrals) |
 | Build | `option(BUILD_MPI ...)` in `CMakeLists.txt` |
 | Gates | `water_rhf_mpi_smoke`, `water_dft_mpi_smoke`, `water_uks_mpi_grid_smoke` |
 | Scaling harness | `tests/benchmarks/scale_bench.py`; data `scale.json` (post-#156) and `docs/scale_notchpeak.json` (pre-#151) |

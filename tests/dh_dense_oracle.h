@@ -7,6 +7,7 @@
 // producers, so the literal-index oracles still exercise the streams.
 
 #include "dft/dh_pt2_gradient.h"
+#include "dh_pair_stream.h"
 
 #include <stdexcept>
 #include <string>
@@ -38,7 +39,7 @@ namespace DFT::Gradient::TestOracle
         return out;
     }
 
-    // The full raw AO tensor of a list of pair channels, from the production stream.
+    // The full raw AO tensor of a list of pair channels, from the reference stream.
     inline Vec stream_channels(const std::vector<DHPairChannel> &channels,int n,int tile)
     {
         Vec out(static_cast<std::size_t>(n)*n*n*n,0.0);
@@ -66,8 +67,8 @@ namespace DFT::Gradient::TestOracle
         Vec separable_symmetric_ao,nonseparable_symmetric_ao,total_symmetric_ao;
     };
 
-    // Separable part from the stored D, P and a_x; Eq. 47 from the production
-    // pair stream, so a wrong stream shows up in every dense comparison.
+    // Separable part from the stored D, P and a_x; Eq. 47 from the
+    // reference pair stream.
     inline DenseGamma dense_gamma(const DHEq46_47TwoParticleDensity &g,
         const DHPT2AmplitudeDensity &amplitudes,const Eigen::MatrixXd &mo_coeff)
     {
@@ -112,8 +113,8 @@ namespace DFT::Gradient::TestOracle
         return out;
     }
 
-    // Production callbacks over dense derivative data. Only the integrals are
-    // test-side; the source, its stream and the assembly are production code.
+    // Callbacks over dense derivative data. The source and the assembly are
+    // production code; the integrals and the pair stream are test-side.
     // The callbacks hold `dense` by reference: it must outlive them.
     inline DHEq33NonXCDerivatives callbacks_from_dense(const DenseDerivatives &dense)
     {
@@ -140,8 +141,7 @@ namespace DFT::Gradient::TestOracle
             for(Eigen::Index x=0;x<nc;++x)
                 for(int p=0;p<n;++p) for(int q=0;q<n;++q) for(int r=0;r<n;++r) for(int s=0;s<n;++s)
                     g.separable(x)+=source.separable(p,q,r,s)*dense.eri_ao[x][oracle_index(p,q,r,s,n)];
-            const auto streamed=for_each_dh_pair_ao_block(n,source.pair,source.occupied_tile,source.mu_tile,
-                source.nu_tile,source.kappa_tile,source.tau_tile,
+            const auto streamed=for_each_dh_pair_ao_block(n,source.pair,16,32,16,16,16,
                 [&](int m0,int mc,int n0,int ncount,int k0,int kc,int t0,int tc,const Vec &block)
                 -> std::expected<void,std::string>
                 {
@@ -150,7 +150,7 @@ namespace DFT::Gradient::TestOracle
                             g.nonseparable(x)+=block[((static_cast<std::size_t>(lm)*ncount+ln)*kc+lk)*tc+lt]*
                                 dense.eri_ao[x][oracle_index(m0+lm,n0+ln,k0+lk,t0+lt,n)];
                     return {};
-                },source.workspace);
+                });
             if(!streamed) return std::unexpected(streamed.error());
             return g;
         };

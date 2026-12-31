@@ -48,47 +48,6 @@ namespace
         return out;
     }
 
-    // Preserve row-major tensor order while replacing one index. For each
-    // prefix, map [old-index, suffix] and multiply C[new,old] into column
-    // panels. Only the input and output tensors coexist; no permuted copy,
-    // full AO-by-MO-quartet product, or repeated amplitude sum is formed.
-    std::vector<double> transform_pair_axis(const std::vector<double> &input,
-        std::array<std::size_t,4> &shape, int axis,
-        const Eigen::Ref<const Eigen::MatrixXd> &coefficients, int column_tile)
-    {
-        std::size_t prefix=1, suffix=1;
-        for(int k=0;k<axis;++k) prefix*=shape[k];
-        for(int k=axis+1;k<4;++k) suffix*=shape[k];
-        const std::size_t old=shape[axis], nao=coefficients.rows();
-        std::vector<double> output(prefix*nao*suffix);
-        using RowMatrix=Eigen::Matrix<double,Eigen::Dynamic,Eigen::Dynamic,Eigen::RowMajor>;
-        if(suffix==1)
-        {
-            // The last-index transform is one batched matrix product, not
-            // one matrix-vector call for every i,a,j prefix.
-            const Eigen::Map<const RowMatrix> source(input.data(),prefix,old);
-            Eigen::Map<RowMatrix> target(output.data(),prefix,nao);
-            for(std::size_t begin=0;begin<prefix;begin+=column_tile)
-            {
-                const auto width=static_cast<Eigen::Index>(std::min<std::size_t>(column_tile,prefix-begin));
-                target.middleRows(begin,width).noalias() = source.middleRows(begin,width) * coefficients.transpose();
-            }
-            shape[axis]=nao;
-            return output;
-        }
-        for(std::size_t p=0;p<prefix;++p)
-        {
-            const Eigen::Map<const RowMatrix> source(input.data()+p*old*suffix,old,suffix);
-            Eigen::Map<RowMatrix> target(output.data()+p*nao*suffix,nao,suffix);
-            for(std::size_t begin=0;begin<suffix;begin+=column_tile)
-            {
-                const auto width=static_cast<Eigen::Index>(std::min<std::size_t>(column_tile,suffix-begin));
-                target.middleCols(begin,width).noalias() = coefficients * source.middleCols(begin,width);
-            }
-        }
-        shape[axis]=nao;
-        return output;
-    }
 }
 
 namespace DFT::Gradient
@@ -999,111 +958,6 @@ namespace DFT::Gradient
         return channel;
     }
 
-    std::expected<void, std::string>
-    for_each_dh_eq47_nonseparable_raw_ao_block(
-        const DHPT2AmplitudeDensity &amplitudes,
-        const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff,
-        int occupied_tile, int mu_tile, int nu_tile, int kappa_tile, int tau_tile,
-        const DHEq47RawAOBlockConsumer &consumer,
-        DHEq47BlockWorkspace *workspace)
-    {
-        const int no=amplitudes.n_occ, nv=amplitudes.n_virt;
-        if (no<=0 || nv<=0 || mo_coeff.rows()<=0 || mo_coeff.cols()!=no+nv || !amplitudes.has_tilde_storage())
-            return std::unexpected("DH Eq. 47 blocked backtransform: invalid dimensions, tiles, coefficients, or amplitudes.");
-        const Eigen::MatrixXd coefficients=mo_coeff;
-        return for_each_dh_pair_ao_block(static_cast<int>(coefficients.rows()),
-            {make_dh_eq47_pair_channel(amplitudes,coefficients)},
-            occupied_tile,mu_tile,nu_tile,kappa_tile,tau_tile,consumer,workspace);
-    }
-
-    std::expected<void, std::string>
-    for_each_dh_pair_ao_block(
-        int nao, const std::vector<DHPairChannel> &channels,
-        int occupied_tile, int mu_tile, int nu_tile, int kappa_tile, int tau_tile,
-        const DHEq47RawAOBlockConsumer &consumer,
-        DHEq47BlockWorkspace *workspace)
-    {
-        if (nao<=0 || occupied_tile<=0 || mu_tile<=0 || nu_tile<=0 || kappa_tile<=0 || tau_tile<=0 || !consumer)
-            return std::unexpected("DH pair AO backtransform: invalid AO extent, tiles, or consumer.");
-        for (const auto &channel : channels)
-        {
-            if (channel.n_occ_s<0 || channel.n_virt_s<0 || channel.n_occ_t<0 || channel.n_virt_t<0)
-                return std::unexpected("DH pair AO backtransform: negative channel extent.");
-            if (channel.empty()) continue;
-            if (!channel.c_s || !channel.c_t || !channel.fill_amplitudes ||
-                channel.c_s->rows()!=nao || channel.c_s->cols()!=channel.n_occ_s+channel.n_virt_s ||
-                channel.c_t->rows()!=nao || channel.c_t->cols()!=channel.n_occ_t+channel.n_virt_t ||
-                !channel.c_s->allFinite() || !channel.c_t->allFinite())
-                return std::unexpected("DH pair AO backtransform: invalid channel coefficients or amplitudes.");
-        }
-        if (workspace) *workspace = {};
-        const auto record = [workspace](std::size_t live, std::size_t slab, std::size_t emitted)
-        {
-            if (!workspace) return;
-            workspace->peak_live_elements=std::max(workspace->peak_live_elements,live);
-            workspace->peak_output_slab_elements=std::max(workspace->peak_output_slab_elements,slab);
-            workspace->peak_emitted_tile_elements=std::max(workspace->peak_emitted_tile_elements,emitted);
-        };
-        using RowMatrix=Eigen::Matrix<double,Eigen::Dynamic,Eigen::Dynamic,Eigen::RowMajor>;
-        for (int tau0=0; tau0<nao; tau0+=tau_tile)
-        {
-            const int ntile=std::min(tau_tile,nao-tau0);
-            for (int kappa0=0; kappa0<nao; kappa0+=kappa_tile)
-            {
-                const int ktile=std::min(kappa_tile,nao-kappa0);
-                for (int nu0=0; nu0<nao; nu0+=nu_tile)
-                {
-                    const int vtile=std::min(nu_tile,nao-nu0);
-                    const std::size_t suffix=static_cast<std::size_t>(vtile)*ktile*ntile;
-                    std::vector<double> output(static_cast<std::size_t>(nao)*suffix,0.0);
-                    record(output.size(),output.size(),0);
-                    Eigen::Map<RowMatrix> result(output.data(),nao,static_cast<Eigen::Index>(suffix));
-                    for (const auto &channel : channels)
-                    {
-                        if (channel.empty()) continue;
-                        const int os=channel.n_occ_s, vs=channel.n_virt_s, ot=channel.n_occ_t, vt=channel.n_virt_t;
-                        const Eigen::MatrixXd &cs=*channel.c_s, &ct=*channel.c_t;
-                        for (int i0=0; i0<os; i0+=occupied_tile)
-                        {
-                            const int itile=std::min(occupied_tile,os-i0);
-                            std::vector<double> tensor(static_cast<std::size_t>(itile)*vs*ot*vt);
-                            record(output.size()+tensor.size(),output.size(),0);
-                            channel.fill_amplitudes(i0,itile,tensor.data());
-                            std::array<std::size_t,4> shape{static_cast<std::size_t>(itile),static_cast<std::size_t>(vs),
-                                static_cast<std::size_t>(ot),static_cast<std::size_t>(vt)};
-                            record(output.size()+tensor.size()+static_cast<std::size_t>(itile)*vs*ot*ntile,output.size(),0);
-                            tensor=transform_pair_axis(tensor,shape,3,
-                                ct.middleRows(tau0,ntile).rightCols(vt),tau_tile);
-                            record(output.size()+tensor.size()+static_cast<std::size_t>(itile)*vs*ktile*ntile,output.size(),0);
-                            tensor=transform_pair_axis(tensor,shape,2,
-                                ct.middleRows(kappa0,ktile).leftCols(ot),kappa_tile);
-                            record(output.size()+tensor.size()+static_cast<std::size_t>(itile)*vtile*ktile*ntile,output.size(),0);
-                            tensor=transform_pair_axis(tensor,shape,1,
-                                cs.middleRows(nu0,vtile).rightCols(vs),nu_tile);
-                            if (tensor.size()!=static_cast<std::size_t>(itile)*suffix)
-                                return std::unexpected("DH pair AO backtransform: invalid intermediate extent.");
-                            const Eigen::Map<const RowMatrix> source(tensor.data(),itile,static_cast<Eigen::Index>(suffix));
-                            result.noalias() += cs.leftCols(os).middleCols(i0,itile)*source;
-                        }
-                    }
-                    if (!std::all_of(output.begin(),output.end(),[](double x){ return std::isfinite(x); }))
-                        return std::unexpected("DH pair AO backtransform: nonfinite output tile.");
-                    for (int mu0=0; mu0<nao; mu0+=mu_tile)
-                    {
-                        const int mtile=std::min(mu_tile,nao-mu0);
-                        std::vector<double> tile(static_cast<std::size_t>(mtile)*suffix);
-                        record(output.size()+tile.size(),output.size(),tile.size());
-                        std::copy(output.begin()+static_cast<std::size_t>(mu0)*suffix,
-                            output.begin()+static_cast<std::size_t>(mu0+mtile)*suffix,tile.begin());
-                        auto consumed=consumer(mu0,mtile,nu0,vtile,kappa0,ktile,tau0,ntile,tile);
-                        if (!consumed) return std::unexpected(consumed.error());
-                    }
-                }
-            }
-        }
-        return {};
-    }
-
     std::expected<DHEq46_47TwoParticleDensity, std::string>
     build_dh_eq46_47_two_particle_density(
         const DHRelaxedDifferenceDensity &relaxed,
@@ -1179,7 +1033,7 @@ namespace DFT::Gradient
         const DHEq46_47TwoParticleDensity &two_particle,
         const Eigen::Ref<const Eigen::MatrixXd> &mo_coeff,
         const DHEq33NonXCDerivatives &derivatives,
-        const DHEq47TiledExecution &eq47_tiled)
+        const DHEq47PairInputs &eq47_pair)
     {
         const Eigen::Index nao = mo_coeff.rows();
         const Eigen::Index nmo = mo_coeff.cols();
@@ -1191,7 +1045,7 @@ namespace DFT::Gradient
         if (nao <= 0 || nmo <= 0 || relaxed.symmetric_mo.rows() != nmo ||
             relaxed.symmetric_mo.cols() != nmo || overlap.symmetric_mo.rows() != nmo ||
             overlap.symmetric_mo.cols() != nmo || two_particle.n_ao != nao || !separable_factorized ||
-            !eq47_tiled.amplitudes || !eq47_tiled.mo_coeff)
+            !eq47_pair.amplitudes || !eq47_pair.mo_coeff)
             return std::unexpected("DH Eq. 33 non-XC gradient: incompatible densities, orbitals, or Eq. 47 stream.");
 
         const Eigen::MatrixXd d_ao = mo_coeff * relaxed.symmetric_mo * mo_coeff.transpose();
@@ -1202,14 +1056,8 @@ namespace DFT::Gradient
         source.coulomb_p = two_particle.ground_density_ao;
         source.exchange.push_back({two_particle.relaxed_difference_ao, two_particle.ground_density_ao,
             -0.5 * two_particle.exact_exchange});
-        source.pair.push_back(make_dh_eq47_pair_channel(*eq47_tiled.amplitudes, *eq47_tiled.mo_coeff));
-        source.pair.back().c_s_working = source.pair.back().c_t_working = eq47_tiled.working_mo_coeff;
-        source.occupied_tile = eq47_tiled.occupied_tile;
-        source.mu_tile = eq47_tiled.mu_tile;
-        source.nu_tile = eq47_tiled.nu_tile;
-        source.kappa_tile = eq47_tiled.kappa_tile;
-        source.tau_tile = eq47_tiled.tau_tile;
-        source.workspace = eq47_tiled.workspace;
+        source.pair.push_back(make_dh_eq47_pair_channel(*eq47_pair.amplitudes, *eq47_pair.mo_coeff));
+        source.pair.back().c_s_working = source.pair.back().c_t_working = eq47_pair.working_mo_coeff;
         return build_dh_eq33_direct_non_xc_gradient(d_ao, w_ao, source, derivatives);
     }
 
@@ -2006,17 +1854,14 @@ namespace DFT::Gradient
         // call. `out` owns the amplitudes; `inputs` owns the MO coefficients.
         // Nothing returned in DHGradientDriverContract may retain either
         // address through this O7.4.3 execution handoff.
-        DHEq47BlockWorkspace eq47_workspace;
-        const DHEq47TiledExecution eq47_tiled{
-            &out.amplitudes, &inputs.mo_coeff, 32, 16, 16, 16, 16,
-            &eq47_workspace, inputs.working_mo_coeff.size() ? &inputs.working_mo_coeff : nullptr};
+        const DHEq47PairInputs eq47_pair{
+            &out.amplitudes, &inputs.mo_coeff, inputs.working_mo_coeff.size() ? &inputs.working_mo_coeff : nullptr};
         auto non_xc = build_dh_eq33_non_xc_gradient(
             out.relaxed_density, out.overlap_density, out.two_particle_density,
-            inputs.mo_coeff, inputs.workspace->non_xc_derivatives, eq47_tiled);
+            inputs.mo_coeff, inputs.workspace->non_xc_derivatives, eq47_pair);
         if (!non_xc) return std::unexpected(non_xc.error());
         out.non_xc_gradient = std::move(*non_xc);
         out.amplitude_ownership=audit_dh_amplitude_ownership(pt2,out.amplitudes);
-        out.eq47_workspace=eq47_workspace;
         out.reference_mo_eri_bytes=inputs.workspace->mo_eri.size()*sizeof(double);
         auto xc_ii = build_dh_eq33_complete_xc_ii_gradient(
             out.relaxed_density, inputs.mo_coeff, inputs.xc_inputs);

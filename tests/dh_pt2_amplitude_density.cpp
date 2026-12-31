@@ -1229,8 +1229,8 @@ int main()
                 const auto &compact46 = gamma46_47;
                 const auto factorized_derivatives = DFT::Gradient::TestOracle::callbacks_from_dense(derivatives33);
                 const Eigen::MatrixXd compact_coeff = Eigen::Matrix3d::Identity();
-                const DFT::Gradient::DHEq47TiledExecution compact_tiles{
-                    &*d40, &compact_coeff, 1};
+                const DFT::Gradient::DHEq47PairInputs compact_tiles{
+                    &*d40, &compact_coeff};
                 const auto factorized_eq33 = compact46
                     ? DFT::Gradient::build_dh_eq33_non_xc_gradient(
                         *relaxed44, *overlap33, *compact46, Eigen::Matrix3d::Identity(), factorized_derivatives,
@@ -1266,7 +1266,7 @@ int main()
             zero_overlap33.raw_mo = Eigen::Matrix3d::Zero();
             zero_overlap33.symmetric_mo = Eigen::Matrix3d::Zero();
             const auto zero_callbacks33 = DFT::Gradient::TestOracle::callbacks_from_dense(derivatives33);
-            const DFT::Gradient::DHEq47TiledExecution zero_tiles33{
+            const DFT::Gradient::DHEq47PairInputs zero_tiles33{
                 zero_amplitudes33 ? &*zero_amplitudes33 : nullptr, &identity3};
             const auto eq33_zero = zero_gamma33
                 ? DFT::Gradient::build_dh_eq33_non_xc_gradient(
