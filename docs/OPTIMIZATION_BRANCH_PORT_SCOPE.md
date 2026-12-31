@@ -26,7 +26,7 @@ commits behind and conflicts in three files.
 | 3 | B1, KS part | J and full-range K in one integral pass | 1.2–1.5× on hybrid KS | ported |
 | 4 | B1, UKS double-hybrid part | The same for the UKS response | not measured | not started; rewrite |
 | 5 | D2, safer form | Less overhead per CC contraction | 1.06× on CCSD(T) | ported, gated; optional |
-| 6 | CC setup memory (new) | One copy of each integral block, and the AO tensor freed earlier | water dimer peak 3.75 → about 2.0 GB expected | not started |
+| 6 | CC setup memory (new) | One copy of each integral block, and the AO tensor freed earlier | water dimer peak 3.75 → 2.75 GB so far; about 2.0 expected | 6a done; 6b not started |
 | – | B2 | Threaded RKS f_xc kernel | superseded by #272 | – |
 | – | A3 | Conventional ERI tensor on the block kernels | superseded by #302 | – |
 
@@ -177,29 +177,35 @@ Two large objects set it: the spherical AO tensor (116⁴ doubles, 1.45 GB) and 
 | Moment | Alive | Model | Measured |
 |---|---|---:|---:|
 | `transform_eri` builds `vvvv` | AO tensor, `vvvv` | 2.58 GB | 2.66 GB |
-| `rebind_physicist` copies it | AO tensor, `vvvv` twice | 3.71 GB | **3.75 GB** |
+| `rebind_physicist` copied it (before 6a) | AO tensor, `vvvv` twice | 3.71 GB | **3.75 GB** |
 | Iterations | `vvvv`, amplitudes | – | 1.2–1.5 GB |
 
 - **The second `vvvv`.** The transform gives (pq|rs) and the kernels read ⟨pq|rs⟩ =
-  (pr|qs). `rebind_physicist` makes a full copy of every block before it frees any.
+  (pr|qs). `rebind_physicist` made a full copy of
+  every block before it freed any (fixed in 6a).
 - **The AO tensor.** `release_eri` runs in `rccgen.cpp` and `uccgen.cpp`, after the
   whole setup, so the tensor is still alive at the peak.
-- **UCC is worse.** `rebind_physicist_ucc` copies all spin blocks the same way, so three
-  `vvvv` blocks (αα, αβ, ββ) exist twice beside the AO tensor.
+- **UCC was worse.** `rebind_physicist_ucc` copied all spin blocks the same way, so three
+  `vvvv` blocks (αα, αβ, ββ) existed twice beside the AO tensor.
 
 Both copies were there when 1.43 GB was recorded, so this is not a regression.
 
-### 6a — One copy of each block (small)
+### 6a — One copy of each block (done 2026-12-31)
 
-- Reorder in place when the two middle dimensions are equal, which covers `oooo`,
-  `vvvv` and every same-spin UCC block of that shape: for each p, transpose the (q, r)
-  matrix of s-vectors.
-- Otherwise copy one block at a time, and free each source as soon as it is copied.
-  `oovv` and `ovov` trade places, so take those two together.
-- Use one function for RCC and UCC. Today each has its own copy of the loop
-  (`swap_mid_axes`, `ucc_swap_mid_axes`). The hand-written solver reads the
-  original order and is not affected.
-- **Expected:** 3.75 → about 2.7 GB. Results stay bitwise identical.
+`swap_middle_axes` (`src/post_hf/cc/block_layout.h`) takes a block over. With equal
+middle dimensions it reorders in place, which covers `oooo`, `vvvv` and the same-spin
+UCC blocks of that shape. Any other block is copied, and its source freed at once. RCC
+and UCC share it; each had its own copy of the loop. The hand-written solver reads the
+original order and is not affected.
+
+| Peak over the whole run, 4 threads | Before | After |
+|---|---:|---:|
+| Water dimer CCSD(T) / cc-pVTZ | 3.75 GB | 2.75 GB |
+| Water cation UCCSD(T) / cc-pVTZ | 0.54 GB | 0.39 GB |
+
+Results JSON is byte-identical on all 41 CC inputs (RCC, UCC, Λ, density, (T)), and
+`planck-cc-ucc-spin-blocks` checks every UCC block element by element, with unequal α
+and β counts.
 
 ### 6b — Free the AO tensor before `vvvv` exists (medium)
 
@@ -211,7 +217,7 @@ Build `vvvv` last, in two halves:
 3. Transform the bra for each (b, d), and write ⟨ab|cd⟩ = (ac|bd) straight into
    physicist order. `vvvv` then needs no reordering at all.
 
-- **Expected:** about 2.0 GB at the peak, with the AO tensor and the half-transformed
+- **Expected:** 2.75 → about 2.0 GB at the peak, with the AO tensor and the half-transformed
   integrals alive, then 1.4–1.5 GB. It also uses symmetry the current transform
   ignores, so it may be faster; measure it.
 - **UCC:** make the αα and ββ kets first (0.31 GB each), free the tensor, then build the
