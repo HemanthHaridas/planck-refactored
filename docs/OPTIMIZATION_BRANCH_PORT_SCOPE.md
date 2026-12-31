@@ -1,13 +1,13 @@
 # How should the `optimization` branch reach `devel`?
 
-Scoped 2026-12-31. Open Work §13. The branch holds seven performance changes
+Scoped 2026-12-31. Open Work §13. That branch holds seven performance changes
 (#239–#246), written on 2026-12-17 and merged there but not into `devel`. It is 213
 commits behind and conflicts in three files.
 
 ## Short answer
 
-- **Port five pieces one at a time; do not merge the branch.** Two of the seven are
-  superseded. After the ports, retire the branch.
+- **Port five pieces on `perf/optimization-port`; do not merge the old branch.** Two of
+  the seven are superseded. After the port, retire `optimization`.
 - **A2 comes first.** Range-separated hybrids run 4–8× slower than they need to.
   Benzene HSE06 / 6-31G\* goes from 58 to 7.5 s for an energy and from 109 to 11 s for
   a gradient.
@@ -16,25 +16,25 @@ commits behind and conflicts in three files.
 - **D2 must not be ported as written.** It would make coupled-cluster results depend
   on the thread count on Linux. A safer form is as fast where it matters.
 
-| PR | Piece | What it does | Gain | Size |
+| Step | Piece | What it does | Gain | State on the branch |
 |---|---|---|---|---|
-| 1 | A2 + addition | Block kernels for erf/erfc four-centre integrals and derivatives | 4–10× on range-separated hybrids | small |
-| 2 | D1 | Davidson keeps H·V between iterations | 2.3–3.2× on FCI | small |
-| 2 | A1 | RI-K does one product per fit function, not two | 1.08–1.13× on RI-JK | small |
-| 3 | B1, KS part | J and full-range K in one integral pass | 1.2–1.5× on hybrid KS | small |
-| 4 | B1, UKS double-hybrid part | The same for the UKS response | not measured | medium; rewrite |
-| 5 | D2, safer form | Less overhead per CC contraction | 1.06× on CCSD(T) | small; optional |
+| 1 | A2 + addition | Block kernels for erf/erfc four-centre integrals and derivatives | 4–10× on range-separated hybrids | ported; new gates to add |
+| 2 | D1 | Davidson keeps H·V between iterations | 2.3–3.2× on FCI | ported |
+| 2 | A1 | RI-K does one product per fit function, not two | 1.08–1.13× on RI-JK | ported |
+| 3 | B1, KS part | J and full-range K in one integral pass | 1.2–1.5× on hybrid KS | ported |
+| 4 | B1, UKS double-hybrid part | The same for the UKS response | not measured | not started; rewrite |
+| 5 | D2, safer form | Less overhead per CC contraction | 1.06× on CCSD(T) | ported; optional, thread gate to add |
 | – | B2 | Threaded RKS f_xc kernel | superseded by #272 | – |
 | – | A3 | Conventional ERI tensor on the block kernels | superseded by #302 | – |
 
-PR 1 follows #304, because its addition edits the gradient loop #304 changed. PRs 2, 3
-and 5 are independent of it and of each other. PR 4 follows #304 and PR 3.
+The branch starts from #304 with `devel` merged in (`d83ff9f66`), because step 1 edits
+the gradient loop #304 changed. It cannot merge before #304. Each step is its own
+commit, so a step can be dropped or split out.
 
 ## What was measured
 
 A trial port of A1, A2 with its addition, the KS part of B1, D1 and the safer D2, on
-the #304 branch with `devel` merged in (`d83ff9f66`). It is saved on the local branch
-`trial/optimization-port`. Laptop with 4 performance cores, 4 threads, best of two
+the same base as the branch. Laptop with 4 performance cores, 4 threads, best of two
 runs, wall seconds. Benzene and the HSE06, CAM-B3LYP and B3LYP rows are spherical.
 
 | Piece | Case | Before | After | |
@@ -42,7 +42,7 @@ runs, wall seconds. Benzene and the HSE06, CAM-B3LYP and B3LYP rows are spherica
 | A2 | benzene HSE06 / 6-31G\*, energy | 57.7 | 7.5 | 7.7× |
 | A2 | benzene CAM-B3LYP / 6-31G\*, energy (B1 also contributes) | 58.5 | 6.9 | 8.5× |
 | A2 | water HSE06 / cc-pVTZ, energy | 11.2 | 2.5 | 4.5× |
-| A2 | benzene HSE06 / 6-31G\*, gradient, as on the branch | 109.0 | 57.9 | 1.9× |
+| A2 | benzene HSE06 / 6-31G\*, gradient, as on `optimization` | 109.0 | 57.9 | 1.9× |
 | A2 | the same, with the addition | 109.0 | 11.1 | 9.8× |
 | D1 | Be FCI / 6-31G\* | 0.84 | 0.26 | 3.2× |
 | D1 | O2 FCI / STO-3G | 0.29 | 0.13 | 2.3× |
@@ -50,7 +50,7 @@ runs, wall seconds. Benzene and the HSE06, CAM-B3LYP and B3LYP rows are spherica
 | B1 | benzene B3LYP / 6-31G\*, gradient | 6.9 | 5.5 | 1.2× |
 | A1 | 12 waters, RHF RI-JK / 6-31G\* | 1.94 | 1.72 | 1.13× |
 | A1 | benzene, RHF RI-JK / cc-pVTZ | 1.25 | 1.15 | 1.08× |
-| D2 | water dimer CCSD(T) / cc-pVTZ, as on the branch | 17.9 | 17.0 | 1.05× |
+| D2 | water dimer CCSD(T) / cc-pVTZ, as on `optimization` | 17.9 | 17.0 | 1.05× |
 | D2 | the same, safer form | 17.9 | 16.8 | 1.06× |
 
 Energies agree with the current code to 2e-12 Eh and gradients to 3e-12 Ha/Bohr. On
@@ -58,9 +58,9 @@ the trial build, 263 of 265 related regression cases pass; the two failures are 
 known `water_rccsdt_sto3g` and `ch4_rccsdt_sto3g`. All 73 related unit tests pass.
 
 **Not measured:** Linux, MPI, other compilers, and the UKS double-hybrid part of B1.
-The full suite has not run on the trial.
+The full suite has not run on the port.
 
-## PR 1 — A2: range-separated hybrids on the block kernels
+## Step 1 — A2: range-separated hybrids on the block kernels
 
 `ffbed98e5` applies cleanly. It lets the last HGP kernel of the Auto chain accept
 erf/erfc integrals (`auto_block_eri.h`, `hgp_block_eri.h`) and enables them in the
@@ -83,7 +83,7 @@ it, a declined screened quartet would silently get Coulomb derivatives.
   Update that table, `docs/RI_KERNEL_PERFORMANCE.md`, and the "Coulomb only" comments
   in the kernel headers.
 
-## PR 2 — D1 and A1
+## Step 2 — D1 and A1
 
 **D1** (`c883fc6f6`, `src/post_hf/ci/ci.cpp`) applies cleanly. The Davidson solver
 recomputed H·V for the whole subspace in every iteration. It now applies H only to new
@@ -103,7 +103,7 @@ low-rank density scales the first product instead of forming a second.
 - **Gates:** `planck-ri-jk-equivalence`, the RI-JK cases, and the RI-JK SOSCF and
   stability cases, whose trial densities are indefinite and take the second path.
 
-## PR 3 — B1 for KS
+## Step 3 — B1 for KS
 
 From `17d2d1600`, take only `src/dft/ks_potential.cpp` and
 `src/dft/ks_orbital_hessian.cpp`; both apply cleanly. RKS and UKS hybrids build J and
@@ -116,7 +116,7 @@ channel. Short-range exchange keeps its own pass.
   and `water_cation_uks_wb97mv_mpi_smoke` (UKS).
 - **Mutation:** halve one spin's exchange; a UKS case must fail.
 
-## PR 4 — B1 for the UKS double-hybrid response
+## Step 4 — B1 for the UKS double-hybrid response
 
 The branch's change to `src/dft/udh_ks_response.cpp` no longer applies and should be
 rewritten, not merged. Since then the operator gained fitted J/K (#285), and #304 wraps
@@ -132,7 +132,7 @@ its XC part to sum over MPI ranks.
 - **Gates:** `planck-udh-ks-response`, comparing `apply` with `apply_channels`; the UKS
   double-hybrid gradient cases; and their MPI cases.
 
-## PR 5 — D2, safer form (optional)
+## Step 5 — D2, safer form (optional)
 
 `94bb2a833` does two separate things to `cc_gemm_contract`
 (`src/post_hf/cc/gemm_contract.h`):
@@ -150,19 +150,20 @@ gives up most of the gain on runs under half a second.
 
 - **Gates:** `planck-cc-gemm-contract`, the CC cases, and a new CCSD(T) pair at 1 and 4
   threads, compared at zero tolerance on Linux.
+- **Check memory.** The reused scratch stays allocated at the size of the last product.
+  Compare peak memory on the water dimer (1.43 GB before) and drop the reuse if it
+  grew.
 - **Cost:** every generated CC kernel recompiles.
 - If the large product is wanted later, for CCSD(T) speed (Open Work §3), settle the
   thread-count question first.
 
-## Every PR
+## Before the branch merges
 
-- Branch from `devel` and take the piece as a patch. Do not merge the old branch.
-- Compare old and new results on the inputs the piece touches: serial, and at 1 and 4
+- Merge `devel` in once #304 has landed.
+- Compare old and new results on the inputs each step touches: serial, and at 1 and 4
   threads.
 - Run the whole regression manifest, the unit tests and the MPI cases.
-- Record the gain in `vault/Status/Completion.md`, and remove the piece from Open Work.
+- Record the gains in `vault/Status/Completion.md`, and remove the pieces from Open
+  Work.
 
-## When this is done
-
-`optimization` and `trial/optimization-port` can be deleted once PRs 1–3 are merged and
-PRs 4 and 5 are merged or declined.
+Then `optimization` can be deleted.
