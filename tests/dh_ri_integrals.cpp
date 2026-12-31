@@ -18,15 +18,17 @@
 // here from the 3c and 2c derivative tensors. Two channels: one frame twice,
 // scale 1, and a spin pair with unequal counts, scale 2.
 //
-// Step 6: the separable Eq. 46 term under scf_ri_jk (DHFittedJK by
-// polarization of build_ri_scf_two_electron_gradient) against the same dense
+// Step 6: the separable Eq. 46 term under scf_ri_jk
+// (build_ri_bilinear_two_electron_gradient, through DHFittedJK) against the same dense
 // fitted derivative, with a Coulomb pair and two exchange terms.
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -36,8 +38,13 @@
 #include "basis/rifit.h"
 #include "dft/dh_integrals.h"
 #include "dft/dh_pt2_gradient.h"
+#include "integrals/os.h"
 #include "post_hf/ri/ri_eri.h"
 #include "require_boys_library.h"
+
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
 
 namespace
 {
@@ -257,6 +264,67 @@ int main()
                       << " (|ref| " << ref.norm() << "), separable " << sep << '\n';
             if (!(d47 <= 1e-12) || ref.norm() < 1e-6) fail("Eq. 47 RI contraction differs from the dense fitted derivative");
             if (sep != 0.0) fail("Eq. 47 check: a zero separable density gave a nonzero separable term");
+
+            // ---- Conventional Eq. 47 (docs/DH_GRADIENT_PARALLEL_SCOPE.md step 4) ----
+            // The same channels on four-centre integrals, through the shared
+            // gradient loop, against the literal sum over ordered AO quartets of
+            // P times the Obara-Saika derivative. The second channel is not bra <->
+            // ket symmetric, so a contraction from one side only fails here.
+            {
+                const auto &bf = calc._shells._basis_functions;
+                const auto atom_of = [&](std::size_t mu) {
+                    Eigen::Index a = 0;
+                    (mol._standard.rowwise() - bf[mu]._shell->_center.transpose()).rowwise().norm().minCoeff(&a);
+                    return a;
+                };
+                Eigen::VectorXd ref4 = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(3 * mol.natoms));
+                for (std::size_t m = 0; m < nao; ++m) for (std::size_t u = 0; u < nao; ++u)
+                    for (std::size_t k = 0; k < nao; ++k) for (std::size_t w = 0; w < nao; ++w)
+                    {
+                        const auto d = HartreeFock::ObaraSaika::_compute_eri_deriv_elem(
+                            HartreeFock::ShellPair(bf[m], bf[u]), HartreeFock::ShellPair(bf[k], bf[w]));
+                        const Eigen::Index at[4] = {atom_of(m), atom_of(u), atom_of(k), atom_of(w)};
+                        for (int c = 0; c < 4; ++c) for (int q = 0; q < 3; ++q)
+                            ref4(3 * at[c] + q) += P[((m * nao + u) * nao + k) * nao + w] * d[3 * c + q];
+                    }
+                calc._mp2.use_ri = false;
+                const auto engine = calc._integral._engine;
+                const double tol = calc._integral._tol_eri;
+                calc._integral._tol_eri = 0.0;
+                using HartreeFock::IntegralMethod;
+                for (const auto &[name, method] : {std::pair{"os", IntegralMethod::ObaraSaika},
+                                                   std::pair{"hgp", IntegralMethod::HeadGordonPople},
+                                                   std::pair{"auto", IntegralMethod::Auto}})
+                {
+                    calc._integral._engine = method;
+                    Eigen::VectorXd one_thread;
+                    for (const std::size_t budget : {std::size_t{1}, std::size_t{256} << 20})
+                        for (const int threads : {1, 4})
+                        {
+#ifdef USE_OPENMP
+                            omp_set_num_threads(threads);
+#endif
+                            const auto direct = take(DFT::build_dh_eq33_derivative_integrals(calc, budget), "derivatives (4c)");
+                            const Eigen::VectorXd g = take(direct.direct_two_electron(source33), "Eq. 33 callback (4c)").nonseparable;
+                            const double e = (g - ref4).cwiseAbs().maxCoeff() / std::max(1.0, ref4.cwiseAbs().maxCoeff());
+                            std::cout << "Eq. 47 four-centre, engine " << name << ", budget " << budget << ", threads "
+                                      << threads << ": " << e << " (|ref| " << ref4.norm() << ")\n";
+                            if (!(e <= 1e-11) || ref4.norm() < 1e-6)
+                                fail("Eq. 47 four-centre contraction differs from the literal sum");
+                            if (threads == 1) one_thread = g;
+                            else if (g != one_thread) fail("Eq. 47 four-centre contraction depends on the thread count");
+                        }
+                }
+                // Nonfinite amplitudes (a failed read) must be refused.
+                auto broken = source33;
+                broken.pair[0].fill_amplitudes = [](int, int count, double *out)
+                { std::fill_n(out, count * 4 * 3 * 4, std::numeric_limits<double>::quiet_NaN()); };
+                if (take(DFT::build_dh_eq33_derivative_integrals(calc), "derivatives (4c)").direct_two_electron(broken))
+                    fail("Eq. 47 four-centre contraction accepted nonfinite amplitudes");
+                calc._integral._engine = engine;
+                calc._integral._tol_eri = tol;
+                calc._mp2.use_ri = true;
+            }
 
             // ---- Step 6: the separable Eq. 46 term under scf_ri_jk ----
             // sum over ordered quartets of D_c(mu nu)P_c(kappa tau) +

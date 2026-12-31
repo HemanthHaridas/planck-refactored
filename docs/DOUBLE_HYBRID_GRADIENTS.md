@@ -170,7 +170,7 @@ which `src/dft/driver.cpp` dispatches to).
 The direct derivative interfaces are deliberate: h/S and ERI primitives are
 contracted as visited instead of retaining one dense AO derivative tensor per
 nuclear coordinate. Eq. 46 is evaluated from quadratic D/P/$a_x$ factors.
-Eq. 47 streams exact AO tiles directly into the ERI derivative contraction.
+Eq. 47 is contracted a few bra shells at a time through the shared gradient loop.
 
 ## 7. Validation that matters
 

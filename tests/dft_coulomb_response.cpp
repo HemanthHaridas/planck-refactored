@@ -729,7 +729,7 @@ namespace
         // algebraically equivalent; ERI data remains intentionally dense at
         // this stage of O6.
         const auto direct_derivatives = DFT::Gradient::TestOracle::callbacks_from_dense(derivatives);
-        const DFT::Gradient::DHEq47TiledExecution direct_tiles{&*amplitudes, &c};
+        const DFT::Gradient::DHEq47PairInputs direct_tiles{&*amplitudes, &c};
         const auto direct_eq33 = DFT::Gradient::build_dh_eq33_non_xc_gradient(
             *relaxed, *overlap_w, *gamma, c, direct_derivatives, direct_tiles);
         if (!direct_eq33 || (direct_eq33->one_electron - eq33->one_electron).norm() > 1e-13 ||
@@ -1442,21 +1442,14 @@ namespace
             !compact_reference_contract ||
             !production_contract->amplitude_ownership.passes_production() ||
             production_contract->reference_mo_eri_bytes != 0 ||
-            production_contract->eq47_workspace.peak_live_elements == 0 ||
-            production_contract->eq47_workspace.peak_output_slab_elements == 0 ||
-            production_contract->eq47_workspace.peak_emitted_tile_elements == 0 ||
             (production_contract->non_xc_gradient.total - compact_reference_contract->non_xc_gradient.total).norm() > 1e-11)
         {
             fail("O7.6.5 production driver ownership or direct Eq. (47) handoff failed");
             return;
         }
-        std::printf("O7.6.5 water production ownership: source=%zu reference_mo_eri=%zu "
-            "workspace=(%zu,%zu,%zu) PASS\n",
+        std::printf("O7.6.5 water production ownership: source=%zu reference_mo_eri=%zu PASS\n",
             production_contract->amplitude_ownership.source_resident_bytes,
-            production_contract->reference_mo_eri_bytes,
-            production_contract->eq47_workspace.peak_live_elements,
-            production_contract->eq47_workspace.peak_output_slab_elements,
-            production_contract->eq47_workspace.peak_emitted_tile_elements);
+            production_contract->reference_mo_eri_bytes);
         // The coefficient must cross the driver boundary, not merely work
         // when passed directly to the low-level tensor builder. This is an
         // assembly test with fixed inputs, not a hybrid Z-stationarity test.

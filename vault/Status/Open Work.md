@@ -58,7 +58,7 @@ The order the chains can close in, following their dependency edges
 | 1 | §4 Analytic Hessians (item 12) | nothing | UHF, then ROHF, analytic Raman (scoped); KS Raman; RI-JK for UHF and KS |
 | 2 | §6 CASSCF gradients | step 2 waits on a decision | state-averaged gradient |
 | 3 | §5 The tight grid (item 13) | its step 1 needs ≥ 12 GB | V5 design (startable now) |
-| 4 | §2 Double hybrids (item 8) | §5 step 5, for DH auto-select | RI-DH under MPI (unblocked) |
+| 4 | §2 Double hybrids (item 8) | §5 step 5, for DH auto-select | nothing unblocked; RI-DH MPI scaling needs the cluster |
 
 **Merged since the last rewrite:** the ROHF CC side (§1): #294 (ROHF-CCSD in
 determinant space) and #295 (ROHF-CC on the generated UCC kernels,
@@ -79,7 +79,8 @@ Why this order:
   workarounds are correct today, and V5's design needs no hardware. It moves
   ahead if a larger aromatic fails the ultrafine tier.
 - **Double hybrids are last because RI-DH is in.** What is left is DH
-  auto-select, which waits on the tight grid, and RI-DH under MPI.
+  auto-select, which waits on the tight grid, and the RI-DH
+  MPI scaling runs.
 
 **Blocked on hardware** (run whenever the machine exists):
 
@@ -139,8 +140,8 @@ RI-DH (O9) is merged (#285, `docs/RI_DH_GRADIENT.md`): RI PT2 and the RI-JK
 reference, RKS and UKS, Cartesian, spherical and frozen core, FD-gated; with
 both, a DH gradient has no four-centre integral. Left, in order:
 
-1. **RI-DH under MPI**, and the conventional Eq. 47 traversal (per AO quartet,
-   mostly one thread).
+1. **RI-DH under MPI: only the scaling measurement is left** (cluster time).
+   The five steps of `docs/DH_GRADIENT_PARALLEL_SCOPE.md` are done (2026-12-31).
 2. **DH auto-select:** waits on the tight grid (§5 step 5), which re-qualifies
    the UKS DH gradient on it.
 

@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <source_location>
 #include "dft/dh_pt2_gradient.h"
 #include "dh_dense_oracle.h"
@@ -452,6 +453,64 @@ int main()
                 for(int ip=0;ip<e[2];++ip) for(int iq=0;iq<e[3];++iq)
                     scratch_tile_error=std::max(scratch_tile_error,std::abs(
                         tile->values[static_cast<std::size_t>(ip)*e[3]+iq]-packed(e[0]+ip,e[1]+iq)));
+            }
+            // Eq. (39) tiles over that source: every rectangle against the
+            // literal formula, and one source read plus one per occupied pair
+            // it touches (never a read per element, which cost 37 % of a
+            // cc-pVTZ RI-DH gradient). Then the Eq. (47) channel fill.
+            struct CountingSource final : HartreeFock::Correlation::RMP2T2TileSource
+            {
+                std::shared_ptr<const HartreeFock::Correlation::RMP2T2TileSource> inner;
+                mutable int reads=0;
+                int n_occ() const override { return inner->n_occ(); }
+                int n_virt() const override { return inner->n_virt(); }
+                std::size_t resident_bytes() const override { return 0; }
+                std::expected<HartreeFock::Correlation::RMP2T2PairTile,std::string>
+                read(int p0,int q0,int rows,int cols) const override
+                { ++reads; return inner->read(p0,q0,rows,cols); }
+            };
+            if(tsource)
+            {
+                auto counting=std::make_shared<CountingSource>();
+                counting->inner=*tsource;
+                HartreeFock::Correlation::RMP2Result tresult;
+                tresult.n_occ=tno; tresult.n_virt=tnv; tresult.t2_source=counting;
+                DFT::Gradient::DHPT2AmplitudeDensity view;
+                view.n_occ=tno; view.n_virt=tnv; view.c_pt2=0.27; view.source_pt2=&tresult;
+                view.storage=DFT::Gradient::DHTildeAmplitudeStorage::SourceView;
+                const auto literal=[&](int p,int q)
+                {
+                    const int i=p/tnv,a=p%tnv,j=q/tnv,b=q%tnv;
+                    return 0.27*2.0/static_cast<double>(1+(i==j))*
+                        (2.0*packed(p,q)-packed(i*tnv+b,j*tnv+a));
+                };
+                double tilde_error=0.0;
+                bool reads_ok=true;
+                for(int p0=0;p0<npair;++p0) for(int q0=0;q0<npair;++q0)
+                    for(int rows=1;p0+rows<=npair;++rows) for(int cols=1;q0+cols<=npair;++cols)
+                    {
+                        counting->reads=0;
+                        const auto tile=view.read_pair_tile(p0,q0,rows,cols);
+                        const int pairs=((p0+rows-1)/tnv-p0/tnv+1)*((q0+cols-1)/tnv-q0/tnv+1);
+                        reads_ok&=tile && counting->reads==1+pairs;
+                        if(!tile) continue;
+                        for(int ip=0;ip<rows;++ip) for(int iq=0;iq<cols;++iq)
+                            tilde_error=std::max(tilde_error,std::abs(
+                                tile->values[static_cast<std::size_t>(ip)*cols+iq]-literal(p0+ip,q0+iq)));
+                    }
+                const Eigen::MatrixXd c=Eigen::MatrixXd::Identity(tno+tnv,tno+tnv);
+                std::vector<double> filled(static_cast<std::size_t>(2*tnv)*npair);
+                DFT::Gradient::make_dh_eq47_pair_channel(view,c).fill_amplitudes(1,2,filled.data());
+                for(int ip=0;ip<2*tnv;++ip) for(int q=0;q<npair;++q)
+                {
+                    const int p=tnv+ip;
+                    tilde_error=std::max(tilde_error,std::abs(filled[static_cast<std::size_t>(ip)*npair+q]-
+                        (1+(p/tnv==q/tnv))*literal(p,q)));
+                }
+                // Rounding only (fused 2t - t'); elements differ by 1e-3.
+                ok &= reads_ok && tilde_error<1e-15;
+                std::printf("scratch tilde tiles max_error=%.3e reads %s %s\n",tilde_error,
+                    reads_ok?"bounded":"NOT bounded",reads_ok && tilde_error<1e-15 ? "PASS" : "FAIL");
             }
         }
         ok &= tiles_ok && scratch_tile_error==0.0;
@@ -1170,8 +1229,8 @@ int main()
                 const auto &compact46 = gamma46_47;
                 const auto factorized_derivatives = DFT::Gradient::TestOracle::callbacks_from_dense(derivatives33);
                 const Eigen::MatrixXd compact_coeff = Eigen::Matrix3d::Identity();
-                const DFT::Gradient::DHEq47TiledExecution compact_tiles{
-                    &*d40, &compact_coeff, 1};
+                const DFT::Gradient::DHEq47PairInputs compact_tiles{
+                    &*d40, &compact_coeff};
                 const auto factorized_eq33 = compact46
                     ? DFT::Gradient::build_dh_eq33_non_xc_gradient(
                         *relaxed44, *overlap33, *compact46, Eigen::Matrix3d::Identity(), factorized_derivatives,
@@ -1207,7 +1266,7 @@ int main()
             zero_overlap33.raw_mo = Eigen::Matrix3d::Zero();
             zero_overlap33.symmetric_mo = Eigen::Matrix3d::Zero();
             const auto zero_callbacks33 = DFT::Gradient::TestOracle::callbacks_from_dense(derivatives33);
-            const DFT::Gradient::DHEq47TiledExecution zero_tiles33{
+            const DFT::Gradient::DHEq47PairInputs zero_tiles33{
                 zero_amplitudes33 ? &*zero_amplitudes33 : nullptr, &identity3};
             const auto eq33_zero = zero_gamma33
                 ? DFT::Gradient::build_dh_eq33_non_xc_gradient(

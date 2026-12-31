@@ -220,6 +220,23 @@ namespace HartreeFock::Correlation::RI
         const Eigen::MatrixXd &Pb,
         const std::vector<RIExchangeTerm> &exchange = {{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}});
 
+    // One exchange term of a bilinear two-particle density: factor · D(μλ) P(νσ).
+    struct RIBilinearExchange
+    {
+        Eigen::MatrixXd d, p;
+        double factor = 0.0;
+    };
+
+    // Σ over ordered quartets of [D(μν) P(λσ) + Σ_x f_x D_x(μλ) P_x(νσ)]
+    // d(μν|λσ)_fit/dR on the Coulomb fit: a term linear in each of two different
+    // densities (the double-hybrid Eq. 46), in one derivative pass. All densities
+    // symmetric and in the working basis. Natoms × 3.
+    std::expected<Eigen::MatrixXd, std::string> build_ri_bilinear_two_electron_gradient(
+        const HartreeFock::Calculator &calculator,
+        const Eigen::MatrixXd &coulomb_d,
+        const Eigen::MatrixXd &coulomb_p,
+        const std::vector<RIBilinearExchange> &exchange);
+
     // Explicit two-electron term of the RHF RI-JK Hessian
     // (docs/RI_JK_HESSIAN.md, explicit RI Hessian): ∂²/∂x∂y of
     // ½ Σ P P (μν|λσ)_fit − ¼ Σ P P (μλ|νσ)_fit at fixed P, 3N × 3N, the

@@ -22,7 +22,7 @@ What still differs between the spins is amplitude storage: UKS keeps its
 | Stage | RKS | UKS | Shared through |
 |---|---|---|---|
 | AO derivative contraction | streamed callbacks | same | `build_dh_eq33_direct_non_xc_gradient` |
-| AO pair density | bounded AO blocks | same | `for_each_dh_pair_ao_block` over `DHPairChannel`s |
+| AO pair density | bra-shell batches | same | `contract_dh_eq47_direct` over `DHPairChannel`s |
 | Z-vector | GMRES | same | `solve_packed_zvector` (`src/dft/dh_zvector.h`) |
 | Eq. 40 MO integrals | five sectors | five sectors per spin pair | `build_dh_eq40_mo_eri_blocks_direct` |
 | Amplitudes | source-backed pair tiles | resident `t2_aa/ab/bb` | deferred to RI-DH |
@@ -119,7 +119,8 @@ coordinates. No regression case ran the path, and the
 `planck-udh-molecular-runner` ctest entry runs only the audit script's unit
 tests. Restoring the dense builder was ruled out: two derivative
 architectures were the cause. Instead UKS moved onto the RKS stream
-(`for_each_dh_pair_ao_block`, `DHEq33TwoParticleSource`,
+(`for_each_dh_pair_ao_block`, since replaced by `contract_dh_eq47_direct` and
+kept in the tests; `DHEq33TwoParticleSource`,
 `make_udh_two_particle_source`) and its six `n⁴` tensors were deleted.
 
 **One Z-vector solver (`79fe31c7`).** `solve_packed_zvector` takes a packed

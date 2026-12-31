@@ -1,7 +1,6 @@
 #include "udh_driver.h"
 #include "dh_integrals.h"
 #include "ks_potential.h"
-#include "base/mpi_env.h"
 #include "io/logging.h"
 #include "post_hf/integrals.h"
 #include "basis/spherical.h"
@@ -100,8 +99,8 @@ namespace DFT
         { return std::unexpected("UDH driver: "+s); };
         const bool combined=exchange.is_combined_exchange_correlation();
         if(calc._scf._scf!=HartreeFock::SCFType::UHF || !calc._info._scf.is_uhf ||
-            !calc._info._is_converged || HartreeFock::Mpi::distributed())
-            return error("requires a converged serial/OpenMP UKS reference");
+            !calc._info._is_converged)
+            return error("requires a converged UKS reference");
         UDHPT2Scope scope;
         scope.reference=calc._scf._scf; scope.basis=calc._basis._basis;
         scope.solvent=calc._solvation._model!=HartreeFock::SolvationModel::None;
@@ -137,9 +136,11 @@ namespace DFT
             return error("PT2 occupied spaces do not reproduce the live spin densities");
         // Do not trust a cached, possibly iteration-shifted Fock. Rebuild
         // from the same converged P/grid/functionals used by the response.
-        auto xc_grid=evaluate_current_density_and_xc(calc,prepared,exchange,correlation);
+        // Split over MPI ranks as in the SCF; the potential comes back summed.
+        const auto [xc_lo,xc_hi]=mpi_grid_slice(prepared.molecular_grid.points.rows());
+        auto xc_grid=evaluate_current_density_and_xc(calc,prepared,exchange,correlation,xc_lo,xc_hi);
         if(!xc_grid) return error(xc_grid.error());
-        auto potential=assemble_current_ks_potential(calc,prepared,*xc_grid);
+        auto potential=assemble_current_ks_potential(calc,prepared,*xc_grid,xc_lo,xc_hi);
         if(!potential) return error(potential.error());
         const UDHOrbitalMatrices f{r.mo_energy_alpha.asDiagonal(),r.mo_energy_beta.asDiagonal()};
         UDHGradientResult out;
@@ -208,10 +209,19 @@ namespace DFT
         // Under RI-JK the fitted operator the SCF used.
         auto fitted=make_dh_fitted_response(calc);
         if(!fitted) return error(fitted.error());
-        auto response=make_udh_direct_ks_response_operator({&prepared.shell_pairs,&prepared.molecular_grid,
-            prepared.ao_blocks_shared(),ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri,
+        const RankGrid rank_grid(prepared);
+        auto response=make_udh_direct_ks_response_operator({&prepared.shell_pairs,rank_grid.grid.get(),
+            rank_grid.ao,ground_c,&exchange,&correlation,ax,calc._integral._engine,calc._integral._tol_eri,
             fitted->coulomb,fitted->exchange});
-        if(!response) return error(response.error());
+        if(auto ready=rank_grid.reduce(response?"":response.error(),{});!ready) return error(ready.error());
+        response->xc=[rank_grid,part=std::move(response->xc)](const UDHSpinMatrices &q)
+            -> std::expected<UDHSpinMatrices,std::string>
+        {
+            auto v=part(q);
+            auto summed=v?rank_grid.reduce("",{&v->alpha,&v->beta}):rank_grid.reduce(v.error(),{});
+            if(!summed) return std::unexpected(summed.error());
+            return v;
+        };
         auto rhs=build_udh_orbital_rhs(t,blocks,c,coeff_c,overlap_c,f,*response,frame?&frame->frozen:nullptr);
         if(!rhs) return error(rhs.error());
         auto z=solve_udh_zvector({coeff_c,f,overlap_c,r.nocca,r.noccb,*response},rhs->total_ai);
@@ -238,21 +248,17 @@ namespace DFT
             make_udh_two_particle_source(*gamma,t,coeff_c,&coeff),*dx);
         if(!nonxc) return error(nonxc.error());
         out.non_xc=std::move(*nonxc);
-        const UDHXCIIInputs xci{&calc._molecule,&calc._shells,&prepared.molecular_grid,&prepared.ao_blocks(),
+        const UDHXCIIInputs xci{&calc._molecule,&calc._shells,rank_grid.grid.get(),rank_grid.ao.get(),
             ground_c,gamma->relaxed_ao.spin,&exchange,&correlation};
-        if(exchange.is_lda_like() && (combined || correlation.is_lda_like()))
-        {
-            auto xc=build_udh_lda_complete_xc_ii_gradient(xci);
-            if(!xc) return error(xc.error());
-            out.xc=std::move(*xc);
-        }
-        else
-        {
-            // Per AO block, each with its own AO Hessian.
-            auto xc=build_udh_gga_complete_xc_ii_gradient({xci});
-            if(!xc) return error(xc.error());
-            out.xc=std::move(*xc);
-        }
+        // Per AO block; the GGA builder makes each block's AO Hessian.
+        auto xc=exchange.is_lda_like() && (combined || correlation.is_lda_like())
+            ? build_udh_lda_complete_xc_ii_gradient(xci)
+            : build_udh_gga_complete_xc_ii_gradient({xci});
+        auto summed=xc
+            ? rank_grid.reduce("",{&xc->p_side_fixed,&xc->d_side_ao,&xc->becke_partition,&xc->point_translation,&xc->total})
+            : rank_grid.reduce(xc.error(),{});
+        if(!summed) return error(summed.error());
+        out.xc=std::move(*xc);
         const auto atoms=static_cast<Eigen::Index>(calc._molecule.natoms);
         if(out.non_xc.total.size()!=3*atoms || out.xc.total.rows()!=atoms || out.xc.total.cols()!=3)
             return error("invalid correction coordinate layout");

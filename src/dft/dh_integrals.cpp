@@ -1,12 +1,12 @@
 #include "dh_integrals.h"
 
-#include <limits>
-
 #include <algorithm>
+#include <cmath>
+#include <utility>
 
 #include "gradient/gradient.h"
+#include "base/mpi_env.h"
 #include "gradient/two_electron_gradient.h"
-#include "integrals/os.h"
 #include "post_hf/integrals.h"
 #include "post_hf/ri/ri_eri.h"
 
@@ -14,37 +14,6 @@ namespace DFT
 {
     namespace
     {
-        std::expected<std::vector<int>, std::string>
-        dh_eq33_basis_function_atoms(const HartreeFock::Calculator &calculator)
-        {
-            const int nbasis = static_cast<int>(calculator._shells.nbasis());
-            const auto &basis_functions = calculator._shells._basis_functions;
-            if (static_cast<int>(basis_functions.size()) != nbasis)
-                return std::unexpected("DH Eq. 33 derivatives: basis-function list does not match AO dimension.");
-            std::vector<int> bf_atom(static_cast<std::size_t>(nbasis), -1);
-            for (int mu = 0; mu < nbasis; ++mu)
-            {
-                const Eigen::Vector3d center = basis_functions[static_cast<std::size_t>(mu)]._shell->_center;
-                double closest_distance_squared = std::numeric_limits<double>::infinity();
-                int closest_atom = -1;
-                for (std::size_t atom = 0; atom < calculator._molecule.natoms; ++atom)
-                {
-                    const Eigen::Vector3d atom_center = calculator._molecule._standard.row(
-                        static_cast<Eigen::Index>(atom)).transpose();
-                    const double distance_squared = (center - atom_center).squaredNorm();
-                    if (distance_squared < closest_distance_squared)
-                    {
-                        closest_distance_squared = distance_squared;
-                        closest_atom = static_cast<int>(atom);
-                    }
-                }
-                if (closest_atom < 0 || closest_distance_squared > 1e-18)
-                    return std::unexpected("DH Eq. 33 derivatives: could not assign AO basis function to a nucleus.");
-                bf_atom[static_cast<std::size_t>(mu)] = closest_atom;
-            }
-            return bf_atom;
-        }
-
         std::expected<Gradient::DHEq33OneElectronOverlapGradient, std::string>
         contract_dh_eq33_one_electron_overlap_direct(
             const HartreeFock::Calculator &calculator,
@@ -122,18 +91,176 @@ namespace DFT
             return out;
         }
 
+        // Eq. (47) on four-centre integrals: sum over ordered AO quartets of
+        // P(mu nu|kappa tau) d(mu nu|kappa tau)/dR, through the shared gradient
+        // loop, with P built for a few bra shells at a time
+        // (docs/DH_GRADIENT_PARALLEL_SCOPE.md step 4). For each bra AO pair
+        // (mu <= nu) of a batch the builder stores
+        //   G(kappa, tau) = P summed over mu<->nu, kappa<->tau and bra<->ket,
+        // the folded density the loop reads. Bra <-> ket is built from both sides
+        // of every channel, because a UKS alpha-beta channel is not symmetric.
+        // Per batch: one pass over the amplitudes, then matrix products,
+        //   H(mu) = C_mu A   nb o^2 v^2,   X = H(mu) C_nu   nb^2 o v^2,
+        //   G = C_o X C_v^T   nb^3 o v + nb^4 o.
+        // MPI: a rank takes whole first shells round-robin, amplitude products
+        // included.
+        // ponytail: a batch is at least one first shell, up to 15 nb^3 doubles
+        // (G shell); split it by second shell if that ever exceeds memory. The
+        // conventional route holds the nb^4 AO tensor anyway. A symmetric
+        // channel's second side repeats the first; skip it if it ever shows.
+        std::expected<Eigen::VectorXd, std::string> contract_dh_eq47_direct(
+            const HartreeFock::Calculator &calculator,
+            const std::vector<Gradient::DHPairChannel> &channels, std::size_t budget_bytes)
+        {
+            using RowMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+            const auto n = static_cast<Eigen::Index>(calculator._shells.nbasis());
+            const auto nb = static_cast<std::size_t>(n);
+            std::vector<const Gradient::DHPairChannel *> active;
+            std::size_t half_elements = 0; // of H, per bra AO
+            for (const auto &c : channels)
+            {
+                if (c.n_occ_s < 0 || c.n_virt_s < 0 || c.n_occ_t < 0 || c.n_virt_t < 0)
+                    return std::unexpected("DH Eq. 47: negative pair-channel extent.");
+                if (c.empty()) continue;
+                if (!c.c_s || !c.c_t || !c.fill_amplitudes || c.c_s->rows() != n || c.c_t->rows() != n ||
+                    c.c_s->cols() != c.n_occ_s + c.n_virt_s || c.c_t->cols() != c.n_occ_t + c.n_virt_t ||
+                    !c.c_s->allFinite() || !c.c_t->allFinite())
+                    return std::unexpected("DH Eq. 47: invalid pair-channel coefficients or amplitudes.");
+                active.push_back(&c);
+                half_elements += static_cast<std::size_t>(c.n_occ_s + c.n_virt_s) * c.n_occ_t * c.n_virt_t +
+                                 static_cast<std::size_t>(c.n_occ_t + c.n_virt_t) * c.n_occ_s * c.n_virt_s;
+            }
+
+            const auto shell_pairs = build_shellpairs(calculator._shells);
+            std::vector<const HartreeFock::ContractedView *> views;
+            const auto shells = HartreeFock::Integrals::fused_shell_groups(shell_pairs, nb, views);
+            const HartreeFock::Mpi::Stripe stripe;
+            std::vector<std::size_t> mine;
+            for (std::size_t s = 0; s < shells.size(); ++s)
+                if (stripe.owns(s)) mine.push_back(s);
+
+            Eigen::MatrixXd gradient = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(calculator._molecule.natoms), 3);
+            std::string error;
+            // H of one channel at one bra AO mu. bra side, columns jb:
+            //   ho(i, jb) = sum_a C_s(mu, a) A(ia, jb),  hv(a, jb) = sum_i C_s(mu, i) A(ia, jb);
+            // ket side, rows ia, the same with s <-> t:
+            //   ko(ia, j) = sum_b C_t(mu, b) A(ia, jb),  kv(ia, b) = sum_j C_t(mu, j) A(ia, jb).
+            struct Half { RowMatrix ho, hv, ko, kv; };
+            for (std::size_t next = 0; next < mine.size() && error.empty();)
+            {
+                HartreeFock::Gradient::BraSubset subset(nb, 0);
+                std::vector<Eigen::Index> bra; // the batch's first AOs
+                for (std::size_t elements = 0; next < mine.size(); ++next)
+                {
+                    const auto &shell = shells[mine[next]];
+                    std::size_t more = 0;
+                    for (std::size_t c = 0; c < shell.n_components; ++c)
+                        more += (nb - shell.first_ao - c) * nb * nb + half_elements;
+                    if (!bra.empty() && (elements + more) * sizeof(double) > budget_bytes) break;
+                    elements += more;
+                    for (std::size_t c = 0; c < shell.n_components; ++c)
+                    {
+                        bra.push_back(static_cast<Eigen::Index>(shell.first_ao + c));
+                        subset[shell.first_ao + c] = 1;
+                    }
+                }
+                const auto nbra = static_cast<Eigen::Index>(bra.size());
+                std::vector<Eigen::Index> slot(nb, -1);
+                std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs; // (position in bra, nu)
+                std::vector<std::vector<double>> folded(bra.size());      // [nu - mu][kappa][tau]
+                for (Eigen::Index m = 0; m < nbra; ++m)
+                {
+                    slot[static_cast<std::size_t>(bra[m])] = m;
+                    folded[m].assign((nb - bra[m]) * nb * nb, 0.0);
+                    for (Eigen::Index nu = bra[m]; nu < n; ++nu) pairs.emplace_back(m, nu);
+                }
+
+                for (const auto *c : active)
+                {
+                    const Eigen::Index os = c->n_occ_s, vs = c->n_virt_s, ot = c->n_occ_t, vt = c->n_virt_t;
+                    const auto so = c->c_s->leftCols(os), sv = c->c_s->rightCols(vs);
+                    const auto to = c->c_t->leftCols(ot), tv = c->c_t->rightCols(vt);
+                    std::vector<Half> half(bra.size());
+                    for (auto &h : half)
+                    {
+                        h.ho.setZero(os, ot * vt);
+                        h.hv.setZero(vs, ot * vt);
+                        h.ko.setZero(os * vs, ot);
+                        h.kv.setZero(os * vs, vt);
+                    }
+                    RowMatrix a(vs, ot * vt); // A(i a, j b) at one i
+                    for (Eigen::Index i = 0; i < os; ++i)
+                    {
+                        c->fill_amplitudes(static_cast<int>(i), 1, a.data());
+#pragma omp parallel for schedule(static)
+                        for (Eigen::Index m = 0; m < nbra; ++m)
+                        {
+                            const Eigen::Index mu = bra[m];
+                            Half &h = half[m];
+                            h.ho.row(i).noalias() = sv.row(mu) * a;
+                            h.hv += so(mu, i) * a;
+                            for (Eigen::Index v = 0; v < vs; ++v)
+                            {
+                                const Eigen::Map<const RowMatrix> jb(a.row(v).data(), ot, vt);
+                                h.ko.row(i * vs + v).noalias() = tv.row(mu) * jb.transpose();
+                                h.kv.row(i * vs + v).noalias() = to.row(mu) * jb;
+                            }
+                        }
+                    }
+                    // Each pair is one thread's own output, so the result does not
+                    // depend on the thread count.
+#pragma omp parallel for schedule(dynamic, 4)
+                    for (std::size_t p = 0; p < pairs.size(); ++p)
+                    {
+                        const auto [m, nu] = pairs[p];
+                        const Half &h = half[m];
+                        Eigen::Map<Eigen::MatrixXd> g(folded[m].data() + (nu - bra[m]) * n * n, n, n);
+                        // X(jb) and X(ia), each for the bra summed over mu <-> nu.
+                        const Eigen::RowVectorXd xt = so.row(nu) * h.ho + sv.row(nu) * h.hv;
+                        const Eigen::VectorXd xs = h.ko * to.row(nu).transpose() + h.kv * tv.row(nu).transpose();
+                        const Eigen::Map<const RowMatrix> jb(xt.data(), ot, vt), ia(xs.data(), os, vs);
+                        const Eigen::MatrixXd ket = to * (jb * tv.transpose()), bra_side = so * (ia * sv.transpose());
+                        g += ket + ket.transpose() + bra_side + bra_side.transpose();
+                    }
+                }
+                for (const auto &g : folded)
+                    if (!std::all_of(g.begin(), g.end(), [](double x) { return std::isfinite(x); }))
+                        error = "DH Eq. 47: nonfinite pair density.";
+                if (!error.empty()) break;
+
+                // The loop returns 1/4 of its sum, and wants each distinct
+                // permutation once: G counts them twice per coinciding index pair.
+                auto part = HartreeFock::Gradient::two_electron_gradient_folded(
+                    calculator, shell_pairs,
+                    [&](std::size_t i, std::size_t j, std::size_t k, std::size_t l)
+                    {
+                        const double weight = (i == j ? 2.0 : 4.0) * (k == l ? 0.5 : 1.0) * (i == k && j == l ? 0.5 : 1.0);
+                        return weight * folded[static_cast<std::size_t>(slot[i])][((j - i) * nb + k) * nb + l];
+                    },
+                    HartreeFock::ERIKernel::Coulomb, 0.0, &subset);
+                if (part) gradient += *part;
+                else error = "DH Eq. 47: " + part.error();
+            }
+            if (HartreeFock::Mpi::any_rank(!error.empty()))
+                return std::unexpected(error.empty() ? "DH Eq. 47 failed on another MPI rank." : error);
+            HartreeFock::Mpi::allreduce_inplace(gradient.data(), static_cast<std::size_t>(gradient.size()));
+            Eigen::VectorXd out(3 * gradient.rows());
+            for (Eigen::Index atom = 0; atom < gradient.rows(); ++atom)
+                for (int q = 0; q < 3; ++q)
+                    out(3 * atom + q) = gradient(atom, q);
+            return out;
+        }
+
         std::expected<Gradient::DHEq33TwoElectronGradient, std::string>
         contract_dh_eq33_two_electron_direct(
             const HartreeFock::Calculator &calculator,
-            const Gradient::DHEq33TwoParticleSource &source)
+            const Gradient::DHEq33TwoParticleSource &source, std::size_t pair_density_bytes)
         {
             if (calculator._molecule.natoms == 0 || calculator._shells.nbasis() == 0)
                 return std::unexpected("DH Eq. 33 direct ERI contraction requires a nonempty AO basis and molecule.");
             const int nbasis = static_cast<int>(calculator._shells.nbasis());
             if (source.n_ao != nbasis || !source.well_formed())
                 return std::unexpected("DH Eq. 33 direct ERI contraction: invalid AO two-particle source.");
-            auto bf_atom = dh_eq33_basis_function_atoms(calculator);
-            if (!bf_atom) return std::unexpected(bf_atom.error());
 
             const int ncoord = static_cast<int>(3 * calculator._molecule.natoms);
             Gradient::DHEq33TwoElectronGradient out{
@@ -166,8 +293,8 @@ namespace DFT
                     out.separable(3 * atom + q) = (*separable)(atom, q);
             }
 
-            // Eq. (47), the pair density, streamed in AO tiles from the
-            // amplitudes (no AO four-index tensor).
+            // Eq. (47), the pair density, from the amplitudes (no AO
+            // four-index tensor).
             const bool any_pair = std::any_of(source.pair.begin(), source.pair.end(),
                 [](const Gradient::DHPairChannel &c) { return !c.empty(); });
             if (!any_pair) return out;
@@ -178,50 +305,9 @@ namespace DFT
                 out.nonseparable = std::move(*pair);
                 return out;
             }
-            const auto &basis_functions = calculator._shells._basis_functions;
-            const auto accumulate = [&](int mu, int nu, int ka, int ta, double pair)
-            {
-                const HartreeFock::ShellPair left(
-                    basis_functions[static_cast<std::size_t>(mu)], basis_functions[static_cast<std::size_t>(nu)]);
-                const HartreeFock::ShellPair right(
-                    basis_functions[static_cast<std::size_t>(ka)], basis_functions[static_cast<std::size_t>(ta)]);
-                const auto derivative = HartreeFock::ObaraSaika::_compute_eri_deriv_elem(left, right);
-                const int centers[4] = {
-                    (*bf_atom)[static_cast<std::size_t>(mu)], (*bf_atom)[static_cast<std::size_t>(nu)],
-                    (*bf_atom)[static_cast<std::size_t>(ka)], (*bf_atom)[static_cast<std::size_t>(ta)]};
-                // d(ERI) is eightfold symmetric, so contracting it with the
-                // literal raw coefficient needs no symmetrized tensor.
-                for (int center = 0; center < 4; ++center)
-                    for (int q = 0; q < 3; ++q)
-                    {
-                        const Eigen::Index coordinate = 3 * static_cast<Eigen::Index>(centers[center]) + q;
-                        out.nonseparable(coordinate) += pair * derivative[3 * center + q];
-                    }
-            };
-            const auto tiled = Gradient::for_each_dh_pair_ao_block(
-                nbasis, source.pair,
-                source.occupied_tile, source.mu_tile, source.nu_tile, source.kappa_tile, source.tau_tile,
-                [&accumulate](int mu_begin, int mu_count, int nu_begin, int nu_count,
-                    int kappa_begin, int kappa_count, int tau_begin, int tau_count,
-                    const std::vector<double> &tile)
-                -> std::expected<void, std::string>
-                {
-                    const std::size_t suffix = static_cast<std::size_t>(nu_count)*kappa_count*tau_count;
-                    if (tile.size() != static_cast<std::size_t>(mu_count) * suffix)
-                        return std::unexpected("DH Eq. 33 direct ERI contraction: invalid pair tile extent.");
-                    for (int local_mu = 0; local_mu < mu_count; ++local_mu)
-                        for (int local_nu = 0; local_nu < nu_count; ++local_nu)
-                            for (int local_ka = 0; local_ka < kappa_count; ++local_ka)
-                                for (int local_ta = 0; local_ta < tau_count; ++local_ta)
-                                {
-                                    const std::size_t index =
-                                        ((static_cast<std::size_t>(local_mu) * nu_count + local_nu) * kappa_count + local_ka) * tau_count + local_ta;
-                                    accumulate(mu_begin + local_mu, nu_begin + local_nu,
-                                        kappa_begin + local_ka, tau_begin + local_ta, tile[index]);
-                                }
-                    return {};
-                }, source.workspace);
-            if (!tiled) return std::unexpected(tiled.error());
+            auto pair = contract_dh_eq47_direct(calculator, source.pair, pair_density_bytes);
+            if (!pair) return std::unexpected(pair.error());
+            out.nonseparable = std::move(*pair);
             return out;
         }
     }
@@ -273,36 +359,12 @@ namespace DFT
     DHFittedJK::separable_gradient(const Gradient::DHEq33TwoParticleSource &source) const
     {
         namespace RI = HartreeFock::Correlation::RI;
-        // f(X, terms) = build_ri_scf_two_electron_gradient(X, 0, terms) is
-        // 1/4 sum over ordered quartets of Gamma(X) d with
-        // Gamma = 2 X(mu nu)X(kappa tau) - 2k X(mu kappa)X(nu tau): quadratic in
-        // X, so its bilinear part gives each Eq. (46) piece,
-        //   sum D(mu nu)P(kappa tau) d = C(D+P) - C(D) - C(P),  C = f(., {}),
-        //   sum D(mu kappa)P(nu tau) d = -[E(D+P) - E(D) - E(P)],  E = f(., {K}) - C.
-        // ponytail: 3 + 6 RI gradient passes per exchange term; a bilinear
-        // three-index density would take one, if this ever shows in a profile.
-        const auto zero = [&](const Eigen::MatrixXd &w) { return Eigen::MatrixXd::Zero(w.rows(), w.cols()); };
-        const std::vector<RI::RIExchangeTerm> none, unit{{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}};
-        const auto f = [&](const Eigen::MatrixXd &w, const std::vector<RI::RIExchangeTerm> &terms)
-        { return RI::build_ri_scf_two_electron_gradient(*calculator_, w, zero(w), terms); };
-        const auto bilinear = [&](const Eigen::MatrixXd &d, const Eigen::MatrixXd &p,
-                                  const std::vector<RI::RIExchangeTerm> &terms)
-            -> std::expected<Eigen::MatrixXd, std::string>
-        {
-            const Eigen::MatrixXd dw = working(d), pw = working(p);
-            auto a = f(dw + pw, terms), b = f(dw, terms), c = f(pw, terms);
-            if (!a || !b || !c) return std::unexpected(!a ? a.error() : !b ? b.error() : c.error());
-            return Eigen::MatrixXd(*a - *b - *c);
-        };
-        auto total = bilinear(source.coulomb_d, source.coulomb_p, none);
-        if (!total) return std::unexpected("DH Eq. 46 RI: " + total.error());
+        std::vector<RI::RIBilinearExchange> exchange;
         for (const auto &x : source.exchange)
-        {
-            auto with_k = bilinear(x.d, x.p, unit), without = bilinear(x.d, x.p, none);
-            if (!with_k || !without)
-                return std::unexpected("DH Eq. 46 RI: " + (!with_k ? with_k.error() : without.error()));
-            *total -= x.factor * (*with_k - *without);
-        }
+            exchange.push_back({working(x.d), working(x.p), x.factor});
+        const auto total = RI::build_ri_bilinear_two_electron_gradient(
+            *calculator_, working(source.coulomb_d), working(source.coulomb_p), exchange);
+        if (!total) return std::unexpected("DH Eq. 46 RI: " + total.error());
         Eigen::VectorXd out(3 * total->rows());
         for (Eigen::Index atom = 0; atom < total->rows(); ++atom)
             for (int q = 0; q < 3; ++q)
@@ -325,7 +387,7 @@ namespace DFT
     }
 
     std::expected<Gradient::DHEq33NonXCDerivatives, std::string>
-    build_dh_eq33_derivative_integrals(const HartreeFock::Calculator &calculator)
+    build_dh_eq33_derivative_integrals(const HartreeFock::Calculator &calculator, std::size_t pair_density_bytes)
     {
         // The derivative kernels are Cartesian; their inputs are Cartesian AO
         // matrices in any basis_type (the caller lifts a spherical run's).
@@ -336,8 +398,8 @@ namespace DFT
             const Eigen::Ref<const Eigen::MatrixXd> &relaxed_ao,
             const Eigen::Ref<const Eigen::MatrixXd> &overlap_ao)
         { return contract_dh_eq33_one_electron_overlap_direct(calculator, relaxed_ao, overlap_ao); };
-        out.direct_two_electron = [&calculator](const Gradient::DHEq33TwoParticleSource &source)
-        { return contract_dh_eq33_two_electron_direct(calculator, source); };
+        out.direct_two_electron = [&calculator, pair_density_bytes](const Gradient::DHEq33TwoParticleSource &source)
+        { return contract_dh_eq33_two_electron_direct(calculator, source, pair_density_bytes); };
         return out;
     }
 
