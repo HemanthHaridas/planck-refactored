@@ -231,8 +231,9 @@ already needs 1.46 GB, so that is not worth doing here.
 
 - **Blocks:** every RCC and UCC block against the current route: identical for 6a, to
   1e-12 for 6b. Use unequal α and β counts, so that a wrong pairing cannot cancel.
-- **Mutation:** swap b and d in one write of step 3; the block test must fail on αβ,
-  where that is not a symmetry.
+- **Mutation:** write (bd|ac) for (ac|bd) in the second half; the block test must fail
+  on αβ, the one block where exchanging bra and ket is not a symmetry. Swapping b and d
+  proves nothing: that is a symmetry of every block.
 - **Runs:** the CC cases (RCC, UCC, Λ, density, (T), restart and warm start), Cartesian
   and spherical, direct and conventional SCF. The direct route owns its AO tensor
   locally, so it frees it in a different place.
