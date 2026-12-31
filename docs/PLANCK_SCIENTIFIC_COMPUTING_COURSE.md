@@ -6,7 +6,7 @@ A 14-week course note for BTech and MSc students, built around the Planck quantu
 
 **Relationship to the teaching guide:** the [Planck Teaching Guide](PLANCK_TEACHING_GUIDE.md) explains the scientific methods from theory to code. This companion explains how to develop, test, maintain, and evaluate scientific software using those methods. Read the two together: this course supplies the engineering questions, while the teaching guide supplies deeper algorithmic derivations.
 
-**Source basis:** prepared from the local checkout at revision `1024ba31`, inspected on 12 December 2026, including local documentation updates. Paths and named functions below refer to that checkout. Historical comments and documentation are evidence to investigate, not substitutes for inspecting executable code. Proposed classroom extensions are explicitly identified; they are not claims that Planck already provides those features.
+**Source basis:** updated against the local checkout at revision `f32c573bc` (31 December 2026), including current documentation and schema updates. Paths and named functions below refer to that checkout. Historical comments and documentation are evidence to investigate, not substitutes for inspecting executable code. Proposed classroom extensions are explicitly identified; they are not claims that Planck already provides those features.
 
 ## 1. Why use Planck to teach scientific computing?
 
@@ -191,11 +191,11 @@ Follow `tol_energy` from an input keyword through its option field to the conver
 
 ### Concepts and source reading
 
-Read [python/planck.py](../python/planck.py) alongside [results_json.h](../src/io/results_json.h). `planck.run` launches a binary with `--json`, captures its diagnostic output, raises on a nonzero return code, and parses the JSON. It adds `log` and `returncode`, and supplies `None` for certain absent optional properties.
+Read [python/planck.py](../python/planck.py) alongside [results_json.h](../src/io/results_json.h). `planck.run` launches a binary with `--json`, captures its diagnostic output, parses the JSON via `load_results` (which validates `schema_version == 1` and rejects non-JSON `NaN`/`Infinity` constants), and raises `RuntimeError` if `proc.returncode != 0` or `status != "ok"`, surfacing the structured `FailureRecord` from `results_json.h`. On success, it adds `log` and `returncode` and supplies `None` for certain absent optional properties.
 
 The JSON contract is distinct from the human log. In the inspected serializer, `scf_total_energy` describes the SCF total and `total_energy` uses the current total, which may include correlation. `electronic_energy` excludes nuclear repulsion and dispersion but includes the PCM solvation contribution. Adding `solvation_energy` to it again would double-count that term. Read [energy-term semantics](RESULTS_JSON_ENERGY_TERMS.md) before writing generic energy-accounting assertions.
 
-The current payload does not expose every diagnostic a workflow might want. Do not invent a `converged` or iteration-count field. Identify the actual schema first; an explicitly documented diagnostic field can be a later student extension.
+The current payload exposes SCF convergence status as `scf_converged`, but does not expose every diagnostic a workflow might want (for example, there is no iteration-count field, and no key literally named `converged`). Identify the actual schema first; an explicitly documented diagnostic field can be a later student extension.
 
 ### Worked Python example
 
@@ -337,7 +337,7 @@ Reject non-finite values explicitly. A comparison involving NaN can otherwise be
 
 ### Laboratory and assessment
 
-Use `python3 tests/run_regressions.py --suite smoke --list` to inspect available cases. Select a small existing case appropriate to the classroom build, then run it with `--case CASE_ID` using the exact listed identifier and compatible suite. Write a new focused test or a small independent classroom check that would detect a specified defect.
+Use `python3 tests/run_regressions.py --list` to inspect available cases (note `--list` prints all cases with their `[tags]` without filtering by `--suite`). Select a small `[smoke]` case appropriate to the classroom build, then run it with `--suite smoke --case CASE_ID` using the exact listed identifier. Write a new focused test or a small independent classroom check that would detect a specified defect.
 
 Add a translation or atom-permutation experiment with symmetry disabled and tight, fixed solver settings. Compare scalar energies first. For gradients, reorder atom rows and account for frame transformations before comparing components.
 
@@ -457,7 +457,7 @@ The goal is a defensible dependency direction: workflows compose numerical servi
 
 ![Planck module dependency DAG, with callers above callees and correlated-method nodes forbidden to DFT shown in red](posthf_dft_boundary_dag.svg)
 
-**Figure 1. Planck's generated module dependency DAG.** This is the existing [SVG diagram](posthf_dft_boundary_dag.svg) accompanying [the DFT/post-HF boundary analysis](POSTHF_DFT_BOUNDARY.md). Open the SVG directly to inspect labels at full size. Arrows point from consumers to dependencies. Grey nodes are executables, green nodes are DFT components, yellow nodes are HF workflows and optimization/frequency components, blue nodes are libraries, and red nodes identify correlated-method components that the DFT targets must not reach.
+**Figure 1. Planck's generated module dependency DAG.** This is the existing [SVG diagram](posthf_dft_boundary_dag.svg) accompanying [the DFT/post-HF boundary analysis](POSTHF_DFT_BOUNDARY.md). Open the SVG directly to inspect labels at full size. Arrows point from consumers to dependencies. Grey nodes are executables, green nodes are DFT components, the yellow node is the HF workflow compiled by consumers, blue nodes are libraries (including `opt_freq`), and red nodes identify correlated-method components that the DFT targets must not reach.
 
 The important reading exercise is to follow complete paths, not just arrows leaving an executable. The intended contract is that `planck-dft` cannot reach CASSCF/CI, CC, or `planck_cc_generated`, even through an intermediate library. The HF and MPI workflows may use these methods. MP2 support and AO-to-MO transforms are allowed on the DFT side; their location under `post_hf/` does not itself make them forbidden.
 
@@ -689,7 +689,7 @@ This is a useful lesson in test selection: choose intermediate invariants that c
 
 ### 18.2 A stable log format is not a scientific API
 
-A script that scrapes the first line containing “Total Energy” can accidentally capture the wrong stage of a multistep calculation. Planck's Python front end uses structured JSON, while its regression runner also checks human-visible output and extracts selected metrics. Those serve different purposes.
+A script that scrapes the first line containing “Total Energy” can accidentally capture the wrong stage of a multistep calculation. Planck's Python front end uses structured JSON, and its regression runner now checks primary numeric metrics from `--json` (via `_json_field`) while retaining human-visible log checks for selected report formatting and tables. Those serve different purposes.
 
 When maintaining a text extractor, test ambiguity explicitly. The current runner contains examples where root tables and SCF iteration tables need distinct patterns. When building new user automation, prefer the structured contract and document any missing fields rather than hiding assumptions in a regular expression.
 

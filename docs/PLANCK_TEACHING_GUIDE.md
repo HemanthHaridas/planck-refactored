@@ -9,9 +9,9 @@ reading the source, and researchers auditing the implementation.
 Planck is a compact electronic structure program built around Gaussian-basis
 self-consistent field theory. It implements:
 
-- Restricted and unrestricted Hartree-Fock (RHF/UHF) with DIIS acceleration and optional second-order SCF (augmented-Hessian orbital step) for RHF, UHF, RKS, and UKS
-- Kohn-Sham DFT (RKS/UKS) with LDA, GGA, hybrid, range-separated-hybrid, and double-hybrid exchange-correlation functionals via libxc
-- Obara-Saika, Head-Gordon-Pople, and Rys-quadrature two-electron integral engines
+- Restricted, unrestricted, and restricted open-shell Hartree-Fock (RHF/UHF/ROHF) with DIIS acceleration and optional second-order SCF (augmented-Hessian orbital step) for RHF, UHF, ROHF, RKS, and UKS
+- Kohn-Sham DFT (RKS/UKS) with LDA, GGA, meta-GGA, hybrid, range-separated-hybrid, and double-hybrid exchange-correlation functionals via libxc
+- Obara-Saika, Head-Gordon-Pople, Rys-quadrature, and calibrated `Auto` two-electron integral engines
 - Cartesian and real spherical-harmonic Gaussian basis functions
 - Conventional (stored ERI tensor) and direct (on-the-fly Fock build) SCF
 - Point-group detection, symmetry-adapted orbitals, and MO irrep labeling
@@ -25,10 +25,10 @@ self-consistent field theory. It implements:
   `ucc2`-`ucc6`). Optionally dressed and OpenMP-threaded
 - Analytic RHF, UHF, ROHF, RKS, UKS, RMP2, and UMP2 nuclear gradients
 - Analytic RMP2 nuclear gradients include Z-vector / CPHF relaxation
-- Analytic restricted global-double-hybrid gradients include KS Z-vector
-  relaxation and the complete LDA/GGA XC geometry response
-- Geometry optimization in Cartesian and internal coordinates
-- Semi-numerical Hessians and harmonic vibrational analysis
+- Analytic restricted and unrestricted global-double-hybrid gradients include KS
+  Z-vector relaxation and the complete LDA/GGA XC geometry response
+- Geometry optimization in Cartesian and internal coordinates, transition-state search (`tsopt`), and IRC (`irc`/`tsirc`)
+- Analytic (RHF, UHF, ROHF, RKS, UKS; default `hessian auto`) and semi-numerical Hessians and harmonic vibrational analysis
 - CASSCF and RASSCF active-space multiconfigurational SCF, and full CI
 - Binary checkpoint save/restart with cross-basis Löwdin projection
 - A memory-direct Fock build that never allocates the \(n_b^4\) ERI tensor, shared by all four integral engines
@@ -106,15 +106,15 @@ itself.
 | `src/integrals` | shell pairs, Obara-Saika OS engine, Head-Gordon-Pople (HGP) engine, Rys quadrature engine, and the shared memory-direct fused Fock loop (`fused_fock.h`, `fock_accumulate.h`) |
 | `src/scf` | orthogonalizer, initial guess (H\(_{core}\)/SAD), RHF/UHF/ROHF SCF loops, DIIS, stability analysis |
 | `src/symmetry` | libmsym wrapper, SAO basis, MO labeling, integral sym ops, full point-group ERI reduction |
-| `src/post_hf` | MP2 energy/gradient, RCCSD/UCCSD/RCCSDT/UCCSDT/RCCSDTQ, FCI, CASSCF/RASSCF, AO→MO transforms, CPHF |
-| `src/post_hf/ci` | the shared CI engine (determinant strings, sigma build, Davidson, RDMs) used by both FCI and CASSCF |
+| `src/post_hf` | MP2 energy/gradient, RCCSD/UCCSD/RCCSDT/UCCSDT/RCCSDTQ, FCI, FCIQMC, CASSCF/RASSCF, AO→MO transforms, CPHF |
+| `src/post_hf/ci` | the shared CI engine (determinant strings, sigma build, Davidson, RDMs, FCIQMC) used by FCI, FCIQMC, and CASSCF |
 | `src/post_hf/ri` | density fitting: 2c/3c integrals, metric factorization, fitted factors, RI-JK, RI derivative integrals and gradient |
 | `src/gradient` | analytic RHF, UHF, ROHF, RMP2, and UMP2 gradients |
-| `src/opt` | L-BFGS/BFGS optimizer, internal coordinates, constraints |
-| `src/freq` | finite-difference Hessian, vibrational analysis |
+| `src/opt` | L-BFGS/BFGS optimizer, internal coordinates, constraints, transition-state search (P-RFO), IRC |
+| `src/freq` | analytic (RHF/UHF/ROHF/RKS/UKS) and semi-numerical Hessians, vibrational analysis |
 | `src/solvation` | C-PCM cavity, influence matrix, reaction-field operator (shared by HF and DFT) |
 | `src/bsse` | ghost atoms and the counterpoise driver |
-| `src/populations` | Mulliken, Löwdin, Mayer bond orders, ESP/RESP charges |
+| `src/populations` | Mulliken, Löwdin, Mayer bond orders, ESP/RESP charges, static/dynamic polarizability |
 | `src/dft` | Kohn-Sham DFT pipeline: molecular grid, AO evaluation, XC matrix, analytic KS gradients, TD-DFT, KS driver |
 | `src/dft/base` | grid construction headers: radial (Treutler-Ahlrichs), angular (Lebedev), Becke partition, libxc wrapper |
 | `src/mpi` | the `planck-mpi` unified front end |
@@ -138,7 +138,7 @@ a geometry (e.g. in a geometry optimization step) must update `_standard`.
 
 ### `Shell` and `ContractedView`
 
-`Shell` stores the angular momentum type (`ShellType::S/P/D/F/G/H`), center
+`Shell` stores the angular momentum type (`ShellType::S/P/D/F/G/H/I`, up to \(L = 6\)), center
 position in Bohr, atom index, primitive exponents, contracted coefficients (with
 the contracted norm \(N_c\) pre-folded in), and per-primitive normalizations.
 
@@ -166,9 +166,12 @@ quantities once is a large speedup.
 
 The top-level object. Owns everything: options structs
 (`OptionsSCF`, `OptionsBasis`, `OptionsGeometry`, `OptionsIntegral`,
-`OptionsOutput`, `OptionsDFT`), `Molecule`, `Basis`, `DataSCF`, all integral
-matrices (`_overlap`, `_hcore`, `_eri`), energies, gradient, Hessian, SAO data,
-integral symmetry ops, and active-space results.
+`OptionsOutput`, `OptionsDFT`, `OptionsSolvation`, `OptionsBSSE`, `OptionsESP`,
+`OptionsActiveSpace`, `OptionsFCIQMC`, `OptionsMP2`), `Molecule`, `Basis`,
+`InfoSCF` (`_info`, which wraps `DataSCF`), all integral matrices (`_overlap`,
+`_hcore`, `_eri`), published results (`Calculator::Results _results` holding
+energies, gradient, Hessian, and post-HF summaries), SAO data, integral
+symmetry ops (`_group_operations`), and active-space results.
 
 `OptionsDFT` holds the DFT-specific settings: `_grid` (grid quality enum),
 `_exchange` and `_correlation` (XC functional enums), optional raw libxc integer
@@ -297,7 +300,9 @@ Real basis sets contract primitives into shells. A contracted basis function is:
 
 where \(d_p\) are contraction coefficients, \(N_p\) is the primitive
 normalization, and \(N_c\) is the contracted normalization that ensures
-\(\langle \chi_\mu | \chi_\mu \rangle = 1\) for the \(s\)-type component.
+\(\langle \chi_\mu | \chi_\mu \rangle = 1\) for the unit-double-factorial
+component (where \((2l_x-1)!!(2l_y-1)!!(2l_z-1)!! = 1\), e.g. \(s\), \(p\),
+\(d_{xy}\), \(f_{xyz}\)).
 
 **Practical note**: many Gaussian-basis implementations fold \(N_c\) into the
 contraction coefficients during basis-set setup, so later integral code only
@@ -367,10 +372,11 @@ N_p = \left(\frac{2\alpha}{\pi}\right)^{3/4}
 \left(\frac{(4\alpha)^L}{(2l_x-1)!!(2l_y-1)!!(2l_z-1)!!}\right)^{1/2}
 \]
 
-The contracted norm \(N_c\) is determined so that the \(s\)-component of the shell
-integrates to 1. Each `ContractedView` stores a `_component_norm` factor equal
-to \(1/\sqrt{(2l_x-1)!!(2l_y-1)!!(2l_z-1)!!}\) which handles the
-\((l_x,l_y,l_z)\)-dependent part of \(N_p\) at the AO level.
+The contracted norm \(N_c\) (`contracted_normalization` in `src/basis/basis.cpp`)
+is determined in the unit-double-factorial convention
+(\((2l_x-1)!!(2l_y-1)!!(2l_z-1)!! = 1\)). Each `ContractedView` stores a
+`_component_norm` factor equal to \(1/\sqrt{(2l_x-1)!!(2l_y-1)!!(2l_z-1)!!}\)
+which handles the \((l_x,l_y,l_z)\)-dependent part of \(N_p\) at the AO level.
 
 ---
 
@@ -521,8 +527,8 @@ E_{elec} = \tfrac{1}{2}\left[P^\alpha_{\mu\nu}(H_{\mu\nu} + F^\alpha_{\mu\nu}) +
 A key challenge in ROHF is that the closed, open, and virtual blocks couple differently to \(F^\alpha\) and \(F^\beta\).  The coupling conditions for a stationary ROHF solution are:
 
 \[
-\langle c | F^\alpha + F^\beta | o \rangle = 0, \quad
-\langle c | F^\beta | v \rangle = 0, \quad
+\langle c | F^\beta | o \rangle = 0, \quad
+\langle c | F^\alpha + F^\beta | v \rangle = 0, \quad
 \langle o | F^\alpha | v \rangle = 0
 \]
 
@@ -576,9 +582,10 @@ This ensures that the "open-shell" label follows the physics (alpha spin binding
 
 Convergence is tested on \(|\Delta E|\) and \(\|\Delta P\|\) identically to UHF.
 At convergence the alpha and beta channels share the same spatial-orbital
-coefficient matrix \(C\); the effective-Fock eigenvalues provide one canonical
-orbital-energy set, while spin-specific diagonal Fock expectations can still be
-used to characterize the singly occupied space.
+coefficient matrix \(C\); `run_rohf` discards the effective-Fock eigenvalues
+after orbital reordering and stores the spin-specific diagonal Fock expectations
+`alpha.mo_energies = diag(C^T F^\alpha C)` and
+`beta.mo_energies = diag(C^T F^\beta C)`.
 
 The spin-contamination diagnostic \(\langle S^2 \rangle\) is printed after convergence.  For a pure spin state ROHF always gives exactly \(\langle S^2\rangle = S(S+1)\) — unlike UHF, which can mix higher spin states.
 
@@ -642,22 +649,21 @@ densities together in the molecular AO basis. This usually produces a more
 chemically reasonable starting point for stretched bonds, heteronuclear
 systems, and open-shell cases.
 
-For RHF, the reconstruction step is
+The raw block-diagonal sum \(P_{\mathrm{raw}}\) does not generally satisfy
+\(\mathrm{Tr}(P_{\mathrm{raw}} S) = N_e\) once the atoms overlap in the
+molecule. Rather than projecting \(P_{\mathrm{raw}}\) to an idempotent density
+(which is unnecessary — and in the wrong metric if done as
+\(S^{-1/2} P_{\mathrm{raw}} S^{-1/2}\); see below), Planck simply scales the
+raw density to the exact electron count (`scale_raw_sad` in `src/scf/sad.cpp`):
 
 \[
-\bar P = X^T P_{\mathrm{raw}} X, \qquad X = S^{-1/2}
+P = \frac{N_e}{\mathrm{Tr}(P_{\mathrm{raw}} S)}\, P_{\mathrm{raw}}
 \]
 
-followed by diagonalization of \(\bar P\), keeping the top
-\(n_{\mathrm{occ}} = N_e/2\) natural orbitals, and rebuilding
-
-\[
-P = 2 C_{\mathrm{occ}} C_{\mathrm{occ}}^T.
-\]
-
-For open-shell SAD, the same projection is performed separately for the alpha
-and beta raw densities, occupying the top \(n_\alpha\) and \(n_\beta\) natural
-orbitals with unit occupancy in each spin channel.
+for RHF, and analogously for the alpha and beta raw densities in open-shell
+runs (scaled to \(n_\alpha\) and \(n_\beta\)). The first Fock build and
+diagonalization immediately produce an orthonormal set of MOs and an
+idempotent density on iteration 1.
 
 This projection step matters because the literal block-summed atomic density is
 generally **not idempotent** and does not exactly correspond to a single Slater
@@ -878,9 +884,9 @@ gated by the input keywords
 
 ```
 %begin_scf
-    stability_check   .true.   ; build orbital Hessian, report lowest eigs
-    stability_follow  .true.   ; if unstable, rotate along the unstable mode
-                              ; and re-run SCF
+    stability_check   .true.   # build orbital Hessian, report lowest eigs
+    stability_follow  .true.   # if unstable, rotate along the unstable mode
+                               # and re-run SCF
 %end_scf
 ```
 
@@ -921,23 +927,29 @@ distinct questions.
 |-------|--------|------------|
 | **Internal real** | \(\mathbf A^S + \mathbf B^S\) | Another *real RHF* solution exists at lower energy |
 | **Internal complex** | \(\mathbf A^S - \mathbf B^S\) | A *complex-orbital RHF* would be lower |
-| **External triplet** | \(\mathbf A^T - \mathbf B^T\) | A *UHF* solution would be lower (RHF→UHF) |
+| **External triplet** | \(\mathbf A^T + \mathbf B^T\) | A *UHF* solution would be lower (RHF→UHF) |
 
-The internal-complex matrix \(\mathbf A^S - \mathbf B^S\) and the external-
-triplet matrix \(\mathbf A^T - \mathbf B^T\) reduce to the *same* algebraic
-form
+Explicitly, the three distinct closed-shell response matrices are:
 
 \[
-\bigl[\mathbf A - \mathbf B\bigr]_{ai,bj}
-   = (\varepsilon_a - \varepsilon_i)\delta_{ab}\delta_{ij}
-     - (ab|ij) + (aj|bi),
+\begin{aligned}
+\bigl[\mathbf A^S + \mathbf B^S\bigr]_{ai,bj}
+   &= (\varepsilon_a - \varepsilon_i)\delta_{ab}\delta_{ij}
+     + 4(ai|bj) - (ab|ij) - (aj|bi), \\
+\bigl[\mathbf A^S - \mathbf B^S\bigr]_{ai,bj}
+   &= (\varepsilon_a - \varepsilon_i)\delta_{ab}\delta_{ij}
+     - (ab|ij) + (aj|bi), \\
+\bigl[\mathbf A^T + \mathbf B^T\bigr]_{ai,bj}
+   &= (\varepsilon_a - \varepsilon_i)\delta_{ab}\delta_{ij}
+     - (ab|ij) - (aj|bi).
+\end{aligned}
 \]
 
-once the \((ai|bj)\) Coulomb pieces cancel. The two checks are
-distinguished only by which physical perturbation each tests. In practice,
-when ethylene/3-21G HCore-no-symm reaches the broken-symmetry RHF, both
-diagnostics light up simultaneously — they share a matrix and an unstable
-mode.
+Notice the sign on \((aj|bi)\): \(\mathbf A^S - \mathbf B^S\) and
+\(\mathbf A^T + \mathbf B^T\) are genuinely different matrices (an earlier bug
+in Planck used \(\mathbf A^T - \mathbf B^T\), which algebraically duplicated
+\(\mathbf A^S - \mathbf B^S\) and missed the stretched-H\(_2\) RHF→UHF
+instability; `src/scf/stability.cpp` now implements `RHFChannel::TripletAplusB`).
 
 #### UHF Stability
 
@@ -1067,16 +1079,17 @@ Two follow modes are implemented in Planck:
   default of `0.05 rad`; \(|\lambda| \ge 10^{-2}\) bumps to \(\pi/4 = 0.785 rad\),
   the standard "break-symmetry-hard" amplitude.
 
-- **Internal RHF→RHF or UHF→UHF** — Planck applies the eigenvector rotation
-  within the same SCF type and re-enters the same `run_*` entry point. The
-  seeded density is read by SCF via the `ReadDensity` guess path, so no
-  fresh HCore/SAD step happens. The step follows the same adaptive rule
-  (`follow_step` in `stability.cpp`): 0.05 rad, or \(\pi/4\) when
-  \(\lambda < -10^{-2}\). A fixed 0.05 rad along a normalized mode spread
-  over thousands of \((a,i)\) pairs barely moves any single orbital, and a
-  deep saddle simply pulls the SCF back. ROHF rotates its common orbitals by
-  the full three-block generator (`apply_orbital_rotation`) and rebuilds
-  both spin densities from them.
+- **Internal RHF→RHF, UHF→UHF, or ROHF→ROHF** — Planck tries **both**
+  directions (\(+s\,R\) and \(-s\,R\), `follow_both_directions` in
+  `src/scf/stability.cpp` and the matching path in `src/dft/driver.cpp`) and
+  keeps whichever converged solution has the lower energy. The seeded density
+  is read by SCF via the `ReadDensity` guess path, so no fresh HCore/SAD step
+  happens. The step follows the same adaptive rule (`follow_step` in
+  `stability.cpp`): 0.05 rad, or \(\pi/4\) when \(\lambda < -10^{-2}\). A
+  fixed 0.05 rad along a normalized mode spread over thousands of \((a,i)\)
+  pairs barely moves any single orbital, and a deep saddle simply pulls the
+  SCF back. ROHF rotates its common orbitals by the full three-block generator
+  (`apply_orbital_rotation`) and rebuilds both spin densities from them.
 
 #### What Following Actually Finds
 
@@ -1361,27 +1374,34 @@ Each RHF iteration in `run_rhf`:
 6. Diagonalize \(\mathbf F' \mathbf C' = \mathbf C' \boldsymbol\varepsilon\)
 7. Back-transform: \(\mathbf C = \mathbf X \mathbf C'\)
 8. Build new density \(P_{\mu\nu} = 2\sum_i^{occ} C_{\mu i} C_{\nu i}\)
-9. Test convergence: \(|\Delta E| < \epsilon_E\) and \(\|\Delta P\|_{max} < \epsilon_P\)
+9. Test convergence (`is_converged` in `src/scf/scf.cpp`, for `iteration > 1`):
+   \(|\Delta E| < \epsilon_E\), \(\|\Delta P\|_{\text{RMS}} < \epsilon_P\),
+   \(\|\Delta P\|_{\max} < \epsilon_P\), and (when DIIS is active)
+   \(\|\mathbf e\|_{\text{RMS}} < \max(\epsilon_P, \text{diis\_stall\_floor})\)
 10. On convergence, if step 4 extrapolated, diagonalize the true \(\mathbf F\)
     once more and store those orbitals, energies and density
     (`diagonalize_fock`; see "The Converged Orbitals Must Come From the True
     Fock" in §7)
 
-Convergence is declared when both criteria are simultaneously satisfied.
+Convergence is declared when all active criteria are simultaneously satisfied.
 
 ### Level Shifting
 
-If `_level_shift > 0`, the virtual orbital energies are shifted upward by
-\(\Delta\) before each diagonalization:
+In UHF (`run_uhf` in `src/scf/scf.cpp`) and UKS (`src/dft/ks_scf.cpp`), if
+`_level_shift > 0`, the virtual subspace is shifted upward by \(\Delta\) before
+each diagonalization by adding the AO-metric virtual-space projector directly
+to the AO Fock matrix (`make_level_shift_matrix` in `src/scf/scf.cpp`,
+`build_uks_level_shift_matrix` in `src/dft/uks_level_shift.cpp`):
 
 \[
-F'_{ab} \leftarrow F'_{ab} + \Delta
-\quad \text{(virtual-virtual block in the MO basis)}
+\mathbf F^{\text{shifted}} = \mathbf F + \Delta\bigl(\mathbf S - \mathbf S \mathbf P \mathbf S\bigr)
 \]
 
-This increases the HOMO-LUMO gap and prevents the SCF from alternating between
-states with different orbital occupations, at the cost of slower convergence
-near the solution.
+(RHF, ROHF, and RKS do not apply `_level_shift`.) This increases the
+HOMO–LUMO gap and prevents UHF/UKS from alternating between states with
+different orbital occupations, at the cost of slower convergence near the
+solution. At convergence, the unshifted Fock matrix is diagonalized once more
+so the stored orbital energies are not shifted.
 
 ---
 
@@ -1531,13 +1551,13 @@ Like PySCF and ORCA's own SOSCF implementations, Planck runs the augmented-
 Hessian step as a **transient accelerator**: SCF starts with DIIS, switches
 to a small, fixed number of SOSCF iterations (`scf_soscf_cycles`, default 3)
 once triggered, then hands control back to DIIS to finish. The trigger can be
-a fixed iteration (`scf_soscf_start`) or, more usefully, the DIIS error norm
-\(\|\mathbf e\|\) (the same quantity defined above) dropping below a
-threshold (`scf_soscf_diis_tol`) after a minimum number of iterations
-(`scf_soscf_min_iter`) — the same "gradient threshold plus minimum cycle
-count" shape PySCF's own switch criterion uses, rather than an invented one.
-DIIS's subspace is cleared on handoff, since its stored history predates the
-orbital rotations SOSCF just applied.
+a fixed iteration (`scf_soscf_start`), the DIIS error norm \(\|\mathbf e\|\)
+dropping below a threshold (`scf_soscf_diis_tol`) after a minimum number of
+iterations (`scf_soscf_min_iter`), or—in UKS—automatic stall detection
+(`scf_soscf_auto_stall`, `scf_soscf_auto_factor`). DIIS's subspace is cleared
+on handoff, since its stored history predates the orbital rotations SOSCF just
+applied. ROHF uses the same `SoscfWindow` machinery with `OrbitalHessian::rohf`
+(`src/scf/scf.cpp`).
 
 Run to full, unbounded convergence with no DIIS handoff at all, SOSCF does
 reach the same energy as DIIS — but the practical, transient-window default
@@ -1637,9 +1657,11 @@ remaining exclusions. Requesting SOSCF with either prints a one-line warning
 and keeps DIIS, because the reaction-field response and the block-diagonal
 response are not wired in.
 
-On wall-clock: the analytic \(f_{xc}\) contraction is \(O(1)\) grid passes
-regardless of how many Krylov iterations the solver takes, versus
-\(O(n_{\text{occ}} n_{\text{virt}})\) grid passes to build the
+On wall-clock: ground-state density and libxc \(f_{xc}\) evaluation are
+computed once per Newton step (\(O(1)\) libxc calls), while each Krylov
+iteration performs one grid contraction pass (`apply(dp)`) over the screened AO
+blocks — \(O(N_{\text{Krylov}})\) grid passes with \(O(1)\) libxc evaluations,
+versus \(O(n_{\text{occ}} n_{\text{virt}})\) grid passes to build a
 finite-difference kernel once. For UKS this is a measured 3–5× per-Newton-
 step win at every size tested; for RKS it is roughly break-even at the
 modest sizes measured, because the real Krylov iteration counts sit right
@@ -1694,14 +1716,19 @@ number of SAOs in irrep \(g\).
 
 After convergence each molecular orbital is labeled by the irrep it transforms as.
 For each operation \(R\), how the AO basis maps onto itself defines an AO
-representation matrix \(\mathbf D_R\). In the one-dimensional Abelian groups used,
-each Cartesian Gaussian simply picks up a sign \(\pm 1\) under every operation, so
-\(\mathbf D_R\) is diagonal. The character an MO presents under \(R\) is then
+representation matrix \(\mathbf D_R\) (a signed permutation matrix in Abelian
+groups when atoms permute, or a dense matrix in general), and in the
+non-orthonormal AO basis the character an MO presents under \(R\) is
 \[
-   \chi_i(R) = \sum_\mu |C_{\mu i}|^2 \,(\mathbf D_R)_{\mu\mu},
+   \chi_i(R) = \mathbf c_i^{\mathsf T} \mathbf S \mathbf D_R \mathbf c_i.
 \]
-and matching the pattern \(\{\chi_i(R)\}_R\) against the rows of the character table
-identifies the irrep of MO \(i\).
+In Planck (`HartreeFock::Symmetry::assign_mo_symmetry` in
+`src/symmetry/mo_symmetry.cpp`), finite point groups transform Cartesian MOs to
+real spherical harmonics (via `cart_to_sph_block`, skipped if already in
+spherical mode), register the basis with `libmsym`, and delegate irrep
+projection to `msymSymmetrySpeciesComponents` on the largest Abelian subgroup.
+Linear molecules (`C∞v`/`D∞h`, `assign_mo_symmetry_linear`) explicitly build
+\(\mathbf S \mathbf D_R\) and evaluate \(\mathbf c_i^{\mathsf T}(\mathbf S \mathbf D_R)\mathbf c_i\).
 
 ### Integral Symmetry Reduction (Coordinate-Axis Subgroup)
 
@@ -1822,9 +1849,13 @@ such a \(\mathbf P\), the Coulomb/exchange build is a symmetric operator, so the
 skeleton Fock obeys the covariant law and the
 \(\tfrac{1}{|G|}\sum_R\mathbf O_R^{\mathsf T}(\cdot)\mathbf O_R\) projection restores
 it exactly. The reduction is therefore used together with SAO blocking; a converged
-SCF in that basis stays in the symmetric subspace throughout. Because the full group
-contains its D\(_{2h}\) subgroup, this reduction subsumes — and replaces — the
-coordinate-axis scheme.
+SCF in that basis stays in the symmetric subspace throughout. Because the full
+group contains its D\(_{2h}\) subgroup, this reduction subsumes the
+coordinate-axis scheme on the full-symmetry HF path (though the lightweight
+coordinate-axis scheme `update_integral_symmetry` in
+`src/symmetry/integral_symmetry.cpp` remains active for 1e integrals,
+conventional ERI builds, DFT, and direct Fock builds above `_threshold`, as
+noted below).
 
 The same petite-list and symmetrization arguments are independent of which integral
 recurrence evaluates the representative quartets, so they apply equally to the
@@ -2141,9 +2172,11 @@ It uses **libecpint** (MIT), fetched and built as an `ExternalProject`.
 
 #### Planck's ECP path
 
-Parsing (`src/basis/gbs_parser.cpp`) stores one `ECPPotential` per non-ghost
-atom on `Basis::_ecps`: centre, core count, `_local` (\(U_L\)) and
-`_semilocal[l]` (\(U_l - U_L\)), with each term's \(n\) kept as written.
+Parsing (`src/basis/gbs_parser.cpp`) reads raw per-element `GbsEcp` records
+into `GbsFile::ecps`, and basis assembly (`src/basis/gaussian.cpp`,
+`make_ecp_potential`) instantiates one `ECPPotential` per non-ghost atom on
+`Basis::_ecps`: centre, core count, `_local` (\(U_L\)) and `_semilocal[l]`
+(\(U_l - U_L\)), with each term's \(n\) kept as written.
 `Calculator::sync_ecp_core_electrons()` then copies the core counts onto the
 `Molecule`, which is what makes `nuclear_charge()` return \(Z - n_\text{core}\).
 
@@ -2175,19 +2208,24 @@ built in full, ECP included.
 
 **Everything else inherits the ECP from \(\mathbf H_\text{core}\) and the
 electron count.** MP2, CC, CASSCF, FCIDUMP and Kohn-Sham DFT need no
-ECP-specific code. Neither do TDDFT and stability analysis. The one new term
-is in the gradient. \(\mathbf U\) moves with its centre, so
-\(\partial E/\partial \mathbf R\) gains \(\mathrm{tr}(\mathbf D\,\partial\mathbf U/\partial\mathbf R)\).
-`ECP::_compute_ecp_gradient` contracts libecpint's shell-pair derivatives with
-the density, and `Gradient::one_electron_gradient` adds the result inside the
-core-Hamiltonian term. Every gradient (RHF, UHF, ROHF, RKS, UKS) therefore
-inherits it, and so do the geometry and frequency loops built on them. Stock
-libecpint's derivatives missed finite differences by 4.6e-5 relative on
-HI/def2-QZVP. The same upstream PR #81 fixes them, and `planck-ecp-gradient-fd`
-pins the fix. That test also caught a later upstream change (#78) that made a
-shared `ECPIntegral` unsafe across threads: correct at one thread, garbage at
-four. Planck now gives each thread its own engine, which does not depend on a
-library keeping its `const` methods re-entrant.
+ECP-specific code. Neither do TDDFT and stability analysis. The new derivative
+terms enter gradients and analytic Hessians: \(\mathbf U\) moves with its
+centre, so \(\partial E/\partial \mathbf R\) gains
+\(\mathrm{tr}(\mathbf D\,\partial\mathbf U/\partial\mathbf R)\)
+(`ECP::_compute_ecp_gradient`), CPHF/analytic Hessians use the \(3N\)
+first-derivative AO matrices (`ECP::_compute_ecp_first_derivatives`), and the
+second-derivative Hessian adds
+\(\mathrm{tr}(\mathbf D\,\partial^2\mathbf U/\partial\mathbf R^2)\)
+(`ECP::_compute_ecp_hessian`, all in `src/integrals/ecp.cpp`).
+`Gradient::one_electron_gradient` adds the gradient term inside the
+core-Hamiltonian piece, so every gradient (RHF, UHF, ROHF, RKS, UKS), geometry
+optimization, and frequency loop inherits it. Stock libecpint's derivatives
+missed finite differences by 4.6e-5 relative on HI/def2-QZVP. Upstream PR #81
+fixes them, and `planck-ecp-gradient-fd` pins the fix. A later upstream change
+(#78) briefly made a shared `ECPIntegral` unsafe across threads, which upstream
+fixed in `libecpint >= 1.1` by keeping scratch in per-thread caches (#82);
+Planck now constructs one shared `const libecpint::ECPIntegral` outside each
+OpenMP loop in `src/integrals/ecp.cpp`.
 
 #### Validation case study: the electron counts nobody indexed
 
@@ -2404,11 +2442,16 @@ density-screened.
 Tightening \(\epsilon\) only moves the noise floor; it cannot remove it. At
 the default `tol_density` (\(10^{-10}\)) even the \(10^{-11}\) test leaves the
 DIIS error stalled at 1–3\(\times10^{-10}\), right at the convergence gate,
-and 2 waters in cc-pVTZ took 88 iterations instead of 18. So the SCF drops
-the screen once the DIIS error is below \(10^{-8}\) and rebuilds G once from
-the full P, discarding the drift. The screen still pays over the middle of
-the run, where \(\Delta\mathbf P\) is small enough to skip most blocks but the
-DIIS error is still far above the noise; the tail is exact.
+and 2 waters in cc-pVTZ took 88 iterations instead of 18. So `IncrementalFock`
+(`src/scf/scf.cpp`) monitors both the physical commutator residual and
+`delta_density_max`: once either falls below \(10^{-8}\) (`kOffBelow`), it
+drops the density screen, tightens `tol_eri` to \(\min(\text{tol\_eri},
+10^{-14})\), and rebuilds \(\mathbf G\) from the full \(\mathbf P\)
+(`prepare_full_tight_rebuild`). It also resets \(\mathbf G\) periodically every
+16 incremental steps (`kPeriodicRebuild`) and performs a final unscreened
+verification rebuild at \(10^{-14}\) at convergence if the last build was
+incremental or screened (`begin_final_verify`). The screen still pays over the
+middle of the run; the tail is exact.
 
 ### Permutation Symmetry of the ERI Tensor
 
@@ -2612,11 +2655,13 @@ operation really does map groups onto groups, and turns the test off
 otherwise. On \(D_{2h}\) naphthalene this skips 60 % of the blocks, but
 gains only 1.07×: the rejected blocks were mostly cheap ones.
 
-**Keep the symmetry code out of the non-symmetric loop.** The two cases are
-compiled as separate instantiations of the loop body (a generic lambda
-called with `std::true_type` or `std::false_type`). With the symmetry
-branches inline, merely moving the orbit buffer slowed molecules *without*
-symmetry by 5 %, through code generation alone.
+**Keep the symmetry code out of the non-symmetric loop.** The symmetry modes
+(none, orbit replication, skeleton) are compiled as separate instantiations of
+the loop body (`bra_body` in `src/integrals/fused_fock.h` takes
+`std::integral_constant<int, 0/1/2>` plus a `batch_tag`; `dense_unit` takes
+`std::true_type`/`std::false_type` for `skel_tag`). With the symmetry branches
+inline, merely moving the orbit buffer slowed molecules *without* symmetry by
+5 %, through code generation alone.
 
 **How much eight operations can save.** The orbit–stabilizer theorem says
 an orbit has \(|G|/|\mathrm{Stab}|\) members. Naphthalene is planar, and the
@@ -2885,8 +2930,9 @@ for.
   slowed the non-symmetric path by 5 %, and only the A/B on a fixture without
   symmetry showed it.
 
-Implementation: `src/integrals/low_l_eri.h` (kernel), `src/integrals/fused_fock.h`
-(block dispatch, axis readout, norm ratios), `tests/hgp_engine_smoke.cpp` (sweep),
+Implementation: `src/integrals/low_l_eri.h` (kernel and axis readout
+`ClosedFormBlockKernel::value`), `src/integrals/fused_fock.h` (block dispatch
+and norm ratios), `tests/hgp_engine_smoke.cpp` (sweep),
 `tests/eri_class_share_benchmark.cpp` (`planck-eri-class-share`: class shares,
 fingerprints, `--profile`). The full record, including what is still open, is in
 `docs/ERI_SHELL_QUARTET_FOCK_BUILD.md`.
@@ -2912,8 +2958,10 @@ primitive-screening threshold (the last two inert today, so later steps do
 not change the signature). `prepare` runs lazily, at the first component that
 survives the loop's filters, so a fully screened block costs nothing. When it
 declines, the block falls back to the engine's per-component call. Kernels
-chain: Auto uses the closed forms for \(L \le 3\), then the HGP block kernel
-for \(4 \le L \le 12\). Moving the closed forms behind this interface was
+chain (`AutoBlockKernel` in `src/integrals/auto_block_eri.h`): Auto uses the
+closed forms for \(L \le 3\), then the 2D Rys block kernel for uncontracted /
+lightly contracted high-\(L\) quartets (\(K = 1\) at \(L \ge 4\), \(K \le 3\)
+at \(L \ge 7\)), and then the HGP block kernel for the remaining \(4 \le L \le 12\). Moving the closed forms behind this interface was
 checked bitwise: twenty \(\mathbf G\) fingerprints, flag-off and at each
 closed-form level on five fixtures, are unchanged.
 
@@ -3031,7 +3079,7 @@ blocks and slower everywhere else.
 
 Implementation: `src/integrals/block_eri.h` (interface, `NoBlockKernel`,
 `ChainBlockKernel`), `src/integrals/hgp_block_eri.h` (kernel),
-`src/integrals/rys.cpp` (`auto_block_kernel`), `tests/hgp_engine_smoke.cpp`
+`src/integrals/auto_block_eri.h` (`auto_block_kernel`), `tests/hgp_engine_smoke.cpp`
 (sweep), `tests/eri_class_share_benchmark.cpp` (per-class timing).
 
 #### Digesting a whole block at once
@@ -3376,16 +3424,18 @@ rows. Its kernel (the directions sent to zero) is exactly the contamination
 subspace — the \(r^2\)-, \(r^4\)-, … bearing combinations. This is the key
 structural fact that everything below depends on:
 
+Because the Cartesian functions within a shell are not mutually orthogonal
+(\(\mathbf S^{\text{cart}} \neq \mathbf I\); see the next subsection), the
+rows of \(\mathbf c\) are normalized in the Cartesian overlap metric rather
+than the Euclidean metric:
 \[
-\mathbf c\,\mathbf c^{\dagger} = \mathbf 1_{n_{\text{sph}}}
-\quad\text{(rows orthonormal),}\qquad
-\mathbf c^{\dagger}\mathbf c \neq \mathbf 1_{n_{\text{cart}}}
-\quad\text{(}\mathbf c^{\dagger}\mathbf c\text{ is a projector, not the identity).}
+\bigl(\mathbf c\,\mathbf S^{\text{cart}}_{\text{shell}}\,\mathbf c^{\mathsf T}\bigr)_{mm} = 1,
+\qquad
+\mathbf c\,\mathbf c^{\mathsf T} \neq \mathbf 1_{n_{\text{sph}}}.
 \]
-
-\(\mathbf c^{\dagger}\mathbf c\) is the orthogonal projector onto the harmonic
-subspace within the Cartesian space; applying it twice changes nothing, but it is
-not invertible because it annihilates the contamination.
+Equivalently, \(\mathbf c^{\mathsf T}\mathbf c\) is not a Euclidean orthogonal
+projector, and \(\mathbf c\) is not invertible because its \(2L+1\) rows span
+only the harmonic subspace and annihilate the Cartesian contamination.
 
 For a whole molecule the per-shell blocks are assembled into one
 block-diagonal matrix \(\mathbf C\) of shape
@@ -3454,19 +3504,21 @@ tensor, so the transform contracts **all four indices**, once each:
 \]
 
 Carrying this out as one giant sum would scale as \(N^8\); instead it is done as
-four successive single-index contractions (transform the first index, then the
-second, and so on), each an \(N^4 \times N\) operation. This is the identical
-"quarter transformation" structure used for the AO→MO integral transform in MP2
-and coupled cluster, applied here with \(\mathbf C\) in place of the MO
-coefficients. The result is the spherical ERI tensor, dimension
+four successive single-index contractions (`transform_eri_cart_to_sph` in
+`src/basis/spherical.cpp`, used on the symmetry-reduced ERI paths), or even
+better, transformed **per shell quartet on the fly** (`RysQuad::_compute_2e_spherical`
+in `src/integrals/base.h` / `rys.cpp`, the default non-symmetric conventional
+spherical path) so that the full \(N_{\text{cart}}^4\) Cartesian tensor is never
+materialized. The result is the spherical ERI tensor, dimension
 \(N_{\text{sph}}^4\) rather than \(N_{\text{cart}}^4\).
 
 **Energies and densities** then live entirely in the spherical basis: the SCF
-builds its Fock matrix, density, and orbitals at dimension \(N_{\text{sph}}\),
-and the total energy is identical whether one transforms the integrals up front
-(and runs SCF in the spherical basis) or runs SCF in the Cartesian basis and
-discards the contamination at the end — because the contamination subspace does
-not couple to the harmonic subspace through the Hamiltonian.
+builds its Fock matrix, density, and orbitals at dimension \(N_{\text{sph}}\).
+Note that running SCF in the Cartesian basis and discarding the contamination
+afterward does **not** reproduce the spherical SCF energy: in a molecule or
+multi-shell atom, the \(r^2\) \(s\)-type contaminant of a Cartesian \(d\)-shell
+couples to \(s\)-shells and functions on other atoms through \(\mathbf S\),
+\(\mathbf H_{\text{core}}\), and the ERIs, which is why \(E_{\text{cart}} < E_{\text{sph}}\).
 
 **An aside on covariant vs. contravariant objects.** The two transformation
 patterns above — \(\mathbf C\) on one side and \(\mathbf C^{\dagger}\) on the
@@ -3535,16 +3587,16 @@ Cartesian density. To use it in a spherical calculation, the spherical density
 \mathbf G^{\text{sph}} = \mathbf C\,\mathbf G(\mathbf P^{\text{cart}})\,\mathbf C^{\dagger}.
 \]
 
-Because \(\mathbf c^{\dagger}\mathbf c\) is a *projector* rather than the
-identity, \(\mathbf P^{\text{cart}}\) is not a faithful Cartesian density — it
-lives only in the harmonic subspace. The reason this still gives the exact
-spherical \(\mathbf G\) is that \(\mathbf G\) (the Coulomb-minus-exchange
-operator) is linear in the density and is built from the same Cartesian
-integrals; the contamination subspace that the back-projection omits never
-contributes to the spherical \(\mathbf G\), because the final forward transform
-by \(\mathbf C\) projects it out anyway. The round trip is therefore exact, and
-the direct and conventional spherical energies agree to machine precision — a
-useful invariant for testing.
+Because \(\mathbf G\) (the Coulomb-minus-exchange operator) is linear in the
+density and linear in the basis functions, contracting \(\mathbf P^{\text{cart}} =
+\mathbf C^{\mathsf T}\mathbf P^{\text{sph}}\mathbf C\) with the Cartesian ERIs
+and transforming the resulting \(\mathbf G\) by \(\mathbf C(\cdot)\mathbf C^{\mathsf T}\)
+is algebraically identical to contracting \(\mathbf P^{\text{sph}}\) with the
+four-index-transformed spherical ERIs (this identity holds by linearity for any
+rectangular transform \(\mathbf C\), regardless of whether \(\mathbf C^{\mathsf T}\mathbf C\)
+is a projector). The round trip is therefore exact, and the direct and
+conventional spherical energies agree to machine precision — a useful invariant
+for testing.
 
 ### Why Use Spherical Harmonics at All
 
@@ -3797,15 +3849,15 @@ I[a+1][0] = C_{00}\, I[a][0] + a\, B_{10}\, I[a-1][0]
 *Ket increment* (general \(a\)):
 
 \[
-I[a][c+1] = D_{00}\, I[a][c] + c\, B_{01}\, I[a][c-1] + a\, B_{00}\, I[a-1][c-1]
+I[a][c+1] = D_{00}\, I[a][c] + c\, B_{01}\, I[a][c-1] + a\, B_{00}\, I[a-1][c]
 \]
 
 The root-dependent coefficients are:
 
 \[
 B_{00} = \frac{u}{2\delta}, \qquad
-B_{10} = \frac{1}{2\zeta} - B_{00}, \qquad
-B_{01} = \frac{1}{2\eta}  - B_{00}
+B_{10} = \frac{1}{2\zeta}\left(1 - \frac{\eta}{\delta} u\right) = \frac{1}{2\zeta} - \frac{\eta}{\zeta} B_{00}, \qquad
+B_{01} = \frac{1}{2\eta}\left(1 - \frac{\zeta}{\delta} u\right) = \frac{1}{2\eta} - \frac{\zeta}{\eta} B_{00}
 \]
 
 \[
@@ -4062,12 +4114,12 @@ reasoned about once:
 - **Two engines, post-HGP-A4.** HGP's HRR hoist made it the broad winner and
   *took the low-L corner away from Rys*. The rule collapsed to "Rys iff
   \(L_{AB}+L_{CD}\le 1\), else HGP"; OS dropped out of the menu.
-- **Three engines, post-OS-A4 (current data).** The same A4 hoist applied to OS
-  made OS competitive again in the high-L corner, so OS re-enters with 13
-  buckets, and re-measurement showed HGP — not Rys — is actually fastest at
-  \((0,0)/(0,1)/(1,0)\). The rule is now genuinely three-way.
+- **Three engines, post-OS-A4.** The same A4 hoist applied to OS
+  made OS competitive again in the high-L corner, so OS briefly re-entered with
+  13 buckets, and re-measurement showed HGP — not Rys — is actually fastest at
+  \((0,0)/(0,1)/(1,0)\). The rule became three-way.
 
-- **Rys returns (refit 2026-10-26).** Neither Rys's recurrences nor OS changed.
+- **Rys returns (refit 2026-10-26, current data).** Neither Rys's recurrences nor OS changed.
   What changed is the Rys root finder, which used to cost 0.5–3 µs per call
   and now costs 30–40 ns, plus a 1.1× gain for HGP from batched Boys calls.
   Rys took 12 of OS's 13 high-L buckets and one of HGP's, and HGP took the
@@ -4104,10 +4156,15 @@ the engine per quartet:
 
 - **The stored ERI tensor.** `_compute_2e_auto` (conventional SCF, MP2, CC,
   CASSCF) and the two-phase Fock builds that contract it
-  (`_compute_2e_fock_auto`, `_compute_2e_fock_uhf_auto`). Its HGP fast path
-  fires only when the table picks HGP for the shell-group bucket; OS- and
-  Rys-chosen quartets fall to the per-component path, which re-dispatches
-  through `_auto_contracted_eri`.
+  (`_compute_2e_fock_auto`, `_compute_2e_fock_uhf_auto`). For Coulomb quartets
+  with \(L \le 12\), `_compute_2e_auto` first routes through `AutoTensorBlocks`
+  / `auto_block_kernel()` (closed forms, Rys2D, HGP block), bypassing
+  `kAutoEngine`. When the block chain declines (screened kernels or \(L > 12\)),
+  **both** HGP-chosen and Rys-chosen quartets use their hoisted block fast paths
+  (`HeadGordonPople::_contracted_eri_block_hoisted_views` and
+  `RysQuad::_contracted_eri_block_hoisted_views`); only an OS-chosen quartet
+  would fall back to `_auto_contracted_eri` (and OS currently has 0 buckets in
+  `kAutoEngine`).
 - **Whatever the block kernels decline** in the memory-direct Fock build
   (§9): screened (range-separated) kernels, and shell quartets with total
   \(L > 12\).
@@ -4298,15 +4355,17 @@ momentum the OS/HGP scratch buffers grow as the product of all six VRR
 extents, while Rys keeps a fixed number of quadrature roots \(n = \lfloor L/2
 \rfloor + 1\). The textbook expectation is therefore that hybrid engines prefer
 HGP at low-to-medium \(L\) and Rys at high \(L\). Planck's *measured*
-calibration (§11) agrees in shape and is more specific: HGP wins 66 of 81
-buckets, including the very lowest; OS returns in a high-\(L\) corner after it
-received the same HRR hoist; and Rys keeps only the two most extreme buckets,
-\((7,8)\) and \((8,8)\).
+calibration (§11, 2026-10-26 refit) agrees in shape and is more specific:
+**HGP wins 67 of 81 buckets** (including the very lowest), **Rys owns 14
+buckets** in the high-\(L\) corner, and **OS wins 0**.
 
 In the memory-direct Fock build none of this per-component comparison
-decides much any more. Whole shell quartets go to the closed forms or to the
-HGP *block* kernel (§9), which keeps HGP's recurrence but runs one primitive
-pass per shell quartet rather than one per Cartesian component.
+decides much any more. Whole shell quartets go to the three-way
+`auto_block_kernel()` chain (`src/integrals/auto_block_eri.h`): closed forms
+(\(L \le 3\)), the 2D Rys block kernel (uncontracted / lightly contracted
+high-\(L\) quartets, §11), or the HGP *block* kernel (§9), which keeps HGP's
+recurrence but runs one primitive pass per shell quartet rather than one per
+Cartesian component.
 
 ### Screened and Range-Separated Kernels
 
@@ -4431,7 +4490,7 @@ memory-direct build is several times faster with Auto than with explicit HGP
 | File | Role |
 |---|---|
 | `src/integrals/hgp.h` | Public API: `_contracted_eri_elem`, `_compute_2e`, `_compute_2e_fock`, `_compute_2e_fock_uhf` |
-| `src/integrals/hgp.cpp` | Primitive VRR (`hgp_vrr`, `hgp_eri_primitive_vrr_only`), HRR passes (`hgp_hrr_ab`, `hgp_hrr_cd`, `hgp_hrr_finalize`), reusable `EriScratch` with separate VRR / per-pair / contracted (`a0c0_accum`) buffers, Schwarz table, Fock builders. `_contracted_eri_elem` accumulates per-primitive-pair VRR results into the contracted `(a0 c0)` block and runs `hgp_hrr_finalize` once per shell quartet, matching the HRR-outside-the-primitive-loop algorithm described above. |
+| `src/integrals/hgp.cpp` | Primitive VRR (`hgp_vrr`, contracted via `hgp_contract_a0c0`), HRR passes (`hgp_hrr_ab`, `hgp_hrr_cd`, `hgp_hrr_finalize`), reusable `EriScratch` (`vrr`, `hrr`, and contracted `a0c0_accum` buffers), Schwarz table, Fock builders. `_contracted_eri_elem` accumulates per-primitive-pair VRR results directly into `a0c0_accum` and runs `hgp_hrr_finalize` once per shell quartet, matching the HRR-outside-the-primitive-loop algorithm described above. |
 | `src/symmetry/hgp_symm.h` | Public API: `_build_skeleton_eri_symm`, `_compute_2e_fock_symm`, `_compute_2e_fock_uhf_symm`, plus spherical-basis variants |
 | `src/symmetry/hgp_symm.cpp` | Petite-list contracted-ERI walk, skeleton-Fock symmetrization, signed AO orbits |
 
@@ -4466,10 +4525,14 @@ MO basis.
 For RHF reference, using spatial orbitals and factoring out spin:
 
 \[
-E_{RMP2} = \sum_{i \le j}^{occ} \sum_{a \le b}^{virt}
+E_{RMP2} = \sum_{i,j}^{occ} \sum_{a,b}^{virt}
 \frac{(ia|jb)\left[2(ia|jb) - (ib|ja)\right]}
 {\varepsilon_i + \varepsilon_j - \varepsilon_a - \varepsilon_b}
 \]
+
+(In code, `src/post_hf/mp2_rmp2.cpp` loops over unique occupied pairs \(i \le j\)
+with symmetry factor \(1\) for \(i = j\) and \(2\) for \(i < j\), and over all
+\(a, b\).)
 
 where \((ia|jb)\) are MO-basis ERIs obtained by the AO→MO four-index
 transformation:
@@ -4490,13 +4553,13 @@ For UHF reference, same-spin (SS) and opposite-spin (OS) channels are computed
 separately:
 
 \[
-E_{UMP2}^{SS} = -\frac{1}{4}\sum_{ijab}
+E_{UMP2}^{SS} = \frac{1}{4}\sum_{ijab}
 \frac{|\langle ij||ab\rangle_{\alpha\alpha}|^2 + |\langle ij||ab\rangle_{\beta\beta}|^2}
 {\varepsilon_i + \varepsilon_j - \varepsilon_a - \varepsilon_b}
 \]
 
 \[
-E_{UMP2}^{OS} = -\sum_{i^\alpha j^\beta a^\alpha b^\beta}
+E_{UMP2}^{OS} = \sum_{i^\alpha j^\beta a^\alpha b^\beta}
 \frac{|\langle i^\alpha j^\beta|a^\alpha b^\beta\rangle|^2}
 {\varepsilon_{i^\alpha} + \varepsilon_{j^\beta} - \varepsilon_{a^\alpha} - \varepsilon_{b^\beta}}
 \]
@@ -4662,8 +4725,9 @@ auxiliary-basis loader in `src/basis/rifit.cpp`.
 Two details of the cache matter. First, steps 1–4 and the pair factors
 \(\widetilde B_{\mu\nu}^{Q}\) are built once per geometry
 (`ensure_ri_3c_ready`) and shared by every RI consumer, RI-MP2 and RI-JK alike;
-one stamp of the geometry invalidates all of them when an atom moves
-(`ri_invalidate_if_geometry_moved`). Second, the auxiliary functions follow
+one cache key (geometry, orbital basis, auxiliary basis, and `basis_type`)
+invalidates all of them when any of those inputs change
+(`ri_invalidate_if_key_changed`). Second, the auxiliary functions follow
 `basis_type`: a spherical orbital basis is fitted with spherical auxiliary
 functions, as in PySCF and every other code, because the published fitting
 sets were optimized as spherical sets. Fitting a spherical basis with Cartesian
@@ -4852,7 +4916,7 @@ auxiliary factor first, and one GEMM over the amplitudes gives the
 occupied-virtual intermediate (`RI::PairDensityBlock`). An RI-MP2 gradient on
 benzene/6-31G\* with a direct SCF peaks at 332 MiB this way, against 2.1 GiB
 when the \(N^4\) AO pair density was built and then fitted. The orbital-response
-half (§15) is *not* fitted: the Lagrangian `imat` is built by `build_ri_imat`
+half (§15) is *not* fitted: the Lagrangian `imat` is built by `build_ri_imat_from_pair_blocks`
 through an \(N^2 N_{\text{aux}}\) intermediate rather than an \(N^4\) ERI,
 because it differentiates the fitted correlation energy, but the CPHF orbital
 Hessian and the relaxed density's \(V_{\text{eff}}\) differentiate the SCF,
@@ -4879,7 +4943,7 @@ parallel over auxiliary shells, and each shell accumulates into its own
 identical at any thread count (`docs/GRADIENT_INTEGRAL_PERFORMANCE.md`, G6).
 
 Functions: `build_ri_two_electron_gradient`, `build_ri_scf_two_electron_gradient`,
-`build_ri_gamma3_ov`, `build_ri_gamma3_from_ao_dm2`, `build_ri_imat`, all in
+`build_ri_gamma3_ov`, `build_ri_gamma3_from_pair_blocks`, `build_ri_imat_from_pair_blocks`, all in
 `src/post_hf/ri/ri_eri.cpp`; `compute_3c_eri_deriv` / `compute_2c_eri_deriv`
 store the derivative tensors for the unit tests.
 
@@ -4922,7 +4986,7 @@ The full RHF energy gradient with respect to nuclear coordinate \(X_A\) is:
 \[
 \frac{dE}{dX_A} =
 \sum_{\mu\nu} P_{\mu\nu} \frac{\partial H^{core}_{\mu\nu}}{\partial X_A}
-+ \frac{1}{2}\sum_{\mu\nu\lambda\sigma} \Gamma_{\mu\nu\lambda\sigma}
++ \frac{1}{4}\sum_{\mu\nu\lambda\sigma} \Gamma_{\mu\nu\lambda\sigma}
 \frac{\partial(\mu\nu|\lambda\sigma)}{\partial X_A}
 - \sum_{\mu\nu} W_{\mu\nu} \frac{\partial S_{\mu\nu}}{\partial X_A}
 + \frac{\partial E_{nuc}}{\partial X_A}
@@ -4930,9 +4994,9 @@ The full RHF energy gradient with respect to nuclear coordinate \(X_A\) is:
 
 where:
 
-- \(P_{\mu\nu}\) is the one-particle density matrix
-- \(\Gamma_{\mu\nu\lambda\sigma} = 2P_{\mu\nu}P_{\lambda\sigma} - P_{\mu\lambda}P_{\nu\sigma}\) is the two-particle density for RHF
-- \(W_{\mu\nu} = \sum_{i}^{occ} \varepsilon_i C_{\mu i} C_{\nu i}\) is the
+- \(P_{\mu\nu} = 2\sum_{i}^{occ} C_{\mu i} C_{\nu i}\) is the total one-particle density matrix
+- \(\Gamma_{\mu\nu\lambda\sigma} = 2P_{\mu\nu}P_{\lambda\sigma} - P_{\mu\lambda}P_{\nu\sigma}\) is the two-particle density for RHF (hence the \(\tfrac{1}{4}\) prefactor, matching `0.25 * gamma` in `src/gradient/two_electron_gradient.h`)
+- \(W_{\mu\nu} = 2\sum_{i}^{occ} \varepsilon_i C_{\mu i} C_{\nu i}\) is the
   **energy-weighted density matrix** (the Pulay term coefficient). The
   \(\varepsilon_i\) must be eigenvalues of the true converged Fock, not of a
   DIIS-extrapolated one (§7).
@@ -4954,9 +5018,10 @@ attraction, and ERI derivative integrals. The one-electron derivatives are
 **The one-electron terms, once.** Every gradient that has a one-electron
 part (RHF, RKS, UHF, ROHF, UKS, RMP2, UMP2, the double-hybrid Eq. 33 term)
 calls `one_electron_gradient(calc, ao_pairs, D, W)` in `gradient.cpp`. It
-returns four \(N_{atoms}\times 3\) pieces: the kinetic and basis-function
-nuclear-attraction parts of \(\sum D\,\partial h/\partial R\), the
-nucleus-position part, and \(\sum W\,\partial S/\partial R\). Each caller
+returns five \(N_{atoms}\times 3\) pieces (`OneElectronGradient` in
+`src/gradient/gradient.h`): the kinetic and basis-function nuclear-attraction
+parts of \(\sum D\,\partial h/\partial R\), the nucleus-position part, the ECP
+core-potential derivative (`ecp`), and \(\sum W\,\partial S/\partial R\). Each caller
 keeps the pieces it needs: an SCF gradient takes `total()`
 (\(h\) minus \(S\)), the MP2 and DH paths take `core()` and build their own
 overlap term. Because \(h\) and \(S\) are symmetric, only the symmetric parts
@@ -5094,8 +5159,9 @@ matrices are already stored by the ROHF SCF, so no Fock rebuild is needed at
 gradient time. Note that **no CPHF / Z-vector solve is involved** — ROHF SCF is
 variational, so its orbital-response gradient term vanishes at the minimum, the
 same reason the RHF/UHF *SCF* gradients need no response solve. (A Z-vector
-solve only re-enters for a future ROHF-*MP2* gradient, which is a separate,
-non-variational problem.) Implemented in `build_rohf_energy_weighted_density`
+solve re-enters for the ROHF-*MP2* (ROMP2) analytic gradient, which is a
+separate, non-variational problem implemented in `compute_romp2_gradient` in
+`src/post_hf/mp2_gradient.cpp`.) Implemented in `build_rohf_energy_weighted_density`
 and `compute_rohf_gradient` in `src/gradient/gradient.cpp`.
 
 **Spherical basis caveat.** When the AO matrices live in the spherical
@@ -5298,14 +5364,17 @@ Planck’s implementation follows the decomposition above:
   differentiates the Treutler-adjusted Becke partition
 - `compute_xc_nuclear_gradient_rks(...)` and
   `compute_xc_nuclear_gradient_uks(...)` in `src/dft/dft_gradient.cpp` build
-  the XC derivative matrices and add the moving-grid response
+  the XC derivative matrices (including meta-GGA \(v_\tau\) terms) and add the
+  moving-grid response
 - `compute_rks_gradient(...)` / `compute_uks_gradient(...)` in
-  `src/gradient/gradient.cpp` provide the HF-like skeleton with Coulomb and
-  exact-exchange scaling
+  `src/gradient/gradient.cpp` provide the HF-like skeleton with Coulomb,
+  global-hybrid, and range-separated-hybrid (`ExchangeGradientKernel`) exact
+  exchange
 - `DFT::Driver::compute_analytic_ks_gradient(...)` in `src/dft/ks_evaluator.cpp`
-  sums the two pieces into the final \(N_{atoms} \times 3\) gradient, plus the
-  geometry-only D3 dispersion gradient when `dispersion` is set (§22,
-  "Dispersion Correction (D3)")
+  sums those pieces into the final \(N_{atoms} \times 3\) gradient, plus VV10
+  nonlocal correlation (`compute_vv10_coordinate_gradient`), C-PCM solvation
+  (`HartreeFock::Gradient::pcm_gradient`), and D3/D4 dispersion gradients when
+  enabled (§22, §23)
 
 ---
 
@@ -5624,17 +5693,17 @@ printed a gradient 0.045 Ha/Bohr off the energy finite difference, with no
 warning. It finished because the HF densities it reads include the frozen
 core, so the result was wrong rather than obviously broken.
 
-The double-hybrid gradient (later in this section) still refuses
-`mp2_frozen`. Its PT2 part is an MP2 Lagrangian, which can now take the same
-blocks; that is Open Work item 8. It is also built on conventional integrals
-only, so it does not differentiate a density-fitted energy either. The UKS
-branch refused both from the start. The RKS branch checked only for solvent,
-so `mp2_frozen 1` ran and printed a gradient 6.2e-5 Ha/Bohr off its own energy
-finite difference. The all-electron control was off by 5.6e-8. `mp2_use_ri`
-was off by 4.8e-7. Both branches now call one
-`validate_dh_gradient_pt2_options`, which names the option it refuses. The
-lesson: when two code paths compute the same physics, give them one guard. Two
-copies drift apart.
+Both RKS and UKS double-hybrid gradients now support frozen core (`mp2_frozen`)
+and density fitting (`mp2_use_ri` / `scf_ri_jk`) in addition to conventional
+all-active integrals (`src/dft/ks_evaluator.cpp`, `src/dft/udh_driver.cpp`,
+`src/dft/dh_integrals.cpp`). Historically, both branches refused `mp2_frozen`
+and `mp2_use_ri`, and for a while the RKS branch checked only for solvent so
+`mp2_frozen 1` ran and printed a gradient 6.2e-5 Ha/Bohr off its own energy
+finite difference (`mp2_use_ri` was off by 4.8e-7). Both branches now share a
+single guard `validate_dh_gradient_pt2_options` (`src/dft/capabilities.cpp`),
+which today refuses only `mp2_level_shift != 0` and `mp2_with_t2 .false.`. The
+lesson still stands: when two code paths compute the same physics, give them
+one guard. Two copies drift apart.
 
 ### Checking an Analytic Gradient Against the Right Reference
 
@@ -6050,11 +6119,12 @@ re-run after each step of the streaming work rather than relaxed. The
 Eq. 47 contraction is also checked against the literal sum over all ordered AO
 quartets on a small basis.
 
-One \(N_{AO}^4\) object remains: the conventional AO ERI tensor from which
-the five MO sectors are transformed. Removing it, and the
-\(O(o^2v^2)\) amplitude scratch, is the separate RI-DH backend listed as
-future work in `docs/DH_IMPLEMENTATION.md`. That is a different energy
-expression with its own derivative, not a faster way to evaluate this one.
+On the conventional integral path, one \(N_{AO}^4\) object remains: the AO ERI
+tensor from which the five MO sectors are transformed. When `mp2_use_ri` is
+enabled, the RI-DH gradient backend (`dh_eq40_integral_source` and
+`contract_dh_eq47_fitted` in `src/dft/dh_integrals.cpp`) replaces that
+conventional AO ERI tensor with fitted 3-center RI integrals and differentiates
+the RI-DH energy expression directly.
 
 #### What Makes a Convincing Gradient Test?
 
@@ -6092,17 +6162,17 @@ or cancellation errors. The normal-output audit is
 JSON results, not rounded printed energies. This validation compares Planck's
 gradient with Planck's energy, not an external DH analytic-gradient routine.
 
-**Current scope.** Production supports restricted global-DH Cartesian gradient
-requests with LDA/GGA XC-II. These small-system tests do not establish every
-functional, basis, or near-degenerate case. Geometry optimization and
-semi-numerical frequencies now share the full RKS DH gradient callback;
-their repeated-geometry acceptance tests pass for water and nonsymmetric
-H2O2 at B2PLYP/STO-3G. Displaced SCF calculations retain the user's requested
-iteration limit. Frequencies are
-central differences of analytic gradients, not an analytic DH Hessian.
-Range-separated DH gradients, solvent response, DH response workflows, and
-general meta-GGA, frozen-core, RI, or independently spin-scaled DH gradient
-extensions are not covered.
+**Current scope.** Production supports both restricted (RKS) and unrestricted
+(UKS) global-DH analytic gradients with LDA/GGA XC-II, in Cartesian and
+spherical bases, with conventional or RI integrals (`mp2_use_ri` / `scf_ri_jk`)
+and all-active or frozen-core orbitals (`mp2_frozen`). Geometry optimization,
+transition-state search (`tsopt`), IRC (`irc`/`tsirc`), and semi-numerical
+frequencies all share the full DH gradient callback (`src/dft/capabilities.cpp`,
+`src/dft/ks_evaluator.cpp`). Displaced SCF calculations retain the user's
+requested iteration limit. Frequencies are central differences of analytic
+gradients, not an analytic DH Hessian. Range-separated DH gradients, solvent
+response, DH response workflows, `mp2_level_shift != 0`, and general meta-GGA
+or independently spin-scaled DH gradient extensions remain outside scope.
 
 #### The Unrestricted Extension
 
@@ -6204,9 +6274,10 @@ work of the previous subsection carries over spin by spin. The AO pair
 density is contracted in the same bra-shell batches, the Z-vector goes
 through the same matrix-free GMRES, and the MO integrals are the same five
 Eq. 40 sectors, built once for each spin pair (\(\alpha\alpha\),
-\(\alpha\beta\), \(\beta\beta\)). What remains is that the UMP2 amplitudes
-are still resident arrays, and the conventional AO ERI tensor is still
-formed. The narrow scope is about those two and the pinned grid below
+\(\alpha\beta\), \(\beta\beta\)), and the RI-DH path replaces the
+conventional AO ERI tensor with fitted 3-center integrals when `mp2_use_ri` is
+enabled (`src/dft/udh_driver.cpp`). What remains specific to UKS is that the
+UMP2 amplitudes are resident arrays and the pinned grid below is required
 (`docs/UDH_GRADIENT_ONE_ARCHITECTURE.md`).
 
 **Why one grid is pinned.** An analytic gradient includes the motion of the
@@ -6235,10 +6306,11 @@ threshold the restricted path meets. Translation errors are below
 \(6\times10^{-13}\). The acceptance suite also checks coefficient scaling,
 rotation, and the closed-shell reduction: a singlet run through the UKS
 path must reproduce the restricted gradient.
-Production accepts `calculation gradient` only, with conventional
-all-active UMP2 with stored T2 (no RI, frozen core, or PT2 level shift), no
-solvent, no range separation, and the pinned grid. UKS DH geometry
-optimization and frequencies are rejected. See
+Production supports UKS global-DH gradients, geometry optimization, transition-state
+search, IRC, and semi-numerical frequencies, in Cartesian or spherical bases,
+with conventional or RI integrals (`mp2_use_ri` / `scf_ri_jk`) and all-active
+or frozen-core orbitals (`mp2_frozen`), requiring stored T2, zero PT2 level
+shift, no solvent, no range separation, and the pinned grid. See
 [the double-hybrid gradient guide](DOUBLE_HYBRID_GRADIENTS.md).
 
 ---
@@ -6264,9 +6336,10 @@ typing a quadruples residual.
 ### The hand-written paths
 
 - **RCCSD** — a conventional iterative amplitude solver in the spin-orbital
-  basis for canonical closed-shell RHF references. `correlation ccsd(t)` runs
-  it and then adds the perturbative triples from generated kernels (see
-  "Perturbative Triples: CCSD(T)" below)
+  basis for canonical closed-shell RHF references. (Note: `correlation ccsd(t)`
+  routes to the **generated** spatial rank-2 solver `PostHF::RCCGEN` via
+  `run_rccgen` and then adds `compute_rccsd_t_energy`; see "Perturbative
+  Triples: CCSD(T)" below)
 - **RCCSDT** — dual-backend: a determinant-space teaching prototype for small
   systems and a staged tensor solver for larger systems; the default routing is
   chosen automatically by `choose_rccsdt_backend`, and a `TensorOptimized` entry
@@ -6687,7 +6760,7 @@ In Planck's `RCCSD` implementation this appears almost verbatim in the residual
 builder:
 
 ```cpp
-for (int e = 0; e < reference.n_virt; ++e)
+for (int e = 0; e < nv; ++e)
     value += amps.t1(i, e) * ints.fae(a, e);
 ```
 
@@ -6729,8 +6802,13 @@ couples that intermediate excitation into the target residual component
 
 In Planck this appears in the doubles residual builder as:
 
+In Planck (`src/post_hf/cc/ccsd.cpp`), the contraction over \((m, e)\) is
+evaluated as a single matrix product (`RowMat C1 = A_mat * W_mat`, reshaping
+\(t_{im}^{ae}\) to `(no*nv) × (no*nv)` and \(W_{mbej}\) to `(no*nv) × (no*nv)`):
+
 ```cpp
-value += amps.t2(i, m, a, e) * ints.wmbej(m, b, e, j);
+// C1(ia, jb) = sum_{m,e} t2(i, m, a, e) * wmbej(m, b, e, j)
+RowMat C1 = A_mat * W_mat;
 ```
 
 An easy way to read this contraction is as a “shared-index handshake” between
@@ -6748,15 +6826,12 @@ after summing over those shared indices are the external labels \(i,j,a,b\),
 which are exactly the indices of the target doubles residual element
 \(R_{ij}^{ab}\).
 
-The surrounding code then adds the three related permutation partners with
-signs chosen so the final residual has the proper antisymmetry under
+The surrounding code then adds all four antisymmetrized permutation partners
+from `C1` so the final residual has the proper antisymmetry under
 \(i \leftrightarrow j\) and \(a \leftrightarrow b\):
 
 ```cpp
-value += amps.t2(i, m, a, e) * ints.wmbej(m, b, e, j);
-value -= amps.t2(i, m, b, e) * ints.wmbej(m, a, e, j);
-value -= amps.t2(j, m, a, e) * ints.wmbej(m, b, e, i);
-value += amps.t2(j, m, b, e) * ints.wmbej(m, a, e, i);
+out.r2(i, j, a, b) += C1(ia, jb) - C1(ib, ja) - C1(ja, ib) + C1(jb, ia);
 ```
 
 This is exactly the sort of place where an intermediate pays off: without
@@ -6809,14 +6884,17 @@ hand-written path to all ten digits. It is opt-in because it needs
 `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON` at build time, not because it is
 experimental.
 
-**One routing constraint that costs people time:** `choose_determinant_backstop`
-sends any case with `nso <= 16` **and** `ndet <= 10000` to the determinant
-prototype, which never calls a tensor kernel at all. A small system therefore
-produces *no tensor timing whatsoever*, silently, regardless of
-`rccsdt_backend`. Any benchmark of the tensor or generated paths needs
-`nso > 16 || ndet > 10000` — this is why CH4/STO-3G, not water, is the rank-3
-benchmark case. Note the backstop binds the **hand-written** path only; the
-generated route reaches its kernels through `rccgen.cpp` and never consults it.
+**One routing constraint that costs people time:** under `rccsdt_backend auto`,
+`choose_rccsdt_backend` routes cases with `nso <= 12 && ndet <= 1200` straight
+to the determinant prototype, skipping the tensor solver entirely. On
+`TensorProduction`, `choose_determinant_backstop` (`nso <= 16 && ndet <= 10000`)
+runs up to 8 staged tensor iterations (`run_staged_tensor_triples_iterations`)
+before handing off to `solve_determinant_cc`. By contrast, `rccsdt_backend
+optimized` calls `run_tensor_optimized_rccsdt` → `run_rccgen` directly and
+never consults `choose_determinant_backstop` (which is why
+`lih_rccsdt_generated_sto3g`, with `nso = 12`, exercises the generated tensor
+kernels). For clean benchmarks of the hand-written `TensorProduction` solver,
+use `nso > 16 || ndet > 10000` (e.g. CH4/STO-3G).
 
 If the backend is `TensorProduction`, `run_rccsdt` delegates to
 `run_tensor_rccsdt` in `tensor_backend.*`. If the override selects
@@ -7251,7 +7329,9 @@ exp(-T) H exp(T) |Phi0>
 ```
 
 The drawback is scaling: the current prototype is intentionally capped at small
-teaching cases (`<= 12` spin orbitals and `<= 1200` determinants). It is meant
+teaching cases (`kMaxSpinOrbitals = 16` and `kMaxDeterminants = 10000` in
+`src/post_hf/cc/determinant_space.cpp`; `choose_rccsdt_backend` auto-routes
+below `<= 12` spin orbitals and `<= 1200` determinants). It is meant
 for correctness studies and classroom-scale examples such as `H2/STO-3G`,
 `LiH/STO-3G`, and `B/STO-3G`, not for production coupled-cluster calculations
 on larger molecules.
@@ -7717,9 +7797,11 @@ derivative, and later the densities). The unrestricted λ is PySCF's
 UCCSD λ unscaled, because the UCC weights make the Lagrangian the
 spin-orbital one restricted to stored blocks.
 
-Run it with `cc_lambda .true.` after any generated method. Densities,
-dipoles and natural orbitals built from λ are the next steps
-(`docs/CC_LAMBDA_SCOPE.md`).
+Run the \(\Lambda\) solver with `cc_lambda .true.` after any generated method.
+Requesting `cc_density .true.` automatically solves \(\Lambda\) and builds the
+unrelaxed/relaxed CC one-particle density, dipole moment, and natural orbitals
+(and occupations) for both RCC (`src/post_hf/cc/rccgen.cpp`) and UCC
+(`src/post_hf/cc/uccgen.cpp`).
 
 ---
 
@@ -7811,7 +7893,7 @@ molecule in cc-pVDZ (\(K=24\)) gives \(\binom{24}{5}^2 \approx 1.8\times 10^9\) 
 already intractable by dense diagonalization. FCI is thus an exact method that is
 only *affordable* for small molecules in small bases, which is precisely why it
 serves as a benchmark rather than a production method, and why any practical
-practical computations must cap the allowed determinant count.
+computations must cap the allowed determinant count.
 
 Because the alpha and beta strings are independent, the CI coefficient vector has
 the natural structure of a matrix \(c_{I_\alpha I_\beta}\). This factorization is
@@ -8007,22 +8089,18 @@ which is what controls the sign problem.
 
 ### Walkers, and Why Annihilation Is Free
 
-In Planck the walker population is a hash map from determinant to a signed real
-weight (`WalkerPopulation`, `src/post_hf/ci/fciqmc.h`):
-
-```cpp
-void add(const DetKey &det, Weight w)
-{
-    if (w == 0.0)
-        return;
-    _walkers[det] += w;
-}
-```
-
-That `+=` **is** the annihilation step. There is no separate pass: accumulating
-signed weights into a determinant-keyed map cancels opposite signs automatically.
-This is the single most important design consequence of choosing a map over a
-walker list.
+Conceptually, a walker population is a map from determinant to signed real
+weight (which Planck provides as `WalkerPopulation` in
+`src/post_hf/ci/fciqmc.h` for small teaching tests, where `_walkers[det] += w`
+annihilates on the fly). In the production driver `run_fciqmc`
+(`src/post_hf/fciqmc_driver.cpp`), Planck stores the live population in
+`CanonicalWalkerPopulation` (`src/post_hf/ci/fciqmc.h`), a sorted
+`std::vector<std::pair<DetKey, Weight>>` without hash-table overhead: spawns
+are accumulated per hash bin in `SpawnAccumulator`, sorted/folded to cancel
+opposite signs, and merged canonically across bins into the next
+`CanonicalWalkerPopulation` inside `propagate_stochastic`
+(`src/post_hf/ci/fciqmc.cpp`). This keeps annihilation exact while preserving
+bitwise thread-count invariance.
 
 Two further points are easy to miss:
 
@@ -8168,7 +8246,7 @@ against an exact answer must switch it off.
 |---|---|
 | Walker map, RNG, excitation generator, propagators, estimators | `src/post_hf/ci/fciqmc.{h,cpp}` |
 | Driver, input keywords, diagnostics | `src/post_hf/fciqmc_driver.cpp` |
-| Shared integral transform (`build_all_mo_ci_setup`) | `src/post_hf/fci.cpp` |
+| Shared integral transform (`build_fixed_orbital_ci_setup`) | `src/post_hf/fci.cpp` |
 | Slater–Condon matrix elements | `src/post_hf/ci/ci.cpp` |
 
 The integral transform was **extracted** from `run_fci` rather than copied, and
@@ -8177,8 +8255,9 @@ both paths call it. The Hamiltonian callbacks wrap the same
 *Hamiltonian* — only about how they solve it, which is what makes a disagreement
 on a larger system attributable to sampling rather than plumbing.
 
-Run it with `correlation fciqmc`; eleven `fciqmc_*` keywords control walkers,
-timestep, shift damping, equilibration, initiator, and the seed. The seed is
+Run it with `correlation fciqmc`; thirteen `fciqmc_*` keywords control walkers,
+timestep, shift damping/restoring/interval, granularity, equilibration, steps,
+spawn attempts, low-weight sampling, profiling, initiator, and the seed. The seed is
 user-visible on purpose: fixed-seed reproducibility is a contract, and it is
 worthless if the seed cannot be pinned from the input.
 
@@ -8637,7 +8716,7 @@ reconstructed energy are mutually consistent for all active-space sizes.
 
 At convergence, the active-space 1-RDM is diagonalized to yield **natural
 orbitals** with occupation numbers reported in descending order
-(`_cas_nat_occ`).
+(`calc._results.cas_natural_occupations`).
 
 Validation energies (RHF/STO-3G geometry unless noted):
 
@@ -8962,7 +9041,7 @@ Baker / Bakken–Helgaker "delocalized internals" construction). Redundancy is
 handled directly at the gradient-transformation step.
 
 The coordinate system is built once at the start of `run_geomopt_ic`
-(`src/opt/geomopt.cpp:519`) by `IntCoordSystem::build`
+(`src/opt/geomopt.cpp`) by `IntCoordSystem::build`
 (`src/opt/intcoords.cpp:267-345`), which:
 
 1. **Detects bonds** by a covalent-radius criterion. A pair \((i, j)\) is
@@ -8983,16 +9062,16 @@ than \(3N - 6\); the pseudoinverse handles the redundancy.
 The optimizer then maintains a BFGS Hessian directly in this redundant IC
 space, so neither the Cartesian→internal nor the internal→Cartesian Hessian
 transformation from §"Wilson's B-Matrix" is computed explicitly. Geometry
-constraints (`%begin_geomopt` Bond/Angle/Torsion constraints and frozen
+constraints (`%begin_constraints` Bond/Angle/Torsion constraints and frozen
 atoms) are added through `IntCoordSystem::add_coord` (which deduplicates
 against forward and reverse atom orderings), then enforced by zeroing the
 constrained IC components of the gradient before the BFGS step
-(`src/opt/geomopt.cpp:545-596`).
+(`src/opt/geomopt.cpp`).
 
 If the connectivity scan returns zero primitives — for example, a single
 atom or an unbonded fragment pair too far apart for the covalent-radius
 cutoff — the driver logs a warning and falls back to the Cartesian L-BFGS
-optimizer (`src/opt/geomopt.cpp:523-528`).
+optimizer (`src/opt/geomopt.cpp`).
 
 **Code map for the IC machinery.**
 
@@ -9123,8 +9202,8 @@ from one step to the next, and following the lowest would switch reaction
 coordinates in mid-search.
 
 **The Hessian update.** The exact Hessian is computed once, at the start
-(Planck's analytic RHF Hessian under `hessian auto`, the semi-numerical one
-otherwise). After each step it is updated from the gradient change \(\mathbf
+(Planck's analytic Hessian under `hessian auto` for RHF, UHF, ROHF, RKS, and
+UKS where supported, or the semi-numerical Hessian otherwise). After each step it is updated from the gradient change \(\mathbf
 y\) along the step \(\mathbf s\). BFGS cannot be used here: it keeps the
 Hessian positive definite, and so erases the negative eigenvalue the search
 depends on. Planck uses **Bofill's update**, which mixes two updates that do
@@ -9446,7 +9525,7 @@ deleting it.
 
 ### Toward an Analytic Hessian
 
-The semi-numerical Hessian costs \(6U\) gradients for \(U\) symmetry-unique atoms, each a warm-started SCF of about 14 Fock builds plus a gradient pass: roughly \(84U\) Fock builds. An analytic RHF Hessian (Pople, Krishnan, Schlegel and Binkley, 1979) replaces that with two parts:
+The semi-numerical Hessian costs \(6U\) gradients for \(U\) symmetry-unique atoms, each a warm-started SCF of about 14 Fock builds plus a gradient pass: roughly \(84U\) Fock builds. An analytic SCF Hessian (Pople, Krishnan, Schlegel and Binkley, 1979 — implemented in Planck for RHF, UHF, ROHF, RKS, and UKS, plus RHF with RI-JK; illustrated below for RHF) replaces that with two parts:
 
 - **Explicit** (orbitals held fixed), the gradient differentiated once more with \(\mathbf P\) and \(\mathbf W\) frozen:
 \[
@@ -9496,7 +9575,11 @@ The left side is the same operator the polarizability uses. The last term looks 
 
 There is no cheap independent check of \(\mathbf U^{x}\) itself; the assembled Hessian is its test. Against PySCF's `hessian.RHF` every element agrees to \(\le 8\times10^{-10}\) Ha/Bohr\(^2\) on water and C\(_1\) H\(_2\)O\(_2\)/6-31G\*. The semi-numerical Hessian is \(10^{-5}\) off on the same molecules: that is its finite-difference step error, which the analytic Hessian does not have. A second, free check comes from the assembly: the response terms are not symmetric one by one, but their sum must be, and before symmetrizing the matrix is symmetric to \(10^{-10}\).
 
-`hessian analytic` in `%begin_geom` uses it for frequency runs (`hessian numerical`, the default, keeps the finite differences). It is 12× faster on water, 4.3× on H\(_2\)O\(_2\) and 6.9× on an 18-atom C\(_1\) cyclohexane (143.8 → 20.8 s, all 48 frequencies within 0.06 cm\(^{-1}\)). It solves the response only for one atom per symmetry orbit and fills the other columns from the point-group operations, exactly as the semi-numerical Hessian does with its displacements. Under MPI its integral passes split over ranks, and at equal ranks it still wins by 6.3× on cyclohexane. It works in Cartesian and spherical basis sets and with ECPs (`docs/ANALYTIC_HESSIAN.md`). It is the default (`hessian auto`) wherever it applies. The same first-order responses also give the IR and Raman intensities without any displacement: the dipole derivatives from \(\mathbf U^{x}\), and the polarizability derivatives by Wigner's \(2n+1\) rule from \(\mathbf U^{x}\) and the three field responses, with no second-order solve (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`).
+`hessian auto` (the default in `%begin_geom`) automatically selects the analytic
+Hessian wherever supported (RHF, UHF, ROHF, RKS, and UKS with LDA/GGA/hybrids/RSH
+on `fine`/`ultrafine` default grids, plus RHF with RI-JK) and falls back to
+semi-numerical otherwise; `hessian analytic` requires it and `hessian numerical`
+forces finite differences. It is 12× faster on water, 4.3× on H\(_2\)O\(_2\) and 6.9× on an 18-atom C\(_1\) cyclohexane (143.8 → 20.8 s, all 48 frequencies within 0.06 cm\(^{-1}\)). It solves the response only for one atom per symmetry orbit and fills the other columns from the point-group operations, exactly as the semi-numerical Hessian does with its displacements. Under MPI its integral passes split over ranks, and at equal ranks it still wins by 6.3× on cyclohexane. It works in Cartesian and spherical basis sets and with ECPs (`docs/ANALYTIC_HESSIAN.md`, `src/freq/analytic_hessian.cpp`, `src/dft/analytic_hessian.cpp`). For RHF, the same first-order responses also give the IR and Raman intensities without any displacement: the dipole derivatives from \(\mathbf U^{x}\), and the polarizability derivatives by Wigner's \(2n+1\) rule from \(\mathbf U^{x}\) and the three field responses, with no second-order solve (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`).
 
 ### Mass-Weighting and Eckart Projection
 
@@ -9645,7 +9728,10 @@ fill. A symmetry-off fixture cannot test symmetry code; keep a symmetric one.
 What is not covered: IR for correlated gradients (MP2, double hybrids). Their
 dipole is the relaxed correlated one, not the SCF dipole, so those frequency
 runs print no intensities and say why. Raman is refused wherever the
-polarizability is (PCM, double hybrids), for ROHF, and for correlated methods.
+polarizability is (PCM, double hybrids) and for correlated methods. ROHF Raman
+*is* supported semi-numerically via the ROHF response polarizability (only the
+analytic-Hessian Raman path is RHF-only, so `hessian auto` falls back to
+semi-numerical for ROHF/UHF/KS Raman).
 With `laser_wavelength` the activities use \(\boldsymbol\alpha(\omega)\) at the
 laser frequency (Section 25) and Planck also prints the Stokes cross-section
 at 298.15 K,
@@ -9702,7 +9788,7 @@ E_{xc}^{LDA}[\rho] = \int \rho(\mathbf r)\, \varepsilon_{xc}^{LDA}(\rho(\mathbf 
 
 Common LDA components include:
 - **Slater exchange** (`lda_x` in libxc): the Dirac expression \(\varepsilon_x = -\tfrac{3}{4}\left(\tfrac{3}{\pi}\right)^{1/3}\rho^{1/3}\)
-- **VWN5 correlation** (`lda_c_vwn_5`): Vosko-Wilk-Nusair parametrisation of the uniform electron gas correlation energy (the most common LDA correlation functional)
+- **VWN5 correlation** (`lda_c_vwn` in libxc — note libxc names VWN5 plain `lda_c_vwn` without a `_5` suffix): Vosko-Wilk-Nusair parametrisation of the uniform electron gas correlation energy (the most common LDA correlation functional)
 
 The combination Slater + VWN5 is referred to as SVWN.
 
@@ -9858,12 +9944,22 @@ w_i(\mathbf r) = \frac{P_i(\mathbf r)}{\sum_k P_k(\mathbf r)} \cdot w_i^{radial-
 
 #### Grid quality presets
 
-| Preset | Angular scheme | Pruned regions (5) |
+Planck's production default is `grid fine` with `grid_policy pyscf-nwchem-2.13`
+(`GridPruningPolicy::PySCFNWChem213` in `src/base/types.h` and
+`src/dft/base/grid.h`), which maps `Coarse`/`Normal`/`Fine`/`UltraFine` to
+PySCF 2.13's `nwchem_prune` levels 1/3/5/7. When `grid_policy legacy`
+(`LegacyOrcaIndexV1`) is selected, the five-region angular schedules
+(`angular_shells_for_scheme` in `src/dft/base/grid.h`) are:
+
+| Preset | Angular scheme | Pruned regions (5, legacy policy) |
 |---|---|---|
-| `Coarse` | 3 | 14 / 26 / 50 / 110 / 50 |
+| `Coarse` | 3 | 26 / 50 / 110 / 194 / 110 |
 | `Normal` | 4 | 26 / 110 / 194 / 302 / 194 |
 | `Fine` | 5 | 26 / 194 / 302 / 434 / 302 |
 | `UltraFine` | 6 | 50 / 302 / 434 / 590 / 434 |
+
+(H and He decrement the scheme by 1 when `reduce_light_atoms` is active, e.g.
+scheme 3 → scheme 2: `14 / 26 / 50 / 110 / 50`.)
 
 The practical lesson from cross-code benchmarking is that the choice of grid
 matters as much as the SCF convergence threshold. Different programs often use
@@ -9922,8 +10018,8 @@ The KS SCF loop follows the same outer structure as the HF loop:
 For RKS the alpha and beta XC contributions are identical; for UKS they differ because \(\rho_\alpha \neq \rho_\beta\).
 
 Step 2f can optionally be replaced by a second-order Newton step in orbital
-rotation space (§7, SOSCF), for LDA, GGA, global-hybrid and
-range-separated-hybrid functionals. The main DFT-specific piece is the
+rotation space (§7, SOSCF), for LDA, GGA, meta-GGA, global-hybrid, and
+range-separated-hybrid functionals (all non-VV10 functionals). The main DFT-specific piece is the
 orbital Hessian's XC contribution: instead of a stored ERI transform, it is
 an analytic contraction of libxc's second-derivative kernel \(f_{xc}\)
 against the trial response density on the grid via a precomputed XC
@@ -9950,7 +10046,7 @@ Matrix".
 | Full KS potential | `src/dft/ks_matrix.cpp` | `combine_ks_potential` |
 | KS-DFT main loop | `src/dft/ks_scf.cpp` | `DFT::run_ks_scf` |
 | Analytic XC Hessian-vector product (`fxc`, for SOSCF) | `src/dft/analytic_hessian.cpp`, `src/dft/ks_orbital_hessian.cpp` | `prepare_{rks,uks}_xc_kernel`, `RKSXCKernel::apply`, `UKSXCKernel::apply`, `orbital_energy_difference_diagonal` |
-| libxc `fxc` wrapper | `src/dft/base/wrapper.h` | `evaluate_{lda,gga}_fxc` |
+| libxc `fxc` wrapper | `src/dft/base/wrapper.h` | `evaluate_{lda,gga,mgga}_fxc` |
 | D3 and D4 dispersion energy and gradient | `src/dft/dispersion.cpp` | `DFT::Dispersion::compute` (the `d4` branch calls dftd4), `parameter_set_name` |
 | Meta-GGA τ on the grid | `src/dft/xc_grid.cpp` | `evaluate_density_channel` (only when `needs_tau`) |
 | Meta-GGA \(V^\tau\) | `src/dft/ks_matrix.cpp` | `assemble_xc_matrix` |
@@ -10041,9 +10137,11 @@ crystals and large supramolecular complexes.
 atomic numbers and positions and on nothing else. There is no density in it,
 so D3 adds nothing to the Fock matrix and does not change the orbitals. It is
 one scalar per geometry, exactly like \(E_{nuc}\), and one
-\(N_\text{atoms}\times 3\) gradient. Adding a constant to every SCF iteration's
-energy leaves the SCF convergence untouched. Frequencies, as central
-differences of gradients, need nothing extra.
+\(N_\text{atoms}\times 3\) gradient. Adding a constant to every SCF iteration's energy leaves the SCF convergence
+untouched. Semi-numerical frequencies inherit it automatically from the
+gradients, while analytic KS Hessians add its second-derivative block via
+`DFT::Dispersion::hessian` (`src/dft/dispersion.cpp`, called from
+`src/dft/ks_evaluator.cpp`).
 
 The gradient is analytic but not trivial. \(C_6^{AB}\) depends on
 \(\text{CN}_A\) and \(\text{CN}_B\), and each coordination number depends on
@@ -10056,18 +10154,19 @@ that is not.
 **How Planck does it.** `dispersion d3bj | d3zero | d3bj-atm | d3zero-atm` in
 `%begin_dft` selects the variant. The energy and gradient come from
 simple-dftd3, Grimme's reference implementation (LGPL, fetched at build
-time), through one function, `DFT::Dispersion::compute` in
-`src/dft/dispersion.cpp`. It is called in exactly two places:
+time), through `DFT::Dispersion::compute` (and `DFT::Dispersion::hessian` for
+analytic KS Hessians) in `src/dft/dispersion.cpp`. It is called in three places:
 
 - once per `run_ks_scf_scaffold` call, before the SCF loop. The value is added
   to the RKS and UKS totals next to `_nuclear_repulsion`;
 - once in `compute_analytic_ks_gradient`, next to the HF-like and XC terms
-  (§14).
+  (§14);
+- once in the analytic KS Hessian path (`src/dft/ks_evaluator.cpp`), adding
+  the dispersion Hessian block via central differences of `Dispersion::compute_at`.
 
-Every DFT energy goes through the scaffold, including single points, finite-
-difference displacements, geometry steps and the KS half of a double hybrid.
-Every KS gradient goes through `compute_analytic_ks_gradient`, double-hybrid
-ones included. So two call sites cover every workflow. Both read
+Every DFT energy goes through the scaffold, every KS gradient goes through
+`compute_analytic_ks_gradient`, and analytic KS Hessians call
+`Dispersion::hessian`, so those three call sites cover every workflow. Both read
 `_molecule._standard`, the same frame as the rest of the gradient, and nothing
 is cached between geometries. The energy is printed as `Dispersion Energy :`,
 already included in `DFT Energy :`.
@@ -10124,7 +10223,8 @@ molecule's total charge. That is one linear solve, of size
 geometry. It is why D4 needs LAPACK and why Planck must pass the
 molecular charge. The charges never use the SCF density; that is D4's design,
 so the term is still a function of the geometry and the total charge only,
-and it plugs into exactly the two call sites D3 uses.
+and it plugs into the same three call sites D3 uses (SCF, gradient, and
+analytic KS Hessian).
 
 In Planck, `dispersion d4` calls dftd4 (v4.3.1) through the same
 `Dispersion::compute`, with the ATM three-body term on as dftd4 defaults.
@@ -10219,8 +10319,9 @@ converged Kohn-Sham reference. The current implementation supports:
 - exact exchange for global hybrids (B3LYP, PBE0) and for erf range-separated
   hybrids (HSE06, CAM-B3LYP, \(\omega\)B97X), with full-range and short-range
   coefficients read from the same accessors as the SCF
-- semilocal XC response kernels \(f_{xc}\) for the supported LDA and GGA libxc
-  functionals
+- semilocal XC response kernels \(f_{xc}\) for the supported LDA, GGA, and
+  meta-GGA libxc functionals (via analytic libxc second derivatives; VV10 and
+  double hybrids are refused)
 
 The implementation is still intentionally compact and dense-matrix based, but
 it is no longer limited to the original RKS singlet TDA scaffold.
@@ -10364,13 +10465,15 @@ f_{xc}^{\sigma\tau}(\mathbf r,\mathbf r')
 \]
 
 For LDA this depends only on the local spin densities. For GGA it also depends
-on the density gradients, so the response contains both \(\rho\)- and
-\(\nabla\rho\)-dependent pieces.  Rather than coding separate analytic
-expressions for every supported semilocal functional, Planck evaluates the XC
-AO matrix on the numerical grid and differentiates that matrix with respect to
-trial transition densities.  Conceptually, this is equivalent to applying the
-semilocal \(f_{xc}\) kernel to a first-order density response and projecting
-the result back into the occupied-virtual MO basis.
+on the density gradients, and for meta-GGA on the kinetic-energy density
+\(\tau\). Rather than differentiating the assembled XC AO matrix numerically
+(which breaks on discontinuous range-separated potentials such as wPBEh/HSE),
+Planck builds the **analytic** second-derivative kernel
+(`build_unrestricted_xc_kernel_blocks` in `src/dft/tddft.cpp` calling
+`prepare_uks_xc_kernel` and `kernel->apply_batch` in
+`src/dft/analytic_hessian.cpp`, backed by libxc's analytic
+`evaluate_{lda,gga,mgga}_fxc`), applying \(f_{xc}\) to the trial transition
+densities and projecting back into the occupied-virtual MO basis.
 
 With `lr_method casida`, Planck solves the full response problem through the
 standard symmetric Casida transformation.  Defining
@@ -10532,9 +10635,9 @@ The solver reuses the converged KS reference already built by the SCF scaffold:
    active spin space or spaces
 3. transform AO ERIs into the MO blocks needed for Coulomb and hybrid-exchange
    response terms
-4. evaluate semilocal XC response contributions on the numerical grid by
-   differentiating the assembled XC AO matrix with respect to trial transition
-   densities
+4. evaluate semilocal XC response contributions on the numerical grid using the
+   analytic \(f_{xc}\) kernel (`prepare_uks_xc_kernel` + `kernel->apply_batch`)
+   applied to the trial transition densities
 5. assemble dense \(A\) and \(B\) blocks
 6. choose the solved root count from the excitation-space dimension,
    `nroots`, and optional `root`, then solve either the TDA eigenproblem or
@@ -10963,8 +11066,9 @@ cavity still converges, just to the wrong answer. Three loops each build
 their own cavity with `build_pcm_state`, pass it to the SCF and add
 `pcm_gradient`:
 
-- the geometry-optimization step (`src/opt/geomopt.cpp`);
-- every displaced geometry of the semi-numerical Hessian (`src/freq/hessian.cpp`);
+- the geometry-optimization step (`src/opt/geomopt.cpp`), which is also
+  reused for every displaced geometry of the semi-numerical Hessian via
+  `HartreeFock::Opt::run_scf_gradient` (`src/freq/hessian.cpp`);
 - the final symmetry SCF after an optimization (`src/hf_driver.cpp`), which
   reorients the molecule. Without the cavity there, a PCM optimization of
   water ended on the gas-phase energy, 0.0115 Eh above the solvated one.
@@ -11003,14 +11107,21 @@ Recognized keywords (parsed by `_parse_pcm` in `src/io/io.cpp`):
 Built-in solvent dielectrics (`dielectric_from_solvent_name` in `io.cpp`):
 water (78.3553), acetonitrile (35.688), methanol (32.613), ethanol (24.852),
 DMSO (46.826), dichloromethane (8.93), chloroform (4.7113), THF (7.4257),
-toluene (2.3741), benzene (2.2706), hexane (1.8819). Listing a `solvent`
-overrides any prior `dielectric` value; passing both is allowed but the
-solvent name wins.
+toluene (2.3741), benzene (2.2706), hexane (1.8819). Lines in `%begin_pcm`
+are processed sequentially and both `solvent` and `dielectric`/`epsilon`/`eps`
+write directly to `solvation._dielectric`, so whichever keyword appears **last**
+wins.
 
 PCM works with `calculation energy`, `gradient`, `geomopt`, `frequency` and
-`geomoptfreq`. The validation in `src/io/io.cpp` rejects, with an explicit
-message, the combinations that are not implemented: imaginary-mode following
-(not yet tested with PCM), post-HF correlation, and ROHF references.
+`geomoptfreq`. Numeric bounds are checked in `src/io/io.cpp`
+(`validate_pcm_values`), while workflow and method gating lives in
+`SCF::validate_request_support` (`src/scf/capabilities.cpp`) and
+`DFT::Driver::validate_functional_support` (`src/dft/capabilities.cpp`), which
+reject combinations not implemented with PCM: imaginary-mode following,
+transition-state search and IRC (`tsopt`/`irc`/`tsirc`), post-HF correlation,
+ROHF references, TDDFT, stability analysis, polarizability/Raman, RI-JK
+gradients, and analytic Hessians (falling back to semi-numerical under
+`hessian auto`).
 
 ### Limitations and Cost
 
@@ -11047,16 +11158,16 @@ message, the combinations that are not implemented: imaginary-mode following
 | Fused electronic potential at the tesserae | `src/integrals/os.cpp` | `_compute_electronic_potential` (`exponents`) |
 | Shell-block point-charge integrals (Gaussian or point) | `src/integrals/os.cpp` | `nuclear_shell_blocks`, `nuclear_vrr_accumulate`, `nuclear_block_from_slice` |
 | SCF reaction field per iteration | `src/solvation/pcm.cpp` | `evaluate_pcm_reaction_field` |
-| RHF + PCM coupling | `src/scf/scf.cpp` | `run_rhf` (PCM block near line 286) |
-| UHF + PCM coupling | `src/scf/scf.cpp` | `run_uhf` (PCM block near line 589) |
+| RHF + PCM coupling | `src/scf/scf.cpp` | `run_rhf` (`evaluate_pcm_reaction_field`) |
+| UHF + PCM coupling | `src/scf/scf.cpp` | `run_uhf` (`evaluate_pcm_reaction_field`) |
 | RKS / UKS + PCM coupling | `src/dft/ks_scf.cpp` | KS Fock assembly with `pcm_potential` |
 | Spherical-basis conversion | `src/solvation/pcm.cpp` | `evaluate_pcm_reaction_field` (`to_cartesian`, `to_working`) |
 | Influence matrix (for the gradient test too) | `src/solvation/pcm.cpp` | `pcm_influence_matrix` |
 | Cavity gradient terms | `src/solvation/pcm.cpp` | `pcm_grad_nuc`, `pcm_grad_solver` (`switch_dh`, `erf_kernel_dr`) |
 | Integral gradient term | `src/integrals/os.cpp`, `src/solvation/pcm.cpp` | `_compute_electronic_potential_gradient`, `pcm_grad_qv` |
 | PCM term of every SCF/KS gradient | `src/gradient/gradient.cpp` | `Gradient::pcm_gradient` |
-| Cavity rebuilt per geometry | `src/opt/geomopt.cpp`, `src/freq/hessian.cpp`, `src/hf_driver.cpp` | `build_pcm_state` in each loop |
-| Workflow gating | `src/io/io.cpp` | PCM block of the input validation |
+| Cavity rebuilt per geometry | `src/opt/geomopt.cpp`, `src/hf_driver.cpp` | `build_pcm_state` (`src/freq/hessian.cpp` delegates via `Opt::run_scf_gradient`) |
+| Workflow gating | `src/scf/capabilities.cpp`, `src/dft/capabilities.cpp`, `src/io/io.cpp` | `validate_request_support`, `validate_functional_support`, `validate_pcm_values` |
 
 ---
 
@@ -11747,7 +11858,8 @@ and \(\boldsymbol\alpha(\omega)\) assembles from \(\mathbf U\) exactly as the st
 
 For HF \(c_x = 1\). For a global hybrid it is the exact-exchange fraction, and a range-separated hybrid adds its short-range term. For a pure functional \(\mathbf A-\mathbf B\) is just the orbital-gap diagonal. The same expression holds for RHF (one block) and UHF (per spin).
 
-**Code path.** `OrbitalHessian::apply_pair` (HF) and `build_uks_orbital_hessian_pair_op` (KS, `src/dft/ks_orbital_hessian.cpp`) apply \(\mathbf A+\mathbf B\) to one block and \(\mathbf A-\mathbf B\) to another in the same integral pass: the symmetric densities' \(J\) and \(K\) channels and the antisymmetric densities' \(K\) channels go into one batched Fock build, so each GMRES iteration of the dynamic solve costs one pass, not two. Plain \(\mathbf A+\mathbf B\) is the case with no \(\mathbf A-\mathbf B\) block. For a functional with only short-range exact exchange (HSE06, \(c_{\text{fr}}=0\)) the Coulomb pass carries no \(\mathbf A-\mathbf B\) channels and the short-range pass carries both halves. They need an exchange build that accepts a non-symmetric density. `SCF::exchange_matrix` provides it: the fused direct loop accumulates \(K_{ac} \mathrel{+}= P_{bd}\,(ab|cd)\) for every distinct orbit tuple, which assumes nothing about \(\mathbf P\)'s symmetry, and the RI-JK builder takes its dense form. Two traps were checked rather than assumed: the loop's final \((\mathbf G + \mathbf G^{T})/2\) runs only for symmetric densities, and \(\mathbf K\) of an antisymmetric density is itself antisymmetric, so the packing must take the \((a,i)\) element, not \((i,a)\). The KS stability code's packer takes \((i,a)\), which is harmless only for symmetric matrices. `Properties::frequency_response_solver` solves the coupled pair as one symmetric \(2n\) system by GMRES, calling the paired action (`ResponsePair::paired`) once per iteration, preconditioned with the orbital gaps on both halves. `laser_wavelength` (nm) in `%begin_control` turns it on for `polarizability` and `raman`.
+**Code path.** `OrbitalHessian::apply_pair` (HF) and `build_uks_orbital_hessian_pair_op` (KS, `src/dft/ks_orbital_hessian.cpp`) apply \(\mathbf A+\mathbf B\) to one block and \(\mathbf A-\mathbf B\) to another in the same integral pass: the symmetric densities' \(J\) and \(K\) channels and the antisymmetric densities' \(K\) channels go into one batched Fock build, so each GMRES iteration of the dynamic solve costs one pass, not two. Plain \(\mathbf A+\mathbf B\) is the case with no \(\mathbf A-\mathbf B\) block. For a functional with only short-range exact exchange (HSE06, \(c_{\text{fr}}=0\)) the Coulomb pass carries no \(\mathbf A-\mathbf B\) channels and the short-range pass carries both halves. They need an exchange build that accepts a non-symmetric density. `SCF::fock_batch`
+(`src/scf/fock_build.cpp`) provides it: the fused direct loop accumulates \(K_{ac} \mathrel{+}= P_{bd}\,(ab|cd)\) for every distinct orbit tuple, which assumes nothing about \(\mathbf P\)'s symmetry, and the RI-JK builder takes its dense form. Two traps were checked rather than assumed: the loop's final \((\mathbf G + \mathbf G^{T})/2\) runs only for symmetric densities, and \(\mathbf K\) of an antisymmetric density is itself antisymmetric, so the packing must take the \((a,i)\) element, not \((i,a)\). The KS stability code's packer takes \((i,a)\), which is harmless only for symmetric matrices. `Properties::frequency_response_solver` solves the coupled pair as one symmetric \(2n\) system by GMRES, calling the paired action (`ResponsePair::paired`) once per iteration, preconditioned with the orbital gaps on both halves. `laser_wavelength` (nm) in `%begin_control` turns it on for `polarizability` and `raman`.
 
 **Near a resonance.** \(\boldsymbol\alpha(\omega)\) has poles at the excitation energies. Below the first one, \(\boldsymbol\alpha(\omega)\) grows smoothly from \(\boldsymbol\alpha(0)\). Above it the response changes sign, and a diagonal element can turn negative. The water cation has an excitation near 2 eV, so at 532 nm (2.33 eV) its \(\alpha_{yy}\) comes out negative: that is the resonance, not a bug. Its fixtures use 1064 nm instead. Resonance Raman needs damped response (a complex \(\omega\)) and is out of scope.
 
@@ -11919,13 +12031,28 @@ The irrep with the largest projection coefficient (closest to 1.0) is assigned.
 - **Angular-momentum rotation**: `angular_coeff(M_R, lx, ly, lz, ax, ay, az)` computes the coefficient of the target Cartesian function \((a_x,a_y,a_z)\) in the image of source function \((l_x,l_y,l_z)\) under \(M_R\), via a multinomial expansion of \((M_R^{-1}\mathbf{v})^{l_x}_x (M_R^{-1}\mathbf{v})^{l_y}_y (M_R^{-1}\mathbf{v})^{l_z}_z\).
 - **Component-norm ratio**: because different Cartesian functions within the same shell (e.g. \(d_{xx}\) vs \(d_{xy}\)) carry different normalisation constants, each matrix element is corrected by \(\mathtt{norm\_target}/\mathtt{norm\_source}\).
 
-The full assign pipeline (`assign_mo_symmetry` in `mo_symmetry.cpp`) loops over all symmetry operations from libmsym, accumulates the projection coefficients, and returns a `std::vector<std::string>` of irrep labels (one per MO per spin channel).
+The full assign pipeline (`assign_mo_symmetry` in `src/symmetry/mo_symmetry.cpp`)
+returns `std::expected<void, std::string>` and populates
+`calculator._info._scf.{alpha,beta}.mo_symmetry` in place: for finite point
+groups it transforms Cartesian MOs via `T_cs * C` (when in Cartesian mode) and
+delegates to libmsym's `msymSymmetrySpeciesComponents`, while for linear point
+groups (`assign_mo_symmetry_linear`) it uses `build_ao_transform` to evaluate
+\(\mathbf c_i^\top (\mathbf S \mathbf D^R) \mathbf c_i\).
 
 ### Cartesian-to-Spherical MO Transformation
 
 **Why it is needed**
 
-Planck's integral engine and SCF solver work exclusively in the Cartesian Gaussian basis.  For angular momentum \(L\), there are \((L+1)(L+2)/2\) Cartesian basis functions (e.g. 6 for \(d\), 10 for \(f\)) but only \(2L+1\) real spherical harmonics.  libmsym — the external library used to assign irrep labels — requires the basis functions presented to it to be real spherical harmonics.  The MO coefficients that come out of the SCF are therefore in the Cartesian basis and must be transformed before they can be passed to libmsym.
+Planck supports both Cartesian and real spherical-harmonic Gaussian bases
+(`basis_type cartesian | spherical`, §10). For angular momentum \(L\), there
+are \((L+1)(L+2)/2\) Cartesian basis functions (e.g. 6 for \(d\), 10 for \(f\))
+but only \(2L+1\) real spherical harmonics. libmsym — the external library used
+to assign irrep labels for finite point groups — requires the basis functions
+presented to it to be real spherical harmonics. When a calculation runs in the
+Cartesian working basis, the MO coefficients that come out of the SCF must
+therefore be transformed to real spherical harmonics before being passed to
+libmsym (in spherical mode, the MOs are already in the spherical basis and the
+transform is skipped).
 
 **The transformation matrix**
 
@@ -11953,9 +12080,12 @@ Given the \(N_{cart} \times N_{MO}\) matrix \(\mathbf C\) of Cartesian MO coeffi
 
 Each column of \(\mathbf C_{sph}\) is then a set of real-spherical-harmonic expansion coefficients for one MO.
 
-**Where the coefficients come from (hardcoded tables)**
+**Where the coefficients come from**
 
-`cart_to_sph_block(L)` in `src/symmetry/mo_symmetry.cpp` (line 499) returns the analytical block for each \(L\):
+`HartreeFock::BasisFunctions::cart_to_sph_block(L)` in `src/basis/spherical.cpp`
+(imported into `src/symmetry/mo_symmetry.cpp`) returns the analytical block for
+\(L = 0 \dots 5\) and uses the recurrence (`cart_to_sph_block_recurrence`) for
+\(L = 6\) (`I` shells):
 
 | \(L\) | Cartesian functions | Spherical harmonics | Extra (discarded) |
 |--------|---------------------|---------------------|-------------------|
@@ -11965,21 +12095,22 @@ Each column of \(\mathbf C_{sph}\) is then a set of real-spherical-harmonic expa
 | 3 (F)  | 10                  | 7                   | 3                 |
 | 4 (G)  | 15                  | 9                   | 6                 |
 | 5 (H)  | 21                  | 11                  | 10                |
+| 6 (I)  | 28                  | 13                  | 15                |
 
 For \(L \leq 1\) the Cartesian and spherical spaces are identical and \(T^+\) is simply a (possibly trivial) reordering matrix.
 
 **Putting it all together: the classify lambda**
 
-`assign_mo_symmetry` (starting at line 1300 of `mo_symmetry.cpp`) defines a `classify` lambda that:
+`assign_mo_symmetry` (`src/symmetry/mo_symmetry.cpp`) defines a `classify` lambda that:
 
-1. Multiplies `T_cs * C` to produce `C_sph` — the spherical-basis MO matrix (line 1305).
-2. Reorders the rows of `C_sph` from Planck's shell ordering into libmsym's internal basis-function ordering using a pre-built `to_internal` index map (lines 1313–1315).
+1. Computes `const Eigen::MatrixXd C_sph = spherical ? C : (T_cs * C);` so Cartesian MOs are converted to spherical while spherical-mode MOs are used directly.
+2. Reorders the rows of `C_sph` from Planck's shell ordering into libmsym's internal basis-function ordering using a pre-built `to_internal` index map.
 3. Calls `msymSymmetrySpeciesComponents` with the reordered coefficient vector to obtain, for each MO, a weight per irreducible representation.
 4. Assigns the irrep label corresponding to the largest weight.
 
 **Important: the SCF is unaffected**
 
-This transformation is done only inside `assign_mo_symmetry`, immediately before the libmsym call.  The stored MO coefficients in `SpinChannel._mo_coefficients` remain in the Cartesian basis throughout — the conversion is ephemeral.
+This conversion is done only inside `assign_mo_symmetry`, immediately before the libmsym call. The stored MO coefficients in `SpinChannel.mo_coefficients` remain in the calculation's working basis (Cartesian or spherical) throughout — the conversion in Cartesian mode is ephemeral.
 
 **Verification tip**
 
@@ -11997,7 +12128,7 @@ Planck-specific.
 
 The checkpoint file (`*.hfchk`) stores:
 
-- An 8-byte magic string and a format version (currently 8; versions 2–8 load)
+- An 8-byte magic string and a format version (currently 9; versions 2–9 load; version 8 added ECP core counts and version 9 added natural orbitals)
 - Molecular geometry (standard-orientation, Bohr), atomic numbers, and from
   version 8 each atom's ECP core-electron count
 - Basis set name
@@ -12013,23 +12144,29 @@ cannot be used directly. Planck projects the old density into the new basis
 using the cross-overlap matrix:
 
 \[
-S^{cross}_{\mu\nu} = \langle \chi^{large}_\mu | \chi^{small}_\nu \rangle
+S^{\text{cross}}_{\mu\nu} = \langle \chi^{\text{large}}_\mu | \chi^{\text{small}}_\nu \rangle
 \]
 
-The projection is then:
+Rather than projecting the density matrix directly with \((S^{LL})^{-1}\),
+`HartreeFock::Checkpoint::project_density` (`src/io/checkpoint.cpp`) projects
+the occupied MOs \(\mathbf C_{\text{occ}}\) into the orthogonalized large
+basis (\(\mathbf X_{\text{large}} = (\mathbf S^{LL})^{-1/2}\)), computes the
+thin SVD of the overlap-projected occupied space, and rebuilds an orthonormal
+projected density:
 
 \[
-P^{large}_{\mu\nu} = \sum_{\lambda\sigma}
-(S^{LL})^{-1}_{\mu\lambda}\, S^{cross}_{\lambda\lambda'}\,
-P^{small}_{\lambda'\sigma'}\, (S^{cross})^T_{\sigma'\mu}\,
-(S^{LL})^{-1}_{\mu\nu}
+\mathbf O = \mathbf X_{\text{large}}^{\mathsf T} \mathbf S^{\text{cross}} \mathbf C_{\text{occ}}
+= \mathbf U \boldsymbol\Sigma \mathbf V^{\mathsf T},
+\qquad
+\mathbf C_{\text{proj}} = \mathbf X_{\text{large}} \mathbf U \mathbf V^{\mathsf T},
+\qquad
+\mathbf P^{\text{large}} = f\, \mathbf C_{\text{proj}} \mathbf C_{\text{proj}}^{\mathsf T}
 \]
 
-This is a Löwdin-style cross-basis projection. In Planck, the required
-cross-overlap matrix is computed by `_compute_cross_overlap` in `os.cpp`, and
-the projection itself is implemented in `src/io/checkpoint.cpp` via an SVD of
-the cross-overlap. This provides a physically motivated initial density for the
-new basis, significantly reducing the number of SCF iterations required.
+(with \(f = 2\) for RHF and \(f = 1\) per spin channel for UHF/ROHF). The
+cross-overlap matrix is computed by `_compute_cross_overlap` in `os.cpp`. This
+Löwdin-style SVD projection produces an idempotent, orthonormal initial density
+in the new basis, significantly reducing the number of SCF iterations required.
 
 ### Restart and Effective Core Potentials
 
@@ -12059,8 +12196,8 @@ run.
 ## 27. Execution Flow of a Typical Run
 
 ```
-driver.cpp
-  parse_input()                → Calculator._scf, _basis, _geometry, etc.
+hf_driver.cpp  (invoked from driver.cpp via HartreeFock::Driver::run)
+  parse_input()                → Calculator._scf, _basis, _geometry, etc.  (driver.cpp)
   prepare_coordinates()        → molecule._coordinates (Bohr)
   checkpoint restore (if any)  → geometry / density
   detectSymmetry()             → molecule._standard (Bohr), _point_group
@@ -12071,17 +12208,16 @@ driver.cpp
   H_core = T + V
   build_sao_basis()            → U, block sizes, irrep names
   update_integral_symmetry()   → _integral_symmetry_ops
-  build_canonical_pairs()      → _canonical_ao_pair[]
 
   if Conventional SCF:
       _compute_2e()            → _eri[nb^4]  (os.cpp)
 
-  run_rhf() or run_uhf()       → C, ε, P, E_SCF  (scf.cpp)
+  run_rhf(), run_uhf(), or run_rohf()  → C, ε, P, E_SCF  (scf.cpp)
       each iteration:
           G = _compute_fock_rhf(eri, P) or _compute_2e_fock(shell_pairs, P)
           F = H_core + G
           DIIS.push(F, e)
-          if SOSCF window active (RHF or UHF, §7):
+          if SOSCF window active (RHF, UHF, or ROHF, §7):
               g, A = build orbital gradient/Hessian from PREVIOUS C, THIS F
                      (OrbitalHessian, orbital_hessian.cpp — applied, never formed)
               solve_augmented_hessian(g, A) → κ  (scf/aug_hessian.h, shared with CASSCF)
@@ -12131,9 +12267,11 @@ driver.cpp
           each step: SCF → gradient → L-BFGS or BFGS update
 
   if frequency:
-      compute_hessian()        → _hessian (hessian.cpp)
-          for each displacement: SCF → gradient (2×3N calculations)
-      vibrational_analysis()   → _frequencies, _normal_modes, _zpe
+      if analytic Hessian applies (default under hessian auto for RHF/UHF/ROHF/RKS/UKS):
+          compute_analytic_hessian() → _hessian (analytic_hessian.cpp)
+      else:
+          compute_hessian()          → _hessian (hessian.cpp, 2×3U displaced gradients)
+      vibrational_analysis()         → _frequencies, _normal_modes, _zpe
 
   save_checkpoint()
 ```
@@ -12176,23 +12314,22 @@ driver.cpp
 | ROHF SCF | `src/scf/scf.cpp` | `run_rohf`, `_rohf_effective_fock`, `_reorder_rohf_orbitals` |
 | DIIS | `src/base/types.h` | `DIISState::push`, `DIISState::extrapolate` |
 | SOSCF (RHF/UHF augmented-Hessian orbital step) | `src/scf/scf.cpp`, `src/scf/aug_hessian.cpp`, `src/scf/orbital_rotation.cpp` | the SOSCF branch inside `run_rhf` / `run_uhf`, applying `OrbitalHessian` (`orbital_hessian.cpp`) and `SCF::solve_augmented_hessian` / `SCF::apply_orbital_rotation` (shared with CASSCF) |
-| SOSCF (RKS/UKS analytic-`fxc` orbital step) | `src/dft/ks_scf.cpp`, `src/dft/ks_orbital_hessian.cpp` | the SOSCF branch inside `run_ks_scf_scaffold`, composing `orbital_energy_difference_diagonal` + Coulomb/exchange response + precomputed `prepare_{rks,uks}_xc_kernel` (`kernel->apply`, `src/dft/analytic_hessian.cpp`) into `h_op` |
+| SOSCF (RKS/UKS analytic-`fxc` orbital step) | `src/dft/ks_scf.cpp`, `src/dft/ks_orbital_hessian.cpp` | the SOSCF branches inside the RKS/UKS SCF loops in `ks_scf.cpp`, composing `orbital_energy_difference_diagonal` + Coulomb/exchange response + precomputed `prepare_{rks,uks}_xc_kernel` (`kernel->apply`, `src/dft/analytic_hessian.cpp`) into `h_op` |
 | Symmetry detection | `src/symmetry/symmetry.cpp` | `detectSymmetry` |
 | SAO basis | `src/symmetry/mo_symmetry.cpp` | `build_sao_basis` |
-| MO irrep labels | `src/symmetry/mo_symmetry.cpp` | `assign_mo_symmetry` |
 | Integral symmetry ops | `src/symmetry/integral_symmetry.cpp` | `update_integral_symmetry` |
 | AO→MO transform | `src/post_hf/integrals.cpp` | half-transformation functions |
-| RMP2 energy | `src/post_hf/mp2_rmp2.cpp` | `rmp2_kernel`, `apply_rmp2_result` |
-| UMP2 energy | `src/post_hf/mp2_ump2.cpp` | `ump2_kernel`, `apply_ump2_result` |
+| RMP2 energy | `src/post_hf/mp2_rmp2.cpp`, `src/post_hf/mp2.cpp` | `rmp2_kernel` (`mp2_rmp2.cpp`), `apply_rmp2_result` (`mp2.cpp`) |
+| UMP2 energy | `src/post_hf/mp2_ump2.cpp`, `src/post_hf/mp2.cpp` | `ump2_kernel` (`mp2_ump2.cpp`), `apply_ump2_result` (`mp2.cpp`) |
 | MP2 shared internals (ERI blocks, amplitudes) | `src/post_hf/mp2_internal.cpp` | `make_eris_rmp2`, `make_eris_ump2` |
 | RI auxiliary-basis loader | `src/basis/rifit.cpp` | `read_ri_basis` |
 | RI 2c / 3c integrals + metric factorization | `src/post_hf/ri/ri_eri.cpp` | `compute_2c_eri`, `compute_3c_eri`, `factorize_2c_metric`, `ensure_ri_metric_ready`, `ensure_ri_3c_ready` |
 | RI fitted pair / MO factors | `src/post_hf/ri/ri_eri.cpp` | `build_ri_pair_factors`, `build_ri_mo_block`, `build_ri_3index_unpacked` |
 | RI-backed AO→MO transform (CASSCF / FCI) | `src/post_hf/integrals.cpp` | `transform_eri_ri` |
 | RI-JK Fock builder | `src/post_hf/ri/ri_eri.cpp` | `build_ri_j`, `build_ri_k`, `build_ri_fock_rhf`, `build_ri_fock_uhf`, `ri_exchange_terms`, `ensure_ri_pair_factors` |
-| RI 3c/2c integrals as 4-center shell blocks | `src/post_hf/ri/ri_block.h`, `src/integrals/hgp_block_eri.h` | `block::Layout`, `HgpBlockKernel`, `HgpDerivBlockKernel` (`allow_attenuated`) |
+| RI 3c/2c integrals as 4-center shell blocks | `src/post_hf/ri/ri_block.h`, `src/integrals/hgp_block_eri.h`, `src/integrals/hgp_deriv_block_eri.h` | `block::Layout`, `HgpBlockKernel`, `HgpDerivBlockKernel` (`allow_attenuated`) |
 | RI derivative integrals (3c / 2c) | `src/post_hf/ri/ri_eri.cpp` | `compute_3c_eri_deriv`, `compute_2c_eri_deriv` |
-| RI 2-particle density and gradient | `src/post_hf/ri/ri_eri.cpp` | `build_ri_gamma3_ov`, `build_ri_gamma3_from_ao_dm2`, `build_ri_two_electron_gradient`, `build_ri_imat` |
+| RI 2-particle density and gradient | `src/post_hf/ri/ri_eri.cpp` | `build_ri_gamma3_ov`, `build_ri_gamma3_from_pair_blocks`, `build_ri_two_electron_gradient`, `build_ri_imat_from_pair_blocks` |
 | HF orbital Hessian (RHF/UHF, matrix-free; fitted only under `scf_ri_jk`) | `src/post_hf/orbital_hessian.cpp` | `OrbitalHessian::rhf` / `::uhf` over `SCF::two_electron_fock{,_uhf}` |
 | RCCSD setup/solve | `src/post_hf/cc/ccsd.cpp` | `prepare_rccsd`, `run_rccsd` |
 | UCCSD setup/solve | `src/post_hf/cc/ccsd.cpp` | `prepare_uccsd`, `run_uccsd` |
@@ -12211,7 +12348,7 @@ driver.cpp
 | CPHF Z-vector | `src/post_hf/rhf_response.cpp` | `solve_rhf_cphf` (GMRES over `OrbitalHessian`) |
 | UHF CPHF Z-vector (matrix-free) | `src/post_hf/uhf_response.cpp` | `solve_uhf_cphf` (GMRES over `OrbitalHessian`) |
 | RMP2 gradient | `src/post_hf/mp2_gradient.cpp` | `compute_rmp2_gradient` |
-| Working-basis Fock build / MO lift | `src/scf/scf.cpp`, `src/basis/spherical.cpp` | `SCF::two_electron_fock{,_uhf}`, `BasisFunctions::mos_to_cartesian` |
+| Working-basis Fock build / MO lift | `src/scf/fock_build.cpp`, `src/basis/spherical.cpp` | `SCF::two_electron_fock{,_uhf}`, `BasisFunctions::mos_to_cartesian` |
 | Restricted double-hybrid gradient | `src/dft/dh_pt2_gradient.cpp`, `src/dft/ks_evaluator.cpp` | `DHGradientDriverContract`; correction-only KS Z-vector, literal pair RHS/overlap, Eq. 33 assembly |
 | Double-hybrid XC-II geometry response | `src/dft/dh_pt2_gradient.cpp`, `src/dft/dft_gradient.cpp` | `DHEq33CompleteXCIIGradient`; P-side, D-side, Becke partition, point translation |
 | Unrestricted double-hybrid gradient | `src/dft/udh_driver.cpp`, `src/dft/udh_*.cpp` | `build_udh_gradient_correction`; `build_udh_pt2_stationary_contract`, `solve_udh_zvector`, `build_udh_overlap_density`, `build_udh_two_particle_density`, `make_udh_two_particle_source`, `build_dh_eq33_direct_non_xc_gradient`, `build_udh_{lda,gga}_complete_xc_ii_gradient` |
@@ -12260,13 +12397,13 @@ driver.cpp
 | External-charge AO matrices (PCM unit potentials) | `src/integrals/os.cpp` | `_compute_external_charge_attraction` |
 | PCM input parsing + solvent table | `src/io/io.cpp` | `_parse_pcm`, `dielectric_from_solvent_name` |
 | Ghost atoms (BSSE) | `src/base/types.h` | `Molecule::is_ghost`, `nuclear_charge`, `total_nuclear_charge` |
-| ECP parsing and storage | `src/basis/gbs_parser.cpp`, `src/basis/gaussian.cpp` | `read_gbs`, `make_ecp_potential`, `Basis::_ecps`, `Calculator::sync_ecp_core_electrons` |
+| ECP parsing and storage | `src/basis/gbs_parser.cpp`, `src/basis/gaussian.cpp`, `src/base/types.h` | `read_gbs`, `make_ecp_potential`, `Basis::_ecps`, `Calculator::sync_ecp_core_electrons` |
 | ECP integrals (libecpint) | `src/integrals/ecp.cpp` | `HartreeFock::ECP::_compute_ecp`, `describe_ecps` |
 | One-electron potential for H_core | `src/integrals/base.h` | `_compute_potential` (V_ne + U_ECP) |
 | Counterpoise driver | `src/bsse/counterpoise.cpp` | `run_counterpoise(parent, run_sub)` (the method's single point passed in) |
 | Ghost / `%begin_bsse` parsing | `src/io/io.cpp` | `parse_atom_token`, `_parse_bsse` |
-| Mulliken population analysis | `src/populations/mulliken.cpp` | `mulliken_population_analysis`, `gross_ao_population` |
-| Löwdin population analysis | `src/populations/lodwin.cpp` | `lowdin_population_analysis`, `symmetric_overlap_sqrt` |
+| Mulliken population analysis | `src/populations/mulliken.cpp`, `src/populations/population_detail.h` | `mulliken_population_analysis`, `detail::gross_ao_population` |
+| Löwdin population analysis | `src/populations/lodwin.cpp`, `src/populations/population_detail.h` | `lowdin_population_analysis`, `detail::symmetric_overlap_sqrt` |
 | Mayer bond orders | `src/populations/bond-order.cpp` | `mayer_bond_order_analysis` |
 | Dipole / quadrupole AO integrals | `src/integrals/multipole.cpp` | `os_1d_moments`, `_compute_multipole_matrices` |
 | Multipole moments (traceless) | `src/integrals/multipole.cpp` | `_compute_multipole_moments` |
@@ -12274,9 +12411,9 @@ driver.cpp
 | Static and dynamic polarizability (assembly, CPHF, α(ω)) | `src/populations/polarizability.cpp` | `polarizability_from_response`, `compute_scf_polarizability`, `frequency_response_solver`, `rohf_polarizability` |
 | ROHF (A + B), (A − B) and dynamic metric | `src/post_hf/orbital_hessian.cpp` | `OrbitalHessian::rohf`, `apply_rohf_pair`, `metric` |
 | Polarizability (CPKS), KS orbital Hessian | `src/dft/ks_response.cpp` | `compute_ks_polarizability`, `build_spin_conserving_ks_hessian` |
-| (A + B) and (A − B) in one pass for dynamic response | `src/post_hf/orbital_hessian.cpp`, `src/dft/ks_orbital_hessian.cpp`, `src/scf/scf.cpp` | `OrbitalHessian::apply_pair`, `build_uks_orbital_hessian_pair_op`, `SCF::fock_batch` |
+| (A + B) and (A − B) in one pass for dynamic response | `src/post_hf/orbital_hessian.cpp`, `src/dft/ks_orbital_hessian.cpp`, `src/scf/fock_build.cpp` | `OrbitalHessian::apply_pair`, `build_uks_orbital_hessian_pair_op`, `SCF::fock_batch` |
 | IR intensities, Raman activities and cross-sections | `src/freq/hessian.cpp` | `compute_hessian` (property columns), `vibrational_properties`, `vibrational_intensities`, `log_vibrational_spectrum` |
-| Batched Fock build (several densities, one integral pass) | `src/integrals/fock_accumulate.h`, `src/integrals/fused_fock.h`, `src/integrals/base.h`, `src/scf/scf.cpp` | `FockChannel`, `channel_accumulate`, `_compute_2e_fock_batch`, `SCF::fock_batch` |
+| Batched Fock build (several densities, one integral pass) | `src/integrals/fock_accumulate.h`, `src/integrals/fused_fock.h`, `src/integrals/base.h`, `src/scf/fock_build.cpp` | `FockChannel`, `channel_accumulate`, `_compute_2e_fock_batch`, `SCF::fock_batch` |
 | Block response solve | `src/base/response_gmres.h`, `src/post_hf/orbital_hessian.cpp`, `src/populations/polarizability.cpp` | `gmres_batch`, `OrbitalHessian::apply`, `static_response_solver` |
 | Batched KS response operator and f_xc kernel | `src/dft/ks_orbital_hessian.cpp`, `src/dft/analytic_hessian.cpp` | `build_uks_orbital_hessian_batch_op`, `UKSXCKernel::apply_batch` |
 | Analytic RHF Hessian: response, assembly, driver entry | `src/freq/analytic_hessian.cpp` | `solve_nuclear_response`, `analytic_rhf_hessian`, `nuclear_repulsion_hessian`, `compute_analytic_hessian` |
@@ -12329,7 +12466,7 @@ driver.cpp
 | Generated arbitrary-order RCC (ranks 2-6) | Complete. One enum value (`RCCGEN`) carrying the rank separately, so the ceiling is `PLANCK_CC_MAXORDER` alone. `cc3` needs `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON`; gated by `lih_rccsdt_generated_sto3g`, `ch4_rccsdt_generated_sto3g`, `be_rccsdtq_sto3g` |
 | Generated arbitrary-order UCC (`ucc2`-`ucc6`) | Complete behind `-DPLANCK_CC_UCC=ON` (default off: the UCC translation units roughly triple generated-kernel compile time). `ucc2` == hand-written UCCSD exactly; `ucc4` == in-tree FCI to all ten digits on open-shell B/STO-3G. Gated by `b_ucc{2,3,4}_sto3g`, which skip cleanly in a default build |
 | ccgen dressed-operator kernels | Complete for the `derived` route (`-DPLANCK_CC_DRESS_OPERATORS=ON`), measured ~3.5× faster solves. The `recognized` route is retired and produces wrong kernels |
-| OpenMP-threaded CC kernels | Complete behind `CCGEN_OMP_COLLAPSE=3` (default off). 3.22× at 4 threads with energies bitwise identical across thread counts. CC was the last hot path in Planck with no threading |
+| OpenMP-threaded CC kernels | Complete, **on by default** via CMake `PLANCK_CC_OMP_COLLAPSE=3` (which passes `CCGEN_OMP_COLLAPSE=3` to `ccgen`; set `0` for unthreaded). 3.22× at 4 threads with energies bitwise identical across thread counts. CC was the last hot path in Planck with no threading |
 | Analytic RHF gradient | Complete |
 | Analytic UHF gradient | Complete |
 | Analytic ROHF gradient | Complete (Cartesian and spherical; `W = P^α F^α P^α + P^β F^β P^β`, no Z-vector — SCF is variational) |
@@ -12341,7 +12478,7 @@ driver.cpp
 | FCIQMC (`correlation fciqmc`) | Complete (shift and projected estimators with blocked error bars, initiator option, fixed-seed reproducibility; reproduces exact FCI on N2/STO-3G, gated by `n2_fciqmc_sto3g`) |
 | CASSCF / RASSCF | Complete for energies (RHF or ROHF reference, SA-CASSCF included). Single-state CASSCF with exact integrals also supports analytic gradients, geometry optimization, frequencies, and imaginary-mode following (Cartesian and spherical, with ECPs; runs without symmetry and stops if CASSCF jumps to a different solution). State-averaged, RASSCF, and RI-CASSCF derivatives are refused |
 | Geometry optimization (RHF/UHF/ROHF/RMP2/UMP2/RI-MP2/single-state CASSCF) | Complete (Cartesian L-BFGS and redundant IC-BFGS, Cartesian and spherical) |
-| Transition-state search (`calculation tsopt`, P-RFO with Bofill updates) | Complete in both binaries for every method with an analytic gradient (Section 20): the method's Hessian at the start, then a frequency check that refuses anything but one imaginary mode. Equal to PySCF + geomeTRIC on HCN ⇌ HNC and a C1 1,3-H shift (RHF and B3LYP). PCM and constraints refused by name; IRC is the next step (`docs/IRC_SCOPE.md`) |
+| Transition-state search (`calculation tsopt`, P-RFO with Bofill updates) & IRC (`calculation irc`, `tsirc`) | Complete in both binaries for every method with an analytic gradient (Section 20): the method's Hessian at the start, then a frequency check that refuses anything but one imaginary mode, plus intrinsic reaction coordinate following (`src/opt/irc.cpp`). Equal to PySCF + geomeTRIC on HCN ⇌ HNC and a C1 1,3-H shift (RHF and B3LYP). PCM and constraints refused by name |
 | Semi-numerical Hessian | Complete. Every displaced SCF starts from the reference density; only symmetry-unique atoms are displaced (image columns from \(\mathbf H_{:,b} = \mathbf D_R \mathbf H_{:,a}\mathbf R^T\), full point group); under `planck-mpi` the displacements are split across ranks, bitwise equal to serial (Section 21) |
 | Finite electric field (`electric_field`) | Complete for single-point energies in both binaries; symmetry off; \(-\partial E/\partial F\) gated against the analytic dipole for RHF/UHF/RKS/UKS. No field gradients; post-HF energies in a field read the same H_core but are not gated |
 | Static dipole polarizability (`polarizability`) | Complete for RHF/UHF (CPHF) and RKS/UKS (CPKS: LDA, GGA, global and range-separated hybrids), Cartesian and spherical; equal to `pyscf-properties` to every printed digit (KS on the same grid). Static ROHF on the ROHF orbital Hessian, equal to a finite field of PySCF's ROHF dipole to ≤ 3.1e-7 a.u. and to Hettema and Wormer's published values. PCM and double hybrids refused (Section 25) |
@@ -12367,15 +12504,15 @@ driver.cpp
 | Meta-GGA XC functionals (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh; any τ-dependent libxc entry) | Complete: RKS/UKS single points, TDDFT, SOSCF, stability, polarizability, IR and Raman, Cartesian and spherical, symmetry and MPI, equal to PySCF on the same grid. Analytic gradients, geometry optimization and frequencies on `grid ultrafine` only. Laplacian-dependent functionals and meta-GGA double hybrids refused by name |
 | VV10 nonlocal correlation (ωB97M-V, B97M-V, ωB97X-V) | Complete for RKS/UKS single points, analytic gradients, geometry optimization and frequencies, on its own grid (PySCF's `nlcgrids` default); energies equal to PySCF to every printed digit, gradients to ≤ 1.5e-9 Ha/Bohr. TDDFT, SOSCF, stability and polarizability refuse VV10 by name |
 | Double-hybrid XC functionals (for example B2PLYP) | Single-point energies for RKS and UKS; derivative workflows per the next two rows |
-| Restricted global-double-hybrid analytic gradient | Complete for Cartesian AOs and LDA/GGA XC-II: gradient, geometry optimization, frequencies (central differences of analytic gradients) and geomopt+frequency. Water and C1 H2O2 B2PLYP/STO-3G energy-FD validated at two steps (Section 15). Range separation, solvent response, and DH response (TDDFT) workflows remain excluded |
-| UKS global-double-hybrid analytic gradient, geomopt and frequencies | Complete for Cartesian all-active conventional UMP2 (streamed matrix-free path, no RI, no frozen core, no level shift, no solvent) on the qualified grid `grid_policy g4-3-v4` + `grid_radial_points 135` with no angular override; supports `gradient`, `geomopt`, `freq`, and `optfreq` |
+| Restricted global-double-hybrid analytic gradient | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), all-active and frozen-core (`mp2_frozen`), and LDA/GGA XC-II: `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `frequency` (central differences of analytic gradients), and `geomoptfreq`. Water and C1 H2O2 B2PLYP/STO-3G energy-FD validated at two steps (Section 15). Range separation, solvent response, `mp2_level_shift != 0`, and DH response (TDDFT) workflows remain excluded |
+| UKS global-double-hybrid analytic gradient, geomopt and frequencies | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), and all-active or frozen-core (`mp2_frozen`) UMP2 (requiring stored T2, zero PT2 level shift, and no solvent) on the qualified grid `grid_policy g4-3-v4` + `grid_radial_points 135` with no angular override; supports `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `freq`, and `optfreq` |
 | Range-separated double hybrids (for example \(\omega\)B2PLYP) | Complete for single-point energies |
 | Spherical harmonic basis | Complete for `hartree-fock` (real-spherical AO basis via fixed cart→sph transform; SCF, SAO blocking + MO irreps, full point-group ERI reduction, post-HF, RHF/UHF/ROHF gradients, geomopt and frequencies, PCM). `planck-dft` runs spherical RKS/UKS single points, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, checkpoint restart and PCM (`docs/SPHERICAL_DFT.md`). Dense and RI RMP2/UMP2 gradients, geometry optimization and frequencies run spherical too (Section 15), and so do global double-hybrid gradients (RKS and UKS: MOs and densities lifted to Cartesian AOs at the gradient boundary, `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`) |
 | C-PCM solvation (RHF/UHF/RKS/UKS, Cartesian and spherical) | Complete: energies, analytic gradients, geometry optimization and frequencies (imaginary-mode following rejected) |
 | ESP-derived charges (CHELPG, RESP) | Complete for HF and DFT, optionally including the PCM reaction field |
 | PCM coupling to post-HF (MP2, CC, CASSCF) | Not implemented |
 | Ghost atoms (basis-only centers; `Gh()`/`@`/`:` syntax) | Complete |
-| Effective core potentials (def2, Rb onward) | Complete via libecpint v1.1.0 across HF, post-HF (MP2, CC, CASSCF), DFT, TDDFT, analytic gradients, geometry optimization, frequencies, checkpoints (version 9, storing ECP core counts and refusing to mix cores), and FCIDUMP (valence-only Hamiltonian). PySCF-gated on HI, AgCl, PdCO, AuH·H2O, ZnCl2 to ≤ 1e-9 Eh |
+| Effective core potentials (def2, Rb onward) | Complete via libecpint v1.1.0 across HF, post-HF (MP2, CC, CASSCF), DFT, TDDFT, analytic gradients, geometry optimization, frequencies, checkpoints (ECP core counts added in version 8; current format version 9 adds natural orbitals), and FCIDUMP (valence-only Hamiltonian). PySCF-gated on HI, AgCl, PdCO, AuH·H2O, ZnCl2 to ≤ 1e-9 Eh |
 | Counterpoise / BSSE correction (two-fragment dimer energies) | Complete for HF, MP2, coupled cluster and FCI (RHF/UHF/ROHF references) and RKS/UKS including double hybrids, Cartesian and spherical. Frozen core per fragment (`frozen a b`); SCF and correlation parts of BSSE and the interaction reported and written to `--json`. PySCF-gated with Planck's basis files to 2e-9 Eh (1e-8 for CCSD(T)); one driver, Section 24. CASSCF, RASSCF, FCIQMC, RI and FCIDUMP refused by name |
 | BSSE with PCM / N-body / gradients | Not implemented (counterpoise with PCM is refused by name) |
 
@@ -12386,7 +12523,7 @@ driver.cpp
 Recommended reading order for the HF/post-HF pipeline:
 
 1. `src/base/types.h` — understand every struct before reading any algorithm
-2. `src/driver.cpp` and `src/hf_driver.cpp` — the control flow map for one complete calculation. `src/driver.h` declares `HartreeFock::Driver::run`, the entry the three binaries all funnel through
+2. `src/driver.cpp` and `src/hf_driver.cpp` — the control flow map for one complete HF/post-HF calculation (`src/driver.h` declares `HartreeFock::Driver::run`, called by `hartree-fock` and by `planck-mpi` for non-DFT runs; `planck-dft` and MPI DFT runs call `DFT::Driver::run` in `src/dft/driver.cpp`)
 3. `src/io/io.cpp` — how input files become a Calculator
 4. `src/integrals/os.cpp` — the Obara-Saika integral engine top to bottom
 5. `src/scf/scf.cpp` — the SCF iteration in detail
