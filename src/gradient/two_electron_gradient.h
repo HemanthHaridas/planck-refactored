@@ -145,6 +145,8 @@ namespace HartreeFock::Gradient
             const Eigen::MatrixXd &schwarz_q,
             Eigen::MatrixXd &grad,
             const GammaFn &folded,
+            HartreeFock::ERIKernel eri_kernel,
+            double omega,
             const BraSubset *subset)
         {
             using HartreeFock::Integrals::BlockEriRequest;
@@ -195,6 +197,8 @@ namespace HartreeFock::Gradient
                 auto kernel = HartreeFock::Integrals::auto_deriv_kernel();
                 BlockEriRequest r;
                 r.norm_ratio = norm_ratio.data();
+                r.kernel = eri_kernel;
+                r.omega = omega;
                 std::array<double, 12> dI{};
 
         #pragma omp for schedule(dynamic, 1)
@@ -246,7 +250,7 @@ namespace HartreeFock::Gradient
                                                 kernel.deriv(ca, cb, cc, cd, dI);
                                             else
                                                 dI = compute_eri_deriv_dispatch(
-                                                    calc, *pair_of[i * nb + j], *pair_of[k * nb + l]);
+                                                    calc, *pair_of[i * nb + j], *pair_of[k * nb + l], eri_kernel, omega);
                                             add_quartet_gradient(g, gamma, dI, group_atom[s4[0]], group_atom[s4[1]],
                                                                  group_atom[s4[2]], group_atom[s4[3]]);
                                         }
@@ -272,13 +276,12 @@ namespace HartreeFock::Gradient
             double omega,
             const BraSubset *subset)
         {
-            // Auto + Coulomb takes the shell-quartet path; explicit engines and screened
-            // kernels keep the per-component AO loop (so the cross-engine comparators
-            // still compare engines).
-            if (calc._integral._engine == HartreeFock::IntegralMethod::Auto &&
-                kernel == HartreeFock::ERIKernel::Coulomb)
+            // Auto takes the shell-quartet path, for every ERI kernel; explicit engines
+            // keep the per-component AO loop (so the cross-engine comparators still
+            // compare engines).
+            if (calc._integral._engine == HartreeFock::IntegralMethod::Auto)
             {
-                accumulate_block_eri_gradient(calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, folded, subset);
+                accumulate_block_eri_gradient(calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, folded, kernel, omega, subset);
                 return;
             }
 
