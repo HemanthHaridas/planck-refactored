@@ -1543,6 +1543,14 @@ if(BUILD_TESTING)
     planck_consumer(planck-results-json serial scf)
     target_link_libraries(planck-results-json planck_eigen)
 
+    # A stability follow keeps the lower of the mode's two directions, whatever
+    # the eigenvector's sign.
+    add_executable(planck-stability-follow
+        ${CMAKE_SOURCE_DIR}/tests/stability_follow.cpp
+    )
+    planck_consumer(planck-stability-follow serial scf)
+    target_link_libraries(planck-stability-follow planck_eigen)
+
     add_executable(planck-symmetry-units
         ${CMAKE_SOURCE_DIR}/tests/symmetry_units.cpp
     )
@@ -2093,6 +2101,11 @@ if(BUILD_TESTING)
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF
     )
+    set_target_properties(planck-stability-follow PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
     set_target_properties(planck-symmetry-units PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
@@ -2479,6 +2492,10 @@ if(BUILD_TESTING)
     add_test(
         NAME planck-results-json
         COMMAND planck-results-json
+    )
+    add_test(
+        NAME planck-stability-follow
+        COMMAND planck-stability-follow
     )
     add_test(
         NAME planck-symmetry-units

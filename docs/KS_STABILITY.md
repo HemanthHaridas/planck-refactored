@@ -88,7 +88,7 @@ there is no new response code.
   Four roots are needed because a symmetry-breaking mode is reached only from
   start vectors that touch it.
 - **Follow** (`run_initial_single_point`). The most negative unstable channel
-  is followed once, then the SCF re-converges and is re-checked.
+  is followed once, both ways (below), then the result is re-checked.
   - Internal channels use `SCF::rotate_along_internal_mode`.
   - The RKS → UKS triplet uses `SCF::promote_rhf_to_uhf_along_triplet_mode`:
     β HOMO–LUMO mix plus ±κ, with the calculator switched to UHF.
@@ -124,8 +124,22 @@ implemented either. Gates: `water_cation_rohf_stability_631g`, its spherical
 twin, and `no2_rohf_stability_follow_sto3g`
 (`tests/pyscf/rohf_stability_references.py`).
 
+**Both directions.** An eigenvector's sign is arbitrary, so it depends on the
+machine, and the two directions can end in different minima. The second follow
+of NO2 / STO-3G ROHF does: the unpaired electron settles on one oxygen
+(−201.2681508425 Eh) or the other (−201.2681143176), and the test geometry's
+bonds, 1.19000 and 1.19013 Å, make them unequal. Following one sign passed on
+some CI runners and failed on others. `SCF::follow_both_directions` runs both
+from the same start and keeps the lower energy, for HF and KS. It costs one
+more SCF per follow. PySCF, following both, gives the same two energies.
+Two limits:
+- It is the lower of these two solutions, not a proof of the global minimum.
+- In an exactly symmetric molecule the two are mirror images of equal energy.
+  Which one is kept is arbitrary, and so is the direction of its dipole or
+  spin density.
+
 **Follow until stable.** A follow can land on another saddle: NO2 / STO-3G
-ROHF from H_core needs two, exactly as PySCF's `rohf_internal` chain does.
+ROHF from H_core needs two, as PySCF's does.
 The HF driver (`check_stability`, `src/hf_driver.cpp`) re-runs the analysis
 after each follow and follows again while unstable, up to four times, then
 warns. `planck-dft` still follows once.

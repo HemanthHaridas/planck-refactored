@@ -786,9 +786,50 @@ namespace HartreeFock::SCF
         return {};
     }
 
+    std::expected<FollowOutcome, std::string> follow_both_directions(
+        HartreeFock::Calculator &calculator,
+        const StabilityChannel &channel,
+        const std::function<std::expected<double, std::string>(const StabilityChannel &)> &attempt)
+    {
+        StabilityChannel mirror = channel;
+        mirror.lowest_mode = -mirror.lowest_mode;
+        mirror.lowest_mode_beta = -mirror.lowest_mode_beta;
+        mirror.generator = -mirror.generator;
+
+        // What a seed and an SCF change: the SCF options (reference, guess), the
+        // orbitals and the published results. Not the whole calculator, which holds
+        // the AO integrals.
+        const auto options = calculator._scf;
+        const auto info = calculator._info;
+        const auto results = calculator._results;
+        const auto forward = attempt(channel);
+        const auto options_f = calculator._scf;
+        auto info_f = calculator._info;
+        auto results_f = calculator._results;
+
+        calculator._scf = options;
+        calculator._info = info;
+        calculator._results = results;
+        const auto backward = attempt(mirror);
+        if (!forward && !backward)
+            return std::unexpected(forward.error());
+
+        HartreeFock::Logger::logging(
+            HartreeFock::LogLevel::Info, "Stability :",
+            std::format("Followed the mode both ways: E = {} and {}",
+                        forward ? std::format("{:.10f}", *forward) : "failed",
+                        backward ? std::format("{:.10f} Eh", *backward) : "failed"));
+        if (backward && (!forward || *backward < *forward - 1e-8))
+            return FollowOutcome{*backward, true};
+        calculator._scf = options_f;
+        calculator._info = std::move(info_f);
+        calculator._results = std::move(results_f);
+        return FollowOutcome{*forward, false};
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
-    // Follow an unstable mode: rotate orbitals, optionally promote RHF→UHF,
-    // re-run SCF.
+    // Follow an unstable mode in both directions: rotate orbitals, optionally
+    // promote RHF→UHF, re-run SCF, keep the lower solution.
     // ─────────────────────────────────────────────────────────────────────────
     std::expected<double, std::string> follow_instability_and_rerun(
         HartreeFock::Calculator &calculator,
@@ -803,43 +844,37 @@ namespace HartreeFock::SCF
                 "follow_instability_and_rerun: no follow-mode available for channel '{}'.",
                 channel.label));
 
-        const bool was_rhf = calculator._scf._scf == HartreeFock::SCFType::RHF;
-        const bool is_triplet_external =
-            channel.label.find("RHF -> UHF") != std::string::npos;
+        const bool promote = calculator._scf._scf == HartreeFock::SCFType::RHF &&
+                             channel.label.find("RHF -> UHF") != std::string::npos;
+        auto outcome = follow_both_directions(
+            calculator, channel,
+            [&](const StabilityChannel &direction) -> std::expected<double, std::string>
+            {
+                if (auto seeded = promote ? promote_rhf_to_uhf_along_triplet_mode(calculator, direction, step_scale)
+                                          : rotate_along_internal_mode(calculator, direction, step_scale);
+                    !seeded)
+                    return std::unexpected(seeded.error());
 
-        if (is_triplet_external && was_rhf)
-        {
-            if (auto promoted = promote_rhf_to_uhf_along_triplet_mode(calculator, channel, step_scale); !promoted)
-                return std::unexpected("follow_instability_and_rerun: " + promoted.error());
-            auto res = HartreeFock::SCF::run_uhf(calculator, shell_pairs, nullptr);
-            if (!res)
-                return std::unexpected(std::format(
-                    "follow_instability_and_rerun: UHF restart failed: {}", res.error()));
-            return calculator._results.total_energy; // _info._energy is the electronic energy
-        }
-
-        // Internal instability (RHF→RHF or UHF→UHF): rotate within the same
-        // SCF type and re-run.
-        if (auto rotated = rotate_along_internal_mode(calculator, channel, step_scale); !rotated)
-            return std::unexpected(rotated.error());
-
-        std::expected<void, std::string> res;
-        switch (calculator._scf._scf)
-        {
-        case HartreeFock::SCFType::RHF:
-            res = HartreeFock::SCF::run_rhf(calculator, shell_pairs, nullptr);
-            break;
-        case HartreeFock::SCFType::UHF:
-            res = HartreeFock::SCF::run_uhf(calculator, shell_pairs, nullptr);
-            break;
-        case HartreeFock::SCFType::ROHF:
-            res = HartreeFock::SCF::run_rohf(calculator, shell_pairs, nullptr);
-            break;
-        }
-        if (!res)
-            return std::unexpected(std::format(
-                "follow_instability_and_rerun: restart failed: {}", res.error()));
-        return calculator._results.total_energy;
+                std::expected<void, std::string> res;
+                switch (calculator._scf._scf)
+                {
+                case HartreeFock::SCFType::RHF:
+                    res = HartreeFock::SCF::run_rhf(calculator, shell_pairs, nullptr);
+                    break;
+                case HartreeFock::SCFType::UHF:
+                    res = HartreeFock::SCF::run_uhf(calculator, shell_pairs, nullptr);
+                    break;
+                case HartreeFock::SCFType::ROHF:
+                    res = HartreeFock::SCF::run_rohf(calculator, shell_pairs, nullptr);
+                    break;
+                }
+                if (!res)
+                    return std::unexpected(res.error());
+                return calculator._results.total_energy; // _info._energy is the electronic energy
+            });
+        if (!outcome)
+            return std::unexpected("follow_instability_and_rerun: " + outcome.error());
+        return outcome->energy;
     }
 
 } // namespace HartreeFock::SCF

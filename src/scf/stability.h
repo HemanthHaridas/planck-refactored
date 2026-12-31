@@ -3,6 +3,7 @@
 
 #include <Eigen/Core>
 #include <expected>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -80,16 +81,6 @@ namespace HartreeFock::SCF
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         double tol = 1e-5);
 
-    // Apply the unstable rotation in `mode` to the current MO coefficients,
-    // rebuild the density, clear DIIS, and re-run SCF. Returns the new
-    // converged total energy. The SCF type may change: when following an
-    // RHF → UHF (triplet) instability, the calculator is switched to UHF
-    // before re-running.
-    //
-    // `mode` is the eigenvector returned from analyze_*_stability, reshaped
-    // [n_virt x n_occ]. The rotation is `step * mode` with step = step_scale
-    // (default 0.05 rad), raised to π/4 for deep instabilities (λ < −1e-2),
-    // where 0.05 rad does not leave the saddle's basin.
     // The rotation half of an internal follow: U = exp(step * mode) applied to
     // the occupied/virtual MOs of each spin, densities rebuilt, SCF state reset
     // so the next SCF starts from them. The caller re-runs the SCF.
@@ -105,6 +96,37 @@ namespace HartreeFock::SCF
         const StabilityChannel &channel,
         double step_scale = 0.05);
 
+    // Which way a follow went: the re-converged total energy, and whether it is the
+    // mode's negative that was followed.
+    struct FollowOutcome
+    {
+        double energy = 0.0;
+        bool mirrored = false;
+    };
+
+    // Runs `attempt` from the same start along the mode and along its negative, and
+    // leaves the calculator in the lower solution. An eigenvector's sign is
+    // arbitrary, so it differs between machines, and the two directions can end in
+    // different minima (NO2 / STO-3G ROHF: the unpaired electron on one oxygen or
+    // the other). `attempt` seeds the orbitals from the channel it is given,
+    // re-runs the SCF and returns the total energy. A direction whose SCF fails is
+    // dropped; both failing is an error. Energies within 1e-8 Eh count as equal,
+    // and the first is kept.
+    std::expected<FollowOutcome, std::string> follow_both_directions(
+        HartreeFock::Calculator &calculator,
+        const StabilityChannel &channel,
+        const std::function<std::expected<double, std::string>(const StabilityChannel &)> &attempt);
+
+    // Apply the unstable rotation in `mode` to the current MO coefficients,
+    // rebuild the density, clear DIIS, and re-run SCF, in both directions
+    // (follow_both_directions). Returns the lower converged total energy. The
+    // SCF type may change: when following an RHF → UHF (triplet) instability,
+    // the calculator is switched to UHF before re-running.
+    //
+    // `mode` is the eigenvector returned from analyze_*_stability, reshaped
+    // [n_virt x n_occ]. The rotation is `step * mode` with step = step_scale
+    // (default 0.05 rad), raised to π/4 for deep instabilities (λ < −1e-2),
+    // where 0.05 rad does not leave the saddle's basin.
     std::expected<double, std::string> follow_instability_and_rerun(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
