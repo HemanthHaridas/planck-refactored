@@ -1,5 +1,5 @@
 """Unrestricted Λ equations: differentiate the UCC Lagrangian
-(docs/CC_LAMBDA_SCOPE.md, step 2).
+(docs/CC_LAMBDA.md, step 2).
 
 With the per-block weight 1/(n_α! n_β!)² (`lagrangian._weight`) the UCC
 Lagrangian is the spin-orbital one restricted to stored blocks, so UCC λ is

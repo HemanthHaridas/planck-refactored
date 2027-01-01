@@ -1,5 +1,5 @@
 """Restricted (spatial) Λ equations: differentiate the spin-adapted Lagrangian
-(docs/CC_LAMBDA_SCOPE.md, step 2).
+(docs/CC_LAMBDA.md, step 2).
 
 The spatial λ is the multiplier of the spatial parametrization, not PySCF's
 RCCSD λ, so it is gated by what does not depend on that choice:

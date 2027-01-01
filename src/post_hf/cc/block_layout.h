@@ -11,7 +11,7 @@ namespace HartreeFock::Correlation::CC
     // out(p, q, r, s) = in(p, r, q, s): a chemists' (pr|qs) block as the physicists'
     // <pq|rs> the generated kernels read, for RCC and UCC. Takes the block over:
     // with equal middle dimensions (oooo, vvvv) it is reordered in place, so vvvv
-    // never exists twice (docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md step 6); otherwise
+    // never exists twice (docs/OPTIMIZATION_BRANCH_PORT.md step 6); otherwise
     // it is copied and the source freed. Pass it with std::move.
     inline Tensor4D swap_middle_axes(Tensor4D in)
     {

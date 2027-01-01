@@ -292,7 +292,7 @@ namespace
         }
     }
 
-    // Classify O_R as MONOMIAL (Item A, docs/FULL_SYMMETRY_PERF_SCOPE.md): exactly one
+    // Classify O_R as MONOMIAL (Item A, docs/FULL_SYMMETRY_PERFORMANCE.md): exactly one
     // nonzero per column, of magnitude 1 (±1). If so, populate op.mono_map/mono_sign so
     // symmetrize_matrix can apply O_Rᵀ M O_R as an O(nb²) permute-with-signs instead of
     // the dense O(nb³) matmul. The dense `op.matrix` stays the source of truth; this is
@@ -388,7 +388,7 @@ HartreeFock::Symmetry::build_group_operations(HartreeFock::Calculator &calculato
     // Derivation: in a non-orthonormal basis a function's coefficients are
     // S⁻¹⟨χ|f⟩, and ⟨χ_sph,q | R χ_sph,p⟩ = (C S_cart O_cart Cᵀ)_qp. The naive
     // C·O_cart·C⁺ is WRONG (it uses the Euclidean pseudoinverse; the rep needs the
-    // metric S) — see docs/SPHERICAL_SYMMETRY_PHASE3_PLAN.md Step 1' for the full
+    // metric S) — see docs/SPHERICAL_FULL_SYMMETRY.md Step 1' for the full
     // analysis and validation (acid test O_sph^T S_sph O_sph = S_sph to ~1e-15).
     //
     // NOTE: the resulting O_sph is metric-orthogonal (O_sph^T S_sph O_sph = S_sph) but

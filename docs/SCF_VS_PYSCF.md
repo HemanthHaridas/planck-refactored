@@ -63,7 +63,7 @@ Planck's 1e-7 DIIS-error and density gates.
 
 Energies agreed to about 9.6e-9 Eh per water, growing linearly with size,
 attributed at the time to the basis-coefficient precision floor
-(`docs/INTEGRAL_PRECISION_FLOOR_SCOPE.md`). These runs predate Boys core
+(`docs/INTEGRAL_PRECISION_FLOOR.md`). These runs predate Boys core
 v1.2.1 (§5), which fixed integral errors of up to 7e-6 on high-L quartets,
 so part of that difference may have been the Boys defect. Re-measure before
 quoting the floor.

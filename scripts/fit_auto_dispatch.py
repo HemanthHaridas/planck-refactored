@@ -2,7 +2,7 @@
 """Calibrate the OS / HGP / Rys auto-dispatch rule from measured
 per-bucket timings produced by ``planck-auto-dispatch-benchmark``.
 
-The original plan in docs/AUTO_DISPATCH_PLAN.md proposed fitting a
+The original plan in docs/AUTO_DISPATCH.md proposed fitting a
 parametric cost model. The first calibration on the pre-optimization
 data made it look much simpler than that: Rys won the very-low-L corner
 (L_AB + L_CD <= 1) and HGP won everywhere else, so the rule collapsed to

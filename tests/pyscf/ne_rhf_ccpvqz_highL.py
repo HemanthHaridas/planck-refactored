@@ -3,7 +3,7 @@
 
 This is the only regression case whose Cartesian g-shell quartets reach the
 L_AB+L_CD = (7,8)/(8,8) angular-momentum buckets that the Auto engine routes to
-Rys (see docs/SHELLPAIR_GRANULARITY_HANDOFF.md Phase B). Every other suite case
+Rys (see docs/SHELLPAIR_GRANULARITY.md Phase B). Every other suite case
 tops out at d functions, so without this case the high-L Rys path is exercised
 nowhere — which matters because the planned Rys shell-quartet hoist (Phase B)
 would touch exactly that path.

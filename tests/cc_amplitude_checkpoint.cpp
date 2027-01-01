@@ -432,7 +432,7 @@ int main()
         std::filesystem::remove(v2_path);
     }
 
-    // Version 4: λ (docs/CC_LAMBDA_SCOPE.md, 3c).
+    // Version 4: λ (docs/CC_LAMBDA.md, 3c).
     {
         const std::string lam_path = temp_path("planck_ccamp_lambda.ccamp");
         const ArbitraryOrderRCCAmplitudes t = make_sample_with_sector();

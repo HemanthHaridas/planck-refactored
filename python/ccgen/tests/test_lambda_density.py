@@ -1,4 +1,4 @@
-"""Unrelaxed CC densities as ∂L/∂(integral) (docs/CC_LAMBDA_SCOPE.md, step 3).
+"""Unrelaxed CC densities as ∂L/∂(integral) (docs/CC_LAMBDA.md, step 3).
 
 Restricted CCSD: the generated ∂L/∂f and ∂L/∂v, at PySCF's converged t and
 our own spatial λ (solved by GMRES), assembled into total RDMs by the chain

@@ -691,7 +691,7 @@ namespace HartreeFock::IO
         static const std::unordered_map<std::string, GeneratedCCKeyword> table = {
             // Restricted. Rank 2 is built in every build and is the CCSD
             // behind ccsd(t) (the hand-written RCCSD is spin-orbital and
-            // 48-59x slower, docs/CCSD_T_SIZE_SCOPE.md). Rank 3 needs
+            // 48-59x slower, docs/CCSD_T_SIZE.md). Rank 3 needs
             // -DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON; it gives spatial
             // amplitudes that can seed a rank-4 run through .ccamp.
             {"ccsd_gen", {P::RCCGEN, 2, false}},

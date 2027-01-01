@@ -665,7 +665,7 @@ if(Python3_Interpreter_FOUND)
         list(APPEND _ccgen_planck_kernel_args --arbitrary-lower-ranks)
     endif()
 
-    # Rank 2: the spatial RCCSD behind `ccsd(t)` (docs/CCSD_T_SIZE_SCOPE.md).
+    # Rank 2: the spatial RCCSD behind `ccsd(t)` (docs/CCSD_T_SIZE.md).
     # Emitted in every build and always dressed (derived), whatever
     # PLANCK_CC_DRESS_OPERATORS says: undressed it is ~85x slower (C1 H2O2/6-31G
     # 45.5 s against 0.54 s) and slower than the hand-written RCCSD it replaced.
@@ -762,7 +762,7 @@ if(Python3_Interpreter_FOUND)
     )
     endif()
 
-    # CCSD(T) W/V builders (docs/CCSD_T_SCOPE.md). Generated in every build,
+    # CCSD(T) W/V builders (docs/CCSD_T.md). Generated in every build,
     # whatever PLANCK_CC_MAXORDER is: (T) reads only t1/t2. Included by
     # src/post_hf/cc/ccsd_t.cpp, which reports (T) unavailable without it.
     set(_ccgen_ccsd_t_output ${CMAKE_BINARY_DIR}/generated/cc/ccsd_t_planck_generated.cpp)
@@ -795,7 +795,7 @@ if(Python3_Interpreter_FOUND)
             ${_ccgen_omp_stamp}
         COMMENT "Generating the dressed rank-2 RCCSD kernel with ccgen")
 
-    # Λ residual kernels (docs/CC_LAMBDA_SCOPE.md, 3b), for the RCC ranks
+    # Λ residual kernels (docs/CC_LAMBDA.md, 3b), for the RCC ranks
     # this build runs generated (rank 2 always, rank 3 with
     # PLANCK_CC_ARBITRARY_LOWER_RANKS, ranks >= 4 by PLANCK_CC_MAXORDER).
     # Always spin-adapted and dressed (derived), like the rank-2 T kernels:
@@ -823,7 +823,7 @@ if(Python3_Interpreter_FOUND)
             ${_ccgen_omp_stamp}
         COMMENT "Generating the Λ residual kernels with ccgen (${_ccgen_lambda_methods})")
 
-    # Unrelaxed 1-RDM density kernels (docs/CC_LAMBDA_SCOPE.md, 3d), for the
+    # Unrelaxed 1-RDM density kernels (docs/CC_LAMBDA.md, 3d), for the
     # same RCC ranks as the Λ kernels.
     set(_ccgen_density_outputs "")
     set(_ccgen_density_shards "")
@@ -870,7 +870,7 @@ if(Python3_Interpreter_FOUND)
                 ${_ccgen_omp_stamp}
             COMMENT "Generating unrestricted (UCC) CC kernels with ccgen")
 
-        # The UCC Λ kernels, one per UCC method (docs/CC_LAMBDA_SCOPE.md, 3b).
+        # The UCC Λ kernels, one per UCC method (docs/CC_LAMBDA.md, 3b).
         set(_ccgen_ucc_lambda_outputs "")
         set(_ccgen_ucc_lambda_shards "")
         foreach(_m ${PLANCK_CC_METHODS})

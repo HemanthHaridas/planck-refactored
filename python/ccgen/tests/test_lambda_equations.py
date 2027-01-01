@@ -1,4 +1,4 @@
-"""Λ equations by differentiating the CC Lagrangian (docs/CC_LAMBDA_SCOPE.md, step 1).
+"""Λ equations by differentiating the CC Lagrangian (docs/CC_LAMBDA.md, step 1).
 
 Two gates:
 

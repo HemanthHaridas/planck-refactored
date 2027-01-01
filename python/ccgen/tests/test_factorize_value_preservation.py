@@ -919,7 +919,7 @@ def _ucc_fold_disagreements(method, corrupt=None, merge=False, drop=None):
 class UCCMergeTests(unittest.TestCase):
     """U3b: the operand merges (R2, R2b) on UCC, composed exactly as
     `print_cpp_planck` runs them (adapt -> fold -> factorize -> merge), every
-    block against the plain residual (docs/CCSD_T_SIZE_SCOPE.md)."""
+    block against the plain residual (docs/CCSD_T_SIZE.md)."""
 
     def test_ccsd_merge_is_value_preserving(self):
         bad, targets, before, after = _ucc_fold_disagreements("ccsd", merge=True)

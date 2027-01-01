@@ -3,7 +3,7 @@
 Scope, 2026-12-19. Step 1 passed its full gate on 2026-12-21
 ([below](#1-one-single-point-implemented)) and is merged (#254). Steps 2 and 3 are on
 `bsse/frozen-and-report` and passed their full gate on 2026-12-22 ([below](#gates-for-steps-2-and-3)). Design rules
-for ghosts are in [BSSE_PLAN.md](BSSE_PLAN.md); the KS side is done ([DFT_COUNTERPOISE.md](DFT_COUNTERPOISE.md)). This document expires when
+for ghosts are in [GHOST_ATOMS.md](GHOST_ATOMS.md); the KS side is done ([DFT_COUNTERPOISE.md](DFT_COUNTERPOISE.md)). This document expires when
 the steps land: rewrite it then as the answer to its question.
 
 ## Short answer

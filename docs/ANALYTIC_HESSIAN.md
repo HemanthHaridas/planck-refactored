@@ -119,7 +119,7 @@ and it paid there at once (the Raman table above).
 
 The analytic Hessian also has no finite-difference noise floor:
 grid-orientation and SCF convergence noise in differences of gradients
-(`docs/DFT_DEFAULT_GRID_SCOPE.md` S4 measured it for DFT).
+(`docs/DFT_DEFAULT_GRID.md` S4 measured it for DFT).
 
 ## How it works
 

@@ -25,7 +25,7 @@ passed live UKS/DH checks where the default (legacy) pruning failed rotational
 covariance: 2.2e-5 against V4's 1.1e-7 Ha/Bohr on C1 H2O2⁺.
 
 **Scope.** V4 is opt-in (`grid_policy g4-3-v4`). The default is
-`pyscf-nwchem-2.13@fine` since 2026-11-29 (`docs/DFT_DEFAULT_GRID_SCOPE.md`);
+`pyscf-nwchem-2.13@fine` since 2026-11-29 (`docs/DFT_DEFAULT_GRID.md`);
 `legacy` remains selectable.
 UKS global-double-hybrid gradients *require* V4 with `grid_radial_points 135`
 and no `grid_angular_points` override (`validate_qualified_uks_dh_grid`). The old
@@ -288,7 +288,7 @@ live derivative results. No default changes before that review.
 ## Not done
 
 - **Default migration was decided separately**
-  (`docs/DFT_DEFAULT_GRID_SCOPE.md`). At the old default `legacy@normal` the
+  (`docs/DFT_DEFAULT_GRID.md`). At the old default `legacy@normal` the
   gradient depended on orientation at 4–13e-4 Ha/Bohr for ordinary PBE,
   B3LYP, HSE06 and UKS, caused by its angular pruning; the DH-fixture
   comparison above measured legacy only at elevated presets. The default
@@ -297,4 +297,4 @@ live derivative results. No default changes before that review.
   molecules (water monomer 1.2e-9 Eh, 3 Å tetramer 1.2e-6 Eh) because its
   outer bands pass through them; no selection or blind fixture had a
   neighbour there. A re-selection needs cluster fixtures
-  (`docs/DFT_DEFAULT_GRID_SCOPE.md`).
+  (`docs/DFT_DEFAULT_GRID.md`).

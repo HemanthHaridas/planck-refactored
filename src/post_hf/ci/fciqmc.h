@@ -21,7 +21,7 @@
 // determinants, evolved in imaginary time, instead of storing a CI vector. That
 // is what lets it reach spaces deterministic FCI cannot: the target case is Cr2
 // CAS(12,18), where one CI vector alone is 2.76 GB. See
-// docs/FCIQMC_RESEARCH_SCOPE.md.
+// docs/FCIQMC_RESEARCH_CASE.md.
 //
 // This file is the walker state layer (scope step F1): the sparse population and
 // the RNG policy. It deliberately contains no dynamics -- spawning, death and
@@ -156,7 +156,7 @@ namespace HartreeFock::Correlation::CI::QMC
 
         // Iteration order is unspecified (it is a hash map). Any reduction over
         // this must therefore be order-independent or explicitly sorted; see the
-        // determinism discussion in docs/FCIQMC_RESEARCH_SCOPE.md.
+        // determinism discussion in docs/FCIQMC_RESEARCH_CASE.md.
         auto begin() const noexcept { return _walkers.begin(); }
         auto end() const noexcept { return _walkers.end(); }
 

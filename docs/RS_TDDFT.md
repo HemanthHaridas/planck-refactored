@@ -83,7 +83,7 @@ the same index pattern and would have inherited the bug.
 
 `tests/pyscf/rs_tddft_references.py`: PySCF 2.13.0, water/STO-3G Cartesian, originally recorded
 against PySCF grid level 6 before the 2026-11-29 default-grid switch. Under the current default
-`pyscf-nwchem-2.13` pruning policy (`src/dft/base/grid.h`, `docs/DFT_DEFAULT_GRID_SCOPE.md`),
+`pyscf-nwchem-2.13` pruning policy (`src/dft/base/grid.h`, `docs/DFT_DEFAULT_GRID.md`),
 Planck's grid levels map directly to PySCF's `nwchem_prune` levels:
 
 | Planck `grid` | `pyscf-nwchem-2.13` PySCF level |

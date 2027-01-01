@@ -2,7 +2,7 @@
 # Guards FU1: h is the top of the pseudoinverse range (L=6 delegates to the oracle).
 # The pre-existing high-L gates are cross-ENGINE (all engines share the transform,
 # so they agreed with each other while all being wrong vs an external reference).
-# See docs/SPHERICAL_F_SHELL_ACCURACY_SCOPE.md FU1/FU2/FU4.
+# See docs/SPHERICAL_F_SHELL_ACCURACY.md FU1/FU2/FU4.
 # NB high-L bases are near-linear-dependent: spherical only, generous cycles.
 %begin_control
     basis       cc-pV5Z

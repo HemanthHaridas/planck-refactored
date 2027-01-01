@@ -1,4 +1,4 @@
-"""Λ references for the `cc_lambda` gates (docs/CC_LAMBDA_SCOPE.md, 3c).
+"""Λ references for the `cc_lambda` gates (docs/CC_LAMBDA.md, 3c).
 
 RCC: Planck's spatial λ is not PySCF's RCCSD λ, so it is solved here from
 ccgen's spatial Λ equations at PySCF's converged t (GMRES, as in

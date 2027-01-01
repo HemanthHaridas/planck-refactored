@@ -371,7 +371,7 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 | Area | Files |
 |---|---|
 | Workflows (`DFT::Driver`) | `driver.{h,cpp}` (`DFT::Driver::run`), `ks_evaluator.{h,cpp}` (one geometry: SCF, corrections, gradient), `capabilities.{h,cpp}`, `report.{h,cpp}`; `main.cpp` |
-| Services (`DFT`) | `prepared_system.{h,cpp}` (`DFT::prepare`), `ks_potential.{h,cpp}`, `ks_scf.{h,cpp}` (`DFT::run_ks_scf`), `ks_response.{h,cpp}`, `tddft.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`, `dh_integrals.{h,cpp}`, `udh_driver.{h,cpp}`; see [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
+| Services (`DFT`) | `prepared_system.{h,cpp}` (`DFT::prepare`), `ks_potential.{h,cpp}`, `ks_scf.{h,cpp}` (`DFT::run_ks_scf`), `ks_response.{h,cpp}`, `tddft.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`, `dh_integrals.{h,cpp}`, `udh_driver.{h,cpp}`; see [DRIVER_SERVICES.md](DRIVER_SERVICES.md) |
 | Grid | `base/grid.h`, `base/radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `src/base/angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
 | libxc | `base/wrapper.h`: a functional as weighted libxc terms plus its exact-exchange and PT2 fractions; the double-hybrid table; functional metadata |
 | AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density, τ, VV10, and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |

@@ -8,7 +8,7 @@
 #include "prepared_system.h"
 
 // What each KS workflow supports, checked before any computation (A3 S6,
-// docs/DRIVER_SERVICES_SCOPE.md). The rules that do not depend on the functional
+// docs/DRIVER_SERVICES.md). The rules that do not depend on the functional
 // are in scf/capabilities.cpp.
 
 namespace DFT::Driver

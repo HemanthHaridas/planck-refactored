@@ -167,7 +167,7 @@ namespace
         if (!proj || (*proj - Minv).cwiseAbs().maxCoeff() > 1e-8)
             fail(name + ": group-invariant matrix is not a fixed point of symmetrize");
 
-        // 5. Monomial fast path (Item A, docs/FULL_SYMMETRY_PERF_SCOPE.md). For every
+        // 5. Monomial fast path (Item A, docs/FULL_SYMMETRY_PERFORMANCE.md). For every
         //    op flagged is_monomial, the permute-with-signs form must reproduce the
         //    dense O_Rᵀ M O_R term to ~1e-12 — the gate that the accelerator never
         //    diverges from the source-of-truth matmul. Also confirm classification

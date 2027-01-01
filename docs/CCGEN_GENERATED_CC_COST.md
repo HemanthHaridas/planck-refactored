@@ -844,7 +844,7 @@ selection under a memory budget; symbolic, not timed),
   #7–#11: C1 H2O2/6-31G 0.54 s against 32.0 s hand-written (was 55.4 s
   against 32.1 s), spherical water/cc-pVDZ 0.30 s against 14.5 s (was
   19.6 s against 14.8 s), 4 threads; full table in
-  `docs/CCSD_T_SIZE_SCOPE.md`. Its doubles residual is symmetric under
+  `docs/CCSD_T_SIZE.md`. Its doubles residual is symmetric under
   (ia)(jb) (5.6e-16), an order-2 group the fold could use; at these sizes
   that is not worth doing.
 - **Cache spill (H1).** No measured system has t3 beyond L2; cc-pVDZ-class

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rotational covariance, frequency noise and cost of KS gradients per grid setting.
 
-The measuring tool of docs/DFT_DEFAULT_GRID_SCOPE.md (steps S3-S5). Runs each
+The measuring tool of docs/DFT_DEFAULT_GRID.md (steps S3-S5). Runs each
 fixture at the input orientation and at three rigid rotations and reports, per
 grid setting (policy@preset):
 

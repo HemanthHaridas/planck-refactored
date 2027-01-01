@@ -1,4 +1,4 @@
-# CCSD(T) size-scope rung (docs/CCSD_T_SIZE_SCOPE.md): water dimer,
+# CCSD(T) size-scope rung (docs/CCSD_T_SIZE.md): water dimer,
 # cc-pVTZ spherical, o 10 / v 106. Geometry: S22 water dimer, the ladder's
 # rung: Total RCCSD(T) Energy -152.7012785674, equal to PySCF 2.15.
 %begin_control

@@ -1,7 +1,7 @@
 # Why was a V4-grid KS gradient single-threaded and 8 GB, and what fixed it?
 
 Answered 2026-11-18 (opened as a scope the same day, from the default-grid
-decision in `docs/DFT_DEFAULT_GRID_SCOPE.md`, whose cost measurement needed
+decision in `docs/DFT_DEFAULT_GRID.md`, whose cost measurement needed
 it). Status lives in `vault/Status/`.
 
 ## Answer
@@ -34,7 +34,7 @@ B3LYP/6-31G\*, gradient run, on an 8-thread M3 with 8 GiB:
 | water12 legacy `fine`: peak | | 4.8 GB | 4.8 GB |
 
 Two things are not done here, and both are now steps of the joint plan in
-`docs/DFT_DEFAULT_GRID_SCOPE.md`. A profile of the remaining time is S2.
+`docs/DFT_DEFAULT_GRID.md`. A profile of the remaining time is S2.
 X4, streaming the SCF's stored AO arrays (the last memory lever), is S7.
 
 ## The starting measurement
@@ -176,11 +176,11 @@ is `thread_local`; the signature is unchanged, so the DH callers
 
 ## Not done
 
-- **The profile of what remains** was done in `DFT_DEFAULT_GRID_SCOPE.md`
+- **The profile of what remains** was done in `DFT_DEFAULT_GRID.md`
   ("Where the time and memory go"), and led to the fixed-order blocked XC
   matrix.
 - **X4, stream the SCF's AO arrays: superseded by AO screening**
-  (`DFT_DEFAULT_GRID_SCOPE.md`, 2026-11-19). The stored arrays are now kept per 128-point
+  (`DFT_DEFAULT_GRID.md`, 2026-11-19). The stored arrays are now kept per 128-point
   block with only the significant AO columns (`ScreenedAOGrid`), which the
   density, XC matrix and this gradient read directly. Water12
   `legacy@fine` went from 48.5 s / 4.8 GB to 15.5 s / 1.37 GB with

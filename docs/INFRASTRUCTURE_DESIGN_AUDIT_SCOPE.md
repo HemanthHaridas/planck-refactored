@@ -65,7 +65,7 @@ hosted Ubuntu. The state column says whether it is merged into `devel`.
 | B5 required checks and MPI in CI | #223 | merged 2026-12-14; `devel` protected | A "Licensed validation" job that fails a skipped licensed matrix (a fork PR); the rank-3 job builds `planck-mpi` against OpenMPI and runs five MPI smoke cases; `devel` protection to apply on merge | [CI.md](CI.md#required-checks-and-fork-pull-requests) |
 | B3 workflow routing (slice 1) | #225 | merged 2026-12-14 | Controlled-runner seam tests for `compute_hessian` and the IC fallback, `max_cycles` across moves, an RKS DH optimization-plus-frequency case and three refusals; seven mutations caught | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#workflow-routing-by-behaviour-b3-slice-1-2026-12-14) |
 | B3 DH and UDH source policies (slice 2) | #227 | merged 2026-12-14 | 16 of 19 source-reading modules removed, formulas proven by the C++ oracles under 12 mutations; absence properties kept as named policies (`test_dh_static_policies.py`, 6 mutations); two UKS DH refusals; the UKS DH gradient case in `core` | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#dh-and-udh-source-policies-b3-slice-2-2026-12-14) |
-| A3 DFT driver services (S0–S8) | #228–#231, #233, #234, #236, #238 | merged 2026-12-18 | KS potential, prepared system, KS SCF, evaluator, response, capabilities and reporting out of `dft/driver.cpp` | [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
+| A3 DFT driver services (S0–S8) | #228–#231, #233, #234, #236, #238 | merged 2026-12-18 | KS potential, prepared system, KS SCF, evaluator, response, capabilities and reporting out of `dft/driver.cpp` | [DRIVER_SERVICES.md](DRIVER_SERVICES.md) |
 | A3 HF driver services (H1–H4) | #247, #248 | merged 2026-12-18 | Phase functions, `scf/capabilities`, `post_hf/dispatch` and `hf_report`; `HF=1 tests/log_gate.py` covers every HF case; a symmetry-label bug fixed | same |
 | R11 CASSCF thread identity | #243 | merged 2026-12-18 | Large BLAS products called from serial code no longer depend on the thread count in CASSCF | [CI.md](CI.md#thread-count-identity-with-openblas-r11) |
 | B1 slice 1, orbital rotations | #249 | merged 2026-12-18 | `RotationBlock` replaces the hand-written packing in CPHF, SOSCF, the KS orbital Hessian, polarizability and the double-hybrid Z-vectors; results unchanged | [B1](#b1-informal-index-layouts-and-spin-representations) |
@@ -134,7 +134,7 @@ variants, numerical outputs, resource use and clean build costs.
 
 ### A3 Workflow drivers own numerical services
 
-**State.** Scoped in [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md): eight
+**State.** Scoped in [DRIVER_SERVICES.md](DRIVER_SERVICES.md): eight
 DFT services lowest layer first (the first breaks the `driver.cpp` ↔
 `udh_driver.cpp` cycle), then four HF steps, each a pure move gated by a
 before/after log comparison (`tests/log_gate.py`). All twelve are merged
@@ -432,7 +432,7 @@ structured output may gain additive metadata.
   mechanism.
 - **A3:** pure moves before algorithm changes; the SCF owns convergence and the
   evaluator owns corrections and dispersion; DFT first; no execution framework
-  ([DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md#the-rules-the-split-followed)).
+  ([DRIVER_SERVICES.md](DRIVER_SERVICES.md#the-rules-the-split-followed)).
 - **A4:** factories and checked access return `std::expected`; constructors and
   vector accessors throw; hot accessors unchanged and `noexcept`.
 - **B3:** evaluated target and CTest boundaries plus linked oracles replace source

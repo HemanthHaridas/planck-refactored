@@ -236,7 +236,7 @@ namespace DFT
     constexpr Eigen::Index kAOBlock = 128;
 
     // An AO column is kept in a block when its value or any first derivative
-    // exceeds this anywhere in the block (docs/DFT_DEFAULT_GRID_SCOPE.md, S7).
+    // exceeds this anywhere in the block (docs/DFT_DEFAULT_GRID.md, S7).
     constexpr double kAOScreenTolerance = 1e-12;
 
     // One block's AO values and gradients. cols == nullptr means every AO, in

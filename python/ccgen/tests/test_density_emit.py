@@ -1,4 +1,4 @@
-"""Density step 3d: the emitted density kernels compute ∂L/∂f (docs/CC_LAMBDA_SCOPE.md).
+"""Density step 3d: the emitted density kernels compute ∂L/∂f (docs/CC_LAMBDA.md).
 
 The Python densities are gated against PySCF (test_lambda_density.py). This
 gate checks what the emitter RENDERED from them: each emitted block

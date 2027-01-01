@@ -178,7 +178,7 @@ OpenBLAS/MKL thread-count invariance is **unmeasured** on this machine; CI
   ([BUILD_SHARED_OBJECTS.md](BUILD_SHARED_OBJECTS.md)).
 - Every large Eigen product now goes to `dgemm`: RI-K, RI-MP2, the DFT
   AO-block products, and the CC GEMM helper (`cc_gemm_contract`), which is
-  R3c in `docs/CCSD_T_SIZE_SCOPE.md`. No call site changed.
+  R3c in `docs/CCSD_T_SIZE.md`. No call site changed.
 - **Linux threading.** The CC helper and the DFT blocks call products from
   inside `omp parallel for`. The default (pthreads) OpenBLAS would start its
   own threads there and oversubscribe the cores; the OpenMP build

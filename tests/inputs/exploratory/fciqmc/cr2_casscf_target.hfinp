@@ -1,4 +1,4 @@
-# Cr2 -- the Q1 target case for FCIQMC (docs/FCIQMC_RESEARCH_SCOPE.md).
+# Cr2 -- the Q1 target case for FCIQMC (docs/FCIQMC_RESEARCH_CASE.md).
 #
 # NOT a regression case. Two atoms, and the active space is what blocks it:
 #

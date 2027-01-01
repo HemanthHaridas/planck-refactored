@@ -6,7 +6,7 @@
 
 #include "base/types.h"
 
-// Capabilities (A3 H2, docs/DRIVER_SERVICES_SCOPE.md): refuse, by name, any
+// Capabilities (A3 H2, docs/DRIVER_SERVICES.md): refuse, by name, any
 // combination the HF workflows do not support. Each check returns the refusal
 // message; none computes anything. The KS twin is dft/capabilities.h.
 namespace HartreeFock::SCF

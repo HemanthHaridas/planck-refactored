@@ -183,7 +183,7 @@ in `tests/pyscf/.venv`:
 ## Not in this scope
 
 - Correlated methods (MP2, CCSD(T)). They have their own benchmarks
-  (`docs/CCSD_T_SIZE_SCOPE.md`) and would multiply the run time of this one.
+  (`docs/CCSD_T_SIZE.md`) and would multiply the run time of this one.
 - Multi-node and MPI scaling. One node, one process; MPI is a separate
   question.
 - GPU builds of either code.

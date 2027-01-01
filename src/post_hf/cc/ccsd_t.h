@@ -13,7 +13,7 @@ namespace HartreeFock::Correlation::CC
 {
     // Closed-shell (T) correction from converged spatial RCCSD amplitudes
     // (rank 2: t1 (i,a), t2 (i,j,a,b)), using the ccgen-generated W and V
-    // builders on the aab|aab block (docs/CCSD_T_SCOPE.md):
+    // builders on the aab|aab block (docs/CCSD_T.md):
     //
     //   E(T) = S_aaa / 18 + S_aab / 2,   S = sum (W + V) W / D,
     //   X_aaa(abc, ijk) = 1/2 sum_P sign(P) X_aab(P(abc), ijk).
@@ -25,7 +25,7 @@ namespace HartreeFock::Correlation::CC
     //
     // Takes the converged generated RCCSD state (cc2): its reference, MO
     // integral blocks and amplitudes, so (T) builds no second set of blocks
-    // (docs/CCSD_T_SIZE_SCOPE.md, step 3).
+    // (docs/CCSD_T_SIZE.md, step 3).
     struct RCCReference;
     struct UCCReference;
     template <class Reference>

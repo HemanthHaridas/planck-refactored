@@ -855,7 +855,7 @@ std::expected<HartreeFock::Symmetry::SAOBasis, std::string> HartreeFock::Symmetr
     // representation is
     //   D_sph = S_sph⁻¹ · (C · S_cart · D_cart · Cᵀ)
     // (the metric-correct construction; see group_operations.cpp / Step 1' in
-    // docs/SPHERICAL_SYMMETRY_PHASE3_PLAN.md). The naive C·D_cart·C⁺ is a DIFFERENT
+    // docs/SPHERICAL_FULL_SYMMETRY.md). The naive C·D_cart·C⁺ is a DIFFERENT
     // (incorrect) rep for d-and-higher shells — it fails D_sphᵀ S_sph D_sph = S_sph —
     // and crucially is inconsistent with the full-symmetry ERI-reduction O_R, so the
     // SAO density it produces would not satisfy that path's contract. Both reps agree

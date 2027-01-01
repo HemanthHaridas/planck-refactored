@@ -9,7 +9,7 @@
 #include "scf/stability.h"
 #include "tddft.h"
 
-// Reporting (A3 S7, docs/DRIVER_SERVICES_SCOPE.md): the planck-dft output
+// Reporting (A3 S7, docs/DRIVER_SERVICES.md): the planck-dft output
 // blocks, moved unchanged from driver.cpp and tddft.cpp, and the CLI run
 // declared in driver.h. The workflows compute; these format what they return
 // or published on the calculator.

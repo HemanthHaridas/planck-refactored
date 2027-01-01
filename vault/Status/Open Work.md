@@ -63,7 +63,7 @@ RKS on 32 waters hits `max_cycles`, at 4.8 GB
 ## B. Clean-up — expected
 
 - Delete the `optimization` branch once #308 is merged. Everything worth porting is
-  ported (`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md`).
+  ported (`docs/OPTIMIZATION_BRANCH_PORT.md`).
 
 ## C. Test suite and CI — expected
 
@@ -102,7 +102,7 @@ semi-numerical route (`docs/ANALYTIC_UHF_KS_HESSIAN_SCOPE.md`).
 Meta-GGA gradients run only on `grid ultrafine`, about twice the default cost. The
 default grid failed the orientation audit (benzene M06-L 4.9e-5 Ha/Bohr against a 3e-5
 limit). `ultrafine` passes with a 3× margin, so a larger aromatic could fail it too.
-Scopes: `docs/META_GGA_SCOPE.md` step 5, `docs/DFT_DEFAULT_GRID_SCOPE.md`.
+Scopes: `docs/META_GGA_SCOPE.md` step 5, `docs/DFT_DEFAULT_GRID.md`.
 
 1. Run anthracene and the other large aromatics (≥ 12 GB).
 2. Design V5, a τ-aware pruning rule, and qualify it with a blind holdout
@@ -174,7 +174,7 @@ current baseline.
 1. **Re-measure:** the ladder against PySCF, with rank 4 on its own
    (`docs/CCGEN_GENERATED_CC_COST.md`), and the cost of a Λ iteration, which was 2.7–3×
    a T iteration before shared sub-builders.
-2. **CCSD(T)** (`docs/CCSD_T_SIZE_SCOPE.md`): one large product per contraction outside
+2. **CCSD(T)** (`docs/CCSD_T_SIZE.md`): one large product per contraction outside
    the GEMM helper's OpenMP loops, so BLAS threads it. The isolated products gain 6–12×,
    the loops 1.8×. Settle C's thread-identity question first.
 3. **Fold the RCC quadruples by block symmetry.** Only the `aab` triples are folded
@@ -206,7 +206,7 @@ Recursive operator definitions were measured on 2026-12-27 and are not worth doi
 
 ## K. Coupled cluster: densities and gradients — nice to have
 
-1. **A density gate at rank ≥ 3** (`docs/CC_LAMBDA_SCOPE.md`).
+1. **A density gate at rank ≥ 3** (`docs/CC_LAMBDA.md`).
 2. **ESP and charges from the CC density.** No new theory.
 3. **The 2-RDM, then the CC gradient** (`docs/CC_TWO_RDM_SCOPE.md`).
 
@@ -242,7 +242,7 @@ supports.
    publish a benchmark from them (`docs/PYSCF_BENCHMARK_SCOPE.md`, not started).
 2. **SCF and ERI:** an incremental KS J/K build, as Hartree-Fock has; G0, R1b, C5 and F3,
    each behind its stated threshold (`docs/ERI_SHELL_QUARTET_FOCK_BUILD.md`); shell-pair
-   granularity B-4, C, then E (`docs/SHELLPAIR_GRANULARITY_HANDOFF.md`).
+   granularity B-4, C, then E (`docs/SHELLPAIR_GRANULARITY.md`).
 3. **RI** (`docs/RI_KERNEL_PERFORMANCE.md`): keep the unpacked `B_Q` between Fock builds
    (~8 %), use its sparsity on extended systems, screen the 3c integrals (K2), drop
    redundant primitives in the `-RIFIT` files, and split the memory over ranks

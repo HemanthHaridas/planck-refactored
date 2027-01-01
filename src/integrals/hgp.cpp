@@ -311,7 +311,7 @@ namespace
     // per Cartesian component for that component's HRR readout. Keeping them
     // separate lets the expensive contraction run once while each component HRRs
     // only its own sub-box (never the unreachable max-AM cube corners — see the
-    // A4-pre finding in docs/SHELLPAIR_GRANULARITY_HANDOFF.md §5).
+    // A4-pre finding in docs/SHELLPAIR_GRANULARITY.md §5).
     static thread_local EriScratch g_hgp_hoist_comp_scratch;
 
     static constexpr int VRR_DIM = 2 * MAX_L + 1;

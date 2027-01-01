@@ -1,6 +1,6 @@
 """PySCF references for DFT regression cases on Planck's default grid.
 
-Planck's default grid (pyscf-nwchem-2.13, docs/DFT_DEFAULT_GRID_SCOPE.md) is
+Planck's default grid (pyscf-nwchem-2.13, docs/DFT_DEFAULT_GRID.md) is
 PySCF's own at the same level, point for point, so every pinned value of a
 case that leaves grid_policy at default (and sets no grid_angular_points) has
 an independent PySCF reference. This script computes each such pin the case

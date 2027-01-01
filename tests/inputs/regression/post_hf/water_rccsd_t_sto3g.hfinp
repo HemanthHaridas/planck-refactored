@@ -1,4 +1,4 @@
-# CCSD(T) gate (docs/CCSD_T_SCOPE.md step 4), against PySCF RCCSD + ccsd_t, mol.cart = True.
+# CCSD(T) gate (docs/CCSD_T.md step 4), against PySCF RCCSD + ccsd_t, mol.cart = True.
 %begin_control
     basis       sto-3g
     calculation energy

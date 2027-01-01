@@ -75,7 +75,7 @@ help. Removing pruning, or the `g4-3-v4` schedule, fixes it.
 radial-index fraction, so the outer shells get the fewest points. That is
 where Rydberg density lives.
 
-This is the same decision as `docs/DFT_DEFAULT_GRID_SCOPE.md`: `legacy` is
+This is the same decision as `docs/DFT_DEFAULT_GRID.md`: `legacy` is
 not qualified. Rydberg states were a second, independent reason to migrate
 the default, which moved to `pyscf-nwchem-2.13@fine` on 2026-11-29. Its
 outer shells have not been measured on Rydberg states yet; until they are,
@@ -187,7 +187,7 @@ report (`src/populations/multipole.cpp`). It is cheap and optional.
    This is the first regression case with a diffuse basis; there is none
    today.
 2. **Grid.** No new work; covered by the default-grid decision
-   (`docs/DFT_DEFAULT_GRID_SCOPE.md`). Add this fixture to that decision's
+   (`docs/DFT_DEFAULT_GRID.md`). Add this fixture to that decision's
    evidence.
 3. **Matrix-free TDDFT** (Finding 3). Do TDA first, then Casida, then UKS.
    Gate it equal to the dense oracle on every existing TDDFT case. Then add

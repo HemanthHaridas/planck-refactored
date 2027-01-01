@@ -90,7 +90,7 @@ namespace HartreeFock::Correlation::CC
         std::vector<std::pair<int, std::string>> sector_tags;
         std::vector<SectorResidual> sector_residuals;
 
-        // U3a (docs/CCSD_T_SIZE_SCOPE.md): every residual from one set of
+        // U3a (docs/CCSD_T_SIZE.md): every residual from one set of
         // intermediates, built once, in the order residuals_by_rank then
         // sector_residuals. Optional: the evaluation uses it when set, and the
         // per-kernel entries above otherwise. Generated bundles set it; each
@@ -103,7 +103,7 @@ namespace HartreeFock::Correlation::CC
         AllResidualsKernel all_residuals;
     };
 
-    // Λ (left-hand) residual kernels (docs/CC_LAMBDA_SCOPE.md, 3b): read the
+    // Λ (left-hand) residual kernels (docs/CC_LAMBDA.md, 3b): read the
     // converged t and the multipliers λ, return every Λ residual in λ's layout
     // (occ..., vir...): the per-rank reference residuals by rank (rank r at
     // [r-1]; none for UCC), then one per `sector_tags` entry, in that order.
@@ -128,7 +128,7 @@ namespace HartreeFock::Correlation::CC
         std::vector<double> diagonal_scale;
     };
 
-    // Unrelaxed one-particle density blocks (docs/CC_LAMBDA_SCOPE.md, 3d):
+    // Unrelaxed one-particle density blocks (docs/CC_LAMBDA.md, 3d):
     // ∂L/∂f per space block, `blocks` naming each output in order ("f_oo",
     // ..., or UCC "f_aa_oo", ..., "f_bb_vv"), each an array in its block's
     // slot order.
@@ -255,7 +255,7 @@ namespace HartreeFock::Correlation::CC
         const ArbitraryOrderTensorCCState<Reference> &state,
         const GeneratedArbitraryOrderKernels<Reference> &kernels);
 
-    // Λ with T frozen (docs/CC_LAMBDA_SCOPE.md, 3c): the Λ equations are
+    // Λ with T frozen (docs/CC_LAMBDA.md, 3c): the Λ equations are
     // linear in λ, solved by the T solver's Jacobi/DIIS update against
     // denominators scaled by `diagonal_scale`. λ starts at zero, so the first
     // step is the perturbative λ, unless `initial_lambdas` (a λ from the

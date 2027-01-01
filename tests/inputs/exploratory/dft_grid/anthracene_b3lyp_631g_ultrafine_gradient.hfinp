@@ -1,4 +1,4 @@
-# Tight-tier grid check past naphthalene (docs/DFT_DEFAULT_GRID_SCOPE.md, "What
+# Tight-tier grid check past naphthalene (docs/DFT_DEFAULT_GRID.md, "What
 # this leaves open"): does pyscf-nwchem-2.13@ultrafine keep the B3LYP gradient's
 # orientation noise <= 1.5e-6 Ha/Bohr on anthracene in 6-31G? A failure is what
 # would open a V5 pruning policy; a pass lets the tight preset be named.

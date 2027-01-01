@@ -33,7 +33,7 @@ namespace HartreeFock::Correlation::CC
     // untouched and changes only the ranks that were previously mislabelled.
     [[nodiscard]] std::string rcc_method_label(int rank);
 
-    // Unrelaxed CC properties from the MO 1-RDM (docs/CC_LAMBDA_SCOPE.md, 3e).
+    // Unrelaxed CC properties from the MO 1-RDM (docs/CC_LAMBDA.md, 3e).
     // D_mo[s] is in the MO basis C[s] (one spin-summed block for RCC, α and β
     // for UCC). Builds the AO density Σ_s C_s D_s C_sᵀ, logs its dipole and the
     // natural-occupation sum, and stores the natural orbitals (S P S c = n S c,

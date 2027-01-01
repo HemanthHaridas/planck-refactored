@@ -8,7 +8,7 @@
 #include "functionals.h"
 #include "prepared_system.h"
 
-// Capabilities (A3 S6, docs/DRIVER_SERVICES_SCOPE.md): resolve the functionals
+// Capabilities (A3 S6, docs/DRIVER_SERVICES.md): resolve the functionals
 // and refuse, by name, any combination a KS workflow does not support. Each
 // check returns the refusal message; none computes anything.
 namespace DFT::Driver

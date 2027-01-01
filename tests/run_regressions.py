@@ -278,7 +278,7 @@ def extract_metrics(output: str) -> dict[str, Any]:
             except ValueError:
                 metrics.setdefault("unparsed_metrics", []).append(f"{key}={value!r}")
 
-    # `cc_lambda`: one line per λ block (docs/CC_LAMBDA_SCOPE.md, 3c), e.g.
+    # `cc_lambda`: one line per λ block (docs/CC_LAMBDA.md, 3c), e.g.
     # "Lambda rms l2_abab = 5.80e-03" -> metric lambda_rms_l2_abab.
     for name, value in re.findall(r"Lambda rms (l\w+) = ([-+0-9Ee\.]+)", output):
         metrics[f"lambda_rms_{name}"] = float(value)
@@ -652,7 +652,7 @@ def run_case(
             # with the reference, given the reported uncertainty".
             #
             # The uncertainty MUST come from the run itself (a blocked standard
-            # error, not a naive one -- see docs/FCIQMC_RESEARCH_SCOPE.md G2), so
+            # error, not a naive one -- see docs/FCIQMC_RESEARCH_CASE.md G2), so
             # a run that under-reports its error bar fails this check rather than
             # sliding under a hand-picked tolerance.
             metric = check["metric"]

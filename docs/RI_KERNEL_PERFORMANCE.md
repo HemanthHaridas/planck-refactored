@@ -209,5 +209,5 @@ identically at 1, 3 and 4 threads.
 - RI-K that exploits B_Q sparsity on extended systems (local or sparse
   RI-K): the next lever after K4, its own scope.
 - The 4-centre attenuated block kernels (C5), done since through the same
-  `allow_attenuated` (`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` step 1).
+  `allow_attenuated` (`docs/OPTIMIZATION_BRANCH_PORT.md` step 1).
 - RI under MPI beyond what exists (`docs/RI_MPI_SCOPE.md`).

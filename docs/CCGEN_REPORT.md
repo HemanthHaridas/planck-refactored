@@ -824,8 +824,8 @@ one step, after an entire investigation had assumed it.
 - **CCSD(T) and Λ-CC throughput.** Water dimer / cc-pVTZ CCSD(T) runs in ~33 s
   since `PLANCK_EIGEN_BLAS=ON` routed `cc_gemm_contract` to BLAS; moving one large
   product outside OpenMP loops and sharing builder combinations remain open
-  (`docs/CCSD_T_SIZE_SCOPE.md`). A Λ iteration costs 2.7–3× a T iteration due to
-  repeated sub-builder calls (`docs/CC_LAMBDA_SCOPE.md`).
+  (`docs/CCSD_T_SIZE.md`). A Λ iteration costs 2.7–3× a T iteration due to
+  repeated sub-builder calls (`docs/CC_LAMBDA.md`).
 - **UCC follow-ups** (`docs/CCGEN_UNRESTRICTED_CC.md`, `docs/CCGEN_UCC_ORBIT_FOLD.md`).
   Derived dressing and orbit folding landed for UCC, but `wick`-engine coverage
   for UCC, a dressed-vs-undressed UCC timing, the order-576 symmetrize pass on a
@@ -921,7 +921,7 @@ alternatives were tried and each of them held while the answer was wrong.
 | `CCGEN_TWO_DRESSING_ROUTES.md`, `CCGEN_DRESSING_AND_SPIN_ADAPTATION.md` | §9.3 |
 | `CCGEN_OPERATOR_IDENTITY_AND_REUSE.md`, `CCGEN_GENERATED_CC_COST.md` | §9.4 |
 | `CCGEN_INTERMEDIATE_MEMORY_LOCALITY.md` | §9.5 |
-| `CCGEN_GENERATED_CC_COST.md`, `CCSD_T_SIZE_SCOPE.md`, `CC_LAMBDA_SCOPE.md`, `CC_TENSOR_VALIDATION.md` | §10 |
+| `CCGEN_GENERATED_CC_COST.md`, `CCSD_T_SIZE.md`, `CC_LAMBDA.md`, `CC_TENSOR_VALIDATION.md` | §10 |
 | `CCGEN_WIRING_THE_DERIVATION_ROUTE.md` | §2, §9.3, §10.3, §11 |
 | `CCGEN_RANK3_KERNEL_AND_SOLVER.md`, `CCGEN_GENERATED_CC_COST.md` | §10.4, §11 |
 | `CCGEN_TEACHING_GUIDE.md` | §2 |

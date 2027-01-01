@@ -152,7 +152,7 @@ merge builders add minor dispatch overhead; on every larger basis (`6-31G`,
 
 ## Not done / follow-up
 
-- **R2c** (`docs/CCSD_T_SIZE_SCOPE.md`): collapsing the 4 linearly dependent
+- **R2c** (`docs/CCSD_T_SIZE.md`): collapsing the 4 linearly dependent
   `W_t2v_oovv` builders into 3 contractions in CCSD (≤ 1.06×).
 - **Outer-BLAS GEMM** in `cc_gemm_contract` (`vault/Status/Open Work.md` §2):
   hoisting one large product per contraction outside OpenMP loops so BLAS

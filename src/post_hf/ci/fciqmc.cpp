@@ -1219,7 +1219,7 @@ namespace HartreeFock::Correlation::CI::QMC
         // Summed in hash order, which is not reproducible across rehashes. This is
         // a diagnostic and a population-control input, never an energy estimator;
         // if it ever feeds a reported quantity it must be sorted first. See the
-        // determinism discussion in docs/FCIQMC_RESEARCH_SCOPE.md.
+        // determinism discussion in docs/FCIQMC_RESEARCH_CASE.md.
         Weight total = 0.0;
         for (const auto &[det, w] : _walkers)
             total += std::abs(w);

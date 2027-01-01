@@ -303,7 +303,7 @@ Water, the water cation and C1 H2O2, 6-31G\*.
 ## The grid
 
 Meta-GGAs are more sensitive to the grid than GGAs, and the default grid was
-qualified on GGAs only (`docs/DFT_DEFAULT_GRID_SCOPE.md`).
+qualified on GGAs only (`docs/DFT_DEFAULT_GRID.md`).
 
 **Radial and angular size.** The table gives Planck's water 6-31G\* energy
 minus its own unpruned 250 × 1202 value, in Eh, on unpruned grids:
@@ -348,7 +348,7 @@ orientation plus three rigid rotations, max |Rᵀg(Rx) − g(x)| in Ha/Bohr,
 `tests/benchmarks/dft/grid_orientation/meta_gga_{pruned,unpruned590}.{json,log}`.
 The binary used for it had the gradient grid check disabled; that change was
 never committed. ✗ fails the default tier (≤ 3e-5); **bold** meets the tight
-tier (≤ 1.5e-6), from `docs/DFT_DEFAULT_GRID_SCOPE.md`.
+tier (≤ 1.5e-6), from `docs/DFT_DEFAULT_GRID.md`.
 
 | Fixture | `@fine` (default), 33k pts/atom | `@fine` radial, unpruned 590, 52k pts/atom | `@ultrafine`, 68k pts/atom |
 |---|---|---|---|
@@ -414,7 +414,7 @@ the default grid's cost.
   that failed here, alongside the GGA fixtures the default was qualified on.
 - **Then:** rerun the gradient orientation audit
   (`tests/dft_grid_orientation_audit.py`, the `meta_gga` fixtures) against
-  the `docs/DFT_DEFAULT_GRID_SCOPE.md` tiers. Relax
+  the `docs/DFT_DEFAULT_GRID.md` tiers. Relax
   `validate_qualified_meta_gga_grid` only for the grid that passes.
 
 ## Out of scope

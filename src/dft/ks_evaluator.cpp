@@ -1,4 +1,4 @@
-// The KS evaluator (A3 S4, docs/DRIVER_SERVICES_SCOPE.md): one geometry,
+// The KS evaluator (A3 S4, docs/DRIVER_SERVICES.md): one geometry,
 // prepare -> KS SCF -> corrections -> energy and gradient. Moved unchanged from
 // driver.cpp.
 #include "ks_evaluator.h"

@@ -1,4 +1,4 @@
-# Λ-UCCSD gate (docs/CC_LAMBDA_SCOPE.md, 3c): rms of each λ block against PySCF UCCSD
+# Λ-UCCSD gate (docs/CC_LAMBDA.md, 3c): rms of each λ block against PySCF UCCSD
 # solve_lambda, which Planck's UCC λ equals unscaled (tests/pyscf/cc_lambda_references.py).
 %begin_control
     basis       6-31g

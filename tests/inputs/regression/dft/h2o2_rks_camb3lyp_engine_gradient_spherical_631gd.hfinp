@@ -1,5 +1,5 @@
 # Range-separated gradient, Obara-Saika against Auto (tests/engine_gradient_compare.py): Auto sends erf/erfc derivative quartets to the block kernels
-# (docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md step 1). Coarse grid: only the engines are compared.
+# (docs/OPTIMIZATION_BRANCH_PORT.md step 1). Coarse grid: only the engines are compared.
 # C1 H2O2, d shells, CAM-B3LYP: Coulomb and erfc exchange together, spherical.
 %begin_control
     basis       6-31g*

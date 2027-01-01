@@ -384,7 +384,7 @@ namespace HartreeFock::Correlation::CC
 
         calculator._results.correlation_energy = solve_res->correlation_energy;
 
-        // (T) on the converged spatial t1/t2 (correlation ccsd(t), docs/CCSD_T_SCOPE.md).
+        // (T) on the converged spatial t1/t2 (correlation ccsd(t), docs/CCSD_T.md).
         if (calculator._scf._cc_triples)
         {
             if (rank != 2)

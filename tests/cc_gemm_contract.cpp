@@ -1,5 +1,5 @@
 // cc_gemm_contract (src/post_hf/cc/gemm_contract.h) against a label-driven
-// reference loop. Covers the staircase (R3b, docs/CCSD_T_SIZE_SCOPE.md): i
+// reference loop. Covers the staircase (R3b, docs/CCSD_T_SIZE.md): i
 // leading the rows with j leading the columns, and the reverse, on the
 // contraction shapes the generated spatial doubles kernel uses. Under
 // pair_half every element with j >= i must equal the reference and every

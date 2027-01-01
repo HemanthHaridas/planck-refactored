@@ -1085,7 +1085,7 @@ def merge_common_operand_reads(terms, target, operand="t2",
                                spellings=_PAIR_SWAP_SPELLINGS, max_rest=1,
                                inline=None):
     """sum_n c_n A(P) R_n -> A(P) Y, with Y = sum_n c_n R_n permuted to one
-    slot order (docs/CCSD_T_SIZE_SCOPE.md, R2 and R2b).
+    slot order (docs/CCSD_T_SIZE.md, R2 and R2b).
 
     A is the one factor named `operand`; R_n, the rest of the term, is up to
     `max_rest` factors with no summation of its own (every index of R_n is free
@@ -1275,7 +1275,7 @@ def merge_operand_reads(eqs, specs, ucc=False):
     o^3v^3 contractions -> 6); the summed factors are the factorizer's W's.
     R2b: the same on v, over what R2 left reading v, seeing through W's read
     once; the ladder t2.v and t1.(t1 v) become one contraction with
-    tau = t2 + t1 t1. docs/CCSD_T_SIZE_SCOPE.md.
+    tau = t2 + t1 t1. docs/CCSD_T_SIZE.md.
     P1 (docs/CCGEN_DRESSING_RESEARCH_SCOPE.md): extends the same distributive
     pass to higher-rank amplitudes (`t3`, `t4`) and Lambda multipliers
     (`l2`, `l1`), using only exact sign-+1 symmetries (`_T3_AAB_SPELLINGS` for

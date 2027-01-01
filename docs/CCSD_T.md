@@ -2,7 +2,7 @@
 
 Answered for restricted and UHF references (2026-11-22); ROHF is open.
 Status lives in `vault/Status/Open Work.md` (priority 1). The size question
-is its own scope: `docs/CCSD_T_SIZE_SCOPE.md`.
+is its own scope: `docs/CCSD_T_SIZE.md`.
 
 ## What runs
 
@@ -34,7 +34,7 @@ Cost, 4 threads, whole run: `ccsd(t)` on C1 H2O2 6-31G takes 0.54 s, of
 which (T) is 0.06 s; spherical water cc-pVDZ 0.30 s. `uccsd(t)` on
 spherical water⁺ cc-pVDZ takes 0.55 s (it took about 23 × 9.4 s in the
 `uccsd_gen` solve before the 2026-11-21/22 emit changes). The CCSD sets the size
-limit, not (T). Where it stops: `docs/CCSD_T_SIZE_SCOPE.md`.
+limit, not (T). Where it stops: `docs/CCSD_T_SIZE.md`.
 
 ## Open
 
@@ -43,7 +43,7 @@ limit, not (T). Where it stops: `docs/CCSD_T_SIZE_SCOPE.md`.
 2. **Size**, including what is left of (T)'s cost: the restricted kernel
    now computes 12 blocks per virtual triple and runs the `t2 · ovvv`
    blocks as small GEMMs (steps 8, 10a, 10b); the `t2 · ooov` blocks, V
-   and the energy loops are open step T1 in `docs/CCSD_T_SIZE_SCOPE.md`.
+   and the energy loops are open step T1 in `docs/CCSD_T_SIZE.md`.
 
 ## How it works
 
@@ -176,7 +176,7 @@ from `hcore` UHF can land on the ²A₁ saddle.
 - **The CCSD behind `ccsd(t)` is the generated spatial one.** `ccsd(t)` first
   ran the hand-written spin-orbital RCCSD and projected its amplitudes to
   spatial. The generated rank-2 route gives the same E(T) to every printed
-  digit and is 48–59× faster (`docs/CCSD_T_SIZE_SCOPE.md`), so it replaced
+  digit and is 48–59× faster (`docs/CCSD_T_SIZE.md`), so it replaced
   the hand-written route on 2026-11-22 and the projection branch was
   deleted. Likewise `uccsd_gen` feeds `uccsd(t)` because the hand-written
   `run_uccsd` is determinant-space and holds no t1/t2 block arrays.

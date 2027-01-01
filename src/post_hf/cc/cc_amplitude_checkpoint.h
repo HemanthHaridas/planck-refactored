@@ -76,7 +76,7 @@
 //   [4]      has_lambda i32 (version 4; 0 or 1). When 1, the Λ multipliers
 //            solved at exactly these t follow in t's own layout:
 //            [4] n_by_rank, that many tensors, then a sector block as above.
-//            (docs/CC_LAMBDA_SCOPE.md, 3c.) save_cc_amplitudes writes λ only
+//            (docs/CC_LAMBDA.md, 3c.) save_cc_amplitudes writes λ only
 //            when given, so a T-only rewrite leaves no stale λ behind.
 //
 // VERSIONS 1-3 carry no λ block and read with `lambdas` empty. In version 4

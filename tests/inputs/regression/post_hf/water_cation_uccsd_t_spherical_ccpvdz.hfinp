@@ -1,4 +1,4 @@
-# CCSD(T) spherical gate (docs/CCSD_T_SCOPE.md), against PySCF UCCSD + uccsd_t (needs -DPLANCK_CC_UCC=ON),
+# CCSD(T) spherical gate (docs/CCSD_T.md), against PySCF UCCSD + uccsd_t (needs -DPLANCK_CC_UCC=ON),
 # mol.cart = False, Planck's GBS.
 %begin_control
     basis       cc-pvdz

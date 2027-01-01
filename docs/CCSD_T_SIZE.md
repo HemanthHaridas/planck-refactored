@@ -1,7 +1,7 @@
 # What limits the size of a CCSD(T) calculation, and what removes it?
 
 Status lives in `vault/Status/Open Work.md` (priority 1). Parent:
-`docs/CCSD_T_SCOPE.md`. Background on the generated CC route:
+`docs/CCSD_T.md`. Background on the generated CC route:
 `docs/CCGEN_GENERATED_CC_COST.md`. Labels in parentheses (R1, R3b, 1a, ...)
 are the step names other docs cite.
 
@@ -13,7 +13,7 @@ the last resort, under the conditions in "Last resort".
 **Time is the limit, not memory.** On the water dimer in cc-pVTZ the CCSD
 iterations peak at 1.43 GB. The whole run peaks earlier, at 1.90 GB, while the CC
 blocks are built beside the AO tensor (3.75 GB until 2026-12-31;
-`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` step 6). The remaining gap to
+`docs/OPTIMIZATION_BRANCH_PORT.md` step 6). The remaining gap to
 PySCF is the CCSD's per-iteration time; (T) is faster than PySCF.
 
 | Water dimer / cc-pVTZ `ccsd(t)`, 4 threads (nb 116 sph / 130 cart, o 10, v 106) | Planck | PySCF 2.15 |
@@ -449,7 +449,7 @@ gain 6–12×, but most run inside the helper's OpenMP loops, where the threads
 share Accelerate's matrix unit. One large product
 per contraction outside the loop was measured on 2026-12-31: 5 % on this run, and
 on Linux it could make results depend on the thread count, so it was declined
-(`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` step 5).
+(`docs/OPTIMIZATION_BRANCH_PORT.md` step 5).
 
 **R2c, shared builder combinations.** The four `W_t2v_oovv_{c3cc,68d5,6ae9,
 7b99}` are t2·v. With the ERI pair swap v(l,k,d,c) = v(k,l,c,d) they form a

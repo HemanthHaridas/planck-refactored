@@ -10,7 +10,7 @@
 #include "opt/geomopt.h"
 #include "scf/stability.h"
 
-// Reporting (A3 H4, docs/DRIVER_SERVICES_SCOPE.md): the hartree-fock output
+// Reporting (A3 H4, docs/DRIVER_SERVICES.md): the hartree-fock output
 // blocks, moved unchanged from hf_driver.cpp. The driver computes; these
 // format what it passes or published on the calculator. The KS twin is
 // dft/report.h.

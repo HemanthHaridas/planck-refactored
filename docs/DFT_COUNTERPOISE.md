@@ -2,7 +2,7 @@
 
 Answer, 2026-11-11 (opened as a scope on 2026-11-10). Status lives in
 `vault/Status/Open Work.md` and `vault/Status/Completion.md`. The HF design
-is in `docs/BSSE_PLAN.md`.
+is in `docs/GHOST_ATOMS.md`.
 
 ## Answer
 

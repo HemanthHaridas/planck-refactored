@@ -1,4 +1,4 @@
-// A3 S2 (docs/DRIVER_SERVICES_SCOPE.md): the prepared system built through its
+// A3 S2 (docs/DRIVER_SERVICES.md): the prepared system built through its
 // own library, planck_dft_scf_*, without the DFT workflow. Water/STO-3G PBE with
 // symmetry: the point group, the basis and shell pairs, the grid and its
 // screened AO blocks, the SAO blocking and the H_core guess density.

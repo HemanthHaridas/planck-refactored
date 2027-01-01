@@ -167,7 +167,7 @@ gives up most of the gain on runs under half a second.
 
 ## Step 6 — Memory while a CC run is set up
 
-`docs/CCSD_T_SIZE_SCOPE.md` gives a 1.43 GB peak for the water dimer CCSD(T) / cc-pVTZ.
+`docs/CCSD_T_SIZE.md` gives a 1.43 GB peak for the water dimer CCSD(T) / cc-pVTZ.
 That is right for the iterations, where it was measured, but the run peaks earlier, at
 **3.75 GB**. For scale, PySCF's figure in that document is 1.94 GB.
 

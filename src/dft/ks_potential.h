@@ -3,7 +3,7 @@
 
 // The KS potential for one prepared geometry: the density and XC on the grid
 // (VV10 included) and the KS Fock matrices with J/K (A3 S1,
-// docs/DRIVER_SERVICES_SCOPE.md).
+// docs/DRIVER_SERVICES.md).
 
 #include <algorithm>
 #include <expected>

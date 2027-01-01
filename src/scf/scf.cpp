@@ -188,7 +188,7 @@ namespace
                    : engine;
     }
 
-    // ── C1: persisted-skeleton full-symmetry Fock (docs/FULL_SYMMETRY_PERF_SCOPE.md) ─
+    // ── C1: persisted-skeleton full-symmetry Fock (docs/FULL_SYMMETRY_PERFORMANCE.md) ─
     // The skeleton ERI is density-independent, so it is built ONCE before the SCF loop
     // (full_symmetry_build_skeleton) and contracted each iteration against the current
     // density (full_symmetry_contract_{rhf,uhf}). The skeleton is always
@@ -805,7 +805,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
 
     const double tol_eri = calculator._integral._tol_eri;
 
-    // ── C1: build the full-symmetry skeleton ONCE (docs/FULL_SYMMETRY_PERF_SCOPE.md) ─
+    // ── C1: build the full-symmetry skeleton ONCE (docs/FULL_SYMMETRY_PERFORMANCE.md) ─
     // When the direct full-symmetry path is active, the density-independent skeleton
     // can be built before the loop and contracted each iteration. Memory gate: the
     // skeleton is nbasis_cart⁴ doubles, so persist only when the Cartesian basis size
@@ -1404,7 +1404,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
     double E_prev = 0.0;
     double diis_err_prev = std::numeric_limits<double>::max();
 
-    // ── C1: build the full-symmetry skeleton ONCE (docs/FULL_SYMMETRY_PERF_SCOPE.md) ─
+    // ── C1: build the full-symmetry skeleton ONCE (docs/FULL_SYMMETRY_PERFORMANCE.md) ─
     // Mirror of the RHF path: density-independent skeleton built before the loop and
     // contracted each iteration. Same memory gate (nbasis_cart ≤ _threshold). Empty
     // ⇒ the fused direct build with signed-operation symmetry (F1).
@@ -2274,7 +2274,7 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
     const double tol_eri = calculator._integral._tol_eri;
     double E_prev = 0.0;
 
-    // ── C1: build the full-symmetry skeleton ONCE (docs/FULL_SYMMETRY_PERF_SCOPE.md) ─
+    // ── C1: build the full-symmetry skeleton ONCE (docs/FULL_SYMMETRY_PERFORMANCE.md) ─
     // ROHF's two-electron build is the UHF (Ga, Gb) = f(Pa, Pb) path — all the Roothaan-
     // specific coupling happens downstream of the Fock build — so it reuses the same
     // density-independent skeleton: built before the loop, contracted each iteration.

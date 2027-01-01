@@ -1,4 +1,4 @@
-"""CCSD(T) perturbative-triples generation (docs/CCSD_T_SCOPE.md step 1).
+"""CCSD(T) perturbative-triples generation (docs/CCSD_T.md step 1).
 
 Not a residual: (T) needs two triples-manifold projections of a bare operator
 product, no BCH expansion,
@@ -229,7 +229,7 @@ def _emit_triple_kernel(target: str, terms) -> str:
                 key_text.append((key, s.name, "nv" if s.name == "d" else "no"))
             adds[p].append((keys[key], term.coeff * sign, occ))
 
-    # Step 1a (docs/CCSD_T_SIZE_SCOPE.md, 10c): every operand is read from a
+    # Step 1a (docs/CCSD_T_SIZE.md, 10c): every operand is read from a
     # layout made once per (T), where each slice a triple needs is contiguous,
     # so the elementary blocks are GEMMs on views with no per-triple gathers.
     # Only these two block shapes occur; anything else is a generator change.
@@ -371,7 +371,7 @@ _UCC_TOKEN = re.compile(r"\b([a-z]\d?)\b")
 
 
 def _emit_ucc_triple_kernels(ueqs) -> str:
-    """UCC W blocks as shared elementary GEMMs (U4, docs/CCSD_T_SIZE_SCOPE.md).
+    """UCC W blocks as shared elementary GEMMs (U4, docs/CCSD_T_SIZE.md).
 
     Every UCC W term is one contraction of two factors over one summed index
     with fixed virtuals a, b, c, so per (a, b, c) it is an o^3 elementary block

@@ -6,7 +6,7 @@
 E and R_μ are the T equations the generator already produces (the diagram
 engine in production), so no new projection is needed: each Λ term is an L
 term with one t factor removed and its indices freed. See
-``docs/CC_LAMBDA_SCOPE.md``.
+``docs/CC_LAMBDA.md``.
 
 Conventions (fixed here, used everywhere):
 
@@ -213,7 +213,7 @@ def lambda_residual_terms(equations: dict[str, list[AlgebraTerm]], spin: str = "
 def lambda_diagonal_scale(terms: list[AlgebraTerm], group, ucc: bool = False) -> float:
     """c with R_Λ ≈ b − c·D·λ on the diagonal, D = Σ ε_occ − Σ ε_vir: the Λ
     Jacobi step is λ += R / (c D), the T step with its denominators scaled
-    (docs/CC_LAMBDA_SCOPE.md, 3c).
+    (docs/CC_LAMBDA.md, 3c).
 
     *terms* are one block's G (occ-first free indices, as
     :func:`lambda_residual_terms` gives them) and *group* its symmetry group;

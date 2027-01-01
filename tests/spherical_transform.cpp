@@ -174,7 +174,7 @@ namespace
     // ── 3. Energy-relevant checks on the PRODUCTION transform (FU3) ──────────────
     //
     // These are the two checks whose absence let the L ≥ 3 normalization defect ship
-    // (docs/SPHERICAL_F_SHELL_ACCURACY_SCOPE.md). Both are convention-invariant, so
+    // (docs/SPHERICAL_F_SHELL_ACCURACY.md). Both are convention-invariant, so
     // they do not false-fail on the intra-span basis/m-ordering difference between
     // production and oracle — whose raw matrices legitimately differ by ~0.75.
     //

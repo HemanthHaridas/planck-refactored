@@ -1,7 +1,7 @@
 # How should Planck build the CC 2-RDM, and what decides its form?
 
 Status lives in `vault/Status/Open Work.md`. This is the 2-RDM part of step 3d
-of `docs/CC_LAMBDA_SCOPE.md`; the 1-RDM is done (RCC and UCC, `cc_density`).
+of `docs/CC_LAMBDA.md`; the 1-RDM is done (RCC and UCC, `cc_density`).
 
 ## Answer (proposed)
 

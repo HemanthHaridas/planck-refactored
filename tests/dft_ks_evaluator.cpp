@@ -1,4 +1,4 @@
-// A3 S4 (docs/DRIVER_SERVICES_SCOPE.md): the KS evaluator's displacement runner
+// A3 S4 (docs/DRIVER_SERVICES.md): the KS evaluator's displacement runner
 // drives Freq::compute_hessian without DFT::Driver::run. Water/STO-3G PBE, the
 // frequencies against planck-dft's frequency run on the same input.
 #include <cmath>

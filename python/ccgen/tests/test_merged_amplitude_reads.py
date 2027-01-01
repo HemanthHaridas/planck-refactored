@@ -5,7 +5,7 @@ the residual.
 Y = sum_n c_n R_n. R2 runs it on t2, comparing reads up to the spatial
 symmetry t2(a,b,i,j) = t2(b,a,j,i); R2b on v, seeing through intermediates
 read once, which turns the ladder into tau = t2 + t1 t1
-(docs/CCSD_T_SIZE_SCOPE.md). Emit the residual with and without both
+(docs/CCSD_T_SIZE.md). Emit the residual with and without both
 passes and require the evaluated arrays to agree, on a fixture whose t2 has
 that symmetry (and only that one).
 """

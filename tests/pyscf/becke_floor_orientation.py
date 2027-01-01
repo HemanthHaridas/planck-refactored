@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Orientation dependence of a PySCF KS energy on an unpruned Becke grid.
 
-External check for the partition floor in docs/DFT_DEFAULT_GRID_SCOPE.md:
+External check for the partition floor in docs/DFT_DEFAULT_GRID.md:
 same water chains and rotations as tests/dft_grid_orientation_audit.py,
 Treutler-Ahlrichs radial, Becke partition with Treutler radii adjustment
 (PySCF defaults), no pruning. Prints max |E(R) - E(I)| per system.

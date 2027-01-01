@@ -5,7 +5,7 @@ A naive standard error, sigma/sqrt(N), assumes independent samples. A Monte
 Carlo trajectory is autocorrelated, so the naive estimate UNDERSTATES the true
 uncertainty -- by sqrt(2*tau_int) for an AR(1) series. Understating sigma makes
 every downstream statistical gate pass, which is the failure mode that matters:
-see docs/FCIQMC_RESEARCH_SCOPE.md G2.
+see docs/FCIQMC_RESEARCH_CASE.md G2.
 
 Blocking repeatedly halves the series by averaging adjacent pairs. Each
 transformation leaves the mean unchanged but decorrelates the samples; the

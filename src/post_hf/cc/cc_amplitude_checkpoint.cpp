@@ -19,7 +19,7 @@ namespace HartreeFock::Correlation::CC
         // layout comment for the full field list and the version-2 default
         // for n_by_rank (that file's own max_rank, not 0 -- see there for
         // why 0 would be a correctness regression on existing files).
-        // Version 4 appends an optional λ block (docs/CC_LAMBDA_SCOPE.md, 3c).
+        // Version 4 appends an optional λ block (docs/CC_LAMBDA.md, 3c).
         constexpr std::uint32_t CCAMP_VERSION = 4;
         constexpr std::uint32_t MAX_TAG_BYTES = 4096;
         constexpr std::uint32_t MAX_SECTORS = 1u << 20; // generous; real counts are floor(n/2)

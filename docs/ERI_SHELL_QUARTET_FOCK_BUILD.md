@@ -425,7 +425,7 @@ unquoted variable.
   per build, with `value()` kept lazy, which avoids both of R1's costs.
   Bitwise; land only at ≥ 1.03× on 8 H2O, timed on the production loop.
 - **C5 for the Rys block kernel.** erf and erfc quartets run on the HGP block kernel
-  (`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` step 1). The closed forms and the Rys2D
+  (`docs/OPTIMIZATION_BRANCH_PORT.md` step 1). The closed forms and the Rys2D
   block still take Coulomb only; measure before adding them.
 - **F3:** feed the persisted full-group skeleton from the block kernels; a
   one-time build (0.017–0.054 s small, 1.3–3.4 s near n_b = 100), worth it

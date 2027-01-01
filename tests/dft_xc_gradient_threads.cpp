@@ -4,7 +4,7 @@
 // Also (X3b): the O(natoms^2) Becke owner-weight derivative against the
 // O(natoms^3) form it replaced, kept below as the oracle, at two geometries
 // in turn (its pair-geometry cache must not go stale).
-// Also (S2b, docs/DFT_DEFAULT_GRID_SCOPE.md): the KS XC matrix
+// Also (S2b, docs/DFT_DEFAULT_GRID.md): the KS XC matrix
 // (assemble_xc_matrix) is bitwise identical at any thread count, and equals
 // a per-point oracle (the pre-S2b algorithm, written out below).
 // Also (S7): the screened AO blocks give the same density, XC matrix and XC

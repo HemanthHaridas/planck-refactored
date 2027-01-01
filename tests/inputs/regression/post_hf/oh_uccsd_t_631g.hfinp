@@ -1,4 +1,4 @@
-# UCCSD(T) gate (docs/CCSD_T_SCOPE.md step 3), against PySCF UCCSD + uccsd_t,
+# UCCSD(T) gate (docs/CCSD_T.md step 3), against PySCF UCCSD + uccsd_t,
 # mol.cart = True, Planck's GBS. Needs -DPLANCK_CC_UCC=ON (generated ucc2).
 %begin_control
     basis       6-31g

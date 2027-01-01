@@ -2,7 +2,7 @@
 #define DFT_DH_INTEGRALS_H
 
 // The double-hybrid gradient's derivative and MO integrals, shared by the RKS
-// and UKS DH gradients (A3 S1, docs/DRIVER_SERVICES_SCOPE.md).
+// and UKS DH gradients (A3 S1, docs/DRIVER_SERVICES.md).
 
 #include <cstddef>
 #include <memory>
