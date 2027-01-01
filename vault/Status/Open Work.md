@@ -27,8 +27,7 @@ docs also cite section numbers; the table at the end maps those to the letters.
 | | Section | Tag | Closes when | Waits on |
 |---|---|---|---|---|
 | A | SCF convergence (item 2) | necessary | 32 waters converge with RKS | more than 8 GB |
-| B | Clean-up | expected | the old branch is deleted | #308 |
-| C | Test suite and CI | expected | the full suite runs in CTest, and only stability and convergence checks read the log | one decision |
+| C | Test suite and CI | nice to have | only stability and convergence checks read the log | nothing |
 | D | Analytic Hessians and Raman (item 12) | expected | no HF or KS frequency run needs the semi-numerical Hessian, PCM and VV10 aside | nothing; scoped |
 | E | Tight DFT grid (item 13) | expected | meta-GGA and UKS double-hybrid gradients choose their own grid | ≥ 12 GB for its data |
 | F | PCM response | expected | PCM is refused nowhere HF and KS run | nothing; not scoped |
@@ -44,7 +43,7 @@ docs also cite section numbers; the table at the end maps those to the letters.
 | P | Internal design | nice to have | each piece is scoped and built, or declined | its own scope each |
 | Q | Waiting upstream | – | the releases exist | others |
 
-**Suggested order:** C first: it is small, and it makes every later gate cheaper. Then D, which is scoped. A goes first as soon as a larger machine is
+**Suggested order:** D first, which is scoped. A goes first as soon as a larger machine is
 available; the same session can collect E's data.
 
 **Links between sections**
@@ -60,26 +59,14 @@ RKS on 32 waters hits `max_cycles`, at 4.8 GB
 1. Reproduce it on the current build, on a larger machine.
 2. Then, depending on what that shows: SAD, SOSCF stall, level shift, EDIIS+DIIS.
 
-## B. Clean-up — expected
+## C. Test suite and CI — nice to have
 
-- Delete the `optimization` branch once #308 is merged. Everything worth porting is
-  ported (`docs/OPTIMIZATION_BRANCH_PORT.md`).
-
-## C. Test suite and CI — expected
-
-- **The extended suite outgrew CTest.** `planck-regression-extended` has a 1500 s limit
-  and its cases need about 50 minutes; a timeout discards every result. Shard it, and
-  have the runner print each result as it finishes.
-- **B8, the results record** (`docs/RESULTS_SCHEMA.md`): 295 checks still read the log.
-  Some need only moving (the remaining correlated energies, IRC and saddle values, the
-  CC dipole). Others need new check forms (FCIQMC error bars, orderings, cross-case
-  comparisons). Stability eigenvalues and convergence diagnostics stay on the log.
-- **Thread-count identity on Linux at nb ≥ 65.** OpenBLAS threads large products called
-  from serial code and may round differently (`docs/CI.md`, R11).
-  No gate covers it. Decide: serial BLAS, or a gate that accepts it.
-- **The log gate ignores `.uvvis.dat` files.**
-- **B5:** try a real fork PR (needs a second GitHub account); macOS or another compiler
-  in CI. The Callgraph Profiling workflow is disabled.
+- **B8, the results record** (`docs/RESULTS_SCHEMA.md`): about 70 checks read CC density
+  matrices, natural occupations and Λ norms from the log. They can move once the results
+  JSON carries those values. Stability eigenvalues and convergence diagnostics stay on
+  the log.
+- **macOS in CI.** The workflow covers Linux with GCC and Clang. The Callgraph Profiling
+  workflow is disabled.
 
 ## D. Analytic Hessians and Raman (item 12) — expected
 
@@ -176,7 +163,9 @@ current baseline.
    a T iteration before shared sub-builders.
 2. **CCSD(T)** (`docs/CCSD_T_SIZE.md`): one large product per contraction outside
    the GEMM helper's OpenMP loops, so BLAS threads it. The isolated products gain 6–12×,
-   the loops 1.8×. Settle C's thread-identity question first.
+   the loops 1.8×. On Linux it would make
+   CC energies follow OpenBLAS's threading in the last digits, so the thread-count case
+   would need a tolerance (`docs/CI.md`, R11).
 3. **Fold the RCC quadruples by block symmetry.** Only the `aab` triples are folded
    today; UCC folds every block. A static count gives 8.3× fewer quadruples terms and
    4.8× less residual loop volume (o = 10, v = 50). First measure that each sector's T
@@ -306,6 +295,8 @@ until someone wants one; more CASSCF energy speed (1.3× behind PySCF on water c
 C2v, accepted).
 
 ## Old section numbers
+
+Section B, quick decisions and clean-up, closed on 2027-01-01 (#309).
 
 | Was | Now | Was | Now |
 |---|---|---|---|
