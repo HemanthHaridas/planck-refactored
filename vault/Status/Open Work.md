@@ -132,9 +132,11 @@ macOS) and never reproduced; if it recurs, capture `sample <pid>`.
 
 ## H. TDDFT and response kernels — expected
 
-1. **Matrix-free TDDFT** (`docs/RYDBERG_ORBITALS_SCOPE.md`). It is dense today: a
+1. **Matrix-free TDDFT** (`docs/TDDFT_MATRIX_FREE_SCOPE.md`). It is dense today: a
    range-separated functional needs two nb⁴ tensors, 28 GB for benzene / aug-cc-pVDZ.
-2. **Diffuse-basis cases.** No regression case uses a diffuse basis.
+   The operator exists; the eigensolver is missing.
+2. **Diffuse-basis cases.** No regression case uses a diffuse basis. They come with
+   item 1 (step 4 of its scope).
 3. **VV10 in the response kernels:** TDDFT, SOSCF, stability, polarizability and Raman
    refuse it by name.
 4. Nice to have: resonance Raman, which needs a damped (complex-ω) response.

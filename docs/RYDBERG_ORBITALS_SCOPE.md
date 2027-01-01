@@ -113,6 +113,9 @@ that every consumer reads), not by patching callers.
 
 ## Finding 3: TDDFT memory is the actual wall
 
+*Scoped in detail on 2027-01-01 in `docs/TDDFT_MATRIX_FREE_SCOPE.md`, which
+replaces the plan below: the (A − B) operator now exists.*
+
 `run_linear_response` (`src/dft/driver.cpp`) builds dense A and B, and the
 full AO ERI tensor. For a range-separated functional it builds a second
 nb⁴ tensor for K_SR. Range-separated functionals are the ones Rydberg states
@@ -189,7 +192,8 @@ report (`src/populations/multipole.cpp`). It is cheap and optional.
 2. **Grid.** No new work; covered by the default-grid decision
    (`docs/DFT_DEFAULT_GRID.md`). Add this fixture to that decision's
    evidence.
-3. **Matrix-free TDDFT** (Finding 3). Do TDA first, then Casida, then UKS.
+3. **Matrix-free TDDFT** (Finding 3): see `docs/TDDFT_MATRIX_FREE_SCOPE.md`.
+   The original plan: do TDA first, then Casida, then UKS.
    Gate it equal to the dense oracle on every existing TDDFT case. Then add
    benzene aug-cc-pVDZ CAM-B3LYP against PySCF, which is the case the dense
    path cannot run.
