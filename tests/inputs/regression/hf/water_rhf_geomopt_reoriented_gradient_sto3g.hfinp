@@ -1,0 +1,23 @@
+# The final symmetry SCF turns this tilted water into its C2v frame; the results JSON must
+# turn the optimizer's gradient with it. The loose stop keeps the gradient away from zero.
+%begin_control
+    basis       sto-3g
+    calculation geomopt
+%end_control
+%begin_scf
+    scf_type    rhf
+    save_checkpoint .false.
+%end_scf
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+    geomopt_grad_tol 3.0e-2
+%end_geom
+%begin_coords
+3
+0 1
+O 0.000000000 0.000000000 0.000000000
+H 0.531615614 -0.083833982 0.774826886
+H -0.757641935 -0.560383705 -0.044145236
+%end_coords

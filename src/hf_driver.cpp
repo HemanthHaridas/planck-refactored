@@ -7,6 +7,8 @@
 #include <optional>
 #include <string>
 
+#include <Eigen/SVD>
+
 #include "driver.h"
 #include "hf_report.h"
 
@@ -924,6 +926,18 @@ static PhaseStatus follow_imaginary_mode(
     return EXIT_SUCCESS;
 }
 
+// The orthogonal matrix that carries the centred geometry `from` onto `to`, both
+// natoms × 3 and the same molecule. An axis no atom extends along (a planar or
+// linear molecule) is mapped arbitrarily; a gradient has no component there.
+static Eigen::Matrix3d frame_rotation(const Eigen::MatrixXd &from, const Eigen::MatrixXd &to)
+{
+    const Eigen::MatrixXd a = from.rowwise() - from.colwise().mean();
+    const Eigen::MatrixXd b = to.rowwise() - to.colwise().mean();
+    const Eigen::JacobiSVD<Eigen::Matrix3d> svd(Eigen::Matrix3d(b.transpose() * a),
+                                                Eigen::ComputeFullU | Eigen::ComputeFullV);
+    return svd.matrixU() * svd.matrixV().transpose();
+}
+
 // Final SCF at the optimized geometry with symmetry enabled.
 // Run detectSymmetry on the converged structure, then rebuild
 // basis/integrals/SCF and print the point group and MO table.
@@ -935,6 +949,7 @@ static void run_final_symmetry_scf(
     HartreeFock::Logger::blank();
 
     // Detect point group of the optimized structure
+    const Eigen::MatrixXd optimizer_frame = calculator._molecule._standard;
     if (auto res = HartreeFock::Symmetry::detectSymmetry(
             calculator._molecule,
             calculator._geometry._units);
@@ -948,6 +963,11 @@ static void run_final_symmetry_scf(
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info,
                                      "Point Group :", calculator._molecule._point_group);
         HartreeFock::Logger::blank();
+
+        // The optimizer's gradient turns with the molecule: the results JSON
+        // reports it beside the reoriented coordinates.
+        if (auto &gradient = calculator._results.gradient; gradient.size() != 0)
+            gradient = (gradient * frame_rotation(optimizer_frame, calculator._molecule._standard).transpose()).eval();
 
         // Move to the symmetry-reoriented standard frame, from a fresh guess.
         // The geometry is the optimized one, only reoriented, so the
