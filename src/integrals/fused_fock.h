@@ -546,14 +546,58 @@ namespace HartreeFock::Integrals
         // ponytail: 64 bins, fewer once 64 x nb^2 passes 256 MB per output (8 at
         // the least, ~1 GB at nb = 4000); a function of nb only, never of the
         // thread count, or G would depend on it again. A batch counts its
-        // channels as one output of n_ch x nb^2.
+        // channels as one output of n_ch x nb^2 and may use 512 MB: with 11
+        // bins on four threads a fifth of the thread time was idle.
         const std::size_t n_bins = std::clamp<std::size_t>(
-            (std::size_t{256} << 20) /
+            (std::size_t{batched ? 512u : 256u} << 20) /
                 (sizeof(double) * std::max<std::size_t>(nb * nb * std::max<std::size_t>(n_ch, 1), 1)),
             8, 64);
-        // Batched: bin b's channel c partial is ch_partials[b * n_ch + c].
+        // Batched, per-component traversal: bin b's channel c partial is
+        // ch_partials[b * n_ch + c].
         std::vector<Eigen::MatrixXd> ch_partials(
-            batched ? n_bins * n_ch : 0, Eigen::MatrixXd::Zero(nb, nb));
+            batched && !dense ? n_bins * n_ch : 0, Eigen::MatrixXd::Zero(nb, nb));
+        // Batched, dense traversal: the Coulomb and the exchange terms each in
+        // one array with the channel index fastest, element (r, c) of term h at
+        // [(c * nb + r) * n + h], so an integral meets all its channels in
+        // consecutive memory. As separate matrices 36 channels cost 15-20x more
+        // per write: every one was a cache miss
+        // (docs/TDDFT_MATRIX_FREE_SCOPE.md step 5). Inputs carry the channel's
+        // coefficient and the dense weight (1/2 Coulomb, 1/4 exchange).
+        struct InterleavedTerms
+        {
+            std::vector<std::size_t> channel; // the batch channel of each term
+            std::vector<double> in;
+            std::vector<std::vector<double>> out; // one per bin
+            std::size_t n() const { return channel.size(); }
+        };
+        InterleavedTerms coulomb_terms, exchange_terms;
+        if (batched && dense)
+        {
+            for (std::size_t ch = 0; ch < n_ch; ++ch)
+            {
+                if (dens.channels[ch].Pj)
+                    coulomb_terms.channel.push_back(ch);
+                if (dens.channels[ch].Pk)
+                    exchange_terms.channel.push_back(ch);
+            }
+            const auto interleave = [&](InterleavedTerms &t, auto matrix, auto weight)
+            {
+                t.in.resize(nb * nb * t.n());
+                for (std::size_t h = 0; h < t.n(); ++h)
+                {
+                    const FockChannel &f = dens.channels[t.channel[h]];
+                    const double w = weight(f);
+                    const double *const D = matrix(f)->data();
+                    for (std::size_t e = 0; e < nb * nb; ++e)
+                        t.in[e * t.n() + h] = w * D[e];
+                }
+                t.out.assign(n_bins, std::vector<double>(nb * nb * t.n(), 0.0));
+            };
+            interleave(coulomb_terms, [](const FockChannel &f) { return f.Pj; },
+                       [](const FockChannel &f) { return 0.5 * f.cj; });
+            interleave(exchange_terms, [](const FockChannel &f) { return f.Pk; },
+                       [](const FockChannel &f) { return 0.25 * f.ck; });
+        }
         std::vector<Eigen::MatrixXd> g_partials(
             (need_uhf || batched) ? 0 : n_bins, Eigen::MatrixXd::Zero(nb, nb));
         std::vector<Eigen::MatrixXd> ga_partials(
@@ -797,8 +841,9 @@ namespace HartreeFock::Integrals
         // ck = 1/4 for raw K, so -1/8 for RHF's -K/2 and -1/4 for UHF's -K.
         // For an antisymmetric exchange density (s = -1) the bra-ket swapped
         // half of the orbit is minus the transpose, so out <- (out - out^T)/2,
-        // and the two writes below that go to a transposed element, (d,b) and
-        // (d,a), change sign.
+        // and the two writes that go to a transposed element, (d,b) and (d,a),
+        // change sign. The batch reads the transposed density for those two,
+        // P_ca and P_cb, which is right for either parity.
         struct DenseChannel
         {
             const Eigen::MatrixXd *Pj = nullptr;
@@ -861,8 +906,7 @@ namespace HartreeFock::Integrals
             // the block's undecided permuting ops (per thread, reused)
             std::vector<std::size_t> &block_ops = block_ops_of[static_cast<std::size_t>(thread_id)];
             const std::size_t bin = p % n_bins;
-            // kMode 16 is the batch: channel c writes ch_partials[bin * n_ch + c],
-            // with the same 1/2 (Coulomb) and 1/4 (exchange) dense weights.
+            // kMode 16 is the batch, on the interleaved terms.
             constexpr bool kBatch = kMode == 16;
             Eigen::MatrixXd *out[2] = {nullptr, nullptr};
             if constexpr (!kBatch)
@@ -871,7 +915,10 @@ namespace HartreeFock::Integrals
                 out[1] = need_uhf ? &gb_partials[bin]
                          : raw_coulomb_exchange ? &ga_partials[bin] : &g_partials[bin];
             }
-            Eigen::MatrixXd *const ch_out = kBatch ? &ch_partials[bin * n_ch] : nullptr;
+            const std::size_t nj = coulomb_terms.n(), nk = exchange_terms.n();
+            const double *const j_in = coulomb_terms.in.data(), *const k_in = exchange_terms.in.data();
+            double *const j_out = nj ? coulomb_terms.out[bin].data() : nullptr;
+            double *const k_out = nk ? exchange_terms.out[bin].data() : nullptr;
             // Column-major raw views: M(r, c) = M[c * nb + r].
             double *const o0 = kBatch ? nullptr : out[0]->data();
             double *const o1 = kBatch ? nullptr : out[1]->data();
@@ -957,37 +1004,45 @@ namespace HartreeFock::Integrals
                                     O[b * nb + a] += P[d * nb + c] * w;
                                     O[c * nb + d] += P[b * nb + a] * w;
                                 };
-                                // wt = s w: the weight of the transposed writes.
-                                const auto exch = [&](double *O, const double *P, double w, double wt)
+                                const auto exch = [&](double *O, const double *P, double w)
                                 {
                                     O[c * nb + a] += P[d * nb + b] * w;
-                                    O[b * nb + d] += P[c * nb + a] * wt;
-                                    O[a * nb + d] += P[c * nb + b] * wt;
+                                    O[b * nb + d] += P[c * nb + a] * w;
+                                    O[a * nb + d] += P[c * nb + b] * w;
                                     O[c * nb + b] += P[d * nb + a] * w;
                                 };
                                 if constexpr (kBatch)
                                 {
-                                    for (std::size_t ch = 0; ch < n_ch; ++ch)
+                                    // Element (r, c) of every term at once.
+                                    const auto add = [&](double *O, const double *P, std::size_t n,
+                                                         std::size_t to, std::size_t from)
                                     {
-                                        const FockChannel &f = dens.channels[ch];
-                                        double *const o = ch_out[ch].data();
-                                        if (f.Pj)
-                                            coul(o, f.Pj->data(), 0.5 * f.cj * v);
-                                        if (f.Pk)
-                                        {
-                                            const double w = 0.25 * f.ck * v;
-                                            exch(o, f.Pk->data(), w, parity[ch] * w);
-                                        }
+                                        double *__restrict o = O + to * n;
+                                        const double *__restrict q_in = P + from * n;
+                                        for (std::size_t h = 0; h < n; ++h)
+                                            o[h] += q_in[h] * v;
+                                    };
+                                    if (nj)
+                                    {
+                                        add(j_out, j_in, nj, b * nb + a, d * nb + c);
+                                        add(j_out, j_in, nj, c * nb + d, b * nb + a);
+                                    }
+                                    if (nk)
+                                    {
+                                        add(k_out, k_in, nk, c * nb + a, d * nb + b);
+                                        add(k_out, k_in, nk, b * nb + d, a * nb + c);
+                                        add(k_out, k_in, nk, a * nb + d, b * nb + c);
+                                        add(k_out, k_in, nk, c * nb + b, d * nb + a);
                                     }
                                 }
                                 if constexpr ((kMode & 1) != 0)
                                     coul(o0, j0, cj0 * v);
                                 if constexpr ((kMode & 2) != 0)
-                                    exch(o0, k0, ck0 * v, ck0 * v);
+                                    exch(o0, k0, ck0 * v);
                                 if constexpr ((kMode & 4) != 0)
                                     coul(o1, j1, cj1 * v);
                                 if constexpr ((kMode & 8) != 0)
-                                    exch(o1, k1, ck1 * v, ck1 * v);
+                                    exch(o1, k1, ck1 * v);
                             }
                         }
                     }
@@ -1081,10 +1136,27 @@ namespace HartreeFock::Integrals
         if (batched)
         {
             batch_out->resize(n_ch);
+            if (dense)
+            {
+                for (Eigen::MatrixXd &out : *batch_out)
+                    out.setZero(nb, nb);
+                // Bins in order per element, as in merge.
+                for (const InterleavedTerms *t : {&coulomb_terms, &exchange_terms})
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                    for (Eigen::Index col = 0; col < static_cast<Eigen::Index>(nb); ++col)
+                        for (const std::vector<double> &part : t->out)
+                            for (std::size_t e = static_cast<std::size_t>(col) * nb;
+                                 e < (static_cast<std::size_t>(col) + 1) * nb; ++e)
+                                for (std::size_t h = 0; h < t->n(); ++h)
+                                    (*batch_out)[t->channel[h]].data()[e] += part[e * t->n() + h];
+            }
             for (std::size_t ch = 0; ch < n_ch; ++ch)
             {
                 Eigen::MatrixXd &out = (*batch_out)[ch];
-                merge(out, ch_partials, ch, n_ch);
+                if (!dense)
+                    merge(out, ch_partials, ch, n_ch);
                 HartreeFock::Mpi::allreduce_inplace(out.data(), static_cast<std::size_t>(out.size()));
                 if (dense)
                     out = (0.5 * (out + parity[ch] * out.transpose())).eval();

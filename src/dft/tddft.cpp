@@ -73,12 +73,17 @@ namespace DFT
                                                        spin_mode == HartreeFock::LinearResponseSpin::Triplet ? -1.0 : 1.0)
                                    : hessian->pair;
 
-        // f_xc holds each trial vector's density and gradient, both spins, on
-        // the whole grid: at most 512 MB of them per pass.
+        // Two things grow with the vectors in a pass, and each may use 512 MB:
+        // f_xc holds every vector's density and gradient, both spins, on the
+        // whole grid; the Fock build holds at least 8 partial sums of every
+        // channel, two channels per vector and spin.
+        const Eigen::Index nb = static_cast<Eigen::Index>(calculator._shells.nbasis());
+        const Eigen::Index doubles_per_vector = std::max<Eigen::Index>(
+            8 * prepared.molecular_grid.points.rows(),
+            8 * 2 * static_cast<Eigen::Index>(spaces.size()) * nb * nb);
         const Eigen::Index per_pass = std::max<Eigen::Index>(
             1, (Eigen::Index{512} << 20) /
-                   (8 * static_cast<Eigen::Index>(sizeof(double)) *
-                    std::max<Eigen::Index>(prepared.molecular_grid.points.rows(), 1)));
+                   (static_cast<Eigen::Index>(sizeof(double)) * std::max<Eigen::Index>(doubles_per_vector, 1)));
         const ResponsePairAction action = [&](const Eigen::MatrixXd &X, const Eigen::MatrixXd &Y)
         {
             std::pair<Eigen::MatrixXd, Eigen::MatrixXd> out{Eigen::MatrixXd(X.rows(), X.cols()),
