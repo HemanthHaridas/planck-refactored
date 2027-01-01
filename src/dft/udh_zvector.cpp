@@ -62,31 +62,26 @@ namespace DFT::Gradient
         {
             return {l.alpha().unpack(v),l.beta().unpack(v)};
         }
-        std::expected<UDHEq27Action,std::string> action(
-            const UDHZVectorInputs &in,const Orb &x,const Layout &l)
+        // The three pieces of Eq. 27: the AO density of a trial, the vo block of an
+        // AO response, and the orbital-energy term.
+        UDHSpinMatrices trial_density(const UDHZVectorInputs &in,const Orb &x,const Layout &l)
         {
-            if (!valid_trial(x,l)) return std::unexpected("UDH U4: invalid finite vo trial/RHS shapes.");
-            const auto trial=[](const M &c,const M &u,Eigen::Index o)->M
+            const auto one=[](const M &c,const M &u,Eigen::Index o)->M
             { const M raw=c.rightCols(u.rows())*u*c.leftCols(o).transpose(); return raw+raw.transpose(); };
-            UDHEq27Action out;
-            out.delta_density={trial(in.mo_coeff.alpha,x.alpha,l.oa),trial(in.mo_coeff.beta,x.beta,l.ob)};
-            auto response=in.response.apply_channels(out.delta_density);
-            if (!response) return std::unexpected(response.error());
-            const auto project=[&in,&l](const UDHSpinMatrices &ao)->Orb
-            { return {in.mo_coeff.alpha.rightCols(l.va).transpose()*ao.alpha*in.mo_coeff.alpha.leftCols(l.oa),
-                in.mo_coeff.beta.rightCols(l.vb).transpose()*ao.beta*in.mo_coeff.beta.leftCols(l.ob)}; };
-            out.coulomb=project({response->coulomb,response->coulomb});
-            out.exchange=project(response->exchange);
-            out.xc_from_alpha=project(response->xc_from_alpha);
-            out.xc_from_beta=project(response->xc_from_beta);
-            out.orbital={M::Zero(l.va,l.oa),M::Zero(l.vb,l.ob)};
+            return {one(in.mo_coeff.alpha,x.alpha,l.oa),one(in.mo_coeff.beta,x.beta,l.ob)};
+        }
+        Orb project(const UDHZVectorInputs &in,const UDHSpinMatrices &ao,const Layout &l)
+        {
+            return {in.mo_coeff.alpha.rightCols(l.va).transpose()*ao.alpha*in.mo_coeff.alpha.leftCols(l.oa),
+                in.mo_coeff.beta.rightCols(l.vb).transpose()*ao.beta*in.mo_coeff.beta.leftCols(l.ob)};
+        }
+        Orb orbital_term(const UDHZVectorInputs &in,const Orb &x,const Layout &l)
+        {
+            Orb out{M::Zero(l.va,l.oa),M::Zero(l.vb,l.ob)};
             for (Eigen::Index a=0;a<l.va;++a) for(Eigen::Index i=0;i<l.oa;++i)
-                out.orbital.alpha(a,i)=(in.fock_mo.alpha(l.oa+a,l.oa+a)-in.fock_mo.alpha(i,i))*x.alpha(a,i);
+                out.alpha(a,i)=(in.fock_mo.alpha(l.oa+a,l.oa+a)-in.fock_mo.alpha(i,i))*x.alpha(a,i);
             for (Eigen::Index a=0;a<l.vb;++a) for(Eigen::Index i=0;i<l.ob;++i)
-                out.orbital.beta(a,i)=(in.fock_mo.beta(l.ob+a,l.ob+a)-in.fock_mo.beta(i,i))*x.beta(a,i);
-            out.total={out.orbital.alpha+out.coulomb.alpha+out.exchange.alpha+out.xc_from_alpha.alpha+out.xc_from_beta.alpha,
-                out.orbital.beta+out.coulomb.beta+out.exchange.beta+out.xc_from_alpha.beta+out.xc_from_beta.beta};
-            if (!valid_trial(out.total,l)) return std::unexpected("UDH U4: nonfinite orbital action.");
+                out.beta(a,i)=(in.fock_mo.beta(l.ob+a,l.ob+a)-in.fock_mo.beta(i,i))*x.beta(a,i);
             return out;
         }
     }
@@ -95,7 +90,20 @@ namespace DFT::Gradient
         const UDHZVectorInputs &in,const UDHOrbitalMatrices &trial_ai)
     {
         auto l=layout(in); if (!l) return std::unexpected(l.error());
-        return action(in,trial_ai,*l);
+        if (!valid_trial(trial_ai,*l)) return std::unexpected("UDH U4: invalid finite vo trial/RHS shapes.");
+        UDHEq27Action out;
+        out.delta_density=trial_density(in,trial_ai,*l);
+        auto response=in.response.apply_channels(out.delta_density);
+        if (!response) return std::unexpected(response.error());
+        out.coulomb=project(in,{response->coulomb,response->coulomb},*l);
+        out.exchange=project(in,response->exchange,*l);
+        out.xc_from_alpha=project(in,response->xc_from_alpha,*l);
+        out.xc_from_beta=project(in,response->xc_from_beta,*l);
+        out.orbital=orbital_term(in,trial_ai,*l);
+        out.total={out.orbital.alpha+out.coulomb.alpha+out.exchange.alpha+out.xc_from_alpha.alpha+out.xc_from_beta.alpha,
+            out.orbital.beta+out.coulomb.beta+out.exchange.beta+out.xc_from_alpha.beta+out.xc_from_beta.beta};
+        if (!valid_trial(out.total,*l)) return std::unexpected("UDH U4: nonfinite orbital action.");
+        return out;
     }
 
     std::expected<UDHZVectorProducts,std::string> solve_udh_zvector(
@@ -107,9 +115,15 @@ namespace DFT::Gradient
         UDHZVectorProducts out; out.snapshot=in; out.rhs_ai=rhs;
         const DFT::Response::Action apply=[&](const V &v)->std::expected<V,std::string>
         {
-            auto value=action(in,unpack(v,l),l);
-            if (!value) return std::unexpected(value.error());
-            return pack(value->total,l);
+            // Only the total: one XC pass, where the channels above need two.
+            const Orb x=unpack(v,l);
+            if (!valid_trial(x,l)) return std::unexpected("UDH U4: invalid finite vo trial/RHS shapes.");
+            auto response=in.response.apply(trial_density(in,x,l));
+            if (!response) return std::unexpected(response.error());
+            const Orb orbital=orbital_term(in,x,l), coupled=project(in,*response,l);
+            const Orb total{orbital.alpha+coupled.alpha,orbital.beta+coupled.beta};
+            if (!valid_trial(total,l)) return std::unexpected("UDH U4: nonfinite orbital action.");
+            return pack(total,l);
         };
         V diagonal(l.n);
         diagonal<<l.alpha().gaps(in.fock_mo.alpha.diagonal()),l.beta().gaps(in.fock_mo.beta.diagonal());

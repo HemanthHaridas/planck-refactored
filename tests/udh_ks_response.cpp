@@ -62,6 +62,8 @@ namespace
             check(error(r->xc_from_beta, Pair{11*b,13*b}) < 1e-14, "XC ab/bb orientation");
             check(error(r->total, Pair{(3-2.65+7)*a+14*b, 14*a+(3-2.65+13)*b}) < 1e-14,
                   "physical total, no RKS factor 2 or adjoint factor 4");
+            auto fused = op->apply({a,b});
+            check(fused && error(*fused, r->total) < 1e-14, "apply equals the sum of its channels");
         }
         auto pure = make_udh_ks_response_operator(2,0,j,{},xc);
         check(pure && pure->apply({a,zero}).has_value(), "zero exchange permits absent K");
@@ -241,6 +243,7 @@ namespace
             auto zr=op->apply({zero,zero});
             check(zr && error(*zr,Pair{zero,zero})<1e-14,"zero response");
             auto channels=op->apply_channels(q);
+            check(channels && error(*rq,channels->total)<1e-11,"one XC pass equals the two spin-only passes");
             check(channels && channels->xc_from_alpha.beta.norm()>1e-8 &&
                   channels->xc_from_beta.alpha.norm()>1e-8,"nonzero cross-spin XC");
             auto flipped=inputs; flipped.ground_density={p.beta,p.alpha};
