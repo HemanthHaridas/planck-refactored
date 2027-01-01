@@ -15,13 +15,7 @@
 namespace DFT
 {
 
-    // The excitation space of the TDDFT and SOSCF response
-    // (docs/DFT_ANALYTIC_FXC_HESSIAN.md, F3.1). The XC kernel-block builders
-    // that consume them are file-local in tddft.cpp (A3 S0, S5): no test
-    // calls them. ResponseExcitationSpace represents an arbitrary
-    // occ-virt subset -- nothing here is TDDFT-specific, which is exactly why
-    // F1's own scoping reused it as the SOSCF orbital-Hessian excitation
-    // space rather than inventing a new type.
+    // One spin's occupied-virtual space, for the analysis of TDDFT roots.
     struct ResponseExcitationSpace
     {
         std::string spin_label;
@@ -86,14 +80,11 @@ namespace DFT
     // TDDFT / linear response (Casida or TDA) on a converged KS reference: the
     // lowest roots, matrix-free (docs/TDDFT_MATRIX_FREE_SCOPE.md). It prints
     // nothing of the result; print_linear_response_report (report.h) does.
-    // `dense` builds A and B instead, for the comparison in
-    // planck-dft-ks-response.
     std::expected<LinearResponseResult, std::string> run_linear_response(
         HartreeFock::Calculator &calculator,
         const Options &options,
         const DFT::XC::Functional &exchange_functional,
-        const DFT::XC::Functional &correlation_functional,
-        bool dense = false);
+        const DFT::XC::Functional &correlation_functional);
 
 } // namespace DFT
 

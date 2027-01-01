@@ -1,7 +1,7 @@
 # Scope: TDDFT without the nb⁴ tensors
 
-Scoped 2027-01-01. Open Work section H, item 1. Steps 1 and 2
-are built: TDDFT runs matrix-free. When the rest lands, rewrite this as the answer to "How does Planck solve TDDFT?" and fold
+Scoped 2027-01-01. Open Work section H, item 1. Steps 1, 2, 3
+and 5 are built: TDDFT runs matrix-free and the dense path is gone. When the rest lands, rewrite this as the answer to "How does Planck solve TDDFT?" and fold
 `docs/RS_TDDFT.md` into it. It replaces Finding 3 and step 3 of
 `docs/RYDBERG_ORBITALS_SCOPE.md`, which were written before the (A − B)
 operator existed.
@@ -26,7 +26,7 @@ operator existed.
   sent the whole integral pass down a slow path, 97 % of the work on water /
   aug-cc-pVTZ (Finding 2). And a closed shell built its exchange twice. Together
   they cut that run from 108 s to 28 s.
-- **The dense builder is deleted at the end,** not kept beside the new one. In a
+- **The dense builder is deleted,** not kept beside the new one. In a
   small excitation space the new solver spans the whole space and is exact.
 - **Size:** about 250–350 new lines, about 350 deleted, one new unit test and
   about ten regression cases.
@@ -248,13 +248,15 @@ antisymmetric densities, and with tied spins (step 5).
 - `h2_stretched_rks_tddft_unstable_631g` gates the warning and the dropped root
   against PySCF.
 
-**3. Delete the dense path**
+**3. Delete the dense path** — done 2027-01-01
 - The A and B builder, both f_xc block builders, `transition_density_matrix`,
   `tddft_exchange.h` and `planck-tddft-exchange`.
 - The B-index error that test pins cannot recur, because no code indexes B. The
   hybrid Casida cases against PySCF still detect wrong exchange.
-- Mutation check: flip the sign of the (A − B) exchange, and confirm that the
-  hybrid Casida cases fail while the PBE ones pass.
+- Mutation check, done: with the sign of the (A − B) exchange flipped, the hybrid
+  Casida cases fail and the PBE ones pass. It showed that
+  `water_triplet_uks_tddft_b3lyp_sto3g` checked no excitation energy; it is now
+  pinned to PySCF.
 - One case matches the `TDDFT / Dense Solve` log line; move it to the JSON or
   the new label.
 

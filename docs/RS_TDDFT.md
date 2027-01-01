@@ -11,7 +11,8 @@ CAM-B3LYP and wB97X.
 
 ## The response matrices
 
-`run_linear_response` (`src/dft/tddft.cpp`) builds dense Casida matrices:
+The solver is matrix-free since 2027-01-01 (`docs/TDDFT_MATRIX_FREE_SCOPE.md`): it applies A ± B to
+trial vectors and never stores A, B or an AO integral tensor. The matrices it represents are:
 
 ```
 A(ia,jb) = (e_a - e_i) d_ij d_ab + c_J (ia|jb) + f_xc(ia,jb) - sum_k c_k (ij|ab)_k
@@ -22,8 +23,8 @@ B(ia,jb) =                         c_J (ia|bj) + f_xc(ia,jb) - sum_k c_k (ib|ja)
 
 | term | coefficient | AO integrals |
 |---|---|---|
-| full range | `c_fr = fock_exchange_coefficient()` (libxc `XC_HYB_FOCK`) | the dense Coulomb tensor (`ensure_eri`) |
-| short range | `c_sr = short_range_exchange_coefficient()` (libxc `XC_HYB_ERF_SR`, the CAM beta) | `_compute_2e(..., ERIKernel::ShortRange, omega)`, built only when `c_sr != 0` |
+| full range | `c_fr = fock_exchange_coefficient()` (libxc `XC_HYB_FOCK`) | direct Coulomb exchange builds |
+| short range | `c_sr = short_range_exchange_coefficient()` (libxc `XC_HYB_ERF_SR`, the CAM beta) | direct builds with `ERIKernel::ShortRange, omega`, only when `c_sr != 0` |
 
 The SCF (`xc_grid.cpp`) and the SOSCF Hessian build `c_fr K[Coulomb] + c_sr K[ShortRange, omega]`
 from the same accessors. That one coefficient source is the design point: the response cannot
@@ -31,16 +32,14 @@ disagree with the ground state about which exchange it contains. For a global hy
 and `c_fr == exact_exchange_coefficient()`, so global-hybrid TDDFT computes exactly what it did
 before range separation existed.
 
-Each term goes through one helper, `add_same_spin_exact_exchange` (`src/dft/tddft_exchange.h`),
-called by both the RKS and the UKS builder (UKS: same-spin blocks only). The B index lives in
-that single place. The cost of range separation is a second dense `nb^4` AO tensor, which fits
-the existing dense-response design.
+Both terms are applied by the KS orbital-Hessian products (`src/dft/ks_orbital_hessian.cpp`) that
+stability, SOSCF and the polarizability use. Range separation costs a second integral pass.
 
 What the matrices deliberately do not contain:
 
 - **No extra XC kernel term.** libxc's second derivative of a range-separated functional already
   contains the screened DFT exchange. `f_xc` is evaluated analytically via
-  `prepare_uks_xc_kernel` / `UKSXCKernel::apply_batch` in `src/dft/tddft.cpp` (not by finite
+  `prepare_uks_xc_kernel` / `UKSXCKernel::apply_batch` in `src/dft/analytic_hessian.cpp` (not by finite
   differences of `V_xc`, which broke on libxc's discontinuous wPBEh potential at `s = 1`; see
   `docs/WPBEH_S_SCALING_SCOPE.md`). `prepare_uks_xc_kernel` skips the correlation slot when
   `is_combined_exchange_correlation()` is true, so HSE06 and the other combined functionals do
@@ -131,11 +130,10 @@ The regression gates use `atol = 5e-4 eV`:
 - `water_tddft_camy_b3lyp_rejected_sto3g` (negative case: Yukawa is rejected)
 
 The global-hybrid gates (`water_tddft_b3lyp_{casida,tda}_sto3g`,
-`water_triplet_uks_tddft_b3lyp_sto3g`) sit alongside them. `planck-tddft-exchange` pins the B
-index on a rectangular occupied/virtual tensor: putting `(ia|bj)` back makes it fail.
+`water_triplet_uks_tddft_b3lyp_sto3g`) sit alongside them. No code
+indexes B any more, so the old defect cannot return; these cases still detect wrong exchange.
 
 ## Not in this scope
 
 - Imaginary-mode following: the DFT driver does not implement it for any functional.
-- Iterative (Davidson) response: the solver stays dense.
 - TDDFT excited-state gradients.

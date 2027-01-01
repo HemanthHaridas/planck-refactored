@@ -377,7 +377,7 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 | AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density, τ, VV10, and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |
 | Gradients | `dft_gradient.{h,cpp}`: XC nuclear gradient including Becke-weight motion, meta-GGA τ terms, and VV10 position gradient |
 | Analytic XC Hessian action | `analytic_hessian.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`: `fxc` products (LDA, GGA, meta-GGA, polarized) for SOSCF, stability, polarizability, and dynamic response |
-| TDDFT | `tddft.{h,cpp}`, `tddft_exchange.h` (exact-exchange response blocks: full-range and erf short-range; RKS singlet/triplet and UKS spin-conserving, Casida and TDA) |
+| TDDFT | `tddft.{h,cpp}`, `response_eigensolver.{h,cpp}` (matrix-free block eigensolver on the KS orbital-Hessian products; RKS singlet/triplet and UKS spin-conserving, Casida and TDA) |
 | Double-hybrid gradients | RKS: `dh_pt2_gradient.{h,cpp}`, `dh_zvector.h`, `src/base/response_gmres.h` (matrix-free GMRES Z-vector, streamed pair density); UKS: `udh_driver.{h,cpp}`, `udh_*.{h,cpp}` (same streamed matrix-free path, pinned V4 grid at 135 radial shells; supports gradient, geomopt, and frequencies) |
 | Dispersion & helpers | `dispersion.{h,cpp}` (D3/D4), `response_packing.{h,cpp}`, `uks_level_shift.{h,cpp}` |
 

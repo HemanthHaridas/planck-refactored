@@ -1074,16 +1074,6 @@ if(BUILD_TESTING)
     target_link_libraries(planck-response-eigensolver planck_eigen)
     add_test(NAME planck-response-eigensolver COMMAND planck-response-eigensolver)
 
-    # R0: exact-exchange B-block indexing shared by the RKS and UKS Casida
-    # builders.  Header-only by design: the test checks the production helper
-    # without linking the entire DFT driver.
-    add_executable(planck-tddft-exchange
-        ${CMAKE_SOURCE_DIR}/tests/tddft_exchange.cpp
-    )
-    target_link_libraries(planck-tddft-exchange planck_eigen)
-    target_include_directories(planck-tddft-exchange PRIVATE ${SRC_DIR})
-    add_test(NAME planck-tddft-exchange COMMAND planck-tddft-exchange)
-
     # Detached UKS DH U0 contract only; no production workflow enablement.
     add_executable(planck-udh-pt2-energy-contract
         ${CMAKE_SOURCE_DIR}/tests/udh_pt2_energy_contract.cpp

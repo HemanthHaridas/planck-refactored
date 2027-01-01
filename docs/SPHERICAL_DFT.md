@@ -66,7 +66,7 @@ and their dimension checks turn a missed lift into an error.
 | single points | `compute_working_one_electron` replaced the DFT driver's 1e copy; SCF objects sized by `working_nbasis()`; the XC evaluation and KS potential lift densities and project matrices |
 | gradients, geomopt, frequencies | the XC nuclear gradient receives lifted densities; the HF-like terms already lifted P and W (S0.4) and the per-geometry rebuild already used the working basis |
 | SOSCF, KS stability | the two orbital-Hessian builders (`src/dft/ks_orbital_hessian.cpp`) lift the ground density and MO coefficients once; operator bodies unchanged |
-| TDDFT | `run_linear_response` lifts MOs and densities, builds Coulomb ERIs in Cartesian, sizes `n_virt` from the MO count; the XC kernel is now analytic (below) |
+| TDDFT | matrix-free on the KS orbital-Hessian products, which lift MOs and densities themselves; `run_linear_response` sizes `n_virt` from the MO count; the XC kernel is analytic (below) |
 | double-hybrid single points | nothing beyond the refusal: PT2 is the HF `rmp2_kernel`/`ump2_kernel` on `ensure_eri`'s spherical tensor |
 | checkpoint restart | the DFT and HF cross-basis projections became one shared function |
 

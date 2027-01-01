@@ -4400,7 +4400,7 @@
    "id": "water_triplet_uks_tddft_b3lyp_sto3g",
    "input": "tests/inputs/regression/dft/water_triplet_uks_tddft_b3lyp_sto3g.hfinp",
    "executable": "planck-dft",
-   "_note": "R0 UKS route gate. The shared rectangular-tensor invariant in planck-tddft-exchange detects the B-index mutant; this molecular case ensures the same helper is exercised by the spin-conserving production path.",
+   "_note": "R0 UKS route gate. Exact exchange in both halves of the spin-conserving response. PySCF 2.15 UKS B3LYP TDDFT, same GBS, grid level 7.",
    "tags": [
     "smoke",
     "extended"
@@ -4412,7 +4412,28 @@
     "DFT Hybrid XC :               B3LYP exact exchange coefficient = 0.200000",
     "Root  1 dominant configurations:"
    ],
-   "checks": []
+   "json_checks": [
+    {
+     "field": "total_energy",
+     "expected": -74.9272466044,
+     "atol": 1e-07
+    },
+    {
+     "field": "excited_states.0.excitation_energy",
+     "expected": 0.111579314541,
+     "atol": 1e-07
+    },
+    {
+     "field": "excited_states.1.excitation_energy",
+     "expected": 0.13166923926,
+     "atol": 1e-07
+    },
+    {
+     "field": "excited_states.2.excitation_energy",
+     "expected": 0.261278777789,
+     "atol": 1e-07
+    }
+   ]
   },
   {
    "id": "h2_stretched_rks_tddft_unstable_631g",

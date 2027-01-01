@@ -132,11 +132,11 @@ macOS) and never reproduced; if it recurs, capture `sample <pid>`.
 
 ## H. TDDFT and response kernels — expected
 
-1. **Matrix-free TDDFT** (`docs/TDDFT_MATRIX_FREE_SCOPE.md`). It is dense today: a
-   range-separated functional needs two nb⁴ tensors, 28 GB for benzene / aug-cc-pVDZ.
-   The operator exists; the eigensolver is missing.
-2. **Diffuse-basis cases.** No regression case uses a diffuse basis. They come with
-   item 1 (step 4 of its scope).
+1. **Finish matrix-free TDDFT** (`docs/TDDFT_MATRIX_FREE_SCOPE.md` step 4). It runs, and
+   the dense path is gone. Left: benzene / aug-cc-pVDZ on the laptop, TDDFT with RI-JK,
+   and the thread and MPI cases.
+2. **Diffuse-basis cases.** No regression case uses a diffuse basis. They are part of the
+   same step.
 3. **VV10 in the response kernels:** TDDFT, SOSCF, stability, polarizability and Raman
    refuse it by name.
 4. Nice to have: resonance Raman, which needs a damped (complex-ω) response.

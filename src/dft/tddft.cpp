@@ -1,18 +1,12 @@
 #include "tddft.h"
 
-#include "analytic_hessian.h"
 #include "ks_orbital_hessian.h"
-#include "ks_potential.h"
 #include "ks_response.h"
-#include "tddft_exchange.h"
-
-#include <Eigen/Eigenvalues>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <format>
-#include <limits>
 #include <numeric>
 #include <string>
 
@@ -20,7 +14,6 @@
 #include "integrals/base.h"
 #include "integrals/multipole.h"
 #include "io/logging.h"
-#include "post_hf/integrals.h"
 #include "basis/spherical.h"
 
 namespace DFT
@@ -28,33 +21,6 @@ namespace DFT
 
     namespace
     {
-        // Defined further down in this anonymous namespace (A3 S0: no caller
-        // outside driver.cpp). ResponseExcitationSpace and ResponseEigenpair
-        // stay in driver.h for response_packing.h and its test.
-        Eigen::MatrixXd transition_density_matrix(
-            const Eigen::Ref<const Eigen::VectorXd> &occupied,
-            const Eigen::Ref<const Eigen::VectorXd> &virtual_orbital);
-
-        // TDDFT XC kernel blocks: the analytic f_xc (prepare_uks_xc_kernel) applied
-        // to each (occ,virt) transition density in `spaces`, projected onto every
-        // target space. Expects polarized functionals and Cartesian AO quantities.
-        // It used to be a central difference of V_xc, which broke on the
-        // discontinuous wPBEh (HSE) potential (docs/WPBEH_S_SCALING_SCOPE.md).
-        std::expected<std::vector<std::vector<Eigen::MatrixXd>>, std::string> build_unrestricted_xc_kernel_blocks(
-            const PreparedSystem &prepared,
-            const std::vector<ResponseExcitationSpace> &spaces,
-            const Eigen::Ref<const Eigen::MatrixXd> &ground_alpha_density,
-            const Eigen::Ref<const Eigen::MatrixXd> &ground_beta_density,
-            const XC::Functional &exchange_functional,
-            const XC::Functional &correlation_functional);
-
-        std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> build_closed_shell_xc_kernel_blocks(
-            const PreparedSystem &prepared,
-            const ResponseExcitationSpace &space,
-            const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
-            const XC::Functional &exchange_functional,
-            const XC::Functional &correlation_functional);
-
         std::string linear_response_method_label(HartreeFock::LinearResponseMethod method)
         {
             switch (method)
@@ -84,386 +50,6 @@ namespace DFT
 
             return "unknown";
         }
-
-    // Declared at the top of this anonymous namespace.
-    Eigen::MatrixXd transition_density_matrix(
-        const Eigen::Ref<const Eigen::VectorXd> &occupied,
-        const Eigen::Ref<const Eigen::VectorXd> &virtual_orbital)
-    {
-        const Eigen::MatrixXd unsymmetrized = occupied * virtual_orbital.transpose();
-        return (0.5 * (unsymmetrized + unsymmetrized.transpose())).eval();
-    }
-
-    std::expected<std::vector<std::vector<Eigen::MatrixXd>>, std::string> build_unrestricted_xc_kernel_blocks(
-        const PreparedSystem &prepared,
-        const std::vector<ResponseExcitationSpace> &spaces,
-        const Eigen::Ref<const Eigen::MatrixXd> &ground_alpha_density,
-        const Eigen::Ref<const Eigen::MatrixXd> &ground_beta_density,
-        const DFT::XC::Functional &exchange_functional,
-        const DFT::XC::Functional &correlation_functional)
-    {
-        const int nspaces = static_cast<int>(spaces.size());
-        std::vector<std::vector<Eigen::MatrixXd>> blocks(
-            static_cast<std::size_t>(nspaces),
-            std::vector<Eigen::MatrixXd>(static_cast<std::size_t>(nspaces)));
-
-        for (int target = 0; target < nspaces; ++target)
-            for (int source = 0; source < nspaces; ++source)
-                blocks[static_cast<std::size_t>(target)][static_cast<std::size_t>(source)] =
-                    Eigen::MatrixXd::Zero(spaces[static_cast<std::size_t>(target)].nov(),
-                                          spaces[static_cast<std::size_t>(source)].nov());
-
-        // Analytic f_xc (libxc second derivatives), not a finite difference of
-        // V_xc: wPBEh-based functionals (HSE family) have a discontinuous V_xc at
-        // reduced gradient s = 1 (libxc s_scaling_2), and a central difference
-        // straddling it put a spurious jump/(2 step) into the kernel, shifting
-        // spherical water/6-31G* HSE06 roots by up to 4.4e-4 eV
-        // (docs/WPBEH_S_SCALING_SCOPE.md).
-        auto kernel = prepare_uks_xc_kernel(prepared.molecular_grid, prepared.ao_blocks_shared(), ground_alpha_density,
-                                            ground_beta_density, exchange_functional, correlation_functional);
-        if (!kernel)
-            return std::unexpected("TDDFT XC kernel: " + kernel.error());
-        const Eigen::Index nao = ground_alpha_density.rows();
-        const Eigen::MatrixXd zero = Eigen::MatrixXd::Zero(nao, nao);
-
-        // Batch transition densities into UKSXCKernel::apply_batch (up to 64 pairs
-        // per grid pass) instead of running n_occ * n_virt separate grid passes.
-        struct TrialMeta
-        {
-            int source;
-            int source_column;
-        };
-        constexpr std::size_t kBatchSize = 64;
-        std::vector<Eigen::MatrixXd> batch_alpha, batch_beta;
-        std::vector<TrialMeta> batch_meta;
-        batch_alpha.reserve(kBatchSize);
-        batch_beta.reserve(kBatchSize);
-        batch_meta.reserve(kBatchSize);
-
-        auto flush_batch = [&]() -> std::expected<void, std::string>
-        {
-            if (batch_meta.empty())
-                return {};
-            auto responses = kernel->apply_batch(batch_alpha, batch_beta);
-            if (!responses)
-                return std::unexpected("TDDFT XC kernel: " + responses.error());
-            for (std::size_t idx = 0; idx < batch_meta.size(); ++idx)
-            {
-                const int source = batch_meta[idx].source;
-                const int source_column = batch_meta[idx].source_column;
-                const Eigen::MatrixXd &delta_v_alpha = (*responses)[idx].first;
-                const Eigen::MatrixXd &delta_v_beta = (*responses)[idx].second;
-                for (int target = 0; target < nspaces; ++target)
-                {
-                    const ResponseExcitationSpace &target_space = spaces[static_cast<std::size_t>(target)];
-                    const Eigen::MatrixXd &delta_v = (target == 0) ? delta_v_alpha : delta_v_beta;
-                    const Eigen::MatrixXd projected =
-                        target_space.C_occ.transpose() * delta_v * target_space.C_virt;
-
-                    for (int i = 0; i < target_space.n_occ; ++i)
-                        for (int a = 0; a < target_space.n_virt; ++a)
-                            blocks[static_cast<std::size_t>(target)][static_cast<std::size_t>(source)](
-                                target_space.flat_index(i, a),
-                                source_column) = projected(i, a);
-                }
-            }
-            batch_alpha.clear();
-            batch_beta.clear();
-            batch_meta.clear();
-            return {};
-        };
-
-        for (int source = 0; source < nspaces; ++source)
-        {
-            const ResponseExcitationSpace &source_space = spaces[static_cast<std::size_t>(source)];
-            for (int j = 0; j < source_space.n_occ; ++j)
-                for (int b = 0; b < source_space.n_virt; ++b)
-                {
-                    Eigen::MatrixXd delta_density =
-                        transition_density_matrix(source_space.C_occ.col(j), source_space.C_virt.col(b));
-                    if (source == 0)
-                    {
-                        batch_alpha.push_back(std::move(delta_density));
-                        batch_beta.push_back(zero);
-                    }
-                    else
-                    {
-                        batch_alpha.push_back(zero);
-                        batch_beta.push_back(std::move(delta_density));
-                    }
-                    batch_meta.push_back({source, source_space.flat_index(j, b)});
-                    if (batch_meta.size() == kBatchSize)
-                    {
-                        if (auto ok = flush_batch(); !ok)
-                            return std::unexpected(ok.error());
-                    }
-                }
-        }
-        if (auto ok = flush_batch(); !ok)
-            return std::unexpected(ok.error());
-
-        return blocks;
-    }
-
-    std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> build_closed_shell_xc_kernel_blocks(
-        const PreparedSystem &prepared,
-        const ResponseExcitationSpace &space,
-        const Eigen::Ref<const Eigen::MatrixXd> &restricted_density,
-        const DFT::XC::Functional &exchange_functional,
-        const DFT::XC::Functional &correlation_functional)
-    {
-        const Eigen::MatrixXd ground_alpha = 0.5 * restricted_density;
-        const Eigen::MatrixXd ground_beta = 0.5 * restricted_density;
-        const std::vector<ResponseExcitationSpace> duplicated_spaces = {space, space};
-
-        auto blocks = build_unrestricted_xc_kernel_blocks(
-            prepared,
-            duplicated_spaces,
-            ground_alpha,
-            ground_beta,
-            exchange_functional,
-            correlation_functional);
-        if (!blocks)
-            return std::unexpected(blocks.error());
-
-        return std::make_pair(
-            (*blocks)[0][0],
-            (*blocks)[0][1]);
-    }
-
-    // The dense A and B, kept only to check the matrix-free route
-    // (docs/TDDFT_MATRIX_FREE_SCOPE.md step 3 deletes them).
-    std::expected<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>, std::string> build_dense_response_matrices(
-        HartreeFock::Calculator &calculator,
-        const PreparedSystem &prepared,
-        const std::vector<ResponseExcitationSpace> &spaces,
-        int total_dimension,
-        HartreeFock::LinearResponseSpin spin_mode,
-        const Eigen::MatrixXd &P_alpha,
-        const Eigen::MatrixXd &P_beta,
-        const DFT::XC::Functional &exchange_functional,
-        const DFT::XC::Functional &correlation_functional)
-    {
-        const bool unrestricted = calculator._scf._scf == HartreeFock::SCFType::UHF;
-        const bool spherical = calculator._shells._spherical;
-        const auto nbasis = static_cast<Eigen::Index>(calculator._shells.nbasis());
-        const auto &shell_pairs = prepared.shell_pairs;
-        // ensure_eri returns the working-basis (spherical) tensor; the lifted
-        // MOs need the Cartesian one.
-        std::vector<double> eri_local;
-        if (spherical)
-            eri_local = _compute_2e(
-                shell_pairs, static_cast<std::size_t>(nbasis), calculator._integral._engine,
-                HartreeFock::ERIKernel::Coulomb, 0.0, calculator._integral._tol_eri,
-                calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-        const std::vector<double> &eri =
-            spherical ? eri_local
-                      : HartreeFock::Correlation::ensure_eri(calculator, shell_pairs, eri_local,
-                                                             "TDDFT / Linear Response :");
-
-        // Same coefficient source as the SCF (xc_grid.cpp): c_fr K[Coulomb]
-        // + c_sr K[erf short-range, omega].  For a global hybrid c_sr = 0
-        // and c_fr == exact_exchange_coefficient().
-        const double full_range_exchange_coefficient = exchange_functional.fock_exchange_coefficient();
-        const double short_range_exchange_coefficient = exchange_functional.short_range_exchange_coefficient();
-
-        // ponytail: a second dense nb^4 AO tensor, matching the dense response design.
-        std::vector<double> eri_short_range;
-        if (short_range_exchange_coefficient != 0.0)
-        {
-            HartreeFock::Logger::logging(
-                HartreeFock::LogLevel::Info, "TDDFT / Linear Response :",
-                std::format("Building short-range AO ERI tensor (omega = {:.4f})",
-                            exchange_functional.range_separation_omega()));
-            eri_short_range = _compute_2e(
-                shell_pairs, static_cast<std::size_t>(nbasis), calculator._integral._engine,
-                HartreeFock::ERIKernel::ShortRange, exchange_functional.range_separation_omega(),
-                calculator._integral._tol_eri,
-                calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr);
-        }
-
-
-        Eigen::MatrixXd A = Eigen::MatrixXd::Zero(total_dimension, total_dimension);
-        Eigen::MatrixXd B = Eigen::MatrixXd::Zero(total_dimension, total_dimension);
-
-        const auto add_exact_exchange = [&](const ResponseExcitationSpace &space)
-        {
-            const auto add_term = [&](const std::vector<double> &ao_eri, double coefficient)
-            {
-                if (coefficient == 0.0)
-                    return;
-                const std::vector<double> k_a = HartreeFock::Correlation::transform_eri(
-                    ao_eri, static_cast<std::size_t>(nbasis),
-                    space.C_occ, space.C_occ, space.C_virt, space.C_virt);
-                const std::vector<double> k_b = HartreeFock::Correlation::transform_eri(
-                    ao_eri, static_cast<std::size_t>(nbasis),
-                    space.C_occ, space.C_virt, space.C_virt, space.C_occ);
-                DFT::LinearResponse::add_same_spin_exact_exchange(
-                    A, B, space.mo_offset, space.n_occ, space.n_virt, coefficient, k_a, k_b);
-            };
-            add_term(eri, full_range_exchange_coefficient);
-            add_term(eri_short_range, short_range_exchange_coefficient);
-        };
-
-        const auto fill_diagonal_gap = [&](const ResponseExcitationSpace &space)
-        {
-            for (int i = 0; i < space.n_occ; ++i)
-                for (int a = 0; a < space.n_virt; ++a)
-                    A(space.mo_offset + space.flat_index(i, a), space.mo_offset + space.flat_index(i, a)) =
-                        space.virt_energies(a) - space.occ_energies(i);
-        };
-
-        if (!unrestricted)
-        {
-            const ResponseExcitationSpace &space = spaces.front();
-            fill_diagonal_gap(space);
-
-            const std::vector<double> j_a = HartreeFock::Correlation::transform_eri(
-                eri,
-                static_cast<std::size_t>(nbasis),
-                space.C_occ,
-                space.C_virt,
-                space.C_occ,
-                space.C_virt);
-            const std::vector<double> j_b = HartreeFock::Correlation::transform_eri(
-                eri,
-                static_cast<std::size_t>(nbasis),
-                space.C_occ,
-                space.C_virt,
-                space.C_virt,
-                space.C_occ);
-
-            auto response_exchange = DFT::XC::Functional::create(
-                calculator._dft._exchange_id,
-                DFT::XC::Spin::Polarized);
-            if (!response_exchange)
-                return std::unexpected("TDDFT response exchange-functional initialization failed: " + response_exchange.error());
-
-            auto response_correlation = DFT::XC::Functional::create(
-                calculator._dft._correlation_id,
-                DFT::XC::Spin::Polarized);
-            if (!response_correlation)
-                return std::unexpected("TDDFT response correlation-functional initialization failed: " + response_correlation.error());
-
-            auto kxc_blocks = build_closed_shell_xc_kernel_blocks(
-                prepared,
-                space,
-                P_alpha,
-                *response_exchange,
-                *response_correlation);
-            if (!kxc_blocks)
-                return std::unexpected(kxc_blocks.error());
-            auto [kxc_same, kxc_cross] = *kxc_blocks;
-
-            const Eigen::MatrixXd kxc =
-                (spin_mode == HartreeFock::LinearResponseSpin::Triplet)
-                    ? (kxc_same - kxc_cross).eval()
-                    : (kxc_same + kxc_cross).eval();
-            const double coulomb_factor =
-                (spin_mode == HartreeFock::LinearResponseSpin::Triplet) ? 0.0 : 2.0;
-
-            auto idx_j = [&](int i, int a, int j, int b) -> std::size_t
-            {
-                return ((static_cast<std::size_t>(i) * space.n_virt + a) * space.n_occ + j) * space.n_virt + b;
-            };
-            // j_b / k_b are transform_eri(...,C_virt,C_occ) so they have shape
-            // (nocc, nv, nv, nocc); index (i,a,b,j) uses nv as the third stride
-            // and nocc as the fourth.
-            auto idx_j_b = [&](int i, int a, int b, int j) -> std::size_t
-            {
-                return ((static_cast<std::size_t>(i) * space.n_virt + a) * space.n_virt + b) * space.n_occ + j;
-            };
-            for (int i = 0; i < space.n_occ; ++i)
-                for (int a = 0; a < space.n_virt; ++a)
-                {
-                    const int ia = space.mo_offset + space.flat_index(i, a);
-                    for (int j = 0; j < space.n_occ; ++j)
-                        for (int b = 0; b < space.n_virt; ++b)
-                        {
-                            const int jb = space.mo_offset + space.flat_index(j, b);
-                            A(ia, jb) += coulomb_factor * j_a[idx_j(i, a, j, b)];
-                            B(ia, jb) += coulomb_factor * j_b[idx_j_b(i, a, b, j)];
-                            A(ia, jb) += kxc(space.flat_index(i, a), space.flat_index(j, b));
-                            B(ia, jb) += kxc(space.flat_index(i, a), space.flat_index(j, b));
-                        }
-                }
-            add_exact_exchange(space);
-        }
-        else
-        {
-            for (const ResponseExcitationSpace &space : spaces)
-                fill_diagonal_gap(space);
-
-            auto kxc_blocks = build_unrestricted_xc_kernel_blocks(
-                prepared,
-                spaces,
-                P_alpha,
-                P_beta,
-                exchange_functional,
-                correlation_functional);
-            if (!kxc_blocks)
-                return std::unexpected(kxc_blocks.error());
-
-            for (int target = 0; target < static_cast<int>(spaces.size()); ++target)
-            {
-                const ResponseExcitationSpace &target_space = spaces[static_cast<std::size_t>(target)];
-                for (int source = 0; source < static_cast<int>(spaces.size()); ++source)
-                {
-                    const ResponseExcitationSpace &source_space = spaces[static_cast<std::size_t>(source)];
-                    const std::vector<double> j_a = HartreeFock::Correlation::transform_eri(
-                        eri,
-                        static_cast<std::size_t>(nbasis),
-                        target_space.C_occ,
-                        target_space.C_virt,
-                        source_space.C_occ,
-                        source_space.C_virt);
-                    const std::vector<double> j_b = HartreeFock::Correlation::transform_eri(
-                        eri,
-                        static_cast<std::size_t>(nbasis),
-                        target_space.C_occ,
-                        target_space.C_virt,
-                        source_space.C_virt,
-                        source_space.C_occ);
-
-                    auto idx_j = [&](int i, int a, int j, int b) -> std::size_t
-                    {
-                        return ((static_cast<std::size_t>(i) * target_space.n_virt + a) * source_space.n_occ + j) * source_space.n_virt + b;
-                    };
-                    // j_b is transform_eri(C_occ_t, C_virt_t, C_virt_s, C_occ_s)
-                    // so its shape is (nocc_t, nv_t, nv_s, nocc_s); index (i,a,b,j)
-                    // uses nv_s as the third stride and nocc_s as the fourth.
-                    auto idx_j_b = [&](int i, int a, int b, int j) -> std::size_t
-                    {
-                        return ((static_cast<std::size_t>(i) * target_space.n_virt + a) * source_space.n_virt + b) * source_space.n_occ + j;
-                    };
-                    for (int i = 0; i < target_space.n_occ; ++i)
-                        for (int a = 0; a < target_space.n_virt; ++a)
-                        {
-                            const int ia = target_space.mo_offset + target_space.flat_index(i, a);
-                            for (int j = 0; j < source_space.n_occ; ++j)
-                                for (int b = 0; b < source_space.n_virt; ++b)
-                                {
-                                    const int jb = source_space.mo_offset + source_space.flat_index(j, b);
-                                    A(ia, jb) += j_a[idx_j(i, a, j, b)];
-                                    B(ia, jb) += j_b[idx_j_b(i, a, b, j)];
-                                    A(ia, jb) += (*kxc_blocks)[static_cast<std::size_t>(target)][static_cast<std::size_t>(source)](
-                                        target_space.flat_index(i, a),
-                                        source_space.flat_index(j, b));
-                                    B(ia, jb) += (*kxc_blocks)[static_cast<std::size_t>(target)][static_cast<std::size_t>(source)](
-                                        target_space.flat_index(i, a),
-                                        source_space.flat_index(j, b));
-                                }
-                        }
-                    if (target == source)
-                        add_exact_exchange(target_space);
-                }
-            }
-        }
-
-        A = 0.5 * (A + A.transpose());
-        B = 0.5 * (B + B.transpose());
-        return std::pair{std::move(A), std::move(B)};
-    }
 
     // The lowest roots from the KS orbital-Hessian products, no integral tensor
     // and no A or B (docs/TDDFT_MATRIX_FREE_SCOPE.md).
@@ -552,8 +138,7 @@ namespace DFT
             HartreeFock::Calculator &calculator,
             const Options &options,
             const DFT::XC::Functional &exchange_functional,
-            const DFT::XC::Functional &correlation_functional,
-            bool dense)
+            const DFT::XC::Functional &correlation_functional)
         {
             if (!calculator._info._is_converged)
                 return std::unexpected("TDDFT / linear response requires a converged KS reference");
@@ -580,22 +165,12 @@ namespace DFT
                     "UKS linear response currently supports spin-conserving roots only; singlet/triplet spin adaptation is restricted to closed-shell RKS");
             }
 
-            // The response runs entirely in the Cartesian AO basis (grid, ERIs,
-            // dipoles). In a spherical basis the MO coefficients are lifted once,
-            // C_cart = T^T C (T = _cart_to_sph), and the densities with
-            // to_cartesian; MO counts come from the coefficient columns.
+            // The transition dipoles are built in the Cartesian AO basis. In a
+            // spherical basis the MO coefficients are lifted once, C_cart = T^T C
+            // (T = _cart_to_sph); MO counts come from the coefficient columns.
             const Eigen::Index nbasis = static_cast<Eigen::Index>(calculator._shells.nbasis());
             const auto cartesian_mos = [&](const Eigen::MatrixXd &C)
             { return HartreeFock::BasisFunctions::mos_to_cartesian(calculator._shells, C); };
-            auto P_alpha = HartreeFock::BasisFunctions::to_cartesian(calculator._shells,
-                                                                     calculator._info._scf.alpha.density);
-            if (!P_alpha)
-                return std::unexpected("TDDFT: " + P_alpha.error());
-            auto P_beta = unrestricted ? HartreeFock::BasisFunctions::to_cartesian(
-                                             calculator._shells, calculator._info._scf.beta.density)
-                                       : std::expected<Eigen::MatrixXd, std::string>(Eigen::MatrixXd());
-            if (!P_beta)
-                return std::unexpected("TDDFT: " + P_beta.error());
             std::vector<ResponseExcitationSpace> spaces;
             spaces.reserve(unrestricted ? 2 : 1);
 
@@ -707,20 +282,8 @@ namespace DFT
                     nroots,
                     total_dimension));
 
-            std::expected<std::vector<ResponseEigenpair>, std::string> eigenpairs;
-            if (dense)
-            {
-                auto matrices = build_dense_response_matrices(
-                    calculator, prepared, spaces, total_dimension, spin_mode, *P_alpha, *P_beta,
-                    exchange_functional, correlation_functional);
-                if (!matrices)
-                    return std::unexpected(matrices.error());
-                eigenpairs = solve_response_problem(matrices->first, matrices->second,
-                                                    calculator._dft._lr_method, nroots);
-            }
-            else
-                eigenpairs = solve_matrix_free(calculator, prepared, spaces, spin_mode, nroots,
-                                               exchange_functional, correlation_functional);
+            auto eigenpairs = solve_matrix_free(calculator, prepared, spaces, spin_mode, nroots,
+                                                exchange_functional, correlation_functional);
             if (!eigenpairs)
                 return std::unexpected(eigenpairs.error());
 

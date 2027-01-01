@@ -34,7 +34,7 @@ Everything else is reused: `solve_augmented_hessian`, `apply_orbital_rotation`, 
 - `src/dft/ks_orbital_hessian.{h,cpp}` — the orbital-Hessian operators both branches call: `build_ks_orbital_hessian_op` (RKS; routes meta-GGAs through `prepare_uks_xc_kernel`) and `build_uks_orbital_hessian_op` (UKS). The UKS one is also the operator `stability_check` diagonalizes in `planck-dft` (`analyze_uks_stability`, `docs/KS_STABILITY.md`), so a change to it moves both
 - `src/dft/analytic_hessian.{h,cpp}` — `orbital_energy_difference_diagonal`, `RKSXCKernel` / `UKSXCKernel` (the XC kernel prepared once per operator), and `compute_analytic_xc_hessian_vector_product{,_polarized}` (`docs/DFT_ANALYTIC_FXC_HESSIAN.md`, including `drop_correlation_if_combined` — invariant 3a there)
 - `src/dft/response_packing.{h,cpp}` — `pack_hessian_vector_product_cphf_order` (built on `HartreeFock::RotationBlock`)
-- `src/dft/tddft.cpp` — `build_{closed_shell,unrestricted}_xc_kernel_blocks`, which now also use the analytic `f_xc` kernel (`prepare_uks_xc_kernel` / `UKSXCKernel::apply_batch`), no longer a finite difference of `V_xc`
+- `src/dft/tddft.cpp` — TDDFT, which applies these same operators instead of building its own XC-kernel blocks
 - `src/integrals/base.h` — `_compute_2e_j_direct`, `_compute_2e_k_direct`, `_compute_2e_k_uhf_direct`, reused for `δJ` / `δK`
 - `src/scf/aug_hessian.h` — `solve_augmented_hessian`, reused
 

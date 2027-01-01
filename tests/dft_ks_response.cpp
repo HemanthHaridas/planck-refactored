@@ -151,36 +151,6 @@ int main()
         ok = check((root + " f").c_str(), (*roots)[k].oscillator_strength, f[k], 1e-6) && ok;
     }
 
-    // Matrix-free against the dense A and B, until step 3 of
-    // docs/TDDFT_MATRIX_FREE_SCOPE.md deletes the dense route.
-    using Method = HartreeFock::LinearResponseMethod;
-    using Spin = HartreeFock::LinearResponseSpin;
-    for (const Method method : {Method::TDA, Method::Casida})
-        for (const Spin spin : {Spin::Singlet, Spin::Triplet})
-            for (const int nroots : {1, 4, 10})
-            {
-                calculator._dft._lr_method = method;
-                calculator._dft._lr_spin = spin;
-                calculator._dft._lr_nstates = nroots;
-                const auto free = DFT::run_linear_response(calculator, {}, functionals.exchange, functionals.correlation);
-                const auto dense =
-                    DFT::run_linear_response(calculator, {}, functionals.exchange, functionals.correlation, true);
-                if (!free || !dense || free->roots.size() != dense->roots.size())
-                {
-                    std::cerr << "FAIL: matrix-free TDDFT: " << (free ? "root count" : free.error()) << '\n';
-                    return 1;
-                }
-                for (std::size_t k = 0; k < dense->roots.size(); ++k)
-                {
-                    const auto &a = free->roots[k], &b = dense->roots[k];
-                    const auto &ca = a.dominant_contributions.front(), &cb = b.dominant_contributions.front();
-                    ok = std::abs(a.excitation_energy - b.excitation_energy) < 1e-8 &&
-                         std::abs(a.oscillator_strength - b.oscillator_strength) < 1e-6 &&
-                         ca.occupied == cb.occupied && ca.virtual_orbital == cb.virtual_orbital && ok;
-                }
-            }
-    std::cout << (ok ? "matrix-free = dense\n" : "FAIL: see above, or matrix-free != dense\n");
-
     std::cout << (ok ? "PASS\n" : "");
     return ok ? 0 : 1;
 }

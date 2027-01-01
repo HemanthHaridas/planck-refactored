@@ -98,7 +98,7 @@ CALLS = {
                                     "mo_symmetry", "pcm"),
     "src/dft/ks_scf.cpp": ("ks_potential", "ks_orbital_hessian", "uks_level_shift", "scf"),
     "src/dft/ks_response.cpp": ("ks_potential", "ks_orbital_hessian", "analytic_hessian", "polarizability"),
-    "src/dft/tddft.cpp": ("response_eigensolver", "prepared_system", "analytic_hessian", "spherical", "os", "integrals"),
+    "src/dft/tddft.cpp": ("response_eigensolver", "ks_response", "prepared_system", "spherical", "os"),
     "src/dft/ks_evaluator.cpp": ("ks_scf", "ks_response", "ks_potential", "dh_integrals", "dh_pt2_gradient",
                                  "udh_driver", "dft_gradient", "dispersion", "mp2", "gradient", "pcm"),
     "src/dft/capabilities.cpp": ("prepared_system",),
