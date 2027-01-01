@@ -1065,6 +1065,15 @@ if(BUILD_TESTING)
     target_link_libraries(planck-uks-level-shift planck_eigen)
     add_test(NAME planck-uks-level-shift COMMAND planck-uks-level-shift)
 
+    # Block TDA/Casida eigensolver against full diagonalization
+    # (docs/TDDFT_MATRIX_FREE_SCOPE.md step 1).
+    add_executable(planck-response-eigensolver
+        ${CMAKE_SOURCE_DIR}/tests/response_eigensolver.cpp
+    )
+    planck_consumer(planck-response-eigensolver serial dft_support)
+    target_link_libraries(planck-response-eigensolver planck_eigen)
+    add_test(NAME planck-response-eigensolver COMMAND planck-response-eigensolver)
+
     # R0: exact-exchange B-block indexing shared by the RKS and UKS Casida
     # builders.  Header-only by design: the test checks the production helper
     # without linking the entire DFT driver.

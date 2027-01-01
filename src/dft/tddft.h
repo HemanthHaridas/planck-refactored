@@ -10,11 +10,12 @@
 #include "base/types.h"
 #include "base/wrapper.h"
 #include "prepared_system.h"
+#include "response_eigensolver.h"
 
 namespace DFT
 {
 
-    // The excitation space and eigenpair of the TDDFT and SOSCF response
+    // The excitation space of the TDDFT and SOSCF response
     // (docs/DFT_ANALYTIC_FXC_HESSIAN.md, F3.1). The XC kernel-block builders
     // that consume them are file-local in tddft.cpp (A3 S0, S5): no test
     // calls them. ResponseExcitationSpace represents an arbitrary
@@ -42,13 +43,6 @@ namespace DFT
         {
             return i * n_virt + a;
         }
-    };
-
-    struct ResponseEigenpair
-    {
-        double omega = 0.0;
-        Eigen::VectorXd x;
-        Eigen::VectorXd y;
     };
 
         struct LinearResponseContribution

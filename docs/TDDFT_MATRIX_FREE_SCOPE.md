@@ -1,7 +1,7 @@
 # Scope: TDDFT without the nb⁴ tensors
 
-Scoped 2027-01-01. Open Work section H, item 1. Nothing here is built. When it
-lands, rewrite this as the answer to "How does Planck solve TDDFT?" and fold
+Scoped 2027-01-01. Open Work section H, item 1. Step 1, the solver, is built;
+no workflow calls it yet. When the rest lands, rewrite this as the answer to "How does Planck solve TDDFT?" and fold
 `docs/RS_TDDFT.md` into it. It replaces Finding 3 and step 3 of
 `docs/RYDBERG_ORBITALS_SCOPE.md`, which were written before the (A − B)
 operator existed.
@@ -69,17 +69,18 @@ together.
 
 **Solver rules**
 - **Start vectors:** unit vectors on the lowest gaps, at least
-  n + min(n, 8) of them, plus every gap within 1e-3 Ha of the last. Solve for
-  the guard roots too, but require convergence only of the n requested. A
-  subspace that starts inside some irreps never leaves them, so a low root of an
+  n plus 4 to 8 guard roots, plus every gap within 1e-3 Ha of the last. The
+  guards are followed to a residual of 1e-3, not only solved for: in a two-irrep
+  test, dropping them gave a lowest root 1 eV too high. A subspace that starts inside some irreps never leaves them, so a low root of an
   absent irrep would be missed without an error. PySCF applies the same 1e-3
   degeneracy rule.
-- **Small spaces:** if the dimension is no more than the subspace limit, start
+- **Small spaces:** if the dimension is at most 8 times the tracked roots, start
   with V = I. The result is then the exact dense one after a single pass.
 - **Convergence:** residual norm ≤ 1e-6 for each requested root. The energy
   error is second order in the residual and the oscillator strength first order.
-- **Restart:** collapse to the current vectors when the limit is reached
-  (X + Y and X − Y for Casida), and orthonormalize twice.
+- **Restart:** collapse to the current X and Y when the limit (30 vectors per
+  tracked root) is reached, and orthonormalize twice. P and M are rotated with
+  V, so a restart costs no operator call.
 - **Failure:** an unconverged root is an error that gives the residual, as in
   the GMRES solvers. No unconverged energy reaches the report or the JSON. A
   NaN from the operator, its failure signal, is an error by name.
@@ -132,8 +133,8 @@ halves. It halves the channels but doubles the writes per channel.
 ## Finding 3: what the gates do not test today
 
 - **Almost every TDDFT fixture is smaller than one subspace.** Water / STO-3G
-  has 10 excitations and spherical 6-31G\* has 65. They would all take the V = I
-  path, so they check the operator and never the iteration. The iteration needs
+  has 10 excitations and spherical 6-31G\* has 65. They take the V = I path or
+  nearly fill the space, so they check the operator and not the iteration. The iteration needs
   its own unit test and a diffuse-basis case.
 - **Root order across irreps.** Compare the lowest n roots for every n from 1
   to 10, not one n.
@@ -200,16 +201,19 @@ has 143,556 points, which cuts the AO arrays to 0.9 GB and each vector to 9 MB.
 
 ## Steps
 
-**1. The solver** (new `src/dft/response_eigensolver.{h,cpp}`)
+**1. The solver** (`src/dft/response_eigensolver.{h,cpp}`) — done 2027-01-01
 - Input: the pair action, the gaps, the method and the root count. Output:
   the `ResponseEigenpair` list, iterations and residuals. It knows nothing of
   DFT.
 - `solve_response_problem` moves there as the reduced solver.
-- Unit test `planck-response-eigensolver`: random A and B of dimension about 200
+- Unit test `planck-response-eigensolver`: random A and B of dimension 400
   with A ± B positive definite, TDA and Casida, against the full
   `solve_response_problem`, with the limit set low enough to force a restart.
   Also a block-diagonal case (two irreps, lowest root in the one with the larger
-  gaps), a degenerate pair, a non-converging run and a NaN action.
+  gaps), degenerate pairs, 20 equal gaps, an unstable reference, a
+  non-converging run and a NaN action. Roots equal the full solve to 1e-10 Ha
+  for n = 1–10. Five broken copies of the solver each fail the test.
+- Ten roots of 400 took 11 passes: 169 vectors for TDA, 312 for Casida.
 
 **2. Route TDDFT through it** (`tddft.cpp`, `ks_response.{h,cpp}`)
 - Export `build_spin_conserving_ks_hessian` from `ks_response.cpp`, and the
