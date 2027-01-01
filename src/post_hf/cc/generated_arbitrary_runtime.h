@@ -5,6 +5,7 @@
 
 #include <expected>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -174,12 +175,16 @@ namespace HartreeFock::Correlation::CC
     // hand-written RCCSDT[TENSOR] path reads it and expects chemists' order.
     [[nodiscard]] TensorCCBlockCache rebind_physicist(TensorCCBlockCache chem);
 
+    // `blocks`: integral blocks already built for this reference, in physicist
+    // order (another rank's state.mo_blocks). Without them the blocks are built
+    // here, which frees the AO ERI tensor.
     std::expected<ArbitraryOrderTensorCCState<RCCReference>, std::string>
     prepare_generated_arbitrary_order_state(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         int max_excitation_rank,
-        const std::string &tag = "CC[GENERATED] :");
+        const std::string &tag = "CC[GENERATED] :",
+        std::optional<TensorCCBlockCache> blocks = std::nullopt);
 
     // U5.1b: prepare an ALL-SECTORS (UCC) state from an unrestricted reference.
     //

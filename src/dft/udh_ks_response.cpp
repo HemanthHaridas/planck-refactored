@@ -73,27 +73,41 @@ namespace DFT::Gradient
         return op;
     }
 
-    std::expected<UDHKSResponseChannels, std::string>
-    UDHKSResponseOperator::apply_channels(const UDHSpinMatrices &trial) const
+    // J and the scaled exchange of both spins: what apply and apply_channels share.
+    static std::expected<UDHKSResponseChannels, std::string>
+    jk_channels(const UDHKSResponseOperator &op, const UDHSpinMatrices &trial)
     {
-        if (!valid_config(*this) || !valid_pair(trial, nbasis))
+        const auto n = op.nbasis;
+        if (!valid_config(op) || !valid_pair(trial, n))
             return std::unexpected("UDH U2: invalid configuration or symmetric AO trial densities.");
-        const Eigen::MatrixXd zero = Eigen::MatrixXd::Zero(nbasis, nbasis);
+        const Eigen::MatrixXd zero = Eigen::MatrixXd::Zero(n, n);
         const Eigen::MatrixXd sum = trial.alpha + trial.beta;
         if (!sum.allFinite()) return std::unexpected("UDH U2: nonfinite total trial density.");
-        auto j = matrix_action(coulomb, sum, nbasis, "UDH U2 J");
+        auto j = matrix_action(op.coulomb, sum, n, "UDH U2 J");
         if (!j) return std::unexpected(j.error());
         UDHKSResponseChannels out;
         out.coulomb = std::move(*j);
         out.exchange = {zero, zero};
-        if (exact_exchange != 0.0)
+        if (op.exact_exchange != 0.0)
         {
-            auto ka = matrix_action(exchange, trial.alpha, nbasis, "UDH U2 K-alpha");
+            auto ka = matrix_action(op.exchange, trial.alpha, n, "UDH U2 K-alpha");
             if (!ka) return std::unexpected(ka.error());
-            auto kb = matrix_action(exchange, trial.beta, nbasis, "UDH U2 K-beta");
+            auto kb = matrix_action(op.exchange, trial.beta, n, "UDH U2 K-beta");
             if (!kb) return std::unexpected(kb.error());
-            out.exchange = {-exact_exchange * *ka, -exact_exchange * *kb};
+            out.exchange = {-op.exact_exchange * *ka, -op.exact_exchange * *kb};
         }
+        if (!valid_pair(out.exchange, n))
+            return std::unexpected("UDH U2: invalid assembled physical response.");
+        return out;
+    }
+
+    std::expected<UDHKSResponseChannels, std::string>
+    UDHKSResponseOperator::apply_channels(const UDHSpinMatrices &trial) const
+    {
+        auto jk = jk_channels(*this, trial);
+        if (!jk) return std::unexpected(jk.error());
+        UDHKSResponseChannels out = std::move(*jk);
+        const Eigen::MatrixXd zero = Eigen::MatrixXd::Zero(nbasis, nbasis);
         // Two independent spin-only actions expose aa/ba and ab/bb without
         // imposing equality of the cross matrices. Adjointness is joint-spin.
         auto xa = xc_action(xc, {trial.alpha, zero}, nbasis, "UDH U2 XC-from-alpha");
@@ -105,17 +119,25 @@ namespace DFT::Gradient
         out.total = {
             out.coulomb + out.exchange.alpha + out.xc_from_alpha.alpha + out.xc_from_beta.alpha,
             out.coulomb + out.exchange.beta + out.xc_from_alpha.beta + out.xc_from_beta.beta};
-        if (!valid_pair(out.exchange, nbasis) || !valid_pair(out.total, nbasis))
+        if (!valid_pair(out.total, nbasis))
             return std::unexpected("UDH U2: invalid assembled physical response.");
         return out;
     }
 
+    // The solver's route: the XC action is linear in the trial density, so one
+    // pass over the grid takes both spins where apply_channels needs two.
     std::expected<UDHSpinMatrices, std::string>
     UDHKSResponseOperator::apply(const UDHSpinMatrices &trial) const
     {
-        auto result = apply_channels(trial);
-        if (!result) return std::unexpected(result.error());
-        return std::move(result->total);
+        auto jk = jk_channels(*this, trial);
+        if (!jk) return std::unexpected(jk.error());
+        auto fxc = xc_action(xc, trial, nbasis, "UDH U2 XC");
+        if (!fxc) return std::unexpected(fxc.error());
+        UDHSpinMatrices total{jk->coulomb + jk->exchange.alpha + fxc->alpha,
+                              jk->coulomb + jk->exchange.beta + fxc->beta};
+        if (!valid_pair(total, nbasis))
+            return std::unexpected("UDH U2: invalid assembled physical response.");
+        return total;
     }
 
     std::expected<UDHKSResponseOperator, std::string>

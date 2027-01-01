@@ -214,6 +214,66 @@ namespace HartreeFock::Correlation
         return out;
     }
 
+    // Both halves apply Cᵀ M C to one symmetric AO matrix at a time, inside the
+    // OpenMP loop, so the products do not depend on the thread count (see above).
+    PairHalf transform_eri_pair_half(
+        const std::vector<double> &eri,
+        std::size_t nb,
+        const Eigen::MatrixXd &C)
+    {
+        const Eigen::Index n_ao = static_cast<Eigen::Index>(nb), n = C.cols();
+        PairHalf half(n_ao * (n_ao + 1) / 2, n * (n + 1) / 2);
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+        for (Eigen::Index l = 0; l < n_ao; ++l)
+        {
+            Eigen::MatrixXd MC(n_ao, n), G(n, n);
+            for (Eigen::Index s = 0; s <= l; ++s)
+            {
+                const Eigen::Map<const Eigen::MatrixXd> M(eri.data() + (l * n_ao + s) * n_ao * n_ao, n_ao, n_ao);
+                MC.noalias() = M * C;
+                G.noalias() = C.transpose() * MC;
+                double *row = half.row(l * (l + 1) / 2 + s).data();
+                for (Eigen::Index a = 0; a < n; ++a)
+                    for (Eigen::Index c = 0; c <= a; ++c)
+                        *row++ = G(c, a);
+            }
+        }
+        return half;
+    }
+
+    std::vector<double> transform_eri_from_pair_half(
+        const PairHalf &half,
+        std::size_t n_bra,
+        const Eigen::MatrixXd &C_ket)
+    {
+        const Eigen::Index n_ao = C_ket.rows(), m = C_ket.cols(), n = static_cast<Eigen::Index>(n_bra);
+        std::vector<double> out(static_cast<std::size_t>(n * n * m * m));
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+        for (Eigen::Index a = 0; a < n; ++a)
+        {
+            // The pairs (a, c <= a) are adjacent columns of `half`; turn them at once.
+            const Eigen::MatrixXd packed = half.middleCols(a * (a + 1) / 2, a + 1);
+            Eigen::MatrixXd M(n_ao, n_ao), MC(n_ao, m);
+            for (Eigen::Index c = 0; c <= a; ++c)
+            {
+                const double *col = packed.col(c).data();
+                for (Eigen::Index l = 0; l < n_ao; ++l)
+                    for (Eigen::Index s = 0; s <= l; ++s)
+                        M(l, s) = M(s, l) = *col++;
+                Eigen::Map<PairHalf> ac(out.data() + (a * n + c) * m * m, m, m);
+                MC.noalias() = M * C_ket;
+                ac.noalias() = C_ket.transpose() * MC;
+                if (c != a)
+                    std::copy_n(ac.data(), m * m, out.data() + (c * n + a) * m * m);
+            }
+        }
+        return out;
+    }
+
     std::pair<std::vector<double>, std::vector<double>> transform_eri_shared_bra(
         const std::vector<double> &eri,
         std::size_t nb,

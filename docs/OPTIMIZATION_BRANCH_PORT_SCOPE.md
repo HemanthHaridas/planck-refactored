@@ -1,8 +1,9 @@
 # How should the `optimization` branch reach `devel`?
 
-Scoped 2026-12-31. Open Work §13. That branch holds seven performance changes
-(#239–#246), written on 2026-12-17 and merged there but not into `devel`. It is 213
-commits behind and conflicts in three files.
+**Done.** Steps 1, 2, 3, 5 and 6a reached `devel` in #306 (2027-01-01); steps 4 and 6b
+followed on the same branch. `optimization` held seven performance changes (#239–#246),
+written on 2026-12-17 and merged there but never into `devel`. Nothing on it is left to
+port.
 
 ## Short answer
 
@@ -24,14 +25,11 @@ commits behind and conflicts in three files.
 | 2 | D1 | Davidson keeps H·V between iterations | 2.3–3.2× on FCI | ported |
 | 2 | A1 | RI-K does one product per fit function, not two | 1.08–1.13× on RI-JK | ported |
 | 3 | B1, KS part | J and full-range K in one integral pass | 1.2–1.5× on hybrid KS | ported |
-| 4 | B1, UKS double-hybrid part | The same for the UKS response | not measured | not started; rewrite |
+| 4 | B1, UKS double-hybrid part | One XC pass for both spins in the Z-vector | 1.09–1.15× on UKS double-hybrid gradients | done; J/K part dropped, measured |
 | 5 | D2, safer form | Less overhead per CC contraction | 1.06× on CCSD(T) | ported, gated; optional |
-| 6 | CC setup memory (new) | One copy of each integral block, and the AO tensor freed earlier | water dimer peak 3.75 → 2.75 GB so far; about 2.0 expected | 6a done; 6b not started |
+| 6 | CC setup memory (new) | One copy of each integral block, and the AO tensor freed earlier | water dimer peak 3.75 → 1.90 GB | done |
 | – | B2 | Threaded RKS f_xc kernel | superseded by #272 | – |
 | – | A3 | Conventional ERI tensor on the block kernels | superseded by #302 | – |
-
-The branch contains `devel` as of the merge of #304 (`5cea628af`), whose gradient loop
-step 1 edits. Each step is its own commit, so a step can be dropped or split out.
 
 ## What was measured
 
@@ -59,8 +57,7 @@ Energies agree with the current code to 2e-12 Eh and gradients to 3e-12 Ha/Bohr.
 the trial build, 263 of 265 related regression cases pass; the two failures are the
 known `water_rccsdt_sto3g` and `ch4_rccsdt_sto3g`. All 73 related unit tests pass.
 
-**Not measured:** Linux, MPI, other compilers, and the UKS double-hybrid part of B1.
-The full suite has not run on the port.
+**Not measured:** timings on Linux, under MPI or with other compilers.
 
 ## Step 1 — A2: range-separated hybrids on the block kernels
 
@@ -123,19 +120,24 @@ channel. Short-range exchange keeps its own pass.
 
 ## Step 4 — B1 for the UKS double-hybrid response
 
-The branch's change to `src/dft/udh_ks_response.cpp` no longer applies and should be
-rewritten, not merged. Since then the operator gained fitted J/K (#285), and #304 wraps
-its XC part to sum over MPI ranks.
+Measured first, on C1 CH3 / cc-pVDZ and ethyl / 6-31G\* (B2PLYP, V4 grid, `engine auto`,
+4 threads). The Z-vector was 13 % of the CH3 run, and nearly all of it was the XC kernel,
+applied once per spin.
 
-- Build J and both spins' K in one `_compute_2e_fock_batch` pass, on the direct route
-  only. Under RI-JK, keep the fitted J and K.
-- Apply the XC kernel once to both spins instead of once per spin. Go through `op.xc`,
-  so #304's rank reduction still applies.
-- Keep `apply_channels` as it is: tests use it as the reference.
-- **Measure first.** Conventional UKS gradients spend much of their time elsewhere. If
-  the response is under about 10 % of a CH3 / cc-pVDZ gradient, stop here.
-- **Gates:** `planck-udh-ks-response`, comparing `apply` with `apply_channels`; the UKS
-  double-hybrid gradient cases; and their MPI cases.
+- **Done: one XC pass for both spins.** `UDHKSResponseOperator::apply` gives both spins to
+  `op.xc` at once, and the Z-vector's products use it. `apply_channels`, with its separate
+  spin channels, stays for the right-hand side, the response W and the tests.
+- **Dropped: J and both K in one traversal.** They are 2.4 % of the ethyl run, so fusing
+  them could save at most about 1.5 %. Take it up only if a profile shows them growing.
+
+| UKS B2PLYP gradient, whole run | Before | After |
+|---|---:|---:|
+| CH3 / cc-pVDZ | 8.9 s | 8.1 s |
+| ethyl / 6-31G\* | 26.1 s | 22.8 s |
+
+Gradients agree to 7e-17 Ha/Bohr. `planck-udh-ks-response` compares `apply` with the sum of
+the channels; dropping the beta trial from the single pass fails it. What is left in these
+runs is the XC-II term (59 % on ethyl; `docs/DFT_DENSE_AO_RETIREMENT.md`).
 
 ## Step 5 — D2, safer form (optional)
 
@@ -160,7 +162,7 @@ gives up most of the gain on runs under half a second.
   product. The water dimer still iterates at 1.2–1.45 GB, as documented; the run's peak
   comes earlier (step 6).
 - **Cost:** every generated CC kernel recompiles.
-- If the large product is wanted later, for CCSD(T) speed (Open Work §3), settle the
+- If the large product is wanted later, for CCSD(T) speed (Open Work J), settle the
   thread-count question first.
 
 ## Step 6 — Memory while a CC run is set up
@@ -207,53 +209,36 @@ Results JSON is byte-identical on all 41 CC inputs (RCC, UCC, Λ, density, (T)),
 `planck-cc-ucc-spin-blocks` checks every UCC block element by element, with unequal α
 and β counts.
 
-### 6b — Free the AO tensor before `vvvv` exists (medium)
+### 6b — Free the AO tensor before `vvvv` exists (done 2027-01-01)
 
-Build `vvvv` last, in two halves:
+`vvvv` = (ac|bd) is built last, in two halves (`transform_eri_pair_half`,
+`transform_eri_from_pair_half` in `src/post_hf/integrals.cpp`):
 
-1. Transform the ket: (μν|bd) for μ ≥ ν and b ≥ d. Both pairs are symmetric, so this
-   is 0.31 GB.
+1. Transform one pair: (ac|λσ) for a ≥ c and λ ≥ σ, 0.31 GB on the dimer.
 2. Free the AO tensor.
-3. Transform the bra for each (b, d), and write ⟨ab|cd⟩ = (ac|bd) straight into
-   physicist order. `vvvv` then needs no reordering at all.
+3. Transform λσ for each (a, c), and write (ac|bd) and its mirror (ca|bd).
 
-- **Expected:** 2.75 → about 2.0 GB at the peak, with the AO tensor and the half-transformed
-  integrals alive, then 1.4–1.5 GB. It also uses symmetry the current transform
-  ignores, so it may be faster; measure it.
-- **UCC:** make the αα and ββ kets first (0.31 GB each), free the tensor, then build the
-  three blocks. αβ comes from either ket.
-- **Warm starts and restarts.** `solve_generated_rcc` prepares a rank, then recurses
-  into the rank below, which needs the AO tensor again. `ensure_eri` would rebuild it:
-  correct, but one more integral build. Prepare the lower rank first, or share its
-  blocks, which also avoids holding two sets.
-- Results change in the last bits, because the operations run in another order.
+It stays in chemists' order, like every other block, and 6a's in-place swap follows. The
+symmetry of both pairs halves the work of the plain transform.
 
-**Stop after 6a if** 6b's gain does not hold up on the dimer. Going below 2 GB would
-mean building `vvvv` straight from the integrals, without the AO tensor. The SCF itself
-already needs 1.46 GB, so that is not worth doing here.
+- **UCC** makes the α and β halves before it frees the tensor. αβ comes from the α half.
+- **Warm starts** lend the blocks to the lower rank and take them back, because they do not
+  depend on the rank. There is one set, and the AO tensor is built once.
+- **The hand-written RCCSDT** keeps its tensor (`release_ao = false`): it transforms it again.
+
+| Whole run, 4 threads | Peak before 6b | Peak after | Time |
+|---|---:|---:|---:|
+| Water dimer CCSD(T) / cc-pVTZ | 2.76 GB | 1.90 GB | 18.2 → 17.0 s |
+| Water cation UCCSD(T) / cc-pVTZ | 0.40 GB | 0.30 GB | 2.40 → 2.36 s |
+
+Energies are equal to every printed digit. Going below this would mean building `vvvv`
+without the AO tensor, which the SCF itself already needs (1.46 GB).
 
 ### Gates
 
-- **Blocks:** every RCC and UCC block against the current route: identical for 6a, to
-  1e-12 for 6b. Use unequal α and β counts, so that a wrong pairing cannot cancel.
-- **Mutation:** write (bd|ac) for (ac|bd) in the second half; the block test must fail
-  on αβ, the one block where exchanging bra and ket is not a symmetry. Swapping b and d
-  proves nothing: that is a symmetry of every block.
-- **Runs:** the CC cases (RCC, UCC, Λ, density, (T), restart and warm start), Cartesian
-  and spherical, direct and conventional SCF. The direct route owns its AO tensor
-  locally, so it frees it in a different place.
-- **Threads:** the 1- and 4-thread CCSD(T) pair stays identical.
-- **Memory:** `/usr/bin/time -l` on the water dimer and on a UCC radical of similar
-  size, over the whole run. Correct the peak in `docs/CCSD_T_SIZE_SCOPE.md`, and say
-  that it covers the whole run.
-
-## Before the branch merges
-
-- Merge the current `devel` in.
-- Compare old and new results on the inputs each step touches: serial, and at 1 and 4
-  threads.
-- Run the whole regression manifest, the unit tests and the MPI cases.
-- Record the gains in `vault/Status/Completion.md`, and remove the pieces from Open
-  Work.
-
-Then `optimization` can be deleted.
+- `planck-transform-eri`: the two halves against a brute-force sum, with a different
+  coefficient matrix and size per pair.
+- `planck-cc-ucc-spin-blocks`: every UCC block against an independent sum, with unequal α
+  and β counts. Giving αβ the wrong ket orbitals fails it.
+- The CC cases (RCC, UCC, Λ, density, (T), restart and warm start), and the 1- and 4-thread
+  CCSD(T) pair at zero tolerance.

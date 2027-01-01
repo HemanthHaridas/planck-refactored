@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -146,11 +147,14 @@ namespace HartreeFock::Correlation::CC
     std::expected<RCCReference, std::string> build_canonical_rhf_cc_reference(
         HartreeFock::Calculator &calculator);
 
+    // release_ao frees the AO ERI tensor before vvvv is allocated, for a caller
+    // that reads nothing but these blocks afterwards.
     std::expected<TensorCCBlockCache, std::string> build_tensor_cc_block_cache(
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         const RCCReference &reference,
-        const std::string &tag);
+        const std::string &tag,
+        bool release_ao);
 
     // U3.3: the spin-resolved Fock blocks for the UCC path. Takes the MO-basis
     // alpha and beta Fock matrices (Ct F C, each in its own spin's MO order,
@@ -223,12 +227,14 @@ namespace HartreeFock::Correlation::CC
     // vector. Split out from build_ucc_spin_block_cache so the block/transform
     // logic -- which is where the defect risk is -- can be gated directly on a
     // synthetic ERI, without standing up a whole Calculator to reach ensure_eri.
-    // The wrapper below is then only ERI acquisition.
+    // The wrapper below is then only ERI acquisition and release: release_ao is
+    // called once `eri` has been read for the last time, before any vvvv exists.
     std::expected<TensorCCBlockCache, std::string> build_ucc_spin_block_cache_from_eri(
         const std::vector<double> &eri,
         std::size_t nb,
         const UHFReference &reference,
-        const std::vector<std::pair<std::string, std::string>> &blocks);
+        const std::vector<std::pair<std::string, std::string>> &blocks,
+        const std::function<void()> &release_ao = {});
 
     // U3.1: the spin-blocked (UCC) ERI cache. Populates `spin_blocks` and leaves
     // the seven untagged members empty, so an RHF consumer that reads them gets

@@ -167,10 +167,11 @@ namespace HartreeFock::Correlation::CC
             bool warm_start,
             bool try_restart,
             const std::string &tag,
-            std::optional<ArbitraryOrderRCCAmplitudes> &lambda_seed)
+            std::optional<ArbitraryOrderRCCAmplitudes> &lambda_seed,
+            std::optional<TensorCCBlockCache> blocks = std::nullopt)
         {
             auto state_res = prepare_generated_arbitrary_order_state(
-                calculator, shell_pairs, rank, tag);
+                calculator, shell_pairs, rank, tag, std::move(blocks));
             if (!state_res)
                 return std::unexpected(state_res.error());
 
@@ -195,12 +196,16 @@ namespace HartreeFock::Correlation::CC
             constexpr int generated_floor = PLANCK_CC_ARBITRARY_LOWER_RANKS ? 3 : 4;
             if (!seeded_from_disk && warm_start && rank - 1 >= generated_floor)
             {
+                // The integral blocks do not depend on the rank: lend them to the
+                // lower solve and take them back, so there is one set of them.
                 std::optional<ArbitraryOrderRCCAmplitudes> unused;
                 auto seed_res = solve_generated_rcc(
-                    calculator, shell_pairs, rank - 1, warm_start, false, tag, unused);
+                    calculator, shell_pairs, rank - 1, warm_start, false, tag, unused,
+                    std::move(state_res->mo_blocks));
                 if (!seed_res)
                     return std::unexpected(std::format(
                         "warm-start rank-{} seed failed: {}", rank - 1, seed_res.error()));
+                state_res->mo_blocks = std::move(seed_res->state.mo_blocks);
                 auto applied = seed_arbitrary_order_amplitudes(
                     *state_res, seed_res->state.amplitudes);
                 if (!applied)
@@ -222,11 +227,6 @@ namespace HartreeFock::Correlation::CC
                 return std::unexpected("tol_density must be positive.");
             if (damping < 0.0 || damping > 1.0)
                 return std::unexpected("cc_damping must be between 0 and 1.");
-
-            // The iterations and (T) read only the CC blocks. Every rank's
-            // prepare, the warm-start recursion's included, has run before any
-            // rank iterates, so the AO tensor has no reader left.
-            HartreeFock::Correlation::release_eri(calculator, tag);
 
             return run_generated_arbitrary_order_iterations(
                 std::move(*state_res),

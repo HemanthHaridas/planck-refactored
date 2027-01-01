@@ -37,6 +37,12 @@ namespace HartreeFock::Correlation
         const Eigen::MatrixXd &C2,
         const Eigen::MatrixXd &C3,
         const Eigen::MatrixXd &C4);
+
+    using PairHalf = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+    PairHalf transform_eri_pair_half(
+        const std::vector<double> &eri, std::size_t nb, const Eigen::MatrixXd &C);
+    std::vector<double> transform_eri_from_pair_half(
+        const PairHalf &half, std::size_t n_bra, const Eigen::MatrixXd &C_ket);
 }
 
 namespace
@@ -143,6 +149,38 @@ namespace
                  std::to_string(max_abs) + " (scale " + std::to_string(max_scale) + ")");
     }
 
+    // The two-half route for (ac|bd) against the brute force, with a different C
+    // (and column count) per pair, as in the mixed-spin vvvv: exchanging bra and
+    // ket is then visible.
+    void check_pair_halves()
+    {
+        const std::size_t nb = 6, n_bra = 3, n_ket = 5;
+        const std::vector<double> raw = make_eri(nb, 0.9);
+        const auto at = [&](std::size_t p, std::size_t q, std::size_t r, std::size_t s)
+        { return raw[((p * nb + q) * nb + r) * nb + s]; };
+        std::vector<double> eri(raw.size());
+        for (std::size_t p = 0, k = 0; p < nb; ++p)
+            for (std::size_t q = 0; q < nb; ++q)
+                for (std::size_t r = 0; r < nb; ++r)
+                    for (std::size_t s = 0; s < nb; ++s, ++k)
+                        eri[k] = at(p, q, r, s) + at(q, p, r, s) + at(p, q, s, r) + at(q, p, s, r) +
+                                 at(r, s, p, q) + at(s, r, p, q) + at(r, s, q, p) + at(s, r, q, p);
+        const Eigen::MatrixXd A = make_C(nb, n_bra, 1.0), B = make_C(nb, n_ket, 2.3);
+        const auto got = HartreeFock::Correlation::transform_eri_from_pair_half(
+            HartreeFock::Correlation::transform_eri_pair_half(eri, nb, A), n_bra, B);
+        const std::vector<double> ref = brute_force(eri, nb, A, A, B, B);
+        if (got.size() != ref.size())
+            return fail("pair halves: wrong output size");
+        double scale = 1.0, worst = 0.0;
+        for (std::size_t k = 0; k < ref.size(); ++k)
+        {
+            scale = std::max(scale, std::abs(ref[k]));
+            worst = std::max(worst, std::abs(got[k] - ref[k]));
+        }
+        if (worst > 1e-12 * scale)
+            fail("pair halves: max |Δ| = " + std::to_string(worst));
+    }
+
     // Pins one output element of the asymmetric case (the one most likely to
     // expose a stride bug) against a frozen literal.
     void check_golden_value()
@@ -180,6 +218,7 @@ int main()
     // Larger square case to stress accumulation.
     check_case(6, 6, 6, 6, 6, 2.9, "square nb=6");
     check_golden_value();
+    check_pair_halves();
 
     if (g_ok)
     {
