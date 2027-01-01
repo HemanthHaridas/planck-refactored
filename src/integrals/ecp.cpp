@@ -65,13 +65,17 @@ Eigen::MatrixXd HartreeFock::ECP::_compute_ecp(const HartreeFock::Basis &basis)
     if (basis._ecps.empty())
         return U;
 
-    const auto [shells, first, ecps, max_lb, max_lu] = to_libecpint(basis);
+    const LibecpintInput in = to_libecpint(basis);
+    // Named references: Clang cannot capture structured bindings in an OpenMP region.
+    const auto &shells = in.shells;
+    const auto &first = in.first;
+    const auto &ecps = in.ecps;
     const int nshell = static_cast<int>(shells.size());
 
     // Each (a, b >= a) block is owned by one iteration: no shared writes, and the
     // ECP sum inside runs in fixed order, so U is thread-count invariant. The engine
     // is shared: libecpint >= 1.1 keeps its scratch in per-thread caches (#82).
-    const libecpint::ECPIntegral engine(max_lb, max_lu);
+    const libecpint::ECPIntegral engine(in.max_lb, in.max_lu);
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
@@ -114,7 +118,11 @@ Eigen::MatrixXd HartreeFock::ECP::_compute_ecp_gradient(const HartreeFock::Basis
     if (basis._ecps.empty())
         return grad;
 
-    const auto [shells, first, ecps, max_lb, max_lu] = to_libecpint(basis);
+    const LibecpintInput in = to_libecpint(basis);
+    // Named references: Clang cannot capture structured bindings in an OpenMP region.
+    const auto &shells = in.shells;
+    const auto &first = in.first;
+    const auto &ecps = in.ecps;
     const int nshell = static_cast<int>(shells.size());
 
     // dE/dR = sum_{mu nu} D_mu_nu dU_mu_nu/dR over the (a, b >= a) triangle, weight 2
@@ -123,7 +131,7 @@ Eigen::MatrixXd HartreeFock::ECP::_compute_ecp_gradient(const HartreeFock::Basis
     // binned by a and the bins summed in fixed order: thread-count invariant.
     constexpr int kBins = 64;
     std::vector<Eigen::MatrixXd> bins(kBins, grad);
-    const libecpint::ECPIntegral engine(max_lb, max_lu, 1); // shared, as in _compute_ecp
+    const libecpint::ECPIntegral engine(in.max_lb, in.max_lu, 1); // shared, as in _compute_ecp
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
@@ -170,12 +178,16 @@ std::vector<Eigen::MatrixXd> HartreeFock::ECP::_compute_ecp_first_derivatives(
         return {};
     const std::size_t nbasis = basis.nbasis();
     std::vector<Eigen::MatrixXd> dU(3 * natoms, Eigen::MatrixXd::Zero(nbasis, nbasis));
-    const auto [shells, first, ecps, max_lb, max_lu] = to_libecpint(basis);
+    const LibecpintInput in = to_libecpint(basis);
+    // Named references: Clang cannot capture structured bindings in an OpenMP region.
+    const auto &shells = in.shells;
+    const auto &first = in.first;
+    const auto &ecps = in.ecps;
     const int nshell = static_cast<int>(shells.size());
 
     // Each (a, b >= a) block of every dU^x is owned by one iteration of a, and
     // the ECP sum inside runs in fixed order: thread-count invariant.
-    const libecpint::ECPIntegral engine(max_lb, max_lu, 1);
+    const libecpint::ECPIntegral engine(in.max_lb, in.max_lu, 1);
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
@@ -221,7 +233,11 @@ Eigen::MatrixXd HartreeFock::ECP::_compute_ecp_hessian(const HartreeFock::Basis 
     Eigen::MatrixXd H = Eigen::MatrixXd::Zero(n3, n3);
     if (basis._ecps.empty())
         return H;
-    const auto [shells, first, ecps, max_lb, max_lu] = to_libecpint(basis);
+    const LibecpintInput in = to_libecpint(basis);
+    // Named references: Clang cannot capture structured bindings in an OpenMP region.
+    const auto &shells = in.shells;
+    const auto &first = in.first;
+    const auto &ecps = in.ecps;
     const int nshell = static_cast<int>(shells.size());
 
     // libecpint's 45 blocks [AA, AB, AC, BB, BC, CC]: the symmetric ones as
@@ -240,7 +256,7 @@ Eigen::MatrixXd HartreeFock::ECP::_compute_ecp_hessian(const HartreeFock::Basis 
 
     constexpr int kBins = 64; // fixed bins summed in order: thread-count invariant
     std::vector<Eigen::MatrixXd> bins(kBins, H);
-    const libecpint::ECPIntegral engine(max_lb, max_lu, 2);
+    const libecpint::ECPIntegral engine(in.max_lb, in.max_lu, 2);
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
