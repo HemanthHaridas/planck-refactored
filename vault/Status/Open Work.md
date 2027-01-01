@@ -58,6 +58,9 @@ RKS on 32 waters hits `max_cycles`, at 4.8 GB
 
 1. Reproduce it on the current build, on a larger machine.
 2. Then, depending on what that shows: SAD, SOSCF stall, level shift, EDIIS+DIIS.
+3. **Diffuse bases report a false failure** (`docs/LINEAR_DEPENDENCE_SCOPE.md`). Below an
+   overlap eigenvalue of about 1e-6 the density test drowns in rounding noise, in both
+   binaries, although the energy is right. Needs no larger machine.
 
 ## C. Test suite and CI — nice to have
 

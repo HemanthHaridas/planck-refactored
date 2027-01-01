@@ -84,6 +84,9 @@ Rydberg inputs should keep `grid_policy g4-3-v4` with
 
 ## Finding 2: linear dependence, which is not a problem yet
 
+*Corrected 2027-01-01: it is a problem for the convergence test well above the
+1e-8 refusal. See `docs/LINEAR_DEPENDENCE_SCOPE.md`.*
+
 `SCF::build_orthogonalizer` (`src/scf/scf.cpp`) is symmetric (S^−½), and
 refuses a run when λ_min(S) < 1e-8. There is no canonical orthogonalization.
 Overlap λ_min, from PySCF (d-aug built by even-tempered extension of each l):
