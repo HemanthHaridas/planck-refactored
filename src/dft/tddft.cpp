@@ -483,7 +483,7 @@ namespace DFT
         const bool restricted = spaces.size() == 1;
         const Eigen::Index dimension = spaces.back().mo_offset + spaces.back().nov();
         const UksPairOp pair = restricted
-                                   ? closed_shell_pair(hessian->pair,
+                                   ? closed_shell_pair(hessian->spin_pair,
                                                        spin_mode == HartreeFock::LinearResponseSpin::Triplet ? -1.0 : 1.0)
                                    : hessian->pair;
 

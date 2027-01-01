@@ -22,9 +22,10 @@ operator existed.
 - **The next memory limit is the grid.** Benzene's AO values and gradients take
   about 2.6 GB on the default grid, so the benzene case should run on
   `grid normal` on the 8 GB laptop (Measurements).
-- **The Fock build needs one fix to make it fast.** An antisymmetric density,
-  which (A − B) needs, sends the whole integral pass down a slow path. That path
-  is 97 % of the work on water / aug-cc-pVTZ (Finding 2).
+- **Two changes made it fast.** An antisymmetric density, which (A − B) needs,
+  sent the whole integral pass down a slow path, 97 % of the work on water /
+  aug-cc-pVTZ (Finding 2). And a closed shell built its exchange twice. Together
+  they cut that run from 108 s to 28 s.
 - **The dense builder is deleted at the end,** not kept beside the new one. In a
   small excitation space the new solver spans the whole space and is exact.
 - **Size:** about 250–350 new lines, about 350 deleted, one new unit test and
@@ -94,16 +95,16 @@ oscillator strengths and dominant configurations even where energies agree.
 the singlet A ± B, and on [x, −x] the triplet. `analyze_rks_stability` already
 uses this mapping. Put it in one helper that both call.
 
-## Finding 2: antisymmetric densities take the slow Fock path
+## Finding 2: antisymmetric densities took the slow Fock path (fixed)
 
 `fused_fock_build` (`src/integrals/fused_fock.h`) has a fast dense traversal
-that digests whole shell blocks. It is used only if every density in the pass is
-symmetric to 1e-10. (A − B) needs K of D = M − Mᵀ, and one such channel sends
+that digests whole shell blocks. It was used only if every density in the pass
+was symmetric to 1e-10. (A − B) needs K of D = M − Mᵀ, and one such channel sent
 the entire batch, J and the (A + B) exchange included, to the per-component
-loop. `tests/fock_accumulate.cpp` documents this behaviour. Results are right
-either way; only speed is affected.
+loop. Results were right
+either way; only speed was affected.
 
-**It is where the time goes** (measured 2027-01-01, after step 2). In water /
+**It was where the time went** (measured 2027-01-01, after step 2). In water /
 aug-cc-pVTZ CAM-B3LYP Casida, 97 % of the sampled working time is the
 per-component loop itself. The integrals and the grid are the rest. Each
 product costs 1.32 s, in batches of about ten. A stability product, symmetric
@@ -195,11 +196,12 @@ has 143,556 points, which cuts the AO arrays to 0.9 GB and each vector to 9 MB.
 
 | Basis | Excitations | Iterations | Products | Solve | Peak memory |
 |---|---|---|---|---|---|
-| aug-cc-pVDZ | 180 | 7 | 78 | 4.0 s | 0.43 GB (dense: 0.94 GB) |
-| aug-cc-pVTZ | 435 | 8 | 82 | 108 s | 0.85 GB |
+| aug-cc-pVDZ | 180 | 7 | 78 | 4.0 → 2.4 → 1.9 s | 0.43 GB (dense: 0.94 GB) |
+| aug-cc-pVTZ | 435 | 8 | 82 | 108 → 51 → 28 s | 0.85 GB |
 
 The roots are unchanged to every printed digit in aug-cc-pVDZ. PySCF used 180
-vectors there. The aug-cc-pVTZ time is the slow path of Finding 2.
+vectors there. The three times are after step 2, with the dense path for
+antisymmetric densities, and with tied spins (step 5).
 
 ## Behaviour
 
@@ -273,16 +275,17 @@ files and uses the matching PySCF grid: level 5 for the default, level 3 for
 `grid normal`. Benzene goes in the `extended` suite if its time allows;
 otherwise run it by hand and record it.
 
-**5. Speed**
-- *Dense digestion for antisymmetric channels* (`fused_fock.h`), next: the per-channel
-  parity of Finding 2. Gate it in `tests/fock_accumulate.cpp` with a brute-force
-  nb⁴ reference and an erfc case; the existing mixed-batch check compares two
-  builds that would both change. Symmetric-density builds stay bitwise
-  unchanged, and the dynamic polarizability and Raman cases keep their pins.
-- *Closed-shell channels,* if the profile after that asks for it: the stacked operator builds the β exchange and
-  density of an RKS reference although they equal the α ones up to a sign.
-  Building α only halves that digestion. Stability and the RKS polarizability
-  would gain too.
+**5. Speed** — done 2027-01-01
+- *Dense digestion for antisymmetric channels* (`fused_fock.h`): the per-channel
+  parity of Finding 2. `tests/fock_accumulate.cpp` compares the batch with single
+  exchange builds, which still take the per-component loop, for Coulomb and erfc
+  kernels. Symmetric-density builds stay bitwise unchanged.
+- *Tied spins for a closed shell* (`build_uks_orbital_hessian_spin_pair_op`): the
+  β exchange and density of an RKS reference equal the α ones up to a sign, so
+  only α is built, and the triplet skips the Coulomb term. TDDFT, RKS stability
+  and the RKS polarizability use it. Stability gains nothing from it (0.29 s per
+  product before and after): its Davidson applies one vector at a time, so the
+  integrals dominate. Batching it would help more.
 
 ## Risks
 

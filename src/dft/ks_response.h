@@ -30,6 +30,7 @@ namespace DFT
         std::function<Eigen::VectorXd(const Eigen::VectorXd &)> op;
         UksBatchOp op_batch;      // the same (A + B) on every column at once
         UksPairOp pair;           // ((A + B) X, (A - B) Y) in one pass
+        UksSpinPairOp spin_pair;  // the same with the spins tied, for RKS
         int n_alpha = 0, n_beta = 0, nva = 0, nvb = 0;
         Eigen::VectorXd diagonal; // orbital-energy differences, the preconditioner
     };
@@ -41,9 +42,8 @@ namespace DFT
         const XC::Functional &correlation_functional);
 
     // One spin channel of a closed-shell reference, on packed (a*n_occ + i)
-    // rotations: the operator on [x, beta_sign x], alpha half. +1 is the
-    // singlet, -1 the triplet.
-    UksPairOp closed_shell_pair(UksPairOp pair, double beta_sign);
+    // rotations: +1 is the singlet, -1 the triplet.
+    UksPairOp closed_shell_pair(UksSpinPairOp spin_pair, double beta_sign);
 
     // Static or dynamic KS polarizability by CPKS.
     std::expected<Eigen::Matrix3d, std::string> compute_ks_polarizability(

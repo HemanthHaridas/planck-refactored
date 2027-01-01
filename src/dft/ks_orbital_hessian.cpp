@@ -203,8 +203,8 @@ namespace DFT
     //   not have, so they cancel; a pure functional's (A − B) is the diagonal
     //   (docs/IR_RAMAN_SPECTRA.md step 6).
     // The XC kernel is prepared once (the ground densities are fixed).
-    std::expected<UksPairOp, std::string>
-    build_uks_orbital_hessian_pair_op(const UksOrbitalHessianInputs &in_working)
+    std::expected<UksSpinPairOp, std::string>
+    build_uks_orbital_hessian_spin_pair_op(const UksOrbitalHessianInputs &in_working)
     {
         UksOrbitalHessianInputs in = in_working;
         const Eigen::MatrixXd Cao_w = in.Ca_occ, Cav_w = in.Ca_virt, Cbo_w = in.Cb_occ, Cbv_w = in.Cb_virt;
@@ -236,13 +236,18 @@ namespace DFT
         const std::size_t nb = static_cast<std::size_t>(in.alpha_density.rows());
         const Eigen::VectorXd diag_a = orbital_energy_difference_diagonal(in.eps_a, na);
         const Eigen::VectorXd diag_b = orbital_energy_difference_diagonal(in.eps_b, nb_occ);
-        return UksPairOp(
+        return UksSpinPairOp(
             [in = std::move(in), kernel = std::move(*kernel), na, nva, nb_occ, nvb, nova, novb, nb, diag_a,
-             diag_b, Cao_w, Cav_w, Cbo_w, Cbv_w, ri](const Eigen::MatrixXd &Xp, const Eigen::MatrixXd &Xm)
+             diag_b, Cao_w, Cav_w, Cbo_w, Cbv_w, ri](const Eigen::MatrixXd &Xp, const Eigen::MatrixXd &Xm,
+                                                      double beta_sign)
                 -> std::pair<Eigen::MatrixXd, Eigen::MatrixXd>
         {
             using HartreeFock::Integrals::FockChannel;
             const Eigen::Index kp = Xp.cols(), km = Xm.cols();
+            // Tied spins: only alpha is built and returned.
+            const bool tied = beta_sign != 0.0;
+            const bool coulomb_acts = beta_sign != -1.0; // the triplet's total density is zero
+            const std::size_t nspin = tied ? 1 : 2;
             const double nan = std::numeric_limits<double>::quiet_NaN();
             const auto failed = [&]
             {
@@ -278,15 +283,22 @@ namespace DFT
             for (Eigen::Index c = 0; c < kp; ++c)
             {
                 xa[c] = unpack(Xp, c, 0, na, nva);
-                xb[c] = unpack(Xp, c, nova, nb_occ, nvb);
                 dPa[c] = density(xa[c], in.Ca_occ, in.Ca_virt, 1.0);
+                if (tied)
+                {
+                    dPb[c] = beta_sign * dPa[c];
+                    continue;
+                }
+                xb[c] = unpack(Xp, c, nova, nb_occ, nvb);
                 dPb[c] = density(xb[c], in.Cb_occ, in.Cb_virt, 1.0);
             }
-            Eigen::MatrixXd Yp(nova + novb, kp), Ym(nova + novb, km);
+            const Eigen::Index rows = tied ? nova : nova + novb;
+            Eigen::MatrixXd Yp(rows, kp), Ym(rows, km);
             for (Eigen::Index c = 0; c < km; ++c)
             {
                 Ym.col(c).head(nova) = diag_a.cwiseProduct(Xm.col(c).head(nova));
-                Ym.col(c).tail(novb) = diag_b.cwiseProduct(Xm.col(c).tail(novb));
+                if (!tied)
+                    Ym.col(c).tail(novb) = diag_b.cwiseProduct(Xm.col(c).tail(novb));
             }
             // The XC kernel for every (A + B) column in one grid pass.
             std::vector<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>> dV;
@@ -305,17 +317,20 @@ namespace DFT
                 for (Eigen::Index c = 0; c < kp; ++c)
                 {
                     const Eigen::MatrixXd dPa_w = density(xa[c], Cao_w, Cav_w, 1.0);
-                    const Eigen::MatrixXd dPb_w = density(xb[c], Cbo_w, Cbv_w, 1.0);
-                    Eigen::MatrixXd Ga = ri.J(dPa_w + dPb_w);
+                    const Eigen::MatrixXd dPb_w = tied ? Eigen::MatrixXd(beta_sign * dPa_w)
+                                                       : density(xb[c], Cbo_w, Cbv_w, 1.0);
+                    Eigen::MatrixXd Ga = coulomb_acts ? ri.J(dPa_w + dPb_w)
+                                                      : Eigen::MatrixXd::Zero(dPa_w.rows(), dPa_w.cols()).eval();
                     Eigen::MatrixXd Gb = Ga;
                     if (!ri.exchange.empty())
-                    {
                         Ga.noalias() -= ri.K(dPa_w);
-                        Gb.noalias() -= ri.K(dPb_w);
-                    }
                     Yp.col(c).head(nova) = diag_a.cwiseProduct(Xp.col(c).head(nova)) +
                                            pack_hessian_vector_product_cphf_order(Ga, Cao_w, Cav_w) +
                                            pack_hessian_vector_product_cphf_order(dV[c].first, in.Ca_occ, in.Ca_virt);
+                    if (tied)
+                        continue;
+                    if (!ri.exchange.empty())
+                        Gb.noalias() -= ri.K(dPb_w);
                     Yp.col(c).tail(novb) = diag_b.cwiseProduct(Xp.col(c).tail(novb)) +
                                            pack_hessian_vector_product_cphf_order(Gb, Cbo_w, Cbv_w) +
                                            pack_hessian_vector_product_cphf_order(dV[c].second, in.Cb_occ, in.Cb_virt);
@@ -325,13 +340,15 @@ namespace DFT
                     {
                         Ym.col(c).head(nova) -= pack_ai(
                             ri.K(density(unpack(Xm, c, 0, na, nva), Cao_w, Cav_w, -1.0)), Cao_w, Cav_w);
+                        if (tied)
+                            continue;
                         Ym.col(c).tail(novb) -= pack_ai(
                             ri.K(density(unpack(Xm, c, nova, nb_occ, nvb), Cbo_w, Cbv_w, -1.0)), Cbo_w, Cbv_w);
                     }
                 return {std::move(Yp), std::move(Ym)};
             }
 
-            // Channels: per (A + B) column the pair {dPt, 1, dPσ, −c_fr}; per
+            // Channels: per (A + B) column and spin {dPt, 1, dPσ, −c_fr}; per
             // (A − B) column and spin {−, −, Dσ, c_fr}. J and every full-range
             // K in one Coulomb pass, every short-range K in one more.
             std::vector<Eigen::MatrixXd> dPt(kp), Dm;
@@ -343,7 +360,8 @@ namespace DFT
                 for (Eigen::Index c = 0; c < km; ++c)
                 {
                     Dm.push_back(density(unpack(Xm, c, 0, na, nva), in.Ca_occ, in.Ca_virt, -1.0));
-                    Dm.push_back(density(unpack(Xm, c, nova, nb_occ, nvb), in.Cb_occ, in.Cb_virt, -1.0));
+                    if (!tied)
+                        Dm.push_back(density(unpack(Xm, c, nova, nb_occ, nvb), in.Cb_occ, in.Cb_virt, -1.0));
                 }
             }
             const auto channels = [&](double coef, bool coulomb)
@@ -353,15 +371,17 @@ namespace DFT
                 {
                     ch.push_back({coulomb ? &dPt[c] : nullptr, coulomb ? 1.0 : 0.0,
                                   coef != 0.0 ? &dPa[c] : nullptr, -coef});
-                    ch.push_back({coulomb ? &dPt[c] : nullptr, coulomb ? 1.0 : 0.0,
-                                  coef != 0.0 ? &dPb[c] : nullptr, -coef});
+                    if (!tied)
+                        ch.push_back({coulomb ? &dPt[c] : nullptr, coulomb ? 1.0 : 0.0,
+                                      coef != 0.0 ? &dPb[c] : nullptr, -coef});
                 }
                 if (coef != 0.0)
                     for (const auto &M : Dm)
                         ch.push_back({nullptr, 0.0, &M, coef});
                 return ch;
             };
-            std::vector<Eigen::MatrixXd> G(static_cast<std::size_t>(2 * kp) + Dm.size(),
+            const std::size_t m0 = nspin * static_cast<std::size_t>(kp);
+            std::vector<Eigen::MatrixXd> G(m0 + Dm.size(),
                                            Eigen::MatrixXd::Zero(nb, nb));
             const auto add = [&](const std::vector<FockChannel> &ch, HartreeFock::ERIKernel kern, double omega)
             {
@@ -373,29 +393,42 @@ namespace DFT
                 for (std::size_t i = 0; i < part.size(); ++i)
                     G[i] += part[i];
             };
-            // The Coulomb pass runs whenever there is a (A + B) column (J) or
-            // a full-range exchange term.
-            if (kp > 0 || c_fr != 0.0)
-                add(channels(c_fr, true), HartreeFock::ERIKernel::Coulomb, 0.0);
+            // The Coulomb pass runs whenever there is a (A + B) column with a
+            // Coulomb term or a full-range exchange term.
+            if ((kp > 0 && coulomb_acts) || c_fr != 0.0)
+                add(channels(c_fr, coulomb_acts), HartreeFock::ERIKernel::Coulomb, 0.0);
             if (c_sr != 0.0)
                 add(channels(c_sr, false), HartreeFock::ERIKernel::ShortRange, in.range_separation_omega);
             for (Eigen::Index c = 0; c < kp; ++c)
             {
                 Yp.col(c).head(nova) =
                     diag_a.cwiseProduct(Xp.col(c).head(nova)) +
-                    pack_hessian_vector_product_cphf_order(G[2 * c] + dV[c].first, in.Ca_occ, in.Ca_virt);
+                    pack_hessian_vector_product_cphf_order(G[nspin * c] + dV[c].first, in.Ca_occ, in.Ca_virt);
+                if (tied)
+                    continue;
                 Yp.col(c).tail(novb) =
                     diag_b.cwiseProduct(Xp.col(c).tail(novb)) +
                     pack_hessian_vector_product_cphf_order(G[2 * c + 1] + dV[c].second, in.Cb_occ, in.Cb_virt);
             }
-            const std::size_t m0 = static_cast<std::size_t>(2 * kp);
             for (Eigen::Index c = 0; c < km && exchange; ++c)
             {
-                Ym.col(c).head(nova) -= pack_ai(G[m0 + 2 * c], in.Ca_occ, in.Ca_virt);
+                Ym.col(c).head(nova) -= pack_ai(G[m0 + nspin * c], in.Ca_occ, in.Ca_virt);
+                if (tied)
+                    continue;
                 Ym.col(c).tail(novb) -= pack_ai(G[m0 + 2 * c + 1], in.Cb_occ, in.Cb_virt);
             }
             return {std::move(Yp), std::move(Ym)};
         });
+    }
+
+    std::expected<UksPairOp, std::string>
+    build_uks_orbital_hessian_pair_op(const UksOrbitalHessianInputs &in)
+    {
+        auto op = build_uks_orbital_hessian_spin_pair_op(in);
+        if (!op)
+            return std::unexpected(op.error());
+        return UksPairOp([op = std::move(*op)](const Eigen::MatrixXd &Xp, const Eigen::MatrixXd &Xm)
+                         { return op(Xp, Xm, 0.0); });
     }
 
     std::expected<UksBatchOp, std::string>
