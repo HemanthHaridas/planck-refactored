@@ -252,7 +252,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   and lower large contractions to GEMMs.
 - **CCSD(T) and UCCSD(T)** (`docs/CCSD_T_SCOPE.md`, `CCSD_T_SIZE_SCOPE.md`):
   generated CCSD plus a batched (T), equal to PySCF on water, H2O2, OH and
-  water⁺, Cartesian and spherical. Water dimer / cc-pVTZ in ~18 s, peak 2.75 GB while
+  water⁺, Cartesian and spherical. Water dimer / cc-pVTZ in ~17 s, peak 1.90 GB while
   the integral blocks are built and 1.43 GB in the iterations. The energy is the same
   at 1 and 4 threads (gated).
 - **Λ-CC and the unrelaxed 1-RDM** (`docs/CC_LAMBDA_SCOPE.md`): any rank,

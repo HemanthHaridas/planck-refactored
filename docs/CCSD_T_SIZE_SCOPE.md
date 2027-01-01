@@ -11,7 +11,7 @@ the last resort, under the conditions in "Last resort".
 ## Answer
 
 **Time is the limit, not memory.** On the water dimer in cc-pVTZ the CCSD
-iterations peak at 1.43 GB. The whole run peaks earlier, at 2.75 GB, while the CC
+iterations peak at 1.43 GB. The whole run peaks earlier, at 1.90 GB, while the CC
 blocks are built beside the AO tensor (3.75 GB until 2026-12-31;
 `docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` step 6). The remaining gap to
 PySCF is the CCSD's per-iteration time; (T) is faster than PySCF.
@@ -22,7 +22,7 @@ PySCF is the CCSD's per-iteration time; (T) is faster than PySCF.
 | CCSD per iteration | 0.79–0.80 s × 18 | 0.32 s × 23 (2.5× per iteration) |
 | (T) | 4.5–4.8 s | 6.0 s |
 | whole run | 35.8–37.1 s | |
-| peak footprint | 2.75 GB (iterations 1.43 GB) | 1.94 GB |
+| peak footprint | 1.90 GB (iterations 1.43 GB) | 1.94 GB |
 
 Where it started (2026-11-21): the same run did not fit in 8 GiB (6.7 GB
 footprint, paging), and once it did it took 512 s, CCSD 29× and (T) 47×
@@ -54,7 +54,7 @@ The next walls:
 | Phase | Largest object | Peak footprint (dimer cc-pVTZ) |
 |---|---|---|
 | SCF | spherical AO ERI tensor, ns⁴ (1.38 GB) | 1.31 GB |
-| CC setup | AO tensor and `vvvv` together | 2.75 GB |
+| CC setup | AO tensor and the half-transformed `vvvv` | 1.90 GB |
 | CCSD | `vvvv`, v⁴ (0.96 GB), with the other blocks and amplitudes | 1.43 GB |
 | (T) | `vvvv` and blocks, kept by the state | 1.14 GB |
 
@@ -65,15 +65,14 @@ What keeps it there, each with the measurement that justified it:
 | The spherical tensor is built per shell quartet; the Cartesian one never exists | `RysQuad::_compute_2e_spherical` (`src/integrals/rys.cpp`) | SCF peak nc⁴ + ns·nc³ (4.1 GB on the dimer) → ns⁴ (1.38 GB) |
 | One SCF copy of the tensor; the Cartesian-to-spherical transform frees its input | `build_conventional_eri` (`src/scf/scf.cpp`), `transform_eri_cart_to_sph` | water cc-pVTZ Cartesian SCF 466 → 330 MiB |
 | `transform_eri` batched over its leading index | `src/post_hf/integrals.cpp` | removes n1·nb³ and n1·n2·nb² intermediates (1.32 + 1.21 GB on the dimer); bitwise identical, no time cost |
-| The AO tensor is freed before the CC iterations | `Correlation::release_eri`, called in `rccgen.cpp` and `uccgen.cpp` | dimer peak 2.83 → 1.43 GB |
+| The AO tensor is freed before `vvvv` is allocated | `Correlation::release_eri`, called while the blocks are built (`tensor_backend_state.cpp`) | dimer iterations 2.83 → 1.43 GB, whole run 2.76 → 1.90 GB |
 | The CC solver moves its state instead of copying it | `run_generated_arbitrary_order_iterations` | one copy of every integral block fewer (963 + 91 MiB on the dimer) |
 | (T) reuses the CCSD's converged integral blocks | `compute_rccsd_t_energy(calculator, state)` | E(T) bitwise unchanged |
 | The engines' thread-local ERI scratch is freed after a one-shot build | `_compute_2e` (`src/integrals/base.h`) | ~130 MiB on water cc-pVTZ |
 | Binaries re-exec with libmalloc's large-block cache off | `src/base/malloc_env.h`, both `main`s | water cc-pVTZ footprint 624 → 262 MiB |
 
 **Freeing the AO tensor.** The iterations and (T) read only the CC blocks,
-and every rank's `prepare` (the warm-start recursion's included) runs
-before any rank iterates. A later `ensure_eri` rebuilds the tensor, so a
+and a warm start lends its blocks to the lower rank instead of building them again. A later `ensure_eri` rebuilds the tensor, so a
 missed reader costs time, not correctness. Both generated routes are
 single-point only.
 
