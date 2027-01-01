@@ -40,7 +40,7 @@ namespace
         if (calc == CalculationType::ImaginaryFollow || option == RIJKNoAux)
             return false;
         // Global double hybrids take RI-JK since docs/RI_DH_GRADIENT.md step 6,
-        // TDDFT since docs/TDDFT_MATRIX_FREE_SCOPE.md step 4.
+        // TDDFT since 2027-01-01 (docs/TDDFT.md).
         if (option == RIJK && f.double_hybrid && f.range_separated)
             return false;
         if (f.vv10 && (tddft || option == SOSCF || option == Stability || option == Follow || option == Polarizability))

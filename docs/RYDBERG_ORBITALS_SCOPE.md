@@ -1,7 +1,8 @@
 # What does Planck need to compute Rydberg states?
 
-Research scope, opened 2026-11-11. Nothing here is built. It expires when the
-work lands; rewrite it then as the answer. Status lives in
+Research scope, opened 2026-11-11. Steps 1 and 3 are done (2027-01-01,
+`docs/TDDFT.md`). It expires when the rest
+lands; rewrite it then as the answer. Status lives in
 `vault/Status/Open Work.md`.
 
 ## Why it matters
@@ -34,7 +35,7 @@ Planck −76.0419833681, PySCF −76.0419833681 (basis loaded from the same file
 with `parse_gaussian`). Every printed digit agrees.
 
 **Functionals and TDDFT.** CAM-B3LYP, ωB97X and HSE06 TDDFT are gated against
-PySCF on water/STO-3G (`docs/RS_TDDFT.md`). Water/aug-cc-pVDZ CAM-B3LYP
+PySCF on water/STO-3G (`docs/TDDFT.md`). Water/aug-cc-pVDZ CAM-B3LYP
 Casida runs: 4 roots in a 190-dimensional space, 43 s, 0.41 GB peak.
 
 **The fixture is genuinely Rydberg.** In PySCF, each of the four lowest roots
@@ -116,8 +117,8 @@ that every consumer reads), not by patching callers.
 
 ## Finding 3: TDDFT memory is the actual wall
 
-*Scoped in detail on 2027-01-01 in `docs/TDDFT_MATRIX_FREE_SCOPE.md`, which
-replaces the plan below: the (A − B) operator now exists.*
+*Done 2027-01-01: TDDFT is matrix-free (`docs/TDDFT.md`). What follows is the
+problem as it was.*
 
 `run_linear_response` (`src/dft/driver.cpp`) builds dense A and B, and the
 full AO ERI tensor. For a range-separated functional it builds a second
@@ -195,7 +196,7 @@ report (`src/populations/multipole.cpp`). It is cheap and optional.
 2. **Grid.** No new work; covered by the default-grid decision
    (`docs/DFT_DEFAULT_GRID.md`). Add this fixture to that decision's
    evidence.
-3. **Matrix-free TDDFT** (Finding 3): see `docs/TDDFT_MATRIX_FREE_SCOPE.md`.
+3. **Matrix-free TDDFT** (Finding 3): done, see `docs/TDDFT.md`.
    The original plan: do TDA first, then Casida, then UKS.
    Gate it equal to the dense oracle on every existing TDDFT case. Then add
    benzene aug-cc-pVDZ CAM-B3LYP against PySCF, which is the case the dense

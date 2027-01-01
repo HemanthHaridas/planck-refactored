@@ -1,5 +1,5 @@
 // Block TDA/Casida eigensolver (src/dft/response_eigensolver.cpp) against the
-// full diagonalization of the same A and B (docs/TDDFT_MATRIX_FREE_SCOPE.md).
+// full diagonalization of the same A and B (docs/TDDFT.md).
 #include "dft/response_eigensolver.h"
 
 #include <Eigen/Dense>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PySCF TDDFT references for the inputs given (docs/TDDFT_MATRIX_FREE_SCOPE.md).
+"""PySCF TDDFT references for the inputs given (docs/TDDFT.md).
 
 Orbital and auxiliary bases from Planck's GBS files, Planck's CODATA 2018 Bohr,
 and the PySCF grid level Planck's `grid` maps to. An input with scf_ri_jk runs

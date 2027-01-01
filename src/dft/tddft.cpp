@@ -52,7 +52,7 @@ namespace DFT
         }
 
     // The lowest roots from the KS orbital-Hessian products, no integral tensor
-    // and no A or B (docs/TDDFT_MATRIX_FREE_SCOPE.md).
+    // and no A or B (docs/TDDFT.md).
     std::expected<std::vector<ResponseEigenpair>, std::string> solve_matrix_free(
         const HartreeFock::Calculator &calculator,
         const PreparedSystem &prepared,

@@ -1066,7 +1066,7 @@ if(BUILD_TESTING)
     add_test(NAME planck-uks-level-shift COMMAND planck-uks-level-shift)
 
     # Block TDA/Casida eigensolver against full diagonalization
-    # (docs/TDDFT_MATRIX_FREE_SCOPE.md step 1).
+    # (docs/TDDFT.md).
     add_executable(planck-response-eigensolver
         ${CMAKE_SOURCE_DIR}/tests/response_eigensolver.cpp
     )

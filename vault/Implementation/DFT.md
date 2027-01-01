@@ -162,9 +162,9 @@ The restricted path (`src/dft/dh_pt2_gradient.{h,cpp}`) follows the Neese–Schw
 
 `src/dft/tddft.cpp`, matrix-free: `response_eigensolver.cpp` iterates on the
 (A + B) and (A − B) products of `ks_orbital_hessian.cpp`, which stability and
-the polarizability share (`docs/TDDFT_MATRIX_FREE_SCOPE.md`). It has:
+the polarizability share (`docs/TDDFT.md`). It has:
 - full Casida and TDA solvers,
-- global-hybrid and erf range-separated exact exchange (`c_fr K + c_sr K[erf, ω]`, `docs/RS_TDDFT.md`),
+- global-hybrid and erf range-separated exact exchange (`c_fr K + c_sr K[erf, ω]`, `docs/TDDFT.md`),
 - RKS singlet/triplet support,
 - UKS spin-conserving response,
 - transition dipoles, oscillator strengths, and per-root reporting,

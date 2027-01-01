@@ -135,7 +135,7 @@ macOS) and never reproduced; if it recurs, capture `sample <pid>`.
 
 ## H. TDDFT and response kernels — expected
 
-1. **Pin benzene TDDFT to PySCF** (`docs/TDDFT_MATRIX_FREE_SCOPE.md` step 4). Planck runs
+1. **Pin benzene TDDFT to PySCF** (`docs/TDDFT.md`, "Open"). Planck runs
    it in 3.7 minutes on the laptop; PySCF needs a larger machine.
 3. **VV10 in the response kernels:** TDDFT, SOSCF, stability, polarizability and Raman
    refuse it by name.

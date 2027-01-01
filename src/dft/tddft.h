@@ -78,7 +78,7 @@ namespace DFT
     double energy_ev_to_wavelength_nm(double energy_ev);
 
     // TDDFT / linear response (Casida or TDA) on a converged KS reference: the
-    // lowest roots, matrix-free (docs/TDDFT_MATRIX_FREE_SCOPE.md). It prints
+    // lowest roots, matrix-free (docs/TDDFT.md). It prints
     // nothing of the result; print_linear_response_report (report.h) does.
     std::expected<LinearResponseResult, std::string> run_linear_response(
         HartreeFock::Calculator &calculator,

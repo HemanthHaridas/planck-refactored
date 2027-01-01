@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PySCF references for range-separated TDDFT (docs/RS_TDDFT.md).
+"""PySCF references for range-separated TDDFT (docs/TDDFT.md).
 
 Water/STO-3G, Cartesian, grid level 6 -- the same fixture as the B3LYP
 R0 gates.  Prints rsh_coeff first so a coefficient-convention mismatch

@@ -305,7 +305,7 @@ namespace HartreeFock::Integrals
         // of one parity: the final (G + s G^T)/2 keeps only K of the density's
         // symmetric (s = 1) or antisymmetric (s = -1) part. A batch channel
         // without a Coulomb term may be antisymmetric: the (A - B) half of a
-        // response (docs/TDDFT_MATRIX_FREE_SCOPE.md, finding 2).
+        // response (docs/TDDFT.md).
         // ponytail: same 1e-10 absolute tolerance as skeleton mode.
         bool dense = dense_digest && (!use_sym || skeleton);
         for (int lt = 0; dense && lt <= 4 * *std::max_element(group_L.begin(), group_L.end()); ++lt)
@@ -561,7 +561,7 @@ namespace HartreeFock::Integrals
         // [(c * nb + r) * n + h], so an integral meets all its channels in
         // consecutive memory. As separate matrices 36 channels cost 15-20x more
         // per write: every one was a cache miss
-        // (docs/TDDFT_MATRIX_FREE_SCOPE.md step 5). Inputs carry the channel's
+        // (docs/TDDFT.md). Inputs carry the channel's
         // coefficient and the dense weight (1/2 Coulomb, 1/4 exchange).
         struct InterleavedTerms
         {

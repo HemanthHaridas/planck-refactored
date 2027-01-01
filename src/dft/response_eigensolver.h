@@ -12,7 +12,7 @@
 #include "base/types.h"
 
 // Lowest roots of the TDA and Casida response problems
-// (docs/TDDFT_MATRIX_FREE_SCOPE.md). Nothing here knows about DFT.
+// (docs/TDDFT.md). Nothing here knows about DFT.
 namespace DFT
 {
     // X and Y with |X|^2 - |Y|^2 = 1; Y is zero in TDA.

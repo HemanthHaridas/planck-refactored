@@ -498,10 +498,10 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   same call sites as D3, so energies, gradients and every geometry workflow.
   D4 term equal to the dftd4 program to all 14 printed digits (neutral,
   cation, r2SCAN), gradient within 7.2e-11 Ha/Bohr.
-- **TDDFT** (`docs/RS_TDDFT.md`): Casida and TDA, RKS singlet/triplet and
+- **TDDFT** (`docs/TDDFT.md`): Casida and TDA, RKS singlet/triplet and
   UKS spin-conserving, with global and range-separated exact exchange and an
   analytic f_xc kernel. Cartesian and spherical; PySCF within 4e-4 eV per
-  root. Matrix-free since 2027-01-01 (`docs/TDDFT_MATRIX_FREE_SCOPE.md`): no
+  root. Matrix-free since 2027-01-01 (`docs/TDDFT.md`): no
   nb⁴ tensor and no A or B, equal to the old dense route to 4.2e-13 Ha on
   every TDDFT input. Water / aug-cc-pVTZ CAM-B3LYP, 4 roots: 7 s at four
   threads. Benzene / aug-cc-pVDZ, 10 roots: 134 s, 2.3 GB (not yet checked

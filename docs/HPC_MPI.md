@@ -113,7 +113,7 @@ it is a property of the orbit enumeration, not of which term is accumulated.
 
 ### 4. The f_xc kernels are not split over ranks
 
-TDDFT has no `nb⁴` tensor since 2027-01-01 (`docs/TDDFT_MATRIX_FREE_SCOPE.md`):
+TDDFT has no `nb⁴` tensor since 2027-01-01 (`docs/TDDFT.md`):
 its J and K come from the direct builds, which split over ranks. Its f_xc
 products run on the whole grid on every rank, as do those of SOSCF, stability, polarizability and the analytic KS Hessian. The SCF, the KS XC
 gradient and the double-hybrid response and XC-II split it.

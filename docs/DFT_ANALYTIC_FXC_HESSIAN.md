@@ -61,7 +61,7 @@ end-to-end against PySCF's own `nr_rks_fxc`.
   the first-derivative contraction that was symbolically differentiated to
   get the GGA T1/T2/T3 structure
 - `src/dft/tddft.{h,cpp}` — TDDFT, matrix-free on the same orbital-Hessian
-  products since 2027-01-01 (`docs/TDDFT_MATRIX_FREE_SCOPE.md`)
+  products since 2027-01-01 (`docs/TDDFT.md`)
 - ctests: `dft_fxc_selfcheck`, `dft_gga_hessian_selfcheck`,
   `dft_gga_polarized_fxc_ordering`, `dft_gga_polarized_hessian_selfcheck`,
   `dft_analytic_hessian_production`, `dft_analytic_hessian_polarized_production`,
@@ -269,7 +269,7 @@ Design rule:
   production code path, carrying their own independent FD checks against
   first-derivative `exc_vxc`.
 - The consuming SOSCF-vs-DIIS and TDDFT regression cases (`docs/SOSCF_DFT.md`,
-  `docs/RS_TDDFT.md`) exercise the assembled operators end to end.
+  `docs/TDDFT.md`) exercise the assembled operators end to end.
 
 ## What was measured but is not kept
 

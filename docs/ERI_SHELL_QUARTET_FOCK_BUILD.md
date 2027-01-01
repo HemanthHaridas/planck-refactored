@@ -69,17 +69,26 @@ or declined. What was left undone is under "Not done".
 visit different block sets and mixing them double-counts or drops quartets.
 
 **Dense** is taken when the block kernel `covers()` every total L the basis
-can produce (Auto, Coulomb, shells up to f), every density is symmetric to
-1e-10, and there is no symmetry or the skeleton scheme applies. Per bra shell
+can produce (Auto, shells up to f, Coulomb and since 2026-12-31 erf and erfc),
+every density is symmetric to 1e-10, and there is no symmetry or the skeleton
+scheme applies. In a batch, a channel without a Coulomb term may instead be
+antisymmetric. Per bra shell
 pair p and every ket q ≥ p: block Schwarz; the block prepared lazily at its
 first surviving component; then each component above the component Schwarz
 bound digested as v′ = deg · weight · value, with
 deg = (A=B?1:2)(C=D?1:2)(p=q?1:2), into six writes (two Coulomb, four
 exchange) from a body instantiated per active write group, and (G + Gᵀ)/2 at
-the end. **Per-component** is everything else: explicit engines, screened
-kernels, total L > 12, non-symmetric densities, symmetry by replication. It
+the end, or (G − Gᵀ)/2 for an antisymmetric channel. **Per-component** is
+everything else: explicit engines, total L > 12, densities of no parity,
+symmetry by replication. It
 filters by block and by component and accumulates each value over its
 distinct 8-fold permutations.
+
+**Batches.** A build with several densities (`FockChannel`) stores element (r, c)
+of all of them side by side, inputs and outputs, so that one integral meets every
+channel in consecutive memory. As separate matrices 36 channels were 36 cache
+misses per write: 967 s against 134 s for a benzene TDDFT
+(`docs/TDDFT.md`, "What made it fast"). Builds of one density do not use it.
 
 **Symmetry (S1).** When every density has the molecule's symmetry, each
 non-forbidden orbit representative is accumulated once, weighted by its orbit

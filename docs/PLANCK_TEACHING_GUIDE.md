@@ -10414,7 +10414,7 @@ root 3 was off by 7.5 meV). The matrix-free solver has no \(B\) to index: it
 builds exchange from a trial density, symmetric for \(A+B\) and antisymmetric
 for \(A-B\). Functionals whose short-range kernel is
 Yukawa or Gaussian rather than erf are rejected in every workflow. See
-`docs/RS_TDDFT.md`.
+`docs/TDDFT.md`.
 
 For **triplets**, the Coulomb contribution drops out after spin adaptation, so
 only exchange and spin-dependent XC-kernel terms remain:
