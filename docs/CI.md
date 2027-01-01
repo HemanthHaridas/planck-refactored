@@ -17,7 +17,7 @@ numerical-validation evidence. No `pull_request_target` execution is introduced.
 | --- | --- | --- |
 | Python contracts and generator oracles | Python 3.12, CMake 3.24+, a C++ compiler, `python[test]` extras (NumPy and opt_einsum) | Explicit workflow/runner and supported-generator contracts (including early CMake rejection), algebra and IR checks, ERI symmetry, and independent Wick/diagram residual and emitted-kernel comparisons. Small isolated CMake/link fixtures; no Planck native build or PySCF. |
 | Generated UCC compiler checks | Python 3.12, C++23 g++, system Eigen headers | Spin bounds/shapes and actual syntax compilation of generated rank-2/rank-3 UCC translation units. No CMake configure, license, NumPy, or PySCF. |
-| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`) | CMake 3.24+, git, Python, g++, OpenSSL, BLAS/LAPACK, cached dependency sources | Lookup source-ownership checks and configured graph/registration checks for 11 detached oracles, then the same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
+| Unlicensed C++ (`USE_OPENMP=ON` and `OFF`), with GCC and with Clang 19 | CMake 3.24+, git, Python, g++ or clang++, OpenSSL, BLAS/LAPACK, cached dependency sources | Lookup source-ownership checks and configured graph/registration checks for 11 detached oracles, then the same 13 selected CTests in both Release configurations: tensor/solver/GEMM/denominator checks, DIIS, semicanonical ROHF, FCIQMC state/accumulation, Rys roots and box invariance, plus dependency-cache and resource-relocation checks. No generated CC production build, D3/D4, or license. |
 | Extended generator checks | Compiler/Eigen plus NumPy, opt_einsum and PySCF | Manual opt-in: rank-4 spin-adapted translation-unit compilation and two PySCF-backed CCSD residual checks. |
 | Licensed build matrix (`CC_MAXORDER=3` and `4`) | Full native dependencies and `PLANCK_LICENSE` | Builds every enabled target and runs existing unit/numerical gates plus built oracle/CTest binding checks. Starts after the early Python job passes. The rank-3 job also builds `planck-mpi` against OpenMPI (MPI required at configure) and runs five MPI smoke cases. |
 | Licensed validation | none | Passes only when the whole licensed matrix succeeded. A skipped matrix (a fork PR) fails it, since a skipped required check counts as passed. |
@@ -64,7 +64,7 @@ path does not fall back to an unrelated local installation.
 
 - Python contracts and generator oracles
 - Generated UCC compiler checks
-- Unlicensed C++ (OpenMP=ON) and (OpenMP=OFF)
+- Unlicensed C++ (OpenMP=ON) and (OpenMP=OFF); the two Clang jobs run but are not required
 - build (ubuntu, gcc, CC_MAXORDER=3) and (CC_MAXORDER=4)
 - Licensed validation
 
@@ -172,9 +172,12 @@ passed locally and failed on the runner, and each is a rule now:
 
 ## Thread-count identity with OpenBLAS (R11)
 
-Fixed in #243 for CASSCF, with the gate back at `atol 0`; one gap is open (last sentence).
+Fixed in #243 for CASSCF, with the gate back at `atol 0`. What remains is accepted, with a tolerance (last paragraph).
 
-`water_casscf44_c1_ccpvdz_threads4` differed from one thread in the tenth decimal on some hosted Linux runs only (run 50026783708: -76.0781256221 against -76.0781256216). Cause: a large Eigen product called from serial code goes to OpenBLAS, and the OpenMP OpenBLAS threads it by `omp_get_max_threads()` without reading `OPENBLAS_NUM_THREADS` (`num_cpu_avail` in 0.3.26), so the CI pin did nothing. Above MNK 262144 the call takes the threaded driver at four threads and the serial one at one, which round differently on some runner CPUs; that is why identical code passed on some runs. macOS Accelerate does not follow `OMP_NUM_THREADS`, so it never reproduced. A `DYLD_INSERT_LIBRARIES` shim around `dgemm_`/`dgemv_` (logging calls made outside an OpenMP region above the threading threshold) on a Homebrew-OpenBLAS build found two sites in this case: `transform_eri`'s GEMMs from `paper`, now run inside Planck's own loops over fixed blocks, and the Krylov Gram matrix `Vᵀ HV` in `solve_orbital_action_system` (CI-relaxed CASSCF response), whose full rebuild crosses the threshold past ~45 subspace vectors; its subspace algebra now runs under `SerialBlasScope` (`omp_set_num_threads(1)` around the BLAS calls only, never the Hessian action). The first fix alone (`c7ab5e6e`) still failed in PR #243. Results equal the old one-thread values; water aug-cc-pVTZ CAS(4,4) 11.76–11.77 s against 11.76–11.80 s on `devel`, same 15 macro-iterations and energy. A variant that rewrote the subspace algebra with `lazyProduct` changed the rounding and took 17 macro-iterations (+9 %), so it was dropped. Open: at nb ≥ 65 every nb³ product (C^T M C) in serial code is still threaded by OpenBLAS on Linux, so thread-count identity there depends on OpenBLAS; no gate covers it.
+`water_casscf44_c1_ccpvdz_threads4` differed from one thread in the tenth decimal on some hosted Linux runs only (run 50026783708: -76.0781256221 against -76.0781256216). Cause: a large Eigen product called from serial code goes to OpenBLAS, and the OpenMP OpenBLAS threads it by `omp_get_max_threads()` without reading `OPENBLAS_NUM_THREADS` (`num_cpu_avail` in 0.3.26), so the CI pin did nothing. Above MNK 262144 the call takes the threaded driver at four threads and the serial one at one, which round differently on some runner CPUs; that is why identical code passed on some runs. macOS Accelerate does not follow `OMP_NUM_THREADS`, so it never reproduced. A `DYLD_INSERT_LIBRARIES` shim around `dgemm_`/`dgemv_` (logging calls made outside an OpenMP region above the threading threshold) on a Homebrew-OpenBLAS build found two sites in this case: `transform_eri`'s GEMMs from `paper`, now run inside Planck's own loops over fixed blocks, and the Krylov Gram matrix `Vᵀ HV` in `solve_orbital_action_system` (CI-relaxed CASSCF response), whose full rebuild crosses the threshold past ~45 subspace vectors; its subspace algebra now runs under `SerialBlasScope` (`omp_set_num_threads(1)` around the BLAS calls only, never the Hessian action). The first fix alone (`c7ab5e6e`) still failed in PR #243. Results equal the old one-thread values; water aug-cc-pVTZ CAS(4,4) 11.76–11.77 s against 11.76–11.80 s on `devel`, same 15 macro-iterations and energy. A variant that rewrote the subspace algebra with `lazyProduct` changed the rounding and took 17 macro-iterations (+9 %), so it was dropped. Accepted (2027-01-01): at nb ≥ 65 every nb³ product (Cᵀ M C) in serial code is still
+threaded by OpenBLAS on Linux, so the last digits there may depend on the thread count. Forcing serial BLAS
+would fix them at the cost of speed on large molecules. `h2o2_c1_rmp2_spherical_ccpvtz_threads{1,4}` (nb 88)
+requires 1e-10 Eh instead.
 
 ## Running the full gates on the 8 GB laptop
 
@@ -215,7 +218,8 @@ April 2026 ran out of disk was not investigated.
 Callgraph Profiling (`callgraph.yml`) is disabled. The workflow does not cover
 macOS or Windows runners, MPI beyond the five smoke cases, sanitizers,
 performance, the full `ccgen` suite or the molecular smoke and extended suites.
-A real fork PR has not been exercised: GitHub does not let the owner fork their
-own repository, so it needs a second account. What it would show follows from
-the workflow: the `build` condition skips the licensed matrix for a head
-repository other than this one, and Licensed validation then fails.
+A real fork PR has not been exercised, and that is accepted (2027-01-01): GitHub
+does not let the owner fork their own repository, so it needs a second account.
+What it would show follows from the workflow: the `build` condition skips the
+licensed matrix for a head repository other than this one, and Licensed
+validation then fails.

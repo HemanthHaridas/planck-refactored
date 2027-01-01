@@ -224,6 +224,7 @@ class CaseResult:
     details: list[str]
     metrics: dict[str, Any]
     output: str = ""  # the full output, written by --failure-log-dir when the case fails
+    payload: Any = None  # the results JSON, for cases compared with this one
 
 
 _MISSING = object()
@@ -706,23 +707,30 @@ def run_case(
         details.append("---- captured output ----")
         details.extend(output.strip().splitlines()[-40:])
 
+    payload = None
     if json_path is not None:
         try:
             # Strict: a bare NaN or Infinity is not JSON (results_json.h writes null).
             payload = json.loads(json_path.read_text(), parse_constant=_reject_json_constant)
         except (OSError, ValueError) as exc:
-            payload = None
             passed = False
             details.append(f"results JSON unreadable: {exc}")
         for check in case.get("json_checks", []) if payload is not None else []:
             # {"field": f, "is": v}: a string, boolean or integer field equal to v, or
-            # {"field": f, "le": v}: a numeric field at most v (null fails), or
+            # {"field": f, "le": v} or "ge": a numeric field at most or at least v (null fails), or
+            # {"field": f, "lt_field": g}: field f below field g, or
+            # {"field": f, "expected": x, "sigma_field": e, "n_sigma": n}: within n of the
+            # run's own error bar (a fixed tolerance on a stochastic result asserts noise), or
+            # {"field": f, "case": id, "atol": t}: the same field of another case
+            # (apply_cross_case_checks), or
             # {"field": f, "expected": x, "atol": t}: one field, or
             # {"field": f, "equals_metric": m, "atol": t}: compare with the printed result, or
             # {"sum": [f, ...], "equals": g, "atol": t}: fields add up to field g, or
             # {"matrix": f, "expected": [[...]], "atol": t}: every element of a
             # matrix field (e.g. the Hessian against a PySCF reference).
             atol = float(check.get("atol", 1e-12))
+            if "case" in check:
+                continue
             if "is" in check:
                 label = check["field"]
                 value = _json_field(payload, label)
@@ -732,13 +740,22 @@ def run_case(
                     shown = "<missing>" if value is _MISSING else repr(value)
                     details.append(f"results JSON {label}: {shown} != {check['is']!r}")
                 continue
-            if "le" in check:
+            if "le" in check or "ge" in check or "lt_field" in check:
                 label = check["field"]
                 value = _json_field(payload, label)
-                if value is _MISSING or value is None or not float(value) <= float(check["le"]):
+                if "lt_field" in check:
+                    sign, bound = "<", _json_field(payload, check["lt_field"])
+                else:
+                    sign, bound = ("<=", check["le"]) if "le" in check else (">=", check["ge"])
+                if any(v is _MISSING or v is None for v in (value, bound)):
+                    holds = False
+                else:
+                    value, bound = float(value), float(bound)
+                    holds = value < bound if sign == "<" else value <= bound if sign == "<=" else value >= bound
+                if not holds:
                     passed = False
-                    shown = "<missing>" if value is _MISSING else repr(value)
-                    details.append(f"results JSON {label}: {shown} not <= {check['le']}")
+                    shown = ["<missing>" if v is _MISSING else repr(v) for v in (value, bound)]
+                    details.append(f"results JSON {label}: {shown[0]} not {sign} {shown[1]}")
                 continue
             if "matrix" in check:
                 label = check["matrix"]
@@ -783,12 +800,20 @@ def run_case(
                     label = f"{label} == {metric}"
                 else:
                     expected = float(check["expected"])
+                if "sigma_field" in check:
+                    sigma = _json_field(payload, check["sigma_field"])
+                    failure = within_sigma_failure(actual, None if sigma is _MISSING else sigma, expected,
+                                                   float(check["n_sigma"]), label, check["sigma_field"])
+                    if failure is not None:
+                        passed = False
+                        details.append(f"results JSON {failure}")
+                    continue
             if not approx_equal(actual, expected, atol):
                 passed = False
                 details.append(f"results JSON {label}: expected {expected} +/- {atol:.2e}, got {actual}")
 
     return CaseResult(case_id=case_id, passed=passed, duration_s=duration_s, details=details, metrics=metrics,
-                      output=output)
+                      output=output, payload=payload)
 
 
 def apply_cross_case_checks(
@@ -799,6 +824,17 @@ def apply_cross_case_checks(
 
     for case in chosen_cases:
         result = results_by_id[case["id"]]
+        for check in case.get("json_checks", []):
+            if "case" not in check:
+                continue
+            field, atol = check["field"], float(check.get("atol", 1e-12))
+            other = results_by_id.get(check["case"])
+            values = [_MISSING if r is None or r.payload is None else _json_field(r.payload, field)
+                      for r in (result, other)]
+            if any(v is _MISSING or v is None for v in values) or not approx_equal(*map(float, values), atol):
+                shown = ["<missing>" if v is _MISSING else repr(v) for v in values]
+                result.passed = False
+                result.details.append(f"results JSON {field}: {shown[0]} vs {check['case']} {shown[1]} (+/- {atol:.2e})")
         for check in case.get("checks", []):
             if check["type"] != "metric_close_case":
                 continue
@@ -874,6 +910,47 @@ def should_run(case: dict[str, Any], suite: str, selected_cases: set[str]) -> bo
     return suite in set(case.get("tags", []))
 
 
+def all_checks(case: dict[str, Any]) -> list[dict[str, Any]]:
+    return [*case.get("checks", []), *case.get("json_checks", [])]
+
+
+def linked_cases(case: dict[str, Any]) -> list[str]:
+    """What ties a case to others: the files it reads or writes (an input's checkpoint
+    sits beside the input) and the cases it is compared with."""
+    setup = case.get("setup") or {}
+    return [case["id"], case["input"], *setup.values(),
+            *(a for a in case.get("args") or [] if isinstance(a, str) and a.endswith(".hfinp")),
+            *(check["case"] for check in all_checks(case) if "case" in check)]
+
+
+def shard_cases(cases: list[dict[str, Any]], index: int, count: int) -> list[dict[str, Any]]:
+    """Shard `index` (from 1) of `count`. Linked cases stay together, so shards can run
+    at the same time; groups are dealt largest first to the emptiest shard."""
+    group_of: dict[str, list[dict[str, Any]]] = {}
+    for case in cases:
+        links = linked_cases(case)
+        merged = [case]
+        for old in {id(g): g for g in (group_of.get(link) for link in links) if g}.values():
+            merged = old + merged
+        for member in merged:
+            links += linked_cases(member)
+        for link in links:
+            group_of[link] = merged
+    groups = sorted({id(g): g for g in group_of.values()}.values(), key=len, reverse=True)
+    shards: list[list[dict[str, Any]]] = [[] for _ in range(count)]
+    for group in groups:
+        min(shards, key=len).extend(group)
+    wanted = {case["id"] for case in shards[index - 1]}
+    return [case for case in cases if case["id"] in wanted]
+
+
+def parse_shard(text: str) -> tuple[int, int]:
+    index, _, count = text.partition("/")
+    if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
+        raise argparse.ArgumentTypeError(f"expected i/n with 1 <= i <= n, got {text!r}")
+    return int(index), int(count)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run Planck regression tests")
     parser.add_argument("--manifest", default="tests/regression_cases.json")
@@ -882,6 +959,8 @@ def main() -> int:
     parser.add_argument("--executable", default=None)
     parser.add_argument("--suite", default="core", choices=["smoke", "core", "extended", "all"])
     parser.add_argument("--case", action="append", default=[])
+    parser.add_argument("--shard", type=parse_shard, default=None, metavar="I/N",
+                        help="run part I of N of the selected cases; parts can run at the same time")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--failure-log-dir", default=None,
                         help="write each failed case's full output to <dir>/<case id>.log")
@@ -910,6 +989,8 @@ def main() -> int:
 
     selected_cases = set(args.case)
     chosen = [case for case in cases if should_run(case, args.suite, selected_cases)]
+    if args.shard:
+        chosen = shard_cases(chosen, *args.shard)
 
     # A case may declare `requires_build_option`: a CMake BOOL that must be ON in
     # the tree under test. Opt-in features (PLANCK_CC_UCC) are OFF by default, so
@@ -926,30 +1007,38 @@ def main() -> int:
         print("no cases selected", file=sys.stderr)
         return 2
 
-    print(f"Running {len(chosen)} regression case(s) from {manifest_path}")
+    print(f"Running {len(chosen)} regression case(s) from {manifest_path}", flush=True)
     for case, option in skipped:
-        print(f"[SKIP] {case['id']} (needs -D{option}=ON)")
+        print(f"[SKIP] {case['id']} (needs -D{option}=ON)", flush=True)
     failures = 0
     total_start = time.perf_counter()
     results: list[CaseResult] = []
 
-    for case in chosen:
-        result = run_case(case, repo_root, args.build_dir, executable, pyscf_references)
-        results.append(result)
-
-    apply_cross_case_checks(results, chosen)
-
-    for result in results:
+    def report(result: CaseResult) -> None:
+        nonlocal failures
         status = "PASS" if result.passed else "FAIL"
-        print(f"[{status}] {result.case_id} ({result.duration_s:.2f}s)")
-        for line in result.details:
-            print(f"    {line}")
+        lines = [f"[{status}] {result.case_id} ({result.duration_s:.2f}s)", *(f"    {line}" for line in result.details)]
+        print("\n".join(lines), flush=True)
         if not result.passed:
             failures += 1
             if args.failure_log_dir:
                 log_dir = Path(args.failure_log_dir)
                 log_dir.mkdir(parents=True, exist_ok=True)
                 (log_dir / f"{result.case_id}.log").write_text(result.output, encoding="utf-8")
+
+    # Each result is printed as its case finishes, so a run that is stopped keeps what it
+    # has. A case compared with another waits until every case has run.
+    compared = {case["id"] for case in chosen if any("case" in check for check in all_checks(case))}
+    for case in chosen:
+        result = run_case(case, repo_root, args.build_dir, executable, pyscf_references)
+        results.append(result)
+        if result.case_id not in compared:
+            report(result)
+
+    apply_cross_case_checks(results, chosen)
+    for result in results:
+        if result.case_id in compared:
+            report(result)
 
     total_duration = time.perf_counter() - total_start
     skip_note = f", {len(skipped)} skipped" if skipped else ""

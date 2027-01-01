@@ -46,6 +46,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
   `core` 333 cases, plus `smoke` and `extended`.
   The water and CH4 RCCSDT cases check energies, not which solver ran (2027-01-01).
+  `--shard i/n` splits a run into parts that share no files, and each result prints as
+  its case finishes; CTest runs `extended` as four shards. Energies, orderings,
+  gradients, error bars and cross-case comparisons are checked on the results JSON.
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
 - **Refusals.** Unsupported combinations exit with a message naming the
@@ -671,12 +674,12 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   tree.
 - **CI** ([answer](../../docs/CI.md)): early unlicensed jobs (Python and
   generator checks, the generated-UCC compiler checks, serial and OpenMP native
-  subsets) behind a strict runner that rejects skips (B5, #194), and two licensed
+  subsets with GCC and Clang) behind a strict runner that rejects skips (B5, #194), and two licensed
   Linux builds (`PLANCK_CC_MAXORDER` 3 and 4) that build every target and run the
   unit tests, the rank-3 job also the core suite and five MPI smoke cases
   against OpenMPI. `devel` requires all six plus "Licensed validation", which
-  fails a fork PR's skipped licensed matrix (B5, 2026-12-14). A real fork PR is
-  not yet exercised.
+  fails a fork PR's skipped licensed matrix (B5, 2026-12-14). A real fork PR has
+  not been exercised, which is accepted; the Clang jobs are not required checks.
 
 ## Deliberately not pursued
 

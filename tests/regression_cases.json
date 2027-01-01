@@ -7,24 +7,80 @@
     "smoke",
     "core"
    ],
-   "json_checks": [{"field": "schema_version", "is": 1}, {"field": "program", "is": "hartree-fock"}, {"field": "status", "is": "ok"}, {"field": "calculation", "is": "single_point"}, {"field": "reference", "is": "rhf"}, {"field": "method", "is": "rmp2"}, {"field": "basis_type", "is": "cartesian"}, {"field": "scf_converged", "is": true}, {"sum": ["scf_total_energy", "correlation_energy"], "equals": "total_energy", "atol": 1e-12}, 
-    {"field": "has_correlation", "expected": true},
-    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
-    {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11},
-    {"field": "scf_total_energy", "expected": -1.11675930750634, "atol": 1e-07},
-    {"field": "total_energy", "expected": -1.1298973810901198, "atol": 1e-07}
+   "json_checks": [
+    {
+     "field": "schema_version",
+     "is": 1
+    },
+    {
+     "field": "program",
+     "is": "hartree-fock"
+    },
+    {
+     "field": "status",
+     "is": "ok"
+    },
+    {
+     "field": "calculation",
+     "is": "single_point"
+    },
+    {
+     "field": "reference",
+     "is": "rhf"
+    },
+    {
+     "field": "method",
+     "is": "rmp2"
+    },
+    {
+     "field": "basis_type",
+     "is": "cartesian"
+    },
+    {
+     "field": "scf_converged",
+     "is": true
+    },
+    {
+     "sum": [
+      "scf_total_energy",
+      "correlation_energy"
+     ],
+     "equals": "total_energy",
+     "atol": 1e-12
+    },
+    {
+     "field": "has_correlation",
+     "expected": true
+    },
+    {
+     "field": "scf_total_energy",
+     "equals_metric": "rhf_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "total_energy",
+     "equals_metric": "mp2_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "scf_total_energy",
+     "expected": -1.11675930750634,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -1.1298973810901198,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    }
    ],
    "expected_exit_code": 0,
    "contains": [
     "SCF Converged after",
     "Total MP2 Energy"
-   ],
-   "checks": [
-    {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
-    }
    ]
   },
   {
@@ -273,14 +329,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -7.862023874013715, "atol": 1e-07},
-    {"field": "total_energy", "expected": -7.874888512947177, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -7.862023874013715,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -7.874888512947177,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -296,14 +357,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -98.5707800578816, "atol": 1e-07},
-    {"field": "total_energy", "expected": -98.58812437674362, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -98.5707800578816,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -98.58812437674362,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -320,14 +386,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.94588078411208, "atol": 1e-07},
-    {"field": "total_energy", "expected": -74.97677735278401, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -74.94588078411208,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -74.97677735278401,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -343,14 +414,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -76.02313693477348, "atol": 5e-08},
-    {"field": "total_energy", "expected": -76.22700454147314, "atol": 5e-08}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -76.02313693477348,
+     "atol": 5e-08
+    },
+    {
+     "field": "total_energy",
+     "expected": -76.22700454147314,
+     "atol": 5e-08
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -387,13 +463,14 @@
     "Total FCI Energy"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -1.1634586999, "atol": 5e-08}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "fci_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "expected": -1.1634586999,
+     "atol": 5e-08
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -409,13 +486,14 @@
     "CASSCF Total Energy"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -76.0449911146, "atol": 5e-06}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "casscf_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "expected": -76.0449911146,
+     "atol": 5e-06
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -432,14 +510,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -75.63206280701094, "atol": 1e-07},
-    {"field": "total_energy", "expected": -75.78884224328257, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -75.63206280701094,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -75.78884224328257,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -455,14 +538,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -92.29947205623236, "atol": 1e-07},
-    {"field": "total_energy", "expected": -92.58340156957716, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -92.29947205623236,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -92.58340156957716,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -478,14 +566,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -92.21335536331001, "atol": 1e-07},
-    {"field": "total_energy", "expected": -92.44514286968108, "atol": 1e-06}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -92.21335536331001,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -92.44514286968108,
+     "atol": 1e-06
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -1381,14 +1474,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -55.43638685338817, "atol": 1e-07},
-    {"field": "total_energy", "expected": -55.49966705281976, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -55.43638685338817,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -55.49966705281976,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -1404,14 +1502,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -39.72674332226251, "atol": 1e-07},
-    {"field": "total_energy", "expected": -39.7832030716563, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -39.72674332226251,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -39.7832030716563,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -1427,14 +1530,19 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.94588078411208, "atol": 1e-07},
-    {"field": "total_energy", "expected": -74.97677735278401, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -74.94588078411208,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -74.97677735278401,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -1450,24 +1558,27 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.94588078411208, "atol": 1e-07},
-    {"field": "total_energy", "expected": -74.97677735278401, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -74.94588078411208,
+     "atol": 1e-07
     },
     {
-     "type": "metric_close_case",
-     "metric": "rhf_total_energy",
+     "field": "total_energy",
+     "expected": -74.97677735278401,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    },
+    {
+     "field": "scf_total_energy",
      "case": "water_rmp2_engine_os_sto3g",
      "atol": 1e-10
     },
     {
-     "type": "metric_close_case",
-     "metric": "mp2_total_energy",
+     "field": "total_energy",
      "case": "water_rmp2_engine_os_sto3g",
      "atol": 1e-10
     }
@@ -1485,24 +1596,27 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.94588078411208, "atol": 1e-07},
-    {"field": "total_energy", "expected": -74.97677735278401, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -74.94588078411208,
+     "atol": 1e-07
     },
     {
-     "type": "metric_close_case",
-     "metric": "rhf_total_energy",
+     "field": "total_energy",
+     "expected": -74.97677735278401,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    },
+    {
+     "field": "scf_total_energy",
      "case": "water_rmp2_engine_os_sto3g",
      "atol": 1e-10
     },
     {
-     "type": "metric_close_case",
-     "metric": "mp2_total_energy",
+     "field": "total_energy",
      "case": "water_rmp2_engine_os_sto3g",
      "atol": 1e-10
     }
@@ -1520,24 +1634,27 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.94588078411208, "atol": 1e-07},
-    {"field": "total_energy", "expected": -74.97677735278401, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -74.94588078411208,
+     "atol": 1e-07
     },
     {
-     "type": "metric_close_case",
-     "metric": "rhf_total_energy",
+     "field": "total_energy",
+     "expected": -74.97677735278401,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    },
+    {
+     "field": "scf_total_energy",
      "case": "water_rmp2_engine_os_sto3g",
      "atol": 1e-10
     },
     {
-     "type": "metric_close_case",
-     "metric": "mp2_total_energy",
+     "field": "total_energy",
      "case": "water_rmp2_engine_os_sto3g",
      "atol": 1e-10
     }
@@ -1556,15 +1673,23 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -1.1310536239, "atol": 1e-09},
-    {"field": "total_energy", "expected": -1.1589651592, "atol": 1e-09},
-    {"field": "point_group", "is": "Dinfh"}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -1.1310536239,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
+     "expected": -1.1589651592,
+     "atol": 1e-09
+    },
+    {
+     "field": "point_group",
+     "is": "Dinfh"
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -3138,22 +3263,38 @@
    ],
    "expected_exit_code": 0,
    "json_checks": [
-    {"field": "has_correlation", "expected": true},
-    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
-    {"field": "total_energy", "equals_metric": "rccsdt_total_energy", "atol": 6e-11},
-    {"field": "scf_total_energy", "expected": -1.1167061373483826, "atol": 5e-08},
-    {"field": "total_energy", "expected": -1.1372745711424175, "atol": 3e-07}
+    {
+     "field": "has_correlation",
+     "expected": true
+    },
+    {
+     "field": "scf_total_energy",
+     "equals_metric": "rhf_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "total_energy",
+     "equals_metric": "rccsdt_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "scf_total_energy",
+     "expected": -1.1167061373483826,
+     "atol": 5e-08
+    },
+    {
+     "field": "total_energy",
+     "expected": -1.1372745711424175,
+     "atol": 3e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    }
    ],
    "contains": [
     "RCCSDT :                      Determinant-space prototype",
     "CCSDT Energy"
-   ],
-   "checks": [
-    {
-     "type": "metric_lt_metric",
-     "left": "rccsdt_total_energy",
-     "right": "rhf_total_energy"
-    }
    ]
   },
   {
@@ -3165,22 +3306,38 @@
    ],
    "expected_exit_code": 0,
    "json_checks": [
-    {"field": "has_correlation", "expected": true},
-    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
-    {"field": "total_energy", "equals_metric": "rccsdt_total_energy", "atol": 6e-11},
-    {"field": "scf_total_energy", "expected": -7.862023874013715, "atol": 5e-08},
-    {"field": "total_energy", "expected": -7.8824018124454565, "atol": 1e-07}
+    {
+     "field": "has_correlation",
+     "expected": true
+    },
+    {
+     "field": "scf_total_energy",
+     "equals_metric": "rhf_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "total_energy",
+     "equals_metric": "rccsdt_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "scf_total_energy",
+     "expected": -7.862023874013715,
+     "atol": 5e-08
+    },
+    {
+     "field": "total_energy",
+     "expected": -7.8824018124454565,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    }
    ],
    "contains": [
     "RCCSDT :                      Determinant-space prototype",
     "CCSDT Energy"
-   ],
-   "checks": [
-    {
-     "type": "metric_lt_metric",
-     "left": "rccsdt_total_energy",
-     "right": "rhf_total_energy"
-    }
    ]
   },
   {
@@ -3197,19 +3354,19 @@
     "Total RCCSDTQ Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -14.3518804007, "atol": 1e-09}
-   ],
-   "checks": [
     {
-     "type": "metric_close",
-     "metric": "rccsdtq_total_energy",
+     "field": "scf_total_energy",
+     "expected": -14.3518804007,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
      "expected": -14.4036551081,
      "atol": 1e-07
     },
     {
-     "type": "metric_lt_metric",
-     "left": "rccsdtq_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -3225,14 +3382,19 @@
     "CCSDT Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -74.9629916391493, "atol": 5e-08},
-    {"field": "total_energy", "expected": -75.01249760270858, "atol": 1e-06}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "rccsdt_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -74.9629916391493,
+     "atol": 5e-08
+    },
+    {
+     "field": "total_energy",
+     "expected": -75.01249760270858,
+     "atol": 1e-06
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -3248,14 +3410,19 @@
     "CCSDT Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -39.726732824, "atol": 1e-09},
-    {"field": "total_energy", "expected": -39.805844524, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "rccsdt_total_energy",
-     "right": "rhf_total_energy"
+     "field": "scf_total_energy",
+     "expected": -39.726732824,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
+     "expected": -39.805844524,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -3314,29 +3481,40 @@
     "extended"
    ],
    "json_checks": [
-    {"field": "has_correlation", "expected": true},
-    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
-    {"field": "total_energy", "equals_metric": "uccsd_total_energy", "atol": 6e-11},
-    {"field": "scf_total_energy", "expected": -24.148988664919525, "atol": 1e-07}
+    {
+     "field": "has_correlation",
+     "expected": true
+    },
+    {
+     "field": "scf_total_energy",
+     "equals_metric": "rhf_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "total_energy",
+     "equals_metric": "uccsd_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "scf_total_energy",
+     "expected": -24.148988664919525,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -24.1892581442,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    }
    ],
    "expected_exit_code": 0,
    "contains": [
     "UCCSD :",
     "Determinant-space prototype",
     "Total UCCSD Energy"
-   ],
-   "checks": [
-    {
-     "type": "metric_close",
-     "metric": "uccsd_total_energy",
-     "expected": -24.1892581442,
-     "atol": 1e-09
-    },
-    {
-     "type": "metric_lt_metric",
-     "left": "uccsd_total_energy",
-     "right": "rhf_total_energy"
-    }
    ]
   },
   {
@@ -3371,18 +3549,18 @@
     "Total Correlated Energy"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -24.1892636163, "atol": 1e-09}
-   ],
-   "checks": [
     {
-     "type": "metric_le",
-     "metric": "correlated_total_energy",
-     "value": -24.1892581442
+     "field": "total_energy",
+     "expected": -24.1892636163,
+     "atol": 1e-09
     },
     {
-     "type": "metric_ge",
-     "metric": "correlated_total_energy",
-     "value": -24.1892649766
+     "field": "total_energy",
+     "le": -24.1892581442
+    },
+    {
+     "field": "total_energy",
+     "ge": -24.1892649766
     }
    ]
   },
@@ -3400,18 +3578,18 @@
     "Total Correlated Energy"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -24.1892649766, "atol": 1e-09}
-   ],
-   "checks": [
     {
-     "type": "metric_le",
-     "metric": "correlated_total_energy",
-     "value": -24.1892636163
+     "field": "total_energy",
+     "expected": -24.1892649766,
+     "atol": 1e-09
     },
     {
-     "type": "metric_ge",
-     "metric": "correlated_total_energy",
-     "value": -24.1892649766
+     "field": "total_energy",
+     "le": -24.1892636163
+    },
+    {
+     "field": "total_energy",
+     "ge": -24.1892649767
     }
    ]
   },
@@ -3429,19 +3607,19 @@
     "UCCSDT Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -24.148988664919525, "atol": 1e-07}
-   ],
-   "checks": [
     {
-     "type": "metric_close",
-     "metric": "uccsdt_total_energy",
+     "field": "scf_total_energy",
+     "expected": -24.148988664919525,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
      "expected": -24.1892636164,
      "atol": 1e-09
     },
     {
-     "type": "metric_lt_metric",
-     "left": "uccsdt_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -3647,25 +3825,44 @@
     "extended"
    ],
    "json_checks": [
-    {"field": "has_correlation", "expected": true},
-    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
-    {"field": "total_energy", "equals_metric": "mp2_total_energy", "atol": 6e-11},
-    {"field": "scf_total_energy", "expected": -74.65570586071773, "atol": 1e-07},
-    {"field": "total_energy", "expected": -74.68333543849695, "atol": 1e-06},
-    {"field": "point_group", "is": "C2v"}
+    {
+     "field": "has_correlation",
+     "expected": true
+    },
+    {
+     "field": "scf_total_energy",
+     "equals_metric": "rhf_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "total_energy",
+     "equals_metric": "mp2_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "scf_total_energy",
+     "expected": -74.65570586071773,
+     "atol": 1e-07
+    },
+    {
+     "field": "total_energy",
+     "expected": -74.68333543849695,
+     "atol": 1e-06
+    },
+    {
+     "field": "point_group",
+     "is": "C2v"
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    }
    ],
    "expected_exit_code": 0,
    "contains": [
     "Theory :                      UHF",
     "UMP2 :                        Computing MP2 correlation energy",
     "Total MP2 Energy"
-   ],
-   "checks": [
-    {
-     "type": "metric_lt_metric",
-     "left": "mp2_total_energy",
-     "right": "rhf_total_energy"
-    }
    ]
   },
   {
@@ -4419,10 +4616,9 @@
     "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
+     "field": "total_energy",
      "expected": -76.33334113136179,
      "atol": 1e-08
     }
@@ -4446,11 +4642,10 @@
     "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
-     "expected": -76.33501889238489,
+     "field": "total_energy",
+     "expected": -76.3350188923849,
      "atol": 1e-08
     }
    ]
@@ -4497,10 +4692,9 @@
     "DFT Double Hybrid :           Double hybrid of Grimme PT2 correlation coefficient = 0.270000",
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
+     "field": "total_energy",
      "expected": -39.76421843803548,
      "atol": 1e-08
     }
@@ -4746,22 +4940,34 @@
     "extended"
    ],
    "json_checks": [
-    {"field": "has_correlation", "expected": true},
-    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
-    {"field": "total_energy", "equals_metric": "fci_total_energy", "atol": 6e-11},
-    {"field": "total_energy", "expected": -1.1372744055, "atol": 1e-08}
+    {
+     "field": "has_correlation",
+     "expected": true
+    },
+    {
+     "field": "scf_total_energy",
+     "equals_metric": "rhf_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "total_energy",
+     "equals_metric": "fci_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "total_energy",
+     "expected": -1.1372744055,
+     "atol": 1e-08
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
+    }
    ],
    "expected_exit_code": 0,
    "contains": [
     "SCF Converged after",
     "Total FCI Energy"
-   ],
-   "checks": [
-    {
-     "type": "metric_lt_metric",
-     "left": "fci_total_energy",
-     "right": "rhf_total_energy"
-    }
    ]
   },
   {
@@ -4771,10 +4977,36 @@
     "extended"
    ],
    "json_checks": [
-    {"field": "fciqmc_shift.energy", "equals_metric": "fciqmc_shift_energy", "atol": 6e-11},
-    {"field": "fciqmc_projected.energy", "equals_metric": "fciqmc_projected_energy", "atol": 6e-11},
-    {"field": "fciqmc_shift.plateau", "is": true},
-    {"field": "fciqmc_projected.plateau", "is": true}
+    {
+     "field": "fciqmc_shift.energy",
+     "equals_metric": "fciqmc_shift_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "fciqmc_projected.energy",
+     "equals_metric": "fciqmc_projected_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "fciqmc_shift.plateau",
+     "is": true
+    },
+    {
+     "field": "fciqmc_projected.plateau",
+     "is": true
+    },
+    {
+     "field": "fciqmc_shift.energy",
+     "expected": -1.1372744062,
+     "sigma_field": "fciqmc_shift.error",
+     "n_sigma": 5.0
+    },
+    {
+     "field": "fciqmc_projected.energy",
+     "expected": -1.1372744062,
+     "sigma_field": "fciqmc_projected.error",
+     "n_sigma": 5.0
+    }
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -4782,30 +5014,6 @@
     "FCIQMC :",
     "Shift energy",
     "Projected energy"
-   ],
-   "checks": [
-    {
-     "type": "metric_present",
-     "metric": "fciqmc_shift_error"
-    },
-    {
-     "type": "metric_present",
-     "metric": "fciqmc_projected_error"
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_shift_energy",
-     "sigma_metric": "fciqmc_shift_error",
-     "n_sigma": 5.0,
-     "expected": -1.1372744062
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_projected_energy",
-     "sigma_metric": "fciqmc_projected_error",
-     "n_sigma": 5.0,
-     "expected": -1.1372744062
-    }
    ]
   },
   {
@@ -4826,6 +5034,12 @@
      "type": "metric_present",
      "metric": "fciqmc_shift_energy"
     }
+   ],
+   "json_checks": [
+    {
+     "field": "status",
+     "is": "ok"
+    }
    ]
   },
   {
@@ -4841,16 +5055,14 @@
    "contains": [
     "Shift energy"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close_case",
-     "metric": "fciqmc_shift_energy",
+     "field": "fciqmc_shift.energy",
      "case": "h2_fciqmc_threads1",
      "atol": 0.0
     },
     {
-     "type": "metric_close_case",
-     "metric": "fciqmc_projected_energy",
+     "field": "fciqmc_projected.energy",
      "case": "h2_fciqmc_threads1",
      "atol": 0.0
     }
@@ -4869,34 +5081,24 @@
     "Shift energy",
     "Projected energy"
    ],
-   "checks": [
-    {
-     "type": "metric_present",
-     "metric": "fciqmc_shift_error"
-    },
-    {
-     "type": "metric_present",
-     "metric": "fciqmc_projected_error"
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_shift_energy",
-     "sigma_metric": "fciqmc_shift_error",
-     "n_sigma": 5.0,
-     "expected": -107.6529998854
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_projected_energy",
-     "sigma_metric": "fciqmc_projected_error",
-     "n_sigma": 5.0,
-     "expected": -107.6529998854
-    }
-   ],
    "not_contains": [
     "SIGN-UNSTABLE"
    ],
-   "timeout_s": 180
+   "timeout_s": 180,
+   "json_checks": [
+    {
+     "field": "fciqmc_shift.energy",
+     "expected": -107.6529998854,
+     "sigma_field": "fciqmc_shift.error",
+     "n_sigma": 5.0
+    },
+    {
+     "field": "fciqmc_projected.energy",
+     "expected": -107.6529998854,
+     "sigma_field": "fciqmc_projected.error",
+     "n_sigma": 5.0
+    }
+   ]
   },
   {
    "id": "lih_fciqmc_cas24_sto3g",
@@ -4912,23 +5114,21 @@
     "Fixed orbitals: 1 frozen core, 4 active",
     "Sampling 4 orbitals, 1 alpha / 1 beta electrons  (CI dim = 16)"
    ],
-   "checks": [
+   "timeout_s": 60,
+   "json_checks": [
     {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_shift_energy",
-     "sigma_metric": "fciqmc_shift_error",
+     "field": "fciqmc_shift.energy",
      "expected": -7.863681638748557,
+     "sigma_field": "fciqmc_shift.error",
      "n_sigma": 5.0
     },
     {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_projected_energy",
-     "sigma_metric": "fciqmc_projected_error",
+     "field": "fciqmc_projected.energy",
      "expected": -7.863681638748557,
+     "sigma_field": "fciqmc_projected.error",
      "n_sigma": 5.0
     }
-   ],
-   "timeout_s": 60
+   ]
   },
   {
    "id": "be_fciqmc_spherical_631gd",
@@ -4961,23 +5161,23 @@
      "type": "metric_le",
      "metric": "fciqmc_mo_orthogonality_error",
      "value": 1e-10
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_shift_energy",
-     "sigma_metric": "fciqmc_shift_error",
-     "expected": -14.6139425466,
-     "n_sigma": 5.0
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_projected_energy",
-     "sigma_metric": "fciqmc_projected_error",
-     "expected": -14.6139425466,
-     "n_sigma": 5.0
     }
    ],
-   "timeout_s": 180
+   "timeout_s": 180,
+   "json_checks": [
+    {
+     "field": "fciqmc_shift.energy",
+     "expected": -14.6139425466,
+     "sigma_field": "fciqmc_shift.error",
+     "n_sigma": 5.0
+    },
+    {
+     "field": "fciqmc_projected.energy",
+     "expected": -14.6139425466,
+     "sigma_field": "fciqmc_projected.error",
+     "n_sigma": 5.0
+    }
+   ]
   },
   {
    "id": "be_fciqmc_spherical_direct_631gd",
@@ -5010,23 +5210,23 @@
      "type": "metric_le",
      "metric": "fciqmc_mo_orthogonality_error",
      "value": 1e-10
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_shift_energy",
-     "sigma_metric": "fciqmc_shift_error",
-     "expected": -14.6139425466,
-     "n_sigma": 5.0
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_projected_energy",
-     "sigma_metric": "fciqmc_projected_error",
-     "expected": -14.6139425466,
-     "n_sigma": 5.0
     }
    ],
-   "timeout_s": 180
+   "timeout_s": 180,
+   "json_checks": [
+    {
+     "field": "fciqmc_shift.energy",
+     "expected": -14.6139425466,
+     "sigma_field": "fciqmc_shift.error",
+     "n_sigma": 5.0
+    },
+    {
+     "field": "fciqmc_projected.energy",
+     "expected": -14.6139425466,
+     "sigma_field": "fciqmc_projected.error",
+     "n_sigma": 5.0
+    }
+   ]
   },
   {
    "id": "o2_fciqmc_rohf_sto3g",
@@ -5058,23 +5258,23 @@
      "type": "metric_le",
      "metric": "fciqmc_mo_orthogonality_error",
      "value": 1e-10
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_shift_energy",
-     "sigma_metric": "fciqmc_shift_error",
-     "expected": -147.7441885782,
-     "n_sigma": 5.0
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_projected_energy",
-     "sigma_metric": "fciqmc_projected_error",
-     "expected": -147.7441885782,
-     "n_sigma": 5.0
     }
    ],
-   "timeout_s": 180
+   "timeout_s": 180,
+   "json_checks": [
+    {
+     "field": "fciqmc_shift.energy",
+     "expected": -147.7441885782,
+     "sigma_field": "fciqmc_shift.error",
+     "n_sigma": 5.0
+    },
+    {
+     "field": "fciqmc_projected.energy",
+     "expected": -147.7441885782,
+     "sigma_field": "fciqmc_projected.error",
+     "n_sigma": 5.0
+    }
+   ]
   },
   {
    "id": "rbh_8plus_fci_def2svp_ecp",
@@ -5124,23 +5324,23 @@
      "type": "metric_le",
      "metric": "fciqmc_mo_orthogonality_error",
      "value": 1e-10
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_shift_energy",
-     "sigma_metric": "fciqmc_shift_error",
-     "expected": -8.7725199439,
-     "n_sigma": 5.0
-    },
-    {
-     "type": "metric_within_sigma",
-     "metric": "fciqmc_projected_energy",
-     "sigma_metric": "fciqmc_projected_error",
-     "expected": -8.7725199439,
-     "n_sigma": 5.0
     }
    ],
-   "timeout_s": 180
+   "timeout_s": 180,
+   "json_checks": [
+    {
+     "field": "fciqmc_shift.energy",
+     "expected": -8.7725199439,
+     "sigma_field": "fciqmc_shift.error",
+     "n_sigma": 5.0
+    },
+    {
+     "field": "fciqmc_projected.energy",
+     "expected": -8.7725199439,
+     "sigma_field": "fciqmc_projected.error",
+     "n_sigma": 5.0
+    }
+   ]
   },
   {
    "id": "h2_fciqmc_uhf_after_follow_rejected",
@@ -5185,18 +5385,16 @@
     "Shift energy",
     "Projected energy"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "fciqmc_shift_energy",
+     "field": "fciqmc_shift.energy",
      "expected": -108.9703898222,
-     "atol": 0.0
+     "atol": 6e-11
     },
     {
-     "type": "metric_close",
-     "metric": "fciqmc_projected_energy",
+     "field": "fciqmc_projected.energy",
      "expected": -107.5753149721,
-     "atol": 0.0
+     "atol": 6e-11
     }
    ]
   },
@@ -5214,16 +5412,14 @@
     "Shift energy",
     "Projected energy"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close_case",
-     "metric": "fciqmc_shift_energy",
+     "field": "fciqmc_shift.energy",
      "case": "n2_fciqmc_s5_threads1",
      "atol": 0.0
     },
     {
-     "type": "metric_close_case",
-     "metric": "fciqmc_projected_energy",
+     "field": "fciqmc_projected.energy",
      "case": "n2_fciqmc_s5_threads1",
      "atol": 0.0
     }
@@ -5242,13 +5438,14 @@
     "Total FCI Energy"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -75.0124130517, "atol": 1e-08}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "fci_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "expected": -75.0124130517,
+     "atol": 1e-08
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -5266,13 +5463,14 @@
    ],
    "timeout_s": 120,
    "json_checks": [
-    {"field": "total_energy", "expected": -147.7441885782, "atol": 1e-08}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "fci_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "expected": -147.7441885782,
+     "atol": 1e-08
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -5360,10 +5558,9 @@
     "CASSCF :                      Converged."
    ],
    "timeout_s": 120,
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close_case",
-     "metric": "casscf_total_energy",
+     "field": "total_energy",
      "case": "water_casscf44_c1_ccpvdz_threads1",
      "atol": 0
     }
@@ -5405,20 +5602,20 @@
    ],
    "checks": [
     {
-     "type": "metric_close",
-     "metric": "uccsd_t_total_energy",
+     "type": "metric_le",
+     "metric": "ccsd_t_oracle_diff",
+     "value": 1e-14
+    }
+   ],
+   "json_checks": [
+    {
+     "field": "total_energy",
      "expected": -75.4625534241,
      "atol": 1e-09
     },
     {
-     "type": "metric_le",
-     "metric": "ccsd_t_oracle_diff",
-     "value": 1e-14
-    },
-    {
-     "type": "metric_lt_metric",
-     "left": "uccsd_t_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -5495,8 +5692,31 @@
     "post_hf"
    ],
    "json_checks": [
-    {"field": "cc_dipole_au.2", "equals_metric": "cc_dipole_z", "atol": 6e-11},
-    {"field": "cc_dipole_au.0", "expected": 0.0, "atol": 1e-10}
+    {
+     "field": "cc_dipole_au.2",
+     "equals_metric": "cc_dipole_z",
+     "atol": 6e-11
+    },
+    {
+     "field": "cc_dipole_au.0",
+     "expected": 0.0,
+     "atol": 1e-10
+    },
+    {
+     "field": "cc_dipole_au.0",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "field": "cc_dipole_au.1",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "field": "cc_dipole_au.2",
+     "expected": -0.9917983673,
+     "atol": 1e-09
+    }
    ],
    "expected_exit_code": 0,
    "contains": [
@@ -5573,24 +5793,6 @@
      "type": "metric_close",
      "metric": "cc_natural_occupation_8",
      "expected": 0.0175677713,
-     "atol": 1e-09
-    },
-    {
-     "type": "metric_close",
-     "metric": "cc_dipole_x",
-     "expected": 0.0,
-     "atol": 1e-09
-    },
-    {
-     "type": "metric_close",
-     "metric": "cc_dipole_y",
-     "expected": 0.0,
-     "atol": 1e-09
-    },
-    {
-     "type": "metric_close",
-     "metric": "cc_dipole_z",
-     "expected": -0.9917983673,
      "atol": 1e-09
     },
     {
@@ -5750,24 +5952,6 @@
     },
     {
      "type": "metric_close",
-     "metric": "cc_dipole_x",
-     "expected": 0.0,
-     "atol": 1e-09
-    },
-    {
-     "type": "metric_close",
-     "metric": "cc_dipole_y",
-     "expected": 0.0,
-     "atol": 1e-09
-    },
-    {
-     "type": "metric_close",
-     "metric": "cc_dipole_z",
-     "expected": 0.8058608882,
-     "atol": 1e-09
-    },
-    {
-     "type": "metric_close",
      "metric": "cc_natural_occupation_sum",
      "expected": 9.0,
      "atol": 1e-09
@@ -5808,6 +5992,23 @@
      "expected": 0.0288660991,
      "atol": 1e-09
     }
+   ],
+   "json_checks": [
+    {
+     "field": "cc_dipole_au.0",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "field": "cc_dipole_au.1",
+     "expected": 0.0,
+     "atol": 1e-09
+    },
+    {
+     "field": "cc_dipole_au.2",
+     "expected": 0.8058608882,
+     "atol": 1e-09
+    }
    ]
   },
   {
@@ -5828,12 +6029,6 @@
    "checks": [
     {
      "type": "metric_close",
-     "metric": "rccsdtq_total_energy",
-     "expected": -3.1814482735,
-     "atol": 1e-09
-    },
-    {
-     "type": "metric_close",
      "metric": "lambda_rms_l1",
      "expected": 0.0082650232231,
      "atol": 1e-09
@@ -5841,7 +6036,7 @@
     {
      "type": "metric_close",
      "metric": "lambda_rms_l2",
-     "expected": 0.14598146330,
+     "expected": 0.1459814633,
      "atol": 1e-09
     },
     {
@@ -5860,6 +6055,13 @@
      "type": "metric_close",
      "metric": "lambda_rms_l4_aaabaaab",
      "expected": 0.0040447519517,
+     "atol": 1e-09
+    }
+   ],
+   "json_checks": [
+    {
+     "field": "total_energy",
+     "expected": -3.1814482735,
      "atol": 1e-09
     }
    ]
@@ -5926,17 +6128,15 @@
     "UCCSD(T) :",
     "Total UCCSD(T) Energy"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "uccsd_t_total_energy",
+     "field": "total_energy",
      "expected": -75.6836253364,
      "atol": 1e-09
     },
     {
-     "type": "metric_lt_metric",
-     "left": "uccsd_t_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -5953,17 +6153,16 @@
    "contains": [
     "Total RCCSD(T) Energy"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "rccsd_t_total_energy",
+     "field": "total_energy",
      "expected": -76.2431380861,
      "atol": 1e-09
     }
    ]
   },
-  {"id": "water_rccsd_t_spherical_ccpvdz_threads1", "env": {"OMP_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "checks": [{"type": "metric_close", "metric": "rccsd_t_total_energy", "expected": -76.2431380861, "atol": 1e-09}]},
-  {"id": "water_rccsd_t_spherical_ccpvdz_threads4", "env": {"OMP_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "checks": [{"type": "metric_close_case", "metric": "rccsd_t_total_energy", "case": "water_rccsd_t_spherical_ccpvdz_threads1", "atol": 0}], "_note": "CCSD(T) must not depend on the thread count: cc_gemm_contract threads its own blocks and issues no large BLAS product from serial code, which OpenMP OpenBLAS would thread and round differently (docs/OPTIMIZATION_BRANCH_PORT.md step 5)."},
+  {"id": "water_rccsd_t_spherical_ccpvdz_threads1", "env": {"OMP_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "json_checks": [{"field": "total_energy", "expected": -76.2431380861, "atol": 1e-09}]},
+  {"id": "water_rccsd_t_spherical_ccpvdz_threads4", "env": {"OMP_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "_note": "CCSD(T) must not depend on the thread count: cc_gemm_contract threads its own blocks and issues no large BLAS product from serial code, which OpenMP OpenBLAS would thread and round differently (docs/OPTIMIZATION_BRANCH_PORT.md step 5).", "json_checks": [{"field": "total_energy", "case": "water_rccsd_t_spherical_ccpvdz_threads1", "atol": 0}]},
   {
    "id": "water_cation_uccsd_t_spherical_ccpvdz",
    "input": "tests/inputs/regression/post_hf/water_cation_uccsd_t_spherical_ccpvdz.hfinp",
@@ -5980,10 +6179,9 @@
    "contains": [
     "Total UCCSD(T) Energy"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "uccsd_t_total_energy",
+     "field": "total_energy",
      "expected": -75.8035962274,
      "atol": 1e-09
     }
@@ -6003,17 +6201,15 @@
     "RCCSD(T) :",
     "Total RCCSD(T) Energy"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "rccsd_t_total_energy",
+     "field": "total_energy",
      "expected": -75.0123539648,
      "atol": 1e-09
     },
     {
-     "type": "metric_lt_metric",
-     "left": "rccsd_t_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -6032,20 +6228,20 @@
    ],
    "checks": [
     {
-     "type": "metric_close",
-     "metric": "rccsd_t_total_energy",
+     "type": "metric_le",
+     "metric": "ccsd_t_oracle_diff",
+     "value": 1e-14
+    }
+   ],
+   "json_checks": [
+    {
+     "field": "total_energy",
      "expected": -76.1203135797,
      "atol": 1e-09
     },
     {
-     "type": "metric_le",
-     "metric": "ccsd_t_oracle_diff",
-     "value": 1e-14
-    },
-    {
-     "type": "metric_lt_metric",
-     "left": "rccsd_t_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -6062,17 +6258,15 @@
     "RCCSD(T) :",
     "Total RCCSD(T) Energy"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "rccsd_t_total_energy",
+     "field": "total_energy",
      "expected": -150.9728052008,
      "atol": 1e-09
     },
     {
-     "type": "metric_lt_metric",
-     "left": "rccsd_t_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -6092,13 +6286,14 @@
     "Total RCCSD Energy"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -75.0123316192, "atol": 1e-09}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "rccsd_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "expected": -75.0123316192,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -6118,13 +6313,14 @@
     "Total RCCSD Energy"
    ],
    "json_checks": [
-    {"field": "total_energy", "expected": -14.613866138, "atol": 1e-09}
-   ],
-   "checks": [
     {
-     "type": "metric_lt_metric",
-     "left": "rccsd_total_energy",
-     "right": "rhf_total_energy"
+     "field": "total_energy",
+     "expected": -14.613866138,
+     "atol": 1e-09
+    },
+    {
+     "field": "total_energy",
+     "lt_field": "scf_total_energy"
     }
    ]
   },
@@ -7164,15 +7360,14 @@
    "contains": [
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
+     "field": "total_energy",
      "expected": -76.29203508014989,
      "atol": 1e-08
     },
     {
-     "type": "gradient_close",
+     "matrix": "gradient",
      "expected": [
       [
        0.002317280747,
@@ -7292,15 +7487,14 @@
    "contains": [
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
+     "field": "total_energy",
      "expected": -75.21074898640508,
      "atol": 1e-08
     },
     {
-     "type": "gradient_close",
+     "matrix": "gradient",
      "expected": [
       [
        -0.0,
@@ -7615,22 +7809,39 @@
     "CASSCF :                      Converged."
    ],
    "json_checks": [
-    {"field": "method", "is": "casscf"},
-    {"field": "has_correlation", "is": true},
-    {"field": "scf_total_energy", "equals_metric": "rhf_total_energy", "atol": 6e-11},
-    {"field": "total_energy", "equals_metric": "casscf_total_energy", "atol": 6e-11},
-    {"sum": ["scf_total_energy", "correlation_energy"], "equals": "total_energy", "atol": 1e-12}
-   ],
-   "checks": [
     {
-     "type": "metric_close",
-     "metric": "rhf_total_energy",
+     "field": "method",
+     "is": "casscf"
+    },
+    {
+     "field": "has_correlation",
+     "is": true
+    },
+    {
+     "field": "scf_total_energy",
+     "equals_metric": "rhf_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "field": "total_energy",
+     "equals_metric": "casscf_total_energy",
+     "atol": 6e-11
+    },
+    {
+     "sum": [
+      "scf_total_energy",
+      "correlation_energy"
+     ],
+     "equals": "total_energy",
+     "atol": 1e-12
+    },
+    {
+     "field": "scf_total_energy",
      "expected": -76.009125642,
      "atol": 1e-08
     },
     {
-     "type": "metric_close",
-     "metric": "casscf_total_energy",
+     "field": "total_energy",
      "expected": -76.06098305048,
      "atol": 1e-07
     }
@@ -8463,12 +8674,13 @@
     "Total MP2 Energy"
    ],
    "json_checks": [
-    {"field": "scf_total_energy", "expected": -297.2315316634, "atol": 1e-09}
-   ],
-   "checks": [
     {
-     "type": "metric_close",
-     "metric": "mp2_corr_energy",
+     "field": "scf_total_energy",
+     "expected": -297.2315316634,
+     "atol": 1e-09
+    },
+    {
+     "field": "correlation_energy",
      "expected": -0.143418497,
      "atol": 1e-08
     }
@@ -9373,15 +9585,14 @@
    "contains": [
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
+     "field": "total_energy",
      "expected": -151.3921919186123,
      "atol": 1e-08
     },
     {
-     "type": "gradient_close",
+     "matrix": "gradient",
      "expected": [
       [
        -0.004409881488,
@@ -9425,15 +9636,14 @@
    "contains": [
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
+     "field": "total_energy",
      "expected": -151.39534165357105,
      "atol": 1e-08
     },
     {
-     "type": "gradient_close",
+     "matrix": "gradient",
      "expected": [
       [
        -0.004459384995,
@@ -9498,15 +9708,14 @@
    "contains": [
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
+     "field": "total_energy",
      "expected": -39.76421843530424,
      "atol": 1e-08
     },
     {
-     "type": "gradient_close",
+     "matrix": "gradient",
      "expected": [
       [
        0.02718152579,
@@ -9550,15 +9759,14 @@
    "contains": [
     "Converged"
    ],
-   "checks": [
+   "json_checks": [
     {
-     "type": "metric_close",
-     "metric": "dft_total_energy",
+     "field": "total_energy",
      "expected": -39.7653416673439,
      "atol": 1e-08
     },
     {
-     "type": "gradient_close",
+     "matrix": "gradient",
      "expected": [
       [
        0.027180306672,
@@ -10700,26 +10908,28 @@
   {"id": "water_casscf44_geomopt_symm_sto3g", "input": "tests/inputs/regression/casscf_gradient/water_casscf44_geomopt_symm_sto3g.hfinp", "executable": "hartree-fock", "tags": ["core", "casscf"], "_note": "Symmetry requested: it must be turned off, or CASSCF starts at -74.957451 Eh, stationary only under the restriction. Same minimum as water_casscf44_geomopt_sto3g.", "expected_exit_code": 0, "contains": ["Disabled because CASSCF is followed across geometries without symmetry", "Skipped: the optimized CASSCF wavefunction is kept"], "json_checks": [{"field": "total_energy", "expected": -75.0191031677, "atol": 1e-08}, {"field": "gradient_max", "le": 1.5e-05}]},
   {"id": "nh3_planar_casscf66_imagfollow_sto3g", "input": "tests/inputs/regression/casscf_gradient/nh3_planar_casscf66_imagfollow_sto3g.hfinp", "executable": "hartree-fock", "tags": ["extended", "casscf"], "_note": "Planar NH3 to its pyramidal minimum along the umbrella mode, on one CASSCF solution. PySCF 2.15.0 energy at this geometry (tests/pyscf/casscf_workflow_references.py).", "expected_exit_code": 0, "timeout_s": 900, "json_checks": [{"field": "total_energy", "expected": -55.5231480043, "atol": 1e-08}, {"field": "gradient_max", "le": 1.5e-05}]},
   {"id": "nh3_planar_casscf87_imagfollow_sto3g", "input": "tests/inputs/regression/casscf_gradient/nh3_planar_casscf87_imagfollow_sto3g.hfinp", "executable": "hartree-fock", "tags": ["extended", "casscf"], "_note": "Planar NH3 to its pyramidal minimum along the umbrella mode, on one CASSCF solution. PySCF 2.15.0 energy at this geometry (tests/pyscf/casscf_workflow_references.py).", "expected_exit_code": 0, "timeout_s": 1800, "json_checks": [{"field": "total_energy", "expected": -55.5281166945, "atol": 1e-08}, {"field": "gradient_max", "le": 1.5e-05}]},
-  {"id": "hcn_hnc_tsopt_631gd", "input": "tests/inputs/regression/geometry/hcn_hnc_tsopt_631gd.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "Transition-state search from a rough bridged-H guess (docs/IRC_SCOPE.md step 1). PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, Planck's 6-31g* and Bohr: E_TS -92.7919534188 Eh, frequencies 1227.35i, 2236.88, 2860.41 cm^-1 (tests/pyscf/tsopt_references.py).", "expected_exit_code": 0, "timeout_s": 300, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -92.7919534188, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 2236.88, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 2860.41, "atol": 1.0}, {"field": "point_group", "is": "Cs"}, {"field": "gradient_max", "le": 1.5e-05}], "checks": [{"type": "metric_close", "metric": "ts_imaginary_frequency", "expected": 1227.35, "atol": 1.0}]},
+  {"id": "hcn_hnc_tsopt_631gd", "input": "tests/inputs/regression/geometry/hcn_hnc_tsopt_631gd.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "Transition-state search from a rough bridged-H guess (docs/IRC_SCOPE.md step 1). PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, Planck's 6-31g* and Bohr: E_TS -92.7919534188 Eh, frequencies 1227.35i, 2236.88, 2860.41 cm^-1 (tests/pyscf/tsopt_references.py).", "expected_exit_code": 0, "timeout_s": 300, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -92.7919534188, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 2236.88, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 2860.41, "atol": 1.0}, {"field": "point_group", "is": "Cs"}, {"field": "gradient_max", "le": 1.5e-05}, {"field": "frequencies_cm1.0", "expected": -1227.35, "atol": 1.0}]},
   {"id": "water_tsopt_minimum_rejected", "input": "tests/inputs/regression/capabilities/water_tsopt_minimum_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "_note": "Boundary marker: a transition-state search that ends on a minimum is refused by the final frequency check.", "expected_exit_code": 1, "contains": ["Transition State :", "the stationary point has 0 imaginary frequencies, not 1"]},
   {"id": "water_tsopt_pcm_rejected", "input": "tests/inputs/regression/capabilities/water_tsopt_pcm_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "_note": "Boundary marker: transition-state search under PCM is not gated.", "expected_exit_code": 1, "contains": ["Request :", "PCM is not yet supported with transition-state optimization or the IRC."]},
   {"id": "water_tsopt_constraints_rejected", "input": "tests/inputs/regression/capabilities/water_tsopt_constraints_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "_note": "Boundary marker: P-RFO has no constraint projection.", "expected_exit_code": 1, "contains": ["Request :", "transition-state optimization and the IRC do not support constraints."]},
-  {"id": "hcn_hnc_tsirc_631gd", "input": "tests/inputs/regression/geometry/hcn_hnc_tsirc_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "geomopt"], "_pyscf_reference": "PySCF 2.15.0 + geomeTRIC 1.1 (tests/pyscf/irc_references.py): the TS, geomeTRIC's IRC (irc=True, Cartesian, the same mass-weighted step), and each end minimized at GAU_TIGHT. Directions are matched by the minimum reached (the two codes' sign conventions differ). TS -92.7919534188, HCN -92.8751974914, HNC -92.8553280823 (minima within 3e-11 and 1.4e-9, RMSD <= 8e-5 Angstrom); E(s) within 3.0e-5 Eh at common arc lengths, which is geomeTRIC's step error (1.2e-5 at half its step; Planck's own s vs s/2 is 2.8e-6). docs/IRC_SCOPE.md step 2.", "expected_exit_code": 0, "contains": ["First-order saddle point", "IRC Path :"], "checks": [{"type": "metric_close", "metric": "irc_ts_energy", "expected": -92.7919534188, "atol": 1e-08}, {"type": "metric_close", "metric": "irc_forward_minimum_energy", "expected": -92.8751974914, "atol": 1e-08}, {"type": "metric_close", "metric": "irc_backward_minimum_energy", "expected": -92.8553280823, "atol": 1e-08}]},
-  {"id": "hcn_hnc_irc_631gd", "input": "tests/inputs/regression/geometry/hcn_hnc_irc_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "geomopt"], "_note": "The IRC from a given TS (geomeTRIC's): the same two minima as hcn_hnc_tsirc_631gd. In this frame the sign rule names the HNC side forward; the rule is fixed per input frame, not under rotation.", "expected_exit_code": 0, "contains": ["IRC Path :"], "checks": [{"type": "metric_close", "metric": "irc_ts_energy", "expected": -92.7919534188, "atol": 1e-08}, {"type": "metric_close", "metric": "irc_forward_minimum_energy", "expected": -92.8553280823, "atol": 1e-08}, {"type": "metric_close", "metric": "irc_backward_minimum_energy", "expected": -92.8751974914, "atol": 1e-08}]},
-  {"id": "vinyl_alcohol_13shift_tsirc_321g", "input": "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsirc_321g.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "geomopt"], "_pyscf_reference": "PySCF 2.15.0 + geomeTRIC 1.1 (tests/pyscf/irc_references.py): the TS, geomeTRIC's IRC (irc=True, Cartesian, the same mass-weighted step), and each end minimized at GAU_TIGHT. Directions are matched by the minimum reached (the two codes' sign conventions differ). C1, every component independent. Minima within 4.0e-9 Eh (RMSD 1.2e-4 and 4.9e-4 Angstrom: OH and CH3 torsions nearly flat at geomopt_grad_tol 1.5e-5).", "expected_exit_code": 0, "contains": ["First-order saddle point", "IRC Path :"], "checks": [{"type": "metric_close", "metric": "irc_ts_energy", "expected": -151.9131025378, "atol": 1e-08}, {"type": "metric_close", "metric": "irc_forward_minimum_energy", "expected": -152.0417661356, "atol": 1e-08}, {"type": "metric_close", "metric": "irc_backward_minimum_energy", "expected": -152.0552486701, "atol": 1e-08}]},
+  {"id": "hcn_hnc_tsirc_631gd", "input": "tests/inputs/regression/geometry/hcn_hnc_tsirc_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "geomopt"], "_pyscf_reference": "PySCF 2.15.0 + geomeTRIC 1.1 (tests/pyscf/irc_references.py): the TS, geomeTRIC's IRC (irc=True, Cartesian, the same mass-weighted step), and each end minimized at GAU_TIGHT. Directions are matched by the minimum reached (the two codes' sign conventions differ). TS -92.7919534188, HCN -92.8751974914, HNC -92.8553280823 (minima within 3e-11 and 1.4e-9, RMSD <= 8e-5 Angstrom); E(s) within 3.0e-5 Eh at common arc lengths, which is geomeTRIC's step error (1.2e-5 at half its step; Planck's own s vs s/2 is 2.8e-6). docs/IRC_SCOPE.md step 2.", "expected_exit_code": 0, "contains": ["First-order saddle point", "IRC Path :"], "json_checks": [{"field": "irc.0.energy", "expected": -92.7919534188, "atol": 1e-08}, {"field": "irc_endpoints.0.energy", "expected": -92.8751974914, "atol": 1e-08}, {"field": "irc_endpoints.1.energy", "expected": -92.8553280823, "atol": 1e-08}]},
+  {"id": "hcn_hnc_irc_631gd", "input": "tests/inputs/regression/geometry/hcn_hnc_irc_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "geomopt"], "_note": "The IRC from a given TS (geomeTRIC's): the same two minima as hcn_hnc_tsirc_631gd. In this frame the sign rule names the HNC side forward; the rule is fixed per input frame, not under rotation.", "expected_exit_code": 0, "contains": ["IRC Path :"], "json_checks": [{"field": "irc.0.energy", "expected": -92.7919534188, "atol": 1e-08}, {"field": "irc_endpoints.0.energy", "expected": -92.8553280823, "atol": 1e-08}, {"field": "irc_endpoints.1.energy", "expected": -92.8751974914, "atol": 1e-08}]},
+  {"id": "vinyl_alcohol_13shift_tsirc_321g", "input": "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsirc_321g.hfinp", "executable": "hartree-fock", "tags": ["core", "extended", "geomopt"], "_pyscf_reference": "PySCF 2.15.0 + geomeTRIC 1.1 (tests/pyscf/irc_references.py): the TS, geomeTRIC's IRC (irc=True, Cartesian, the same mass-weighted step), and each end minimized at GAU_TIGHT. Directions are matched by the minimum reached (the two codes' sign conventions differ). C1, every component independent. Minima within 4.0e-9 Eh (RMSD 1.2e-4 and 4.9e-4 Angstrom: OH and CH3 torsions nearly flat at geomopt_grad_tol 1.5e-5).", "expected_exit_code": 0, "contains": ["First-order saddle point", "IRC Path :"], "json_checks": [{"field": "irc.0.energy", "expected": -151.9131025378, "atol": 1e-08}, {"field": "irc_endpoints.0.energy", "expected": -152.0417661356, "atol": 1e-08}, {"field": "irc_endpoints.1.energy", "expected": -152.0552486701, "atol": 1e-08}]},
   {"id": "water_irc_minimum_rejected", "input": "tests/inputs/regression/capabilities/water_irc_minimum_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "extended"], "_note": "Boundary marker: the saddle check refuses an IRC from a minimum.", "expected_exit_code": 1, "contains": ["the IRC start has 0 imaginary frequencies, not 1"]},
   {"id": "vinyl_alcohol_irc_two_modes_rejected", "input": "tests/inputs/regression/capabilities/vinyl_alcohol_irc_two_modes_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "extended"], "_note": "Boundary marker: the saddle check refuses an IRC from a geometry with two imaginary modes.", "expected_exit_code": 1, "contains": ["the IRC start has 2 imaginary frequencies, not 1"]},
   {"id": "water_irc_constraints_rejected", "input": "tests/inputs/regression/capabilities/water_irc_constraints_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "extended"], "_note": "Boundary marker: constraints are refused before the SCF, as for tsopt.", "expected_exit_code": 1, "contains": ["Request :", "transition-state optimization and the IRC do not support constraints."]},
   {"id": "water_irc_pcm_rejected", "input": "tests/inputs/regression/capabilities/water_irc_pcm_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "extended"], "_note": "Boundary marker: PCM is refused before the SCF, as for tsopt.", "expected_exit_code": 1, "contains": ["Request :", "PCM is not yet supported with transition-state optimization or the IRC."]},
-  {"id": "vinyl_alcohol_13shift_tsopt_321g", "input": "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsopt_321g.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "C1 transition-state search: the start has two imaginary modes, P-RFO climbs one and minimizes the other. PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, Planck's 3-21g and Bohr: E_TS -151.9131025378 Eh, imaginary 2512.60i cm^-1 (tests/pyscf/tsopt_references.py). vib_freq_N stops at 12, so the last three modes are not pinned.", "expected_exit_code": 0, "timeout_s": 600, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -151.9131025378, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 617.85, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 757.78, "atol": 1.0}, {"field": "frequencies_cm1.3", "expected": 918.31, "atol": 1.0}, {"field": "frequencies_cm1.4", "expected": 1088.21, "atol": 1.0}, {"field": "frequencies_cm1.5", "expected": 1136.77, "atol": 1.0}, {"field": "frequencies_cm1.6", "expected": 1266.87, "atol": 1.0}, {"field": "frequencies_cm1.7", "expected": 1326.52, "atol": 1.0}, {"field": "frequencies_cm1.8", "expected": 1370.45, "atol": 1.0}, {"field": "frequencies_cm1.9", "expected": 1598.39, "atol": 1.0}, {"field": "frequencies_cm1.10", "expected": 1626.78, "atol": 1.0}, {"field": "frequencies_cm1.11", "expected": 2144.42, "atol": 1.0}, {"field": "point_group", "is": "C1"}, {"field": "gradient_max", "le": 1.5e-05}], "checks": [{"type": "metric_close", "metric": "ts_imaginary_frequency", "expected": 2512.6, "atol": 1.0}]},
-  {"id": "vinyl_alcohol_13shift_b3lyp_tsirc_321g", "input": "tests/inputs/regression/dft/vinyl_alcohol_13shift_b3lyp_tsirc_321g.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "geomopt"], "timeout_s": 900, "_pyscf_reference": "PySCF 2.15.0 + geomeTRIC 1.1 (tests/pyscf/irc_references.py), B3LYP on PySCF grid level 5 = Planck's default grid: TS -152.8643043130 (Planck 4.4e-9 above, as for tsopt); minima -152.9592648221 and -152.9785497501. Planck's minima are 4.0e-8 and 1.2e-8 Eh lower (geomeTRIC's GAU_TIGHT stops short on the flat torsions), so they are pinned at 1e-7. About 4-9 minutes, so extended only. docs/IRC_SCOPE.md step 2.", "expected_exit_code": 0, "contains": ["First-order saddle point", "IRC Path :"], "checks": [{"type": "metric_close", "metric": "irc_ts_energy", "expected": -152.864304313, "atol": 1e-08}, {"type": "metric_close", "metric": "irc_forward_minimum_energy", "expected": -152.9592648221, "atol": 1e-07}, {"type": "metric_close", "metric": "irc_backward_minimum_energy", "expected": -152.9785497501, "atol": 1e-07}]},
-  {"id": "vinyl_alcohol_13shift_b3lyp_tsopt_321g", "input": "tests/inputs/regression/dft/vinyl_alcohol_13shift_b3lyp_tsopt_321g.hfinp", "executable": "planck-dft", "tags": ["core", "dft"], "_note": "planck-dft transition-state search, C1, B3LYP/3-21G on the default grid. PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, grid level 5: E_TS -152.8643043130 Eh, imaginary 2088.96i cm^-1 (tests/pyscf/tsopt_references.py). Planck stops 4.4e-9 Eh above it; PySCF's energy at Planck's geometry is Planck's to 1e-10 with max|g| 1.9e-6, so the gap is where each search stopped, not the energy.", "expected_exit_code": 0, "timeout_s": 900, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -152.864304313, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 623.12, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 714.82, "atol": 1.0}, {"field": "frequencies_cm1.3", "expected": 827.55, "atol": 1.0}, {"field": "frequencies_cm1.4", "expected": 977.73, "atol": 1.0}, {"field": "frequencies_cm1.5", "expected": 1065.22, "atol": 1.0}, {"field": "frequencies_cm1.6", "expected": 1171.06, "atol": 1.0}, {"field": "frequencies_cm1.7", "expected": 1211.51, "atol": 1.0}, {"field": "frequencies_cm1.8", "expected": 1253.44, "atol": 1.0}, {"field": "frequencies_cm1.9", "expected": 1477.39, "atol": 1.0}, {"field": "frequencies_cm1.10", "expected": 1521.06, "atol": 1.0}, {"field": "frequencies_cm1.11", "expected": 1906.66, "atol": 1.0}, {"field": "gradient_max", "le": 1.5e-05}], "checks": [{"type": "metric_close", "metric": "ts_imaginary_frequency", "expected": 2088.96, "atol": 1.0}]},
+  {"id": "vinyl_alcohol_13shift_tsopt_321g", "input": "tests/inputs/regression/geometry/vinyl_alcohol_13shift_tsopt_321g.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "C1 transition-state search: the start has two imaginary modes, P-RFO climbs one and minimizes the other. PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, Planck's 3-21g and Bohr: E_TS -151.9131025378 Eh, imaginary 2512.60i cm^-1 (tests/pyscf/tsopt_references.py). vib_freq_N stops at 12, so the last three modes are not pinned.", "expected_exit_code": 0, "timeout_s": 600, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -151.9131025378, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 617.85, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 757.78, "atol": 1.0}, {"field": "frequencies_cm1.3", "expected": 918.31, "atol": 1.0}, {"field": "frequencies_cm1.4", "expected": 1088.21, "atol": 1.0}, {"field": "frequencies_cm1.5", "expected": 1136.77, "atol": 1.0}, {"field": "frequencies_cm1.6", "expected": 1266.87, "atol": 1.0}, {"field": "frequencies_cm1.7", "expected": 1326.52, "atol": 1.0}, {"field": "frequencies_cm1.8", "expected": 1370.45, "atol": 1.0}, {"field": "frequencies_cm1.9", "expected": 1598.39, "atol": 1.0}, {"field": "frequencies_cm1.10", "expected": 1626.78, "atol": 1.0}, {"field": "frequencies_cm1.11", "expected": 2144.42, "atol": 1.0}, {"field": "point_group", "is": "C1"}, {"field": "gradient_max", "le": 1.5e-05}, {"field": "frequencies_cm1.0", "expected": -2512.6, "atol": 1.0}]},
+  {"id": "vinyl_alcohol_13shift_b3lyp_tsirc_321g", "input": "tests/inputs/regression/dft/vinyl_alcohol_13shift_b3lyp_tsirc_321g.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "geomopt"], "timeout_s": 900, "_pyscf_reference": "PySCF 2.15.0 + geomeTRIC 1.1 (tests/pyscf/irc_references.py), B3LYP on PySCF grid level 5 = Planck's default grid: TS -152.8643043130 (Planck 4.4e-9 above, as for tsopt); minima -152.9592648221 and -152.9785497501. Planck's minima are 4.0e-8 and 1.2e-8 Eh lower (geomeTRIC's GAU_TIGHT stops short on the flat torsions), so they are pinned at 1e-7. About 4-9 minutes, so extended only. docs/IRC_SCOPE.md step 2.", "expected_exit_code": 0, "contains": ["First-order saddle point", "IRC Path :"], "json_checks": [{"field": "irc.0.energy", "expected": -152.864304313, "atol": 1e-08}, {"field": "irc_endpoints.0.energy", "expected": -152.9592648221, "atol": 1e-07}, {"field": "irc_endpoints.1.energy", "expected": -152.9785497501, "atol": 1e-07}]},
+  {"id": "vinyl_alcohol_13shift_b3lyp_tsopt_321g", "input": "tests/inputs/regression/dft/vinyl_alcohol_13shift_b3lyp_tsopt_321g.hfinp", "executable": "planck-dft", "tags": ["core", "dft"], "_note": "planck-dft transition-state search, C1, B3LYP/3-21G on the default grid. PySCF 2.15.0 + geomeTRIC 1.1 transition=True, GAU_TIGHT, grid level 5: E_TS -152.8643043130 Eh, imaginary 2088.96i cm^-1 (tests/pyscf/tsopt_references.py). Planck stops 4.4e-9 Eh above it; PySCF's energy at Planck's geometry is Planck's to 1e-10 with max|g| 1.9e-6, so the gap is where each search stopped, not the energy.", "expected_exit_code": 0, "timeout_s": 900, "contains": ["Transition State Optimization", "First-order saddle point"], "json_checks": [{"field": "total_energy", "expected": -152.864304313, "atol": 1e-08}, {"field": "frequencies_cm1.1", "expected": 623.12, "atol": 1.0}, {"field": "frequencies_cm1.2", "expected": 714.82, "atol": 1.0}, {"field": "frequencies_cm1.3", "expected": 827.55, "atol": 1.0}, {"field": "frequencies_cm1.4", "expected": 977.73, "atol": 1.0}, {"field": "frequencies_cm1.5", "expected": 1065.22, "atol": 1.0}, {"field": "frequencies_cm1.6", "expected": 1171.06, "atol": 1.0}, {"field": "frequencies_cm1.7", "expected": 1211.51, "atol": 1.0}, {"field": "frequencies_cm1.8", "expected": 1253.44, "atol": 1.0}, {"field": "frequencies_cm1.9", "expected": 1477.39, "atol": 1.0}, {"field": "frequencies_cm1.10", "expected": 1521.06, "atol": 1.0}, {"field": "frequencies_cm1.11", "expected": 1906.66, "atol": 1.0}, {"field": "gradient_max", "le": 1.5e-05}, {"field": "frequencies_cm1.0", "expected": -2088.96, "atol": 1.0}]},
   {"id": "water_dimer_rmp2_fc_cp_631gd", "input": "tests/inputs/regression/bsse/water_dimer_rmp2_fc_cp_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "bsse"], "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, mp.MP2(frozen=n) with each sub-calculation's own count, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md steps 2 and 3). Cartesian 6-31G*.", "expected_exit_code": 0, "contains": ["Counterpoise / BSSE Report", "Counterpoise Parts"], "json_checks": [{"field": "schema_version", "is": 1}, {"field": "status", "is": "ok"}, {"field": "counterpoise", "is": true}, {"field": "method", "is": "rmp2"}, {"field": "bsse_correlation", "expected": -0.0015179844, "atol": 2e-09}, {"field": "interaction_cp_correlation", "expected": -0.000814165, "atol": 2e-09}, {"field": "dimer_energy", "expected": -152.4047270667, "atol": 2e-09}, {"field": "monomer_a_energy", "expected": -76.1966993528, "atol": 2e-09}, {"field": "monomer_b_energy", "expected": -76.1966694409, "atol": 2e-09}, {"field": "monomer_a_cp_energy", "expected": -76.1973433658, "atol": 2e-09}, {"field": "monomer_b_cp_energy", "expected": -76.1990270949, "atol": 2e-09}, {"field": "bsse", "expected": -0.0030016671, "atol": 2e-09}, {"field": "interaction_cp", "expected": -0.0083566059, "atol": 2e-09}, {"field": "bsse_scf", "expected": -0.0014836827, "atol": 2e-09}, {"field": "interaction_cp_scf", "expected": -0.0075424409, "atol": 2e-09}]},
   {"id": "water_dimer_rmp2_fc_cp_spherical_631gd", "input": "tests/inputs/regression/bsse/water_dimer_rmp2_fc_cp_spherical_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "bsse"], "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, mp.MP2(frozen=n) with each sub-calculation's own count, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md steps 2 and 3). Spherical 6-31G*.", "expected_exit_code": 0, "contains": ["Counterpoise / BSSE Report", "Counterpoise Parts"], "json_checks": [{"field": "bsse_correlation", "expected": -0.0013090694, "atol": 2e-09}, {"field": "interaction_cp_correlation", "expected": -0.0008325258, "atol": 2e-09}, {"field": "dimer_energy", "expected": -152.3989542964, "atol": 2e-09}, {"field": "monomer_a_energy", "expected": -76.1937956454, "atol": 2e-09}, {"field": "monomer_b_energy", "expected": -76.1937653951, "atol": 2e-09}, {"field": "monomer_a_cp_energy", "expected": -76.194521809, "atol": 2e-09}, {"field": "monomer_b_cp_energy", "expected": -76.1960697053, "atol": 2e-09}, {"field": "bsse", "expected": -0.0030304738, "atol": 2e-09}, {"field": "interaction_cp", "expected": -0.008362782, "atol": 2e-09}, {"field": "bsse_scf", "expected": -0.0017214044, "atol": 2e-09}, {"field": "interaction_cp_scf", "expected": -0.0075302562, "atol": 2e-09}]},
   {"id": "h2_dimer_frozen_mismatch_counterpoise_rejected", "input": "tests/inputs/regression/capabilities/h2_dimer_frozen_mismatch_counterpoise_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "_note": "Boundary marker: the fragments' frozen-core counts must add up to mp2_frozen.", "expected_exit_code": 1, "contains": ["Request :", "do not add up to mp2_frozen"]},
   {"id": "water_dimer_rks_b2plyp_fc_cp_631gd", "input": "tests/inputs/regression/dft/water_dimer_rks_b2plyp_fc_cp_631gd.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "bsse"], "_pyscf_reference": "PySCF 2.15.0, B2PLYP as 0.47*B88 + 0.53*HF, 0.73*LYP plus 0.27 x mp.MP2(frozen=n) with each sub-calculation's own count, unpruned 150 x 590 grid with ghost grids at the element's Z, Planck's basis file and Bohr (tests/pyscf/cp_dft_references.py; docs/HF_COUNTERPOISE_SCOPE.md steps 2 and 3).", "expected_exit_code": 0, "contains": ["Counterpoise / BSSE Report", "Counterpoise Parts"], "json_checks": [{"field": "bsse_correlation", "expected": -0.0006251359, "atol": 1e-09}, {"field": "dimer_energy", "expected": -152.6815951663, "atol": 1e-09}, {"field": "monomer_a_energy", "expected": -76.3349419327, "atol": 1e-09}, {"field": "monomer_b_energy", "expected": -76.334919799, "atol": 1e-09}, {"field": "monomer_a_cp_energy", "expected": -76.3354403574, "atol": 1e-09}, {"field": "monomer_b_cp_energy", "expected": -76.3371060291, "atol": 1e-09}, {"field": "bsse", "expected": -0.0026846549, "atol": 1e-09}, {"field": "interaction_cp", "expected": -0.0090487798, "atol": 1e-09}, {"field": "bsse_scf", "expected": -0.002059519, "atol": 1e-09}, {"field": "interaction_cp_scf", "expected": -0.0087725999, "atol": 1e-09}, {"field": "interaction_cp_correlation", "expected": -0.0002761799, "atol": 1e-09}]},
   {"id": "be_cc3_rejected", "input": "tests/inputs/regression/capabilities/be_cc3_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "expected_exit_code": 1, "contains": ["the approximate CC3 model is not implemented", "write correlation ccsdt_gen."]},
   {"id": "b_ucc3_rejected", "input": "tests/inputs/regression/capabilities/b_ucc3_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "expected_exit_code": 1, "contains": ["the approximate CC3 model is not implemented", "write correlation uccsdt_gen."]},
-  {"id": "water_rhf_geomopt_reoriented_gradient_sto3g", "input": "tests/inputs/regression/hf/water_rhf_geomopt_reoriented_gradient_sto3g.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "In the C2v frame the O gradient lies on the C2 axis, so its x and y components vanish by symmetry; left in the input frame it does not (the torque of gradient and coordinates was 7.3e-2 a.u. before the fix).", "expected_exit_code": 0, "contains": ["Final Symmetry SCF :"], "json_checks": [{"field": "point_group", "is": "C2v"}, {"field": "gradient.0.0", "expected": 0.0, "atol": 1e-06}, {"field": "gradient.0.1", "expected": 0.0, "atol": 1e-06}]}
+  {"id": "water_rhf_geomopt_reoriented_gradient_sto3g", "input": "tests/inputs/regression/hf/water_rhf_geomopt_reoriented_gradient_sto3g.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "In the C2v frame the O gradient lies on the C2 axis, so its x and y components vanish by symmetry; left in the input frame it does not (the torque of gradient and coordinates was 7.3e-2 a.u. before the fix).", "expected_exit_code": 0, "contains": ["Final Symmetry SCF :"], "json_checks": [{"field": "point_group", "is": "C2v"}, {"field": "gradient.0.0", "expected": 0.0, "atol": 1e-06}, {"field": "gradient.0.1", "expected": 0.0, "atol": 1e-06}]},
+  {"id": "h2o2_c1_rmp2_spherical_ccpvtz_threads1", "env": {"OMP_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/h2o2_c1_rmp2_spherical_ccpvtz_threads.hfinp", "tags": ["core", "post_hf", "spherical"], "expected_exit_code": 0, "json_checks": [{"field": "point_group", "is": "C1"}]},
+  {"id": "h2o2_c1_rmp2_spherical_ccpvtz_threads4", "env": {"OMP_NUM_THREADS": "4"}, "input": "tests/inputs/regression/post_hf/h2o2_c1_rmp2_spherical_ccpvtz_threads.hfinp", "tags": ["core", "post_hf", "spherical"], "expected_exit_code": 0, "json_checks": [{"field": "scf_total_energy", "case": "h2o2_c1_rmp2_spherical_ccpvtz_threads1", "atol": 1e-10}, {"field": "total_energy", "case": "h2o2_c1_rmp2_spherical_ccpvtz_threads1", "atol": 1e-10}], "_note": "Thread counts agree to 1e-10 Eh at nb 88, not bitwise: the last digits may follow OpenBLAS's own threading on Linux, which is accepted (docs/CI.md, R11)."}
  ]
 }

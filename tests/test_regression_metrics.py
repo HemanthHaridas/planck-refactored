@@ -1,7 +1,34 @@
-"""Regression output parsing must not depend on degenerate-mode labels."""
+"""The regression runner's own logic: output parsing and sharding."""
+import json
+from pathlib import Path
 import unittest
 
-from run_regressions import extract_metrics
+from run_regressions import extract_metrics, linked_cases, parse_shard, shard_cases
+
+
+class ShardTests(unittest.TestCase):
+    def test_manifest_shards_cover_every_case_once_and_share_nothing(self):
+        cases = json.loads((Path(__file__).parent / "regression_cases.json").read_text())["cases"]
+        shards = [shard_cases(cases, i, 4) for i in range(1, 5)]
+        self.assertEqual(sorted(c["id"] for s in shards for c in s), sorted(c["id"] for c in cases))
+        links = [{link for c in s for link in linked_cases(c)} for s in shards]
+        for i in range(4):
+            for j in range(i):
+                self.assertFalse(links[i] & links[j])
+
+    def test_links_join_transitively(self):
+        # a and c share nothing directly; b ties them. d is free.
+        cases = [{"id": "a", "input": "1"}, {"id": "c", "input": "2", "setup": {"seed_input": "3"}},
+                 {"id": "b", "input": "1", "checks": [{"type": "metric_close_case", "case": "c"}]},
+                 {"id": "d", "input": "4"}]
+        shards = [[c["id"] for c in shard_cases(cases, i, 2)] for i in (1, 2)]
+        self.assertEqual(sorted(shards, key=len), [["d"], ["a", "c", "b"]])
+
+    def test_shard_argument(self):
+        self.assertEqual(parse_shard("2/4"), (2, 4))
+        for bad in ("0/4", "5/4", "4", "a/b", ""):
+            with self.subTest(bad=bad), self.assertRaises(Exception):
+                parse_shard(bad)
 
 
 class VibrationalFrequencyTests(unittest.TestCase):

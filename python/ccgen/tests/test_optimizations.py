@@ -1055,7 +1055,7 @@ class EmissionTests(unittest.TestCase):
             code,
         )
         self.assertIn(
-            "GeneratedArbitraryOrderKernels make_generated_ccsdtq_kernels()",
+            "GeneratedArbitraryOrderKernels<RCCReference> make_generated_ccsdtq_kernels()",
             code,
         )
         self.assertIn(
