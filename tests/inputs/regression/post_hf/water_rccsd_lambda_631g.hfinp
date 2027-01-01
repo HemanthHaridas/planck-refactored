@@ -1,4 +1,4 @@
-# Λ-CCSD gate (docs/CC_LAMBDA_SCOPE.md, 3c): rms of each λ block against the spatial Λ
+# Λ-CCSD gate (docs/CC_LAMBDA.md, 3c): rms of each λ block against the spatial Λ
 # equations solved at PySCF RCCSD t (tests/pyscf/cc_lambda_references.py).
 %begin_control
     basis       6-31g

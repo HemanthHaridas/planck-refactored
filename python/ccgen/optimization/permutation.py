@@ -471,7 +471,7 @@ def block_symmetry_group(term: AlgebraTerm, ucc: bool,
     at rank 2 (abab) and AAB_TRIPLES_GROUP at rank 3 (aab), and the groups of
     every higher sector by the same rule.
 
-    The Λ residual of a block is G symmetrized over it (docs/CC_LAMBDA_SCOPE.md).
+    The Λ residual of a block is G symmetrized over it (docs/CC_LAMBDA.md).
     """
     if ucc:
         return spin_class_group(term)

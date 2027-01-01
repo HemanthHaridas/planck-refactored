@@ -28,17 +28,6 @@ namespace HartreeFock::Correlation::CI
             return ga[((p * na + q) * na + r) * na + s];
         }
 
-        std::vector<int> occupied_orbitals(CIString det, int n_orb)
-        {
-            // Expand the bitstring into occupied orbitals in ascending index order.
-            std::vector<int> occ;
-            occ.reserve(n_orb);
-            for (int i = 0; i < n_orb; ++i)
-                if (det & CASSCFInternal::single_bit_mask(i))
-                    occ.push_back(i);
-            return occ;
-        }
-
         CIString pack_spin_det(CIString alpha, CIString beta, int n_act)
         {
             // Pack alpha and beta strings into one key so mixed-spin determinants can

@@ -25,7 +25,7 @@ namespace HartreeFock
     {
         // Build ONLY the (orbit-weighted) skeleton ERI tensor — density-independent
         // first half of _compute_2e_fock_symm; built once, reused across iterations
-        // (C1, docs/FULL_SYMMETRY_PERF_SCOPE.md). See ObaraSaika::_build_skeleton_eri_symm.
+        // (C1, docs/FULL_SYMMETRY_PERFORMANCE.md). See ObaraSaika::_build_skeleton_eri_symm.
         std::expected<std::vector<double>, std::string> _build_skeleton_eri_symm(
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const HartreeFock::Basis &basis,

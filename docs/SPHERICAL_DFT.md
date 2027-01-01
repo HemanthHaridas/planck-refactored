@@ -74,7 +74,7 @@ and their dimension checks turn a missed lift into an error.
 
 All references are PySCF 2.13.0 `cart=False` with Planck's own GBS files, its
 CODATA 2018 Bohr, and a matched unpruned 150 × 590 grid. Since the 2026-11-29
-default-grid switch (`docs/DFT_DEFAULT_GRID_SCOPE.md`), Planck's default
+default-grid switch (`docs/DFT_DEFAULT_GRID.md`), Planck's default
 `pyscf-nwchem-2.13@fine` grid matches PySCF's level-5 grid point-for-point,
 removing the earlier legacy pruned-grid floor.
 

@@ -1,4 +1,4 @@
-// A3 S3 (docs/DRIVER_SERVICES_SCOPE.md): the KS SCF through its own library,
+// A3 S3 (docs/DRIVER_SERVICES.md): the KS SCF through its own library,
 // planck_dft_scf_*, without the DFT workflow. Water/STO-3G RKS and UKS with
 // PBE and B3LYP, converged by run_ks_scf alone, against the planck-dft energies.
 #include <cmath>

@@ -505,8 +505,8 @@ namespace HartreeFock
         int _cc_generated_rank = 4;        // Excitation rank for the generated RCCGEN/UCCGEN routes, set by the correlation keyword (io.cpp)
         bool _cc_triples = false;          // Add (T) after the generated rank-2 CCSD (correlation ccsd(t) / uccsd(t))
         bool _cc_warm_start = true;        // Warm-start the generated arbitrary-order RCC path from a rank-(n-1) solve (cc_warm_start .false. = cold)
-        bool _cc_lambda = false;           // Solve the Λ equations after a generated RCC/UCC T solve (docs/CC_LAMBDA_SCOPE.md, 3c)
-        bool _cc_density = false;          // Unrelaxed CC 1-RDM after Λ (generated RCC; implies Λ; docs/CC_LAMBDA_SCOPE.md, 3d)
+        bool _cc_lambda = false;           // Solve the Λ equations after a generated RCC/UCC T solve (docs/CC_LAMBDA.md, 3c)
+        bool _cc_density = false;          // Unrelaxed CC 1-RDM after Λ (generated RCC; implies Λ; docs/CC_LAMBDA.md, 3d)
         std::string _rccsdt_backend = "auto"; // RCCSDT backend: auto (size-based), determinant, tensor, optimized (generated kernels)
 
         // SOSCF (docs/SOSCF.md, S2/S3): fixed-iteration switch,
@@ -754,7 +754,7 @@ namespace HartreeFock
         int _grid_radial_points = 0;
         // Versioned angular schedule. The default with `fine` is the only
         // setting whose gradient orientation noise passes the default tier
-        // (docs/DFT_DEFAULT_GRID_SCOPE.md); `legacy` stays selectable by name.
+        // (docs/DFT_DEFAULT_GRID.md); `legacy` stays selectable by name.
         std::string _grid_policy = "pyscf-nwchem-2.13";
         XCExchangeFunctional _exchange = XCExchangeFunctional::PBE;
         XCCorrelationFunctional _correlation = XCCorrelationFunctional::PBE;
@@ -904,7 +904,6 @@ namespace HartreeFock
         // evolution nor the estimator; it only records work and wall-time
         // counters around the existing fixed-order propagation phases.
         bool profile = false;
-        bool sample_low_weight_parents = false;
 
         // The seed is USER-VISIBLE on purpose. The reproducibility contract --
         // same seed reproduces the trajectory bitwise -- is worthless if the seed
@@ -912,7 +911,7 @@ namespace HartreeFock
         unsigned long long seed = 20250901ULL;
     };
 
-    // MP2 options. Mirrors PySCF's mp.MP2Base attributes (frozen, level_shift,
+    // MP2 options. Mirrors PySCF's mp.MP2Base attributes (frozen,
     // max_cycle, conv_tol, conv_tol_normt, diis_space, with_t2). Defaults match
     // PySCF so behavior is unchanged when none of the keywords are supplied.
     struct OptionsMP2
@@ -925,7 +924,6 @@ namespace HartreeFock
         // flat list is given).
         std::vector<int> frozen;
 
-        double level_shift = 0.0;       // virtual-orbital level shift in iterative MP2
         double conv_tol = 1e-7;         // |ΔE| threshold for iterative MP2
         double conv_tol_normt = 1e-5;   // ‖ΔT2‖ threshold for iterative MP2
         int max_cycle = 50;             // maximum iterative MP2 cycles
@@ -1480,7 +1478,7 @@ namespace HartreeFock
             // uses it to pick orbit representatives. Indexed by Basis::_shells pos.
             std::vector<int> shell_perm;
 
-            // ── Monomial fast path (Item A, docs/FULL_SYMMETRY_PERF_SCOPE.md) ────────
+            // ── Monomial fast path (Item A, docs/FULL_SYMMETRY_PERFORMANCE.md) ────────
             // Many O_R are MONOMIAL: each AO maps to exactly one AO with a ±1 phase
             // (true for the D2h-subgroup operations on s,p shells; false for C3/C4/S4/
             // σ_d and for any operation acting on Cartesian d⁺). When monomial, the
@@ -1763,7 +1761,7 @@ namespace HartreeFock
         Symmetry::GroupOperations _group_operations;
 
         // Persisted (orbit-weighted) Cartesian skeleton ERI for the full-symmetry
-        // direct Fock (C1, docs/FULL_SYMMETRY_PERF_SCOPE.md). The skeleton is density-
+        // direct Fock (C1, docs/FULL_SYMMETRY_PERFORMANCE.md). The skeleton is density-
         // INDEPENDENT (geometry/basis/group only), so it is built ONCE before the SCF
         // loop and contracted each iteration via contract_symm_fock_* — turning the
         // _symm path from "rebuild nb⁴ every iteration" into "build once, contract

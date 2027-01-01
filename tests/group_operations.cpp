@@ -164,7 +164,7 @@ namespace
         // is exactly how the first spherical attempt slipped through). In Cartesian
         // mode, S=I for s,p so this reduces to ordinary orthogonality; in spherical
         // mode the rep is metric-orthogonal, not plain-orthogonal, so we MUST test
-        // against S/T, not Oᵀ O = I. See docs/SPHERICAL_SYMMETRY_PHASE3_PLAN.md §1'.
+        // against S/T, not Oᵀ O = I. See docs/SPHERICAL_FULL_SYMMETRY.md §1'.
         {
             const auto pairs = build_shellpairs(calc._shells);
             auto [S_cart, T_cart] =

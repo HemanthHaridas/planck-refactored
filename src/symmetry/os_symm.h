@@ -38,7 +38,7 @@ namespace HartreeFock
     {
         // Build ONLY the (orbit-weighted) skeleton ERI tensor — the density-independent
         // first half of _compute_2e_fock_symm. Density-independent ⇒ can be built once
-        // and reused across SCF iterations (C1, docs/FULL_SYMMETRY_PERF_SCOPE.md). The
+        // and reused across SCF iterations (C1, docs/FULL_SYMMETRY_PERFORMANCE.md). The
         // tensor is sized `nbasis⁴` and is Cartesian in both Cartesian and spherical
         // mode (pass nbasis_cart in spherical mode). `use_sym` is taken from `ops`
         // (valid && |G|>1). Contract it with contract_symm_fock_* (skeleton_eri.h).
@@ -80,7 +80,7 @@ namespace HartreeFock
         // transform to spherical, contract with the spherical density, symmetrize with
         // the spherical O_R. `nbasis_cart` = Cartesian AO count; `cart_to_sph` = C
         // [nb_sph × nb_cart]; `density`/result are spherical-sized. `ops` must be the
-        // spherical group operations. See docs/SPHERICAL_SYMMETRY_PHASE3_PLAN.md Step 2.
+        // spherical group operations. See docs/SPHERICAL_FULL_SYMMETRY.md Step 2.
         std::expected<Eigen::MatrixXd, std::string> _compute_2e_fock_symm_spherical(
             const std::vector<HartreeFock::ShellPair> &shell_pairs,
             const HartreeFock::Basis &basis,

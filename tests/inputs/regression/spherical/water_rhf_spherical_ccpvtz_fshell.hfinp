@@ -4,7 +4,7 @@
 # same-spanning basis, the signature of a metric-inconsistent S_sph/H_sph pair.
 # The existing high-L gates are cross-ENGINE (all engines share the transform, so
 # they agreed with each other while all being wrong). This one is cross-CODE.
-# See docs/SPHERICAL_F_SHELL_ACCURACY_SCOPE.md FU4.
+# See docs/SPHERICAL_F_SHELL_ACCURACY.md FU4.
 %begin_control
     basis       cc-pVTZ
     calculation energy

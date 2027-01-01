@@ -268,7 +268,7 @@ namespace HartreeFock
 
         // ── Spherical full-symmetry Fock from a Cartesian skeleton ERI ─────────────
         //
-        // docs/SPHERICAL_SYMMETRY_PHASE3_PLAN.md Step 2 (validated end-to-end by the
+        // docs/SPHERICAL_FULL_SYMMETRY.md Step 2 (validated end-to-end by the
         // Step-G probe to ~1e-15). The petite list / skeleton ERI is built in the
         // Cartesian basis (the engine is Cartesian); for spherical mode we transform
         // the skeleton ERI tensor to the spherical AO basis, contract with the

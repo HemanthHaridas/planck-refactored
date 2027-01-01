@@ -674,12 +674,10 @@ namespace HartreeFock::IO
     // needs -DPLANCK_CC_UCC=ON.
     //
     // Spellings, the same rule on both sides: every rank 2-6 has an `X_gen`
-    // name and a numeric `ccN` / `uccN` name. The plain method name means the
-    // generated route only where no hand-written solver claims it (ranks 4-6);
-    // `ccsd`, `ccsdt`, `uccsd`, `uccsdt` stay the hand-written solvers.
-    //
-    // The numeric names mean rank N, not the CC2/CC3/CCn models of the
-    // literature (docs/CC_APPROXIMATE_MODELS_SCOPE.md, step 0).
+    // name. The plain method name means the generated route only where no
+    // hand-written solver claims it (ranks 4-6); `ccsd`, `ccsdt`, `uccsd`,
+    // `uccsdt` stay the hand-written solvers. The numeric names are refused:
+    // see numeric_cc_refusal.
     struct GeneratedCCKeyword
     {
         HartreeFock::PostHF route;
@@ -693,47 +691,55 @@ namespace HartreeFock::IO
         static const std::unordered_map<std::string, GeneratedCCKeyword> table = {
             // Restricted. Rank 2 is built in every build and is the CCSD
             // behind ccsd(t) (the hand-written RCCSD is spin-orbital and
-            // 48-59x slower, docs/CCSD_T_SIZE_SCOPE.md). Rank 3 needs
+            // 48-59x slower, docs/CCSD_T_SIZE.md). Rank 3 needs
             // -DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON; it gives spatial
             // amplitudes that can seed a rank-4 run through .ccamp.
             {"ccsd_gen", {P::RCCGEN, 2, false}},
-            {"cc2", {P::RCCGEN, 2, false}},
             {"ccsd(t)", {P::RCCGEN, 2, true}},
             {"ccsdt_gen", {P::RCCGEN, 3, false}},
-            {"cc3", {P::RCCGEN, 3, false}},
             {"ccsdtq_gen", {P::RCCGEN, 4, false}},
             {"ccsdtq", {P::RCCGEN, 4, false}},
-            {"cc4", {P::RCCGEN, 4, false}},
             {"ccsdtqp_gen", {P::RCCGEN, 5, false}},
             {"ccsdtqp", {P::RCCGEN, 5, false}},
-            {"cc5", {P::RCCGEN, 5, false}},
             {"ccsdtqph_gen", {P::RCCGEN, 6, false}},
             {"ccsdtqph", {P::RCCGEN, 6, false}},
-            {"cc6", {P::RCCGEN, 6, false}},
             // Unrestricted.
             {"uccsd_gen", {P::UCCGEN, 2, false}},
-            {"ucc2", {P::UCCGEN, 2, false}},
             {"uccsd(t)", {P::UCCGEN, 2, true}},
             {"uccsdt_gen", {P::UCCGEN, 3, false}},
-            {"ucc3", {P::UCCGEN, 3, false}},
             {"uccsdtq_gen", {P::UCCGEN, 4, false}},
             {"uccsdtq", {P::UCCGEN, 4, false}},
-            {"ucc4", {P::UCCGEN, 4, false}},
             {"uccsdtqp_gen", {P::UCCGEN, 5, false}},
             {"uccsdtqp", {P::UCCGEN, 5, false}},
-            {"ucc5", {P::UCCGEN, 5, false}},
             {"uccsdtqph_gen", {P::UCCGEN, 6, false}},
             {"uccsdtqph", {P::UCCGEN, 6, false}},
-            {"ucc6", {P::UCCGEN, 6, false}},
         };
         const auto it = table.find(value);
         return it == table.end() ? nullptr : &it->second;
+    }
+
+    // `ccN` / `uccN` once meant full CC at rank N, but in the literature CC2, CC3
+    // and CC4 are cheaper approximate models, so `cc3` ran CCSDT for someone who
+    // asked for CC3. Refused by name until the models exist
+    // (docs/CC_APPROXIMATE_MODELS_SCOPE.md step 0). Empty: not such a name.
+    static std::string numeric_cc_refusal(const std::string &value)
+    {
+        const bool unrestricted = value.starts_with("u");
+        const std::string name = value.substr(unrestricted ? 1 : 0);
+        if (name.size() != 3 || !name.starts_with("cc") || name[2] < '2' || name[2] > '6')
+            return {};
+        static constexpr const char *full[] = {"ccsd_gen", "ccsdt_gen", "ccsdtq_gen", "ccsdtqp_gen", "ccsdtqph_gen"};
+        return std::format("correlation {} is not available: the approximate CC{} model is not implemented. For full "
+                           "coupled cluster through rank {}, which this name used to run, write correlation {}{}.",
+                           value, name[2], name[2], unrestricted ? "u" : "", full[name[2] - '2']);
     }
 
     template <>
     std::expected<HartreeFock::PostHF, std::string>
     map_string_enum<HartreeFock::PostHF>(const std::string &value)
     {
+        if (const std::string refusal = numeric_cc_refusal(value); !refusal.empty())
+            return std::unexpected(refusal);
         if (const GeneratedCCKeyword *g = generated_cc_keyword(value))
             return g->route;
         static const std::unordered_map<std::string, HartreeFock::PostHF> _table =
@@ -1128,14 +1134,6 @@ namespace HartreeFock::IO
                      fciqmc.spawn_attempts = parsed;
                      return std::expected<void, std::string>{};
                  }},
-                {"fciqmc_sample_low_weight_parents", [&fciqmc](const std::string &v) -> std::expected<void, std::string>
-                 {
-                     auto parsed = toBool(v);
-                     if (!parsed)
-                         return std::unexpected(parsed.error());
-                     fciqmc.sample_low_weight_parents = *parsed;
-                     return {};
-                 }},
                 {"fciqmc_profile", [&fciqmc](const std::string &v) -> std::expected<void, std::string>
                  {
                      auto parsed = toBool(v);
@@ -1196,11 +1194,6 @@ namespace HartreeFock::IO
                      if (parsed < 2)
                          return std::unexpected("mp2_diis_space must be >= 2");
                      mp2.diis_space = parsed;
-                     return std::expected<void, std::string>{};
-                 }},
-                {"mp2_level_shift", [&mp2](const std::string &v) -> std::expected<void, std::string>
-                 {
-                     mp2.level_shift = std::stod(v);
                      return std::expected<void, std::string>{};
                  }}};
 

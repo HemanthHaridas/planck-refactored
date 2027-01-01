@@ -262,14 +262,12 @@ int main()
     auto metric=f; metric.s*=4; metric.r.mo_coeff_alpha*=0.5; metric.r.mo_coeff_beta*=0.5;
     check(build(metric).has_value()); // actual S, not Euclidean normalization
 
-    for (int kind=0;kind<5;++kind)
+    for (int kind=0;kind<3;++kind)
     {
         HartreeFock::OptionsMP2 options;
         if (kind==0) options.frozen={1};
         if (kind==1) options.use_ri=true;
-        if (kind==2) options.level_shift=0.1;
-        if (kind==3) options.with_t2=false;
-        if (kind==4) options.level_shift=std::numeric_limits<double>::quiet_NaN();
+        if (kind==2) options.with_t2=false;
         // RI PT2 is in scope since RI-DH step 5 (docs/RI_DH_GRADIENT.md):
         // the direct ovov integrals are then the fitted ones.
         const bool accepted = kind==1;

@@ -143,7 +143,8 @@ namespace
         bool derivatives;      // gradient, and the workflows built on it
         // Derivatives under mp2_use_ri (RI-MP2, docs/RI_MP2_GRADIENT*): the
         // fitted gradient exists for RHF and UHF; there is no RI-ROMP2 and no
-        // RI-CASSCF gradient. Hartree-Fock keeps the RHF/UHF rule it had.
+        // RI-CASSCF gradient. Without MP2 the setting does nothing, so
+        // Hartree-Fock takes it on every reference.
         References ri_derivatives;
         // Derivatives under scf_ri_jk: the RI-JK gradient covers uncorrelated
         // references only; a correlated gradient's reference terms assume
@@ -154,7 +155,7 @@ namespace
     constexpr References RHF{true, false, false}, UHF{false, true, false}, NONE{false, false, false};
     constexpr MethodSupport METHOD_SUPPORT[] = {
         // method         name                                     references          derivs  RI-MP2 derivs        RI-JK derivs
-        {PostHF::None, "Hartree-Fock", {true, true, true}, true, {true, true, false}, true},
+        {PostHF::None, "Hartree-Fock", {true, true, true}, true, {true, true, true}, true},
         {PostHF::RMP2, "RMP2", {true, false, true}, true, RHF, false},
         {PostHF::UMP2, "UMP2", {false, true, true}, true, UHF, false},
         {PostHF::RCCSD, "RCCSD", RHF, false, NONE, false},

@@ -37,7 +37,7 @@ namespace HartreeFock::Correlation::CC
     // "not built" from "built but this rank is out of range".
     [[nodiscard]] bool generated_ucc_kernels_available() noexcept;
 
-    // Λ residual kernels for a rank, restricted and UCC (docs/CC_LAMBDA_SCOPE.md,
+    // Λ residual kernels for a rank, restricted and UCC (docs/CC_LAMBDA.md,
     // 3b). Available for exactly the ranks the T kernels are; the error names
     // the reconfigure when a rank is not built.
     std::expected<GeneratedLambdaKernels<RCCReference>, std::string>
@@ -46,7 +46,7 @@ namespace HartreeFock::Correlation::CC
     make_generated_ucc_lambda_kernels(int rank);
 
     // Unrelaxed 1-RDM density kernels, restricted and UCC
-    // (docs/CC_LAMBDA_SCOPE.md, 3d), for the ranks the Λ kernels are built for.
+    // (docs/CC_LAMBDA.md, 3d), for the ranks the Λ kernels are built for.
     std::expected<GeneratedDensityKernels<RCCReference>, std::string>
     make_generated_density_kernels(int rank);
     std::expected<GeneratedDensityKernels<UCCReference>, std::string>

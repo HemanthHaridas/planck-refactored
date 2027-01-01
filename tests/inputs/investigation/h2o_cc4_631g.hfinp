@@ -7,7 +7,7 @@
 
 %begin_scf
     scf_type    rhf
-    correlation cc4
+    correlation ccsdtq_gen
     use_diis    .true.
     diis_dim    8
     save_checkpoint .false.

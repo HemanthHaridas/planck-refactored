@@ -31,7 +31,7 @@ def main() -> None:
         "--ccsd-t",
         action="store_true",
         help="Write only ccsd_t_planck_generated.cpp, the restricted CCSD(T) W and "
-             "V builders (docs/CCSD_T_SCOPE.md), and ignore every other option.",
+             "V builders (docs/CCSD_T.md), and ignore every other option.",
     )
     parser.add_argument(
         "--include-intermediates",
@@ -95,7 +95,7 @@ def main() -> None:
         dest="lambda_",
         action="store_true",
         help="Emit the Λ (left-hand) residual kernels instead of the T ones, as "
-             "<method>[_ucc]_lambda_planck_generated.cpp (docs/CC_LAMBDA_SCOPE.md, "
+             "<method>[_ucc]_lambda_planck_generated.cpp (docs/CC_LAMBDA.md, "
              "3b). Needs --spin-adapt or --ucc.",
     )
     parser.add_argument(
@@ -103,7 +103,7 @@ def main() -> None:
         action="store_true",
         help="Emit the unrelaxed 1-RDM density kernels (∂L/∂f per space block) "
              "instead of the T ones, as <method>_density_planck_generated.cpp "
-             "(docs/CC_LAMBDA_SCOPE.md, 3d). Needs --spin-adapt or --ucc.",
+             "(docs/CC_LAMBDA.md, 3d). Needs --spin-adapt or --ucc.",
     )
     parser.add_argument(
         "--dress-operators",

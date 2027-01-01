@@ -1,6 +1,6 @@
 // Per-(L_AB, L_CD) timing sweep for OS / HGP / Rys.
 //
-// Drives the calibration step of docs/AUTO_DISPATCH_PLAN.md: we need
+// Drives the calibration step of docs/AUTO_DISPATCH.md: we need
 // ms/quartet broken down by angular-momentum bucket so the auto-dispatch
 // predicate can be fit against measured cost curves instead of a textbook
 // estimate. Output is a CSV under docs/ with one row per

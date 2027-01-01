@@ -1,4 +1,4 @@
-// A3 S5 (docs/DRIVER_SERVICES_SCOPE.md): KS response through planck_dft_scf_*,
+// A3 S5 (docs/DRIVER_SERVICES.md): KS response through planck_dft_scf_*,
 // without the DFT workflow. Water/STO-3G RKS B3LYP (water_tddft_b3lyp_casida_sto3g's
 // input) converged by run_ks_scf, then KS stability, the static CPKS
 // polarizability and Casida TDDFT, against planck-dft on the same input.

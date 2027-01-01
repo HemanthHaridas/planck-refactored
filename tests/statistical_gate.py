@@ -5,7 +5,7 @@ Run: python3 tests/statistical_gate.py
 
 These test the GATE, not any physics. A statistical gate that cannot fail is
 worse than no gate at all, so every check here asserts a failure as well as a
-pass -- see docs/FCIQMC_RESEARCH_SCOPE.md.
+pass -- see docs/FCIQMC_RESEARCH_CASE.md.
 """
 import importlib.util
 import math

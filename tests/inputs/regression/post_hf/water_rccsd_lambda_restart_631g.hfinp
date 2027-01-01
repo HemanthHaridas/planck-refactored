@@ -1,4 +1,4 @@
-# λ restart gate (docs/CC_LAMBDA_SCOPE.md, 3c): t and λ seeded from the .ccamp the
+# λ restart gate (docs/CC_LAMBDA.md, 3c): t and λ seeded from the .ccamp the
 # setup seed wrote; Λ converges in about one iteration to the same λ.
 %begin_control
     basis       6-31g

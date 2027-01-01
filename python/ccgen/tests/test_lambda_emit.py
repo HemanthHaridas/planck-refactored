@@ -1,4 +1,4 @@
-"""Λ step 3b: the emitted Λ kernels compute the Λ residual (docs/CC_LAMBDA_SCOPE.md).
+"""Λ step 3b: the emitted Λ kernels compute the Λ residual (docs/CC_LAMBDA.md).
 
 The Python Λ equations are gated against PySCF and by complex step
 (test_lambda_{equations,spatial,ucc}.py). This gate checks what the emitter

@@ -37,7 +37,7 @@ This document answers one question: can Planck's FCIQMC reach Cr₂ CAS(12,18), 
 3. **Smaller items, independent of 1 and 2.**
    - The shift error bar is 2–6× larger than the spread across seeds on every fixture checked ([validation](#validation-after-the-fixes)). A probable cause is that population control makes the shift's long-time correlation negative, so the maximum over blocking levels overstates the error. Testing this needs a per-step series dump.
    - On CAS(12,10) both fixed estimators average about 4 mEh below CASCI, about two standard errors of the mean with five seeds. Ten more seeds over a 50,000-step window would show whether this is a population-control bias.
-   - `fciqmc_sample_low_weight_parents` no longer has any effect and can be removed ([why](#validation-after-the-fixes)).
+   - `fciqmc_sample_low_weight_parents` no longer had any effect and was removed (2027-01-01) ([why](#validation-after-the-fixes)).
    - The N₂ regression's projected energy moved from 0.41σ to 1.28σ from exact. Both are within the gate; a few seeds would confirm it is noise.
 
 The E2 dispatch experiment is closed. E4 remains test-only until there is evidence that bit selection merits a new paired trial. The detailed R0 handoff results, R1 reproduction commands and earlier optimization decisions are in the version of this document at commit `7def132a` (`git show 7def132a:docs/FCIQMC_SCALING_INVESTIGATION.md`).

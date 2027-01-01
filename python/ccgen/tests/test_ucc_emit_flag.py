@@ -101,7 +101,7 @@ class UccSwitchTests(unittest.TestCase):
 
         expected = {
             # Restated 2026-11-24 for R1's doubles half range (`_pair_half_kernel`,
-            # docs/CCSD_T_SIZE_SCOPE.md); with it a no-op every entry
+            # docs/CCSD_T_SIZE.md); with it a no-op every entry
             # reproduces its previous pin: 44705c8ad85f951c, 4d1ab40e5a75fb19,
             # f70c70701d00a505, 00b7d05821c655e9, df90d610924ff302.
             ("ccsd", "wick"): "1c757579a44bc05a",

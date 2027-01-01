@@ -11,7 +11,7 @@ This file answers a narrower architecture question:
 
 ## Short answer
 
-`run_fciqmc` mirrors `run_fci` and shares its integral transform, so the two paths cannot disagree about the Hamiltonian, only about how they solve it. FCIQMC reproduces exact FCI on N2/STO-3G (gated by `n2_fciqmc_sto3g`), the first validation on a real molecule at a walker population below saturation (0.69 walkers/determinant) rather than on a synthetic Hamiltonian or a trivially small system. This covers the driver entry point, input keywords, the N2/STO-3G validation, and the threading-determinism decision — step F5 of the ladder in `FCIQMC_RESEARCH_SCOPE.md`. Landed 2026-09-01/02. The layers beneath are `FCIQMC_SAMPLING_AND_DYNAMICS.md` (generator, propagator) and `FCIQMC_POPULATION_CONTROL.md` (shift control, estimators, initiator).
+`run_fciqmc` mirrors `run_fci` and shares its integral transform, so the two paths cannot disagree about the Hamiltonian, only about how they solve it. FCIQMC reproduces exact FCI on N2/STO-3G (gated by `n2_fciqmc_sto3g`), the first validation on a real molecule at a walker population below saturation (0.69 walkers/determinant) rather than on a synthetic Hamiltonian or a trivially small system. This covers the driver entry point, input keywords, the N2/STO-3G validation, and the threading-determinism decision — step F5 of the ladder in `FCIQMC_RESEARCH_CASE.md`. Landed 2026-09-01/02. The layers beneath are `FCIQMC_SAMPLING_AND_DYNAMICS.md` (generator, propagator) and `FCIQMC_POPULATION_CONTROL.md` (shift control, estimators, initiator).
 
 ## Fixed-orbital active spaces
 

@@ -9,7 +9,7 @@
 
 %begin_scf
     scf_type    rohf
-    correlation ucc4
+    correlation uccsdtq_gen
     guess       hcore
     max_cycles  200
     tol_energy  1.0e-12

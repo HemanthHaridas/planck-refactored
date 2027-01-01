@@ -7,7 +7,7 @@
 
 #include "base/types.h"
 
-// Post-HF dispatch (A3 H3, docs/DRIVER_SERVICES_SCOPE.md). It calls the CC,
+// Post-HF dispatch (A3 H3, docs/DRIVER_SERVICES.md). It calls the CC,
 // CASSCF and CI drivers, so it is compiled with them by the executables.
 namespace HartreeFock::Correlation
 {

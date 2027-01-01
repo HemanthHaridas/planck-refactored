@@ -277,7 +277,7 @@ namespace HartreeFock::Correlation::CC
 
         calculator._results.correlation_energy = solve_res->correlation_energy;
 
-        // (T) on the converged UCCSD sectors (docs/CCSD_T_SCOPE.md step 3).
+        // (T) on the converged UCCSD sectors (docs/CCSD_T.md step 3).
         if (calculator._scf._cc_triples)
         {
             if (rank != 2)

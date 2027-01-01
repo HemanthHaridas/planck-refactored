@@ -162,25 +162,3 @@ def factor_common_subexpressions(
     result.extend(replacement_terms)
 
     return result, cse_specs
-
-
-def apply_cse(
-    equations: dict[str, list[AlgebraTerm]],
-    threshold: int = 2,
-) -> tuple[dict[str, list[AlgebraTerm]], dict[str, list[CSESpec]]]:
-    """Apply CSE across all equation manifolds.
-
-    Returns (rewritten_equations, cse_specs_by_manifold).
-    """
-    new_equations: dict[str, list[AlgebraTerm]] = {}
-    all_specs: dict[str, list[CSESpec]] = {}
-
-    for manifold, terms in equations.items():
-        rewritten, specs = factor_common_subexpressions(
-            terms, threshold=threshold,
-        )
-        new_equations[manifold] = rewritten
-        if specs:
-            all_specs[manifold] = specs
-
-    return new_equations, all_specs

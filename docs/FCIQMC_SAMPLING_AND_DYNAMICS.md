@@ -8,7 +8,7 @@ This file answers one architecture question:
 
 ## Short answer
 
-This layer needs unusual care because it fails silently: a generator whose reported `p_gen` disagrees with its actual sampling distribution produces a plausible, converged, wrong energy — walkers evolve, the population stabilizes, the shift settles, and the number is simply not the FCI answer, with no crash, no non-convergence, no NaN. The whole design is built around one rule: every layer is checked against an independent implementation, never against itself. This covers the excitation generator (`p_gen`) and the propagator (spawn, death, annihilation) — steps F2 and F3 of the ladder in `FCIQMC_RESEARCH_SCOPE.md`. Both are landed and gated by `planck-fciqmc-walkers` (~11 s). Code lives in `src/post_hf/ci/fciqmc.{h,cpp}` and `src/post_hf/ci/spawn_accumulator.h`.
+This layer needs unusual care because it fails silently: a generator whose reported `p_gen` disagrees with its actual sampling distribution produces a plausible, converged, wrong energy — walkers evolve, the population stabilizes, the shift settles, and the number is simply not the FCI answer, with no crash, no non-convergence, no NaN. The whole design is built around one rule: every layer is checked against an independent implementation, never against itself. This covers the excitation generator (`p_gen`) and the propagator (spawn, death, annihilation) — steps F2 and F3 of the ladder in `FCIQMC_RESEARCH_CASE.md`. Both are landed and gated by `planck-fciqmc-walkers` (~11 s). Code lives in `src/post_hf/ci/fciqmc.{h,cpp}` and `src/post_hf/ci/spawn_accumulator.h`.
 
 ## Where the logic lives
 

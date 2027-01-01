@@ -2,7 +2,7 @@
 #define HF_POSTHF_CC_GEMM_CONTRACT_H
 
 // One binary tensor contraction as a matrix product, for the generated CC
-// kernels (docs/CCSD_T_SIZE_SCOPE.md, R3):
+// kernels (docs/CCSD_T_SIZE.md, R3):
 //
 //     out(...) += coeff * sum_k A(m..., k...) B(k..., n...)
 //
@@ -364,7 +364,7 @@ namespace HartreeFock::Correlation::CC
 
         // Threaded by the loops below, never by one large product: OpenMP OpenBLAS
         // threads a product called from serial code by OMP_NUM_THREADS, and may then
-        // round differently (docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md, step 5).
+        // round differently (docs/OPTIMIZATION_BRANCH_PORT.md, step 5).
         thread_local CCRowMat prod;
         prod.resize(M, N);
         CCRowMat &prod_mut = prod;

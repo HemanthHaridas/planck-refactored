@@ -44,8 +44,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 333 cases, plus `smoke` and `extended`. The four
-  `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
+  `core` 333 cases, plus `smoke` and `extended`.
+  The water and CH4 RCCSDT cases check energies, not which solver ran (2027-01-01).
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
 - **Refusals.** Unsupported combinations exit with a message naming the
@@ -136,7 +136,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   short-range kernels natively everywhere, gated OS↔HGP on SCF energies,
   gradients and geomopt.
   Since 2026-12-31 Auto runs erf/erfc quartets on the HGP block kernels, energies
-  and gradients (`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md`): benzene HSE06 / 6-31G\*
+  and gradients (`docs/OPTIMIZATION_BRANCH_PORT.md`): benzene HSE06 / 6-31G\*
   energy 58 → 7.5 s, gradient 109 → 11 s at four threads. Gated os↔auto on C1
   molecules with d shells.
 - **Conventional ERI tensor** (2026-12-30): the full `nb⁴` build
@@ -245,17 +245,17 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Hand-written:** RCCSD, UCCSD, RCCSDT, UCCSDT, RCCSDTQ, in determinant and
   tensor backends (`rccsdt_backend` keyword). RCCSD matches PySCF to every
   printed digit.
-- **Generated (ccgen):** arbitrary-order RCC (`cc2`…`cc6`), the default
-  route for rank 3 and 4, and arbitrary-order UCC (`ucc2`…`ucc6`, behind
+- **Generated (ccgen):** arbitrary-order RCC (`ccsd_gen` … `ccsdtqph`), the default
+  route for rank 3 and 4, and arbitrary-order UCC (`uccsd_gen` … `uccsdtqph`, behind
   `-DPLANCK_CC_UCC=ON`). `ucc4` equals FCI on open-shell B/STO-3G. Kernels
   are threaded, compiled in shards, read amplitudes through fixed-rank views,
   and lower large contractions to GEMMs.
-- **CCSD(T) and UCCSD(T)** (`docs/CCSD_T_SCOPE.md`, `CCSD_T_SIZE_SCOPE.md`):
+- **CCSD(T) and UCCSD(T)** (`docs/CCSD_T.md`, `CCSD_T_SIZE.md`):
   generated CCSD plus a batched (T), equal to PySCF on water, H2O2, OH and
   water⁺, Cartesian and spherical. Water dimer / cc-pVTZ in ~17 s, peak 1.90 GB while
   the integral blocks are built and 1.43 GB in the iterations. The energy is the same
   at 1 and 4 threads (gated).
-- **Λ-CC and the unrelaxed 1-RDM** (`docs/CC_LAMBDA_SCOPE.md`): any rank,
+- **Λ-CC and the unrelaxed 1-RDM** (`docs/CC_LAMBDA.md`): any rank,
   RCC and UCC (`cc_lambda`, `cc_density`), with the CC dipole and natural
   orbitals. Equal to PySCF `make_rdm1`.
 - **Amplitude checkpoint** (`.ccamp` v4, `docs/CC_AMPLITUDE_CHECKPOINT.md`):
@@ -268,13 +268,15 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   spin orbitals.
 - **ROHF on generated UCC** (2026-12-30, `docs/ROHF_CC_GENERATED_SCOPE.md`
   step 1): the derived UCC kernels keep the f_ov terms, so `uccsd_gen`,
-  `ucc2`…`ucc6`, Λ and the unrelaxed 1-RDM take ROHF. Equal to PySCF
+  ranks 2–6, Λ and the unrelaxed 1-RDM take ROHF. Equal to PySCF
   `cc.UCCSD(rohf)` (OH, water⁺, CH3 / 6-31G*), to FCI at full rank (Li
   `ucc3`, triplet Be `ucc4`) and to PySCF `make_rdm1`, every printed digit.
 - **ROHF-CCSD(T)** (2026-12-30, same doc, steps 2 and 3): on semicanonical
   orbitals, with the f_ov term of V. Equal to PySCF UCCSD(T) on those
   orbitals (OH, water⁺, CH3 / 6-31G*) and to Psi4 `ccenergy` (OH), every
   printed digit of E(T).
+- `cc2`…`cc6` and `ucc2`…`ucc6` are refused, with the full-CC keyword in the message: in
+  the literature those names are approximate models, which Planck does not have (2027-01-01).
 - RCC references are canonical (f_ov = 0); the RCC kernels drop the f_ov
   terms.
 
@@ -310,6 +312,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
+  In `hartree-fock` results JSON written before 2027-01-01, the gradient of an optimization
+  whose final symmetry step turned the molecule is in the old frame, beside reoriented
+  coordinates. Energies and geometries were right.
 - **Transition-state search** (`calculation tsopt`, `docs/IRC_SCOPE.md` step 1,
   #255): P-RFO with Bofill updates from a starting Hessian, then a frequency
   check that must find one imaginary mode, in both binaries. Equal to PySCF +
@@ -469,7 +474,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   `planck-mpi`. VV10 runs on its own grid (PySCF's `nlcgrids` default).
   Energies equal to PySCF to every printed digit, gradients to ≤ 1.5e-9
   Ha/Bohr. The response workflows refuse VV10 by name.
-- **Grids** (`docs/DFT_GRID_CONVERGENCE.md`, `DFT_DEFAULT_GRID_SCOPE.md`):
+- **Grids** (`docs/DFT_GRID_CONVERGENCE.md`, `DFT_DEFAULT_GRID.md`):
   Treutler–Ahlrichs radial (PySCF level table), Lebedev angular, Becke
   partition (threaded), versioned pruning policies (`legacy`,
   `pyscf-nwchem-2.13`, `g4-3-v4`). The default is `pyscf-nwchem-2.13@fine`
@@ -626,7 +631,7 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
     the pre-transition baseline, identical apart from the expected symmetry log
     lines and four imaginary-mode-following JSON files; 102 CTests and 297 core
     cases at one and four threads; MPI smoke.
-- **Driver services** (A3, [scope](../../docs/DRIVER_SERVICES_SCOPE.md)): merged
+- **Driver services** (A3, [scope](../../docs/DRIVER_SERVICES.md)): merged
   2026-12-14 to 2026-12-19 (#228–#231, #233, #234, #236, #238, #247, #248, and the
   namespaces in #252). `dft/driver.cpp` went from 6,055 to 413 lines and
   `hf_driver.cpp` from 1,983 to 1,209: the KS potential, prepared system, KS SCF,

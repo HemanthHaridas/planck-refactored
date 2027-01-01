@@ -20,7 +20,7 @@ namespace HartreeFock
     // Cartesian ERI tensor came back for the 1.45 GB spherical one, pinning a
     // 0.73 GB tail for the rest of the run. Off, freed blocks go back to the OS
     // (water cc-pVTZ CCSD(T) peak footprint 624 -> 261 MiB, same wall time;
-    // docs/CCSD_T_SIZE_SCOPE.md, step 3b). libmalloc reads the switch only at
+    // docs/CCSD_T_SIZE.md, step 3b). libmalloc reads the switch only at
     // process start, hence the re-exec. Call first thing in main(). A value the
     // user already set is respected; if the exec fails the run continues
     // unchanged. Not for planck-mpi: re-exec under an MPI launcher is unsafe.

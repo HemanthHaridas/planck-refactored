@@ -55,14 +55,14 @@ BASELINES = (
     ("bare", {}, 37216,
      "af74826e253415a261f9b57efd4ed906827ef0c70cb9da6989e0f941d3b9f656"),
     # Restated 2026-11-24 for R1's doubles half range (`_pair_half_kernel`,
-    # docs/CCSD_T_SIZE_SCOPE.md): with it a no-op, both spin-adapted rows
+    # docs/CCSD_T_SIZE.md): with it a no-op, both spin-adapted rows
     # reproduce their previous pins, 65431 / 44705c8a... and 63781 / 1a21483c....
     ("spin_adapt", {"spin_adapt": True}, 65682,
      "1c757579a44bc05a55cd6a1b1f40800282a897a42d8c22aebe1694d5727a8940"),
     # Moved at V1.3.2 (37413 -> 37433): tau's builder is now method-suffixed
     # (`build_tau_ccsd`) like every other builder -- one naming rule, no exceptions.
     # Restated 2026-11-24 for GEMM lowering (`_gemm_lowering`, R3 in
-    # docs/CCSD_T_SIZE_SCOPE.md); with it returning None, every row
+    # docs/CCSD_T_SIZE.md); with it returning None, every row
     # reproduces its previous pin.
     ("factorize_tau", {"factorize_tau": True}, 37047,
      "d06c9e5517a45a183c0231d3b7075954afcc89ad7d901294fb0911557596b4a5"),

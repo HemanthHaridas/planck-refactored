@@ -3,7 +3,7 @@
 Scope, opened 2026-11-25. Nothing here is built. This doc expires when the
 first model lands; rewrite it then as the answer. Status lives in
 `vault/Status/Open Work.md`. Siblings: `docs/CCSDT_Q_SCOPE.md` (the
-non-iterative corrections: [T], (T), (Q)) and `docs/CCSD_T_SCOPE.md`.
+non-iterative corrections: [T], (T), (Q)) and `docs/CCSD_T.md`.
 
 ## What these models are
 
@@ -48,7 +48,11 @@ cost. **Build the models when an excited-state CC scope is opened, or when a
 user asks for a ground-state CC3 number.** Step 0 is the exception: it
 fixes a naming defect that exists today.
 
-## Step 0. The keyword collision (needed regardless)
+## Step 0. The keyword collision (done 2027-01-01)
+
+`cc2`…`cc6` and `ucc2`…`ucc6` are refused, and the message names the spelled full-CC
+keyword (`numeric_cc_refusal` in `src/io/io.cpp`). The names are free for the real models.
+The rest of this section is how that was decided.
 
 Every `ccN` and `uccN` keyword means "generated CC truncated at rank N"
 (`src/io/io.cpp`, `generated_cc_keyword`, one table giving route, rank and
@@ -143,7 +147,7 @@ iteration. That is correct, but carries CCSDT's storage.
 **Later, for size:** never store Tₙ. Each iteration, build it per virtual
 triple as (H̃ T₂)/D and contract it straight into the singles and doubles
 residuals, the way the batched (T) builds W per virtual triple
-(`docs/CCSD_T_SIZE_SCOPE.md`, steps 8 and 1a). This is what makes CC3
+(`docs/CCSD_T_SIZE.md`, steps 8 and 1a). This is what makes CC3
 o²v² in memory, and it is a driver change. Do it only after the stored
 version is validated, using it as the oracle.
 

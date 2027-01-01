@@ -26,9 +26,9 @@
 #define PLANCK_CC_ARBITRARY_LOWER_RANKS 0
 #endif
 // Rank 2: spatial RCCSD behind ccsd(t) / cc2, generated in every build
-// (docs/CCSD_T_SIZE_SCOPE.md route A).
+// (docs/CCSD_T_SIZE.md route A).
 #include "generated/cc/ccsd_arbitrary_planck_generated.h"
-// Λ residual kernels (docs/CC_LAMBDA_SCOPE.md): generated for the same
+// Λ residual kernels (docs/CC_LAMBDA.md): generated for the same
 // ranks as the T kernels beside them.
 #include "generated/cc/ccsd_lambda_planck_generated.h"
 #include "generated/cc/ccsd_density_planck_generated.h"

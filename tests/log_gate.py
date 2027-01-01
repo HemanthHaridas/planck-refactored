@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Before/after log gate for code moves (A3, docs/DRIVER_SERVICES_SCOPE.md).
+"""Before/after log gate for code moves (A3, docs/DRIVER_SERVICES.md).
 
 A pure move must leave every output unchanged. Record the selected regression
 cases with one build, record them again with the other, and compare:

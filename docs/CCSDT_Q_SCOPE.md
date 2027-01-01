@@ -2,8 +2,8 @@
 
 Scope, opened 2026-11-21. Nothing here is built. This doc expires when the
 first correction lands; rewrite it then as the answer. Status lives in
-`vault/Status/Open Work.md`. Sibling scopes: `docs/CCSD_T_SCOPE.md` (the
-(T) this generalizes) and `docs/CCSD_T_SIZE_SCOPE.md` (the CCSD cost).
+`vault/Status/Open Work.md`. Sibling scopes: `docs/CCSD_T.md` (the
+(T) this generalizes) and `docs/CCSD_T_SIZE.md` (the CCSD cost).
 
 ## Why it matters
 
@@ -129,7 +129,7 @@ only on small benchmark molecules; take it if a user asks for it.
 
 ### 4. Λ-based corrections
 
-Scoped separately: `docs/CC_LAMBDA_SCOPE.md` (Λ operators, the Λ
+Scoped separately: `docs/CC_LAMBDA.md` (Λ operators, the Λ
 connectivity rule, spin adaptation, the solver, densities, and the
 consumers: Λ-based corrections, properties, gradients).
 
@@ -142,7 +142,7 @@ CCSDT-n, and the `ccN` keyword collision).
 
 1. CCSD[T] (step 0). It is a few lines.
 2. Step 1. The cost condition it waited on is met: generated rank 2 is
-   48–59× faster than hand-written (`docs/CCSD_T_SIZE_SCOPE.md`), and
+   48–59× faster than hand-written (`docs/CCSD_T_SIZE.md`), and
    generated rank 3 is faster wall-clock at four threads on every ladder
    rung but CH4 (`docs/CCGEN_GENERATED_CC_COST.md`).
 3. Steps 2 and 3 only on request. Step 4 as its own scope, together with

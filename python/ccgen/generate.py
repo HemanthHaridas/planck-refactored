@@ -1102,13 +1102,13 @@ def _print_cpp_planck(
 
     ``density`` emits the unrelaxed one-particle density blocks instead:
     ∂L/∂f per space block (``f_oo``, ``f_ov``, ``f_vo``, ``f_vv``), read
-    with t and λ (docs/CC_LAMBDA_SCOPE.md, 3d). L comes from the
+    with t and λ (docs/CC_LAMBDA.md, 3d). L comes from the
     general-Fock equations, whose f_ov terms make up D_ov; terms still
     carrying an f_ov factor after the derivative vanish on Planck's canonical
     reference and are dropped. Spin-adapted (RCC) only.
 
     ``lambda_`` emits the Λ residual kernels instead of the T ones
-    (docs/CC_LAMBDA_SCOPE.md, 3b): the derivative of the CC Lagrangian built
+    (docs/CC_LAMBDA.md, 3b): the derivative of the CC Lagrangian built
     from the adapted T equations, read with t and λ, written in λ's
     (occ..., vir...) layout, at any rank, restricted or UCC.
 
@@ -1254,7 +1254,7 @@ def _print_cpp_planck(
             raise NotImplementedError(
                 "density kernels are emitted from spin-adapted or UCC equations, undressed "
                 "or dressing='derived', and not together with lambda_ "
-                "(docs/CC_LAMBDA_SCOPE.md, 3d)")
+                "(docs/CC_LAMBDA.md, 3d)")
         from .lagrangian import density_terms, lagrangian_terms
 
         def carries_f_ov(term):
@@ -1273,7 +1273,7 @@ def _print_cpp_planck(
         if not (spin_adapt or ucc) or dressing == "recognized":
             raise NotImplementedError(
                 "Λ kernels are emitted from spin-adapted or UCC equations, undressed "
-                "or dressing='derived' (docs/CC_LAMBDA_SCOPE.md, 3b)")
+                "or dressing='derived' (docs/CC_LAMBDA.md, 3b)")
         from .lagrangian import lambda_diagonal_scale, lambda_residual_terms
         from .optimization.permutation import block_symmetry_group, fold_external_symmetry
         eqs = lambda_residual_terms(eqs, "ucc" if ucc else "rcc", occ_first=True)

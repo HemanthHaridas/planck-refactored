@@ -149,7 +149,7 @@ runs is the XC-II term (59 % on ethyl; `docs/DFT_DENSE_AO_RETIREMENT.md`).
 2. It issues one large BLAS product from serial code. **Do not port this.** On Linux,
    OpenMP OpenBLAS threads such a product by `OMP_NUM_THREADS`, and its threaded and
    serial drivers can round differently. That made CASSCF energies differ between 1
-   and 4 threads (R11 in `docs/INFRASTRUCTURE_HANDOFF.md`). No CC case compares thread
+   and 4 threads (R11 in `docs/CI.md`). No CC case compares thread
    counts, so CI would not notice.
 
 The safer form keeps Planck's own loops. It matches the original on the water dimer and
@@ -167,7 +167,7 @@ gives up most of the gain on runs under half a second.
 
 ## Step 6 — Memory while a CC run is set up
 
-`docs/CCSD_T_SIZE_SCOPE.md` gives a 1.43 GB peak for the water dimer CCSD(T) / cc-pVTZ.
+`docs/CCSD_T_SIZE.md` gives a 1.43 GB peak for the water dimer CCSD(T) / cc-pVTZ.
 That is right for the iterations, where it was measured, but the run peaks earlier, at
 **3.75 GB**. For scale, PySCF's figure in that document is 1.94 GB.
 

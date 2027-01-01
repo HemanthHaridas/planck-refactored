@@ -3,7 +3,7 @@
 Scope, opened 2026-11-20. Nothing here is built. It expires when the work
 lands; rewrite it then as the answer. Status lives in
 `vault/Status/Open Work.md`. Related: `docs/HPC_MPI.md` (how the SCF is
-distributed), `docs/CCSD_T_SIZE_SCOPE.md` (what limits CCSD(T) size today),
+distributed), `docs/CCSD_T_SIZE.md` (what limits CCSD(T) size today),
 `docs/RI_MPI_SCOPE.md` (the RI pattern this would follow).
 
 ## The state
@@ -36,7 +36,7 @@ distributed), `docs/CCSD_T_SIZE_SCOPE.md` (what limits CCSD(T) size today),
 | buys | wall time | system size |
 | cost | small: the SCF and RI pattern | a distributed-tensor design; the emitter assumes whole local tensors (`t2({i,j,a,b})`, `mo_blocks.ovvv(...)`) |
 
-Since the memory work in `docs/CCSD_T_SIZE_SCOPE.md`, time is the limit,
+Since the memory work in `docs/CCSD_T_SIZE.md`, time is the limit,
 not memory: the water dimer in cc-pVTZ peaks at 1.43 GB and takes about 37 s
 (4 threads). Splitting the work therefore pays now. It still fits nothing
 new; splitting the memory is the only MPI lever on size, and the next
@@ -56,7 +56,7 @@ These are cheaper and some are prerequisites:
    many single-threaded ranks.
 2. **A spatial RCCSD.** Done 2026-11-22: `ccsd(t)` runs the generated
    spatial RCCSD, 48–59× faster than the spin-orbital one and with 2.5–4×
-   less memory (`docs/CCSD_T_SIZE_SCOPE.md`).
+   less memory (`docs/CCSD_T_SIZE.md`).
 3. **RI** for the integral side, if the nb⁴ tensors bind before the
    amplitudes. RI breaks the nb⁴ wall on one node with no new executable.
    Not needed yet: at the largest measured size, time binds first.

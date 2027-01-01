@@ -1,5 +1,5 @@
 # Seed for water_rccsd_lambda_restart_631g: writes the .hfchk and a .ccamp
-# carrying t and λ (docs/CC_LAMBDA_SCOPE.md, 3c).
+# carrying t and λ (docs/CC_LAMBDA.md, 3c).
 %begin_control
     basis       6-31g
     calculation energy

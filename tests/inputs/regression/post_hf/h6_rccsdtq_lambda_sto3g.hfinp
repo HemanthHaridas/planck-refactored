@@ -1,4 +1,4 @@
-# Λ-CCSDTQ gate (docs/CC_LAMBDA_SCOPE.md): rms of each λ block against the spatial
+# Λ-CCSDTQ gate (docs/CC_LAMBDA.md): rms of each λ block against the spatial
 # Λ equations solved at a numpy CCSDTQ (tests/pyscf/cc_lambda_references.py rcc4).
 # C1 H6 so every block, both rank-4 Sz sectors included, is nonzero (on BH the
 # aaabaaab sector vanishes by symmetry).
@@ -11,7 +11,7 @@
 
 %begin_scf
     scf_type    rhf
-    correlation cc4
+    correlation ccsdtq_gen
     cc_lambda   .true.
     use_diis    .true.
     save_checkpoint .false.

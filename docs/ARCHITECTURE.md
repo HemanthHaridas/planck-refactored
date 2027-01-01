@@ -44,7 +44,7 @@ CMake 3.24+, C++23, extensions off; in-source builds are rejected. Production so
 
 <div align="justify">
 
-**Generated code.** The coupled-cluster residual kernels for the generated arbitrary-order solvers are emitted by the `ccgen` Python package (`python/ccgen/`) at build time. Spatial spin-adapted RCC is mandatory (the former `PLANCK_CC_SPIN_ADAPT` option is removed; old caches migrate or fail with instructions, see `docs/CC_GENERATOR_MODES.md`). CMake options select what is generated: `PLANCK_CC_MAXORDER` (default 3), `PLANCK_CC_UCC` (unrestricted generated CC; OFF by default), `PLANCK_CC_ARBITRARY_LOWER_RANKS` (route generated rank 2/3 through the arbitrary-order harness), `PLANCK_CC_DRESS_OPERATORS` and `PLANCK_CC_INCLUDE_INTERMEDIATES` (OFF). See `docs/CCGEN_KERNEL_WIRING.md`.
+**Generated code.** The coupled-cluster residual kernels for the generated arbitrary-order solvers are emitted by the `ccgen` Python package (`python/ccgen/`) at build time. Spatial spin-adapted RCC is mandatory (the former `PLANCK_CC_SPIN_ADAPT` option is removed; old caches migrate or fail with instructions, see `docs/CC_GENERATOR_MODES.md`). CMake options select what is generated: `PLANCK_CC_MAXORDER` (default 3), `PLANCK_CC_UCC` (unrestricted generated CC; OFF by default), `PLANCK_CC_ARBITRARY_LOWER_RANKS` (route generated rank 2/3 through the arbitrary-order harness), and `PLANCK_CC_DRESS_OPERATORS` (OFF). See `docs/CCGEN_KERNEL_WIRING.md`.
 
 **Configure-time headers and resource discovery.** Generated config headers live in `<build>/generated/include/planck/config/` (`paths.h`, `basis.h`, `license_path.h`, `cache_path.h`), keeping each build isolated from the source tree (`docs/BUILD_ISOLATION.md`). Runtime resource discovery (`src/base/resource_paths.h`) locates basis sets (`$BASIS_PATH` override or `<prefix>/share/basis-sets/` relative to the executable) and the Boys licence/cache (`<build>/runtime` uninstalled or `<prefix>` installed).
 
@@ -371,7 +371,7 @@ ROHF uses `W = Pα Fα Pα + Pβ Fβ Pβ`, built in the SCF's own basis and lift
 | Area | Files |
 |---|---|
 | Workflows (`DFT::Driver`) | `driver.{h,cpp}` (`DFT::Driver::run`), `ks_evaluator.{h,cpp}` (one geometry: SCF, corrections, gradient), `capabilities.{h,cpp}`, `report.{h,cpp}`; `main.cpp` |
-| Services (`DFT`) | `prepared_system.{h,cpp}` (`DFT::prepare`), `ks_potential.{h,cpp}`, `ks_scf.{h,cpp}` (`DFT::run_ks_scf`), `ks_response.{h,cpp}`, `tddft.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`, `dh_integrals.{h,cpp}`, `udh_driver.{h,cpp}`; see [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
+| Services (`DFT`) | `prepared_system.{h,cpp}` (`DFT::prepare`), `ks_potential.{h,cpp}`, `ks_scf.{h,cpp}` (`DFT::run_ks_scf`), `ks_response.{h,cpp}`, `tddft.{h,cpp}`, `ks_orbital_hessian.{h,cpp}`, `dh_integrals.{h,cpp}`, `udh_driver.{h,cpp}`; see [DRIVER_SERVICES.md](DRIVER_SERVICES.md) |
 | Grid | `base/grid.h`, `base/radial.h` (radial counts from PySCF's period × level table, Treutler-Ahlrichs mapping), `src/base/angular.h` (Lebedev), Becke partition; versioned pruning policies (`pyscf-nwchem-2.13`, the default; `legacy`; `g4-3-v4`) |
 | libxc | `base/wrapper.h`: a functional as weighted libxc terms plus its exact-exchange and PT2 fractions; the double-hybrid table; functional metadata |
 | AO and XC on the grid | `ao_grid.h`, `xc_grid.{h,cpp}` (density, τ, VV10, and libxc evaluation in disjoint slabs, no cross-thread reduction), `ks_matrix.{h,cpp}` |

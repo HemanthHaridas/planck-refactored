@@ -4,7 +4,7 @@ No, since 2026-12-29. Every grid consumer runs on the screened per-block AO
 grid (`ScreenedAOGrid`, `src/dft/ao_grid.h`). `PreparedSystem::dense_ao()` is
 gone, and so are the whole-grid AO Hessian of the DH XC-II term and the f_xc
 kernels' private copy of the AO arrays. This was "AO screening stage 2" of
-`docs/DFT_DEFAULT_GRID_SCOPE.md`, which said it was not needed until a
+`docs/DFT_DEFAULT_GRID.md`, which said it was not needed until a
 measurement asked for it. The RI-DH baseline (`docs/RI_DH_GRADIENT.md`)
 was that measurement: the peak memory of a DH gradient was the AO grid, not
 the ERI tensor.
@@ -78,7 +78,7 @@ products (up to 4 per call).
 
 - Spatial point sorting and shell prescreening by extent (22 % fewer AO
   entries on water12): they change the order of every grid sum, so they need
-  their own determinism gate. `docs/DFT_DEFAULT_GRID_SCOPE.md`.
+  their own determinism gate. `docs/DFT_DEFAULT_GRID.md`.
 - The DH XC-II blocks are dense over their points: they skip no screened-out
   AO in their arithmetic, only in memory. Running them on the kept AOs would
   cut their work on extended systems; it is a speed change, not a memory one.

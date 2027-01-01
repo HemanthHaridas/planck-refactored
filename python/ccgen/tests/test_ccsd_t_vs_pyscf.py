@@ -1,4 +1,4 @@
-"""CCSD(T) step-1 gate (docs/CCSD_T_SCOPE.md): the generated W and V triples
+"""CCSD(T) step-1 gate (docs/CCSD_T.md): the generated W and V triples
 projections, evaluated at PySCF's converged GCCSD amplitudes, must give PySCF's
 spin-orbital (T) energy, E(T) = (1/36) sum (W + V) W / D.
 

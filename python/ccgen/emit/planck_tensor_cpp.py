@@ -946,7 +946,7 @@ _UCC_OPERAND = re.compile(r"v_[ab]{4}_[ov]{4}|f_[ab]{2}_[ov]{2}|X\d+")
 def _gemm_lowering(term, factors, free, summed, lhs, intermediate_names,
                    arbitrary_amplitudes, pad):
     """One binary contraction as a `cc_gemm_contract` call
-    (src/post_hf/cc/gemm_contract.h; docs/CCSD_T_SIZE_SCOPE.md, R3),
+    (src/post_hf/cc/gemm_contract.h; docs/CCSD_T_SIZE.md, R3),
     or None to keep the loop nest.
 
     Lowered when: two factors, at least one summed index and five distinct
@@ -1173,7 +1173,7 @@ def emit_planck_term(
         summed = list(term.summed_indices)
         factors = term.factors
 
-    # RCC and UCC alike (1c, docs/CCSD_T_SIZE_SCOPE.md): the helper takes its
+    # RCC and UCC alike (1c, docs/CCSD_T_SIZE.md): the helper takes its
     # extents from the operands, so spin blocks need nothing extra.
     lowered = _gemm_lowering(term, factors, free, summed, lhs,
                              intermediate_names, arbitrary_amplitudes, pad)
@@ -1573,7 +1573,7 @@ def _pair_half_kernel(text: str) -> str:
     Jacobi divides by symmetric denominators, DIIS mixes). So every term nest
     starts j at i, and one pass fills i > j from it: (o+1)/(2o) of the work,
     for every term including the self-symmetric vvvv ladder, with no orbit
-    matching (PySCF's i >= j; docs/CCSD_T_SIZE_SCOPE.md, R1).
+    matching (PySCF's i >= j; docs/CCSD_T_SIZE.md, R1).
 
     In this kernel j is only ever the free occupied index (summed occupied
     indices are k, l, ...), so the loop header is rewritten as text. Checked:
@@ -2149,7 +2149,7 @@ def _emit_arbitrary_order_kernel_bundle(
 def _emit_lambda_kernel_bundle(method, equations, lowered_equations, shared_ops,
                                ucc=False, scales=None) -> str:
     """`make_generated_[ucc_]lambda_<method>_kernels()`: every Λ residual from
-    one evaluation, read with t and λ (docs/CC_LAMBDA_SCOPE.md, 3b). Order: the
+    one evaluation, read with t and λ (docs/CC_LAMBDA.md, 3b). Order: the
     per-rank reference residuals by rank, then the block-tagged ones in
     `sector_tags` order (UCC has only the latter, as its T bundle).
     `diagonal_scale` holds each output's c (`lagrangian.lambda_diagonal_scale`),
@@ -2195,7 +2195,7 @@ def _emit_lambda_kernel_bundle(method, equations, lowered_equations, shared_ops,
 def _emit_density_kernel_bundle(method, equations, shared_ops, ucc=False) -> str:
     """`make_generated_[ucc_]density_<method>_kernels()`: every density block
     (∂L/∂f_oo, ...) from one evaluation, in `blocks` order, each an array in
-    its block's slot order (docs/CC_LAMBDA_SCOPE.md, 3d)."""
+    its block's slot order (docs/CC_LAMBDA.md, 3d)."""
     args = _call_args(True)
     factory = f"make_generated_{'ucc_' if ucc else ''}density_{method}_kernels"
     order = list(equations)
@@ -2249,7 +2249,7 @@ def emit_planck_translation_unit(
     both re-apply the defect it was meant to replace AND crash on the multi-Sz
     target names like ``quadruples_aaabaaab``); emit the AlgebraTerms directly.
 
-    ``lambda_scales`` (Λ kernels, docs/CC_LAMBDA_SCOPE.md): the equations are
+    ``lambda_scales`` (Λ kernels, docs/CC_LAMBDA.md): the equations are
     Λ residuals, and this maps each to its Jacobi diagonal scale.
 
     ``density``: the equations are density blocks (``f_oo``, ...: ∂L/∂f per

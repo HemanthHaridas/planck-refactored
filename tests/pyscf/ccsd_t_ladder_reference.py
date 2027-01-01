@@ -1,4 +1,4 @@
-"""PySCF RCCSD(T) reference and timing for a ladder rung (docs/CCSD_T_SIZE_SCOPE.md, step 7).
+"""PySCF RCCSD(T) reference and timing for a ladder rung (docs/CCSD_T_SIZE.md, step 7).
 
 Usage: OMP_NUM_THREADS=4 tests/pyscf/.venv/bin/python tests/pyscf/ccsd_t_ladder_reference.py <input.hfinp> <basis-sets/GBS file>
 

@@ -618,8 +618,7 @@ namespace HartreeFock::Correlation::CI::QMC
         double initiator_threshold,
         SpawnWorkspace &ws,
         Output &out,
-        FCIQMCPropagationProfile *profile,
-        bool sample_low_weight_parents = false)
+        FCIQMCPropagationProfile *profile)
     {
         // H2.4/H2.5 (docs/FCIQMC_PARALLELISM.md): the per-call
         // scaffolding -- 64 accumulators, 64 parent buckets, 64 RNG streams --
@@ -763,18 +762,9 @@ namespace HartreeFock::Correlation::CI::QMC
                 // that the total expected spawn is independent of how many
                 // attempts are made -- otherwise raising n_spawn_attempts would
                 // silently scale the Hamiltonian.
-                double spawn_weight = weight;
-                if (sample_low_weight_parents && std::abs(weight) < granularity)
-                {
-                    // One draw per parent, shared by all its attempts. Conditional on
-                    // selection, weight / q is exactly the signed granularity.
-                    if (parent_rng.uniform() >= std::abs(weight) / granularity)
-                        continue;
-                    spawn_weight = std::copysign(granularity, weight);
-                }
                 if (weight_work)
                     weight_work->attempts += n_spawn_attempts;
-                const double per_attempt = spawn_weight / static_cast<double>(n_spawn_attempts);
+                const double per_attempt = weight / static_cast<double>(n_spawn_attempts);
                 for (int attempt = 0; attempt < n_spawn_attempts; ++attempt)
                 {
                     if (work)
@@ -957,12 +947,11 @@ namespace HartreeFock::Correlation::CI::QMC
         double initiator_threshold,
         SpawnWorkspace &ws,
         CanonicalWalkerPopulation &out,
-        FCIQMCPropagationProfile *profile,
-        bool sample_low_weight_parents)
+        FCIQMCPropagationProfile *profile)
     {
         propagate_stochastic_impl(population, n_act, ham, dt, shift, rng,
                                   n_spawn_attempts, granularity,
-                                  initiator_threshold, ws, out, profile, sample_low_weight_parents);
+                                  initiator_threshold, ws, out, profile);
     }
 
     // Convenience overload: builds a local workspace and returns a value. For
@@ -1230,7 +1219,7 @@ namespace HartreeFock::Correlation::CI::QMC
         // Summed in hash order, which is not reproducible across rehashes. This is
         // a diagnostic and a population-control input, never an energy estimator;
         // if it ever feeds a reported quantity it must be sorted first. See the
-        // determinism discussion in docs/FCIQMC_RESEARCH_SCOPE.md.
+        // determinism discussion in docs/FCIQMC_RESEARCH_CASE.md.
         Weight total = 0.0;
         for (const auto &[det, w] : _walkers)
             total += std::abs(w);

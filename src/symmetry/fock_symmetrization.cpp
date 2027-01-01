@@ -24,7 +24,7 @@ HartreeFock::Symmetry::symmetrize_matrix(const Eigen::MatrixXd &matrix,
     // and the average returns M (fixed point); for a general M it averages away the
     // non-symmetric part.
     //
-    // Item A (docs/FULL_SYMMETRY_PERF_SCOPE.md): when O_R is monomial (one ±1 per
+    // Item A (docs/FULL_SYMMETRY_PERFORMANCE.md): when O_R is monomial (one ±1 per
     // column, classified at build time) the term reduces to a permute-with-signs,
     //   (O_Rᵀ M O_R)(μ,ν) = s_μ s_ν · M(map_μ, map_ν),
     // an O(nb²) accumulate instead of the dense O(nb³) matmul. Non-monomial ops

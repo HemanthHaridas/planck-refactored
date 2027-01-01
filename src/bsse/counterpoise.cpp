@@ -61,7 +61,7 @@ namespace HartreeFock
                 // reasons: (1) counterpoise sub-calcs must never read a checkpoint,
                 // which would collide across the five runs; (2) the SAD guess
                 // false-converges to a wrong SCF minimum for small closed-shell
-                // systems such as an isolated He atom (see docs/BSSE_PLAN.md "SAD
+                // systems such as an isolated He atom (see docs/GHOST_ATOMS.md "SAD
                 // caveat"), which would corrupt the monomer reference energies.
                 // HCore reproduces the PySCF reference to 1e-10 for these small
                 // fragments, and the CP sub-systems are small enough that the extra

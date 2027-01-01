@@ -18,7 +18,7 @@ No. Direct Fock builds and naive inactive-Fock caching are both dead ends, for t
 - **The cc-pVQZ memory ceiling** (the one-time ~1.4 GB AO ERI tensor) is solved by **RI** (`mp2_use_ri`), which routes every ERI-dependent piece of the CASSCF evaluation through RI so the AO ERI tensor is never materialized (`src/post_hf/casscf/casscf.cpp`).
 - **The per-evaluation time cost on the exact-ERI path** was later solved by the `OccupiedHalfTransform` rewrite and exact CI-relaxed Newton solver (`docs/CASSCF_PERFORMANCE.md`). On the exact path, `evaluate` no longer calls `O(n_AO⁴)` `build_inactive_fock_mo` / `ObaraSaika::_compute_fock_rhf`: it builds one `OccupiedHalfTransform` (`build_occupied_half_transform`) per evaluation and computes `F_I_mo`, `F_A_mo`, `(tu|vw)`, and `(pu|vw)` via `O(nb³)` contractions (`occupied_two_electron_ao`, `transform_occupied_half`), cutting water CAS(4,4)/cc-pVDZ from the historical **17.1 s** (13.4 s at 4 threads) baseline down to **0.177 s**. Only the RI path (`mp2_use_ri`) still calls `build_inactive_fock_mo` and `build_active_fock_mo` inside `evaluate`.
 
-The original investigation surfaced while gating the Rys shell-quartet hoist (`docs/SHELLPAIR_GRANULARITY_HANDOFF.md`). The cc-pVQZ SA-CASSCF gate it planned (>15 min, no macroiteration completed) was dropped in favour of the integral-level gate `ne_rhf_ccpvqz_highL_engine_os_vs_rys`.
+The original investigation surfaced while gating the Rys shell-quartet hoist (`docs/SHELLPAIR_GRANULARITY.md`). The cc-pVQZ SA-CASSCF gate it planned (>15 min, no macroiteration completed) was dropped in favour of the integral-level gate `ne_rhf_ccpvqz_highL_engine_os_vs_rys`.
 
 ## Where the logic lives
 

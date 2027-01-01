@@ -342,7 +342,7 @@ Three changes did this.
   orientation noise, as the frequencies do, and on `legacy` grids that is
   the 4–13e-4 Ha/Bohr gradient noise. The default grid has been
   `pyscf-nwchem-2.13@fine` since 2026-11-29
-  (`docs/DFT_DEFAULT_GRID_SCOPE.md`), so DFT Raman runs need no grid
+  (`docs/DFT_DEFAULT_GRID.md`), so DFT Raman runs need no grid
   override.
 - **PCM** needs the PCM response term in the CPHF operator. (**ROHF** Raman
   runs on the semi-numerical Hessian with the ROHF α, static and dynamic:

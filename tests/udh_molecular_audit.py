@@ -346,7 +346,7 @@ class Audit:
                  "optimization": (gradient.replace("calculation gradient", "calculation geomopt"), self.executable, "single-point energies"),
                  "frequency": (gradient.replace("calculation gradient", "calculation frequency"), self.executable, "single-point energies")}
         for name, setting in (("frozen", "mp2_frozen 1"), ("ri", "mp2_use_ri .true."),
-                              ("missing-t2", "mp2_with_t2 .false."), ("pt2-shift", "mp2_level_shift 0.3")):
+                              ("missing-t2", "mp2_with_t2 .false.")):
             cases[name] = (gradient.replace("%end_scf", setting+"\n%end_scf"), self.executable,
                            "all-active conventional unshifted PT2")
         # PCM gradients exist since 2026-11-08, so the UDH solvent guard is the

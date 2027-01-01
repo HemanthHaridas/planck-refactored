@@ -3222,8 +3222,6 @@
    "timeout_s": 180,
    "expected_exit_code": 0,
    "contains": [
-    "RCCSDT[TENSOR] :              Using the determinant-space CCSDT backstop",
-    "RCCSDT[DET-BACKSTOP] :        Converged in",
     "CCSDT Energy"
    ],
    "json_checks": [
@@ -3247,8 +3245,6 @@
    "timeout_s": 600,
    "expected_exit_code": 0,
    "contains": [
-    "RCCSDT[TENSOR] :              Standalone restricted tensor RCCSDT converged in",
-    "kernels=hand-optimized",
     "CCSDT Energy"
    ],
    "json_checks": [
@@ -5456,7 +5452,7 @@
   {
    "id": "water_rccsd_lambda_restart_631g",
    "input": "tests/inputs/regression/post_hf/water_rccsd_lambda_restart_631g.hfinp",
-   "_note": "λ in the .ccamp (docs/CC_LAMBDA_SCOPE.md, 3c): the setup seed writes t and λ; this guess-density restart seeds both, so Λ converges in about one iteration to the cold-start λ of water_rccsd_lambda_631g.",
+   "_note": "λ in the .ccamp (docs/CC_LAMBDA.md, 3c): the setup seed writes t and λ; this guess-density restart seeds both, so Λ converges in about one iteration to the cold-start λ of water_rccsd_lambda_631g.",
    "tags": [
     "core",
     "post_hf"
@@ -5967,7 +5963,7 @@
    ]
   },
   {"id": "water_rccsd_t_spherical_ccpvdz_threads1", "env": {"OMP_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "checks": [{"type": "metric_close", "metric": "rccsd_t_total_energy", "expected": -76.2431380861, "atol": 1e-09}]},
-  {"id": "water_rccsd_t_spherical_ccpvdz_threads4", "env": {"OMP_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "checks": [{"type": "metric_close_case", "metric": "rccsd_t_total_energy", "case": "water_rccsd_t_spherical_ccpvdz_threads1", "atol": 0}], "_note": "CCSD(T) must not depend on the thread count: cc_gemm_contract threads its own blocks and issues no large BLAS product from serial code, which OpenMP OpenBLAS would thread and round differently (docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md step 5)."},
+  {"id": "water_rccsd_t_spherical_ccpvdz_threads4", "env": {"OMP_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "1"}, "input": "tests/inputs/regression/post_hf/water_rccsd_t_spherical_ccpvdz.hfinp", "tags": ["core", "extended", "post_hf", "spherical"], "expected_exit_code": 0, "contains": ["Total RCCSD(T) Energy"], "checks": [{"type": "metric_close_case", "metric": "rccsd_t_total_energy", "case": "water_rccsd_t_spherical_ccpvdz_threads1", "atol": 0}], "_note": "CCSD(T) must not depend on the thread count: cc_gemm_contract threads its own blocks and issues no large BLAS product from serial code, which OpenMP OpenBLAS would thread and round differently (docs/OPTIMIZATION_BRANCH_PORT.md step 5)."},
   {
    "id": "water_cation_uccsd_t_spherical_ccpvdz",
    "input": "tests/inputs/regression/post_hf/water_cation_uccsd_t_spherical_ccpvdz.hfinp",
@@ -7915,7 +7911,7 @@
     {"field": "scf_total_energy", "expected": -128.5435344972, "atol": 1e-07}
    ],
    "checks": [],
-   "_pyscf_reference": "PySCF 2.x RHF cc-pVQZ (cart, no symmetry) Ne atom: SCF = -128.5435344972 Eh. Planck (engine os/rys/hgp/auto) matches to 0.0e+00. This is the only suite case whose g-shell quartets reach the L_AB+L_CD=(7,8)/(8,8) buckets that Auto routes to Rys; it guards that otherwise-untested high-L Rys path (see docs/SHELLPAIR_GRANULARITY_HANDOFF.md Phase B)."
+   "_pyscf_reference": "PySCF 2.x RHF cc-pVQZ (cart, no symmetry) Ne atom: SCF = -128.5435344972 Eh. Planck (engine os/rys/hgp/auto) matches to 0.0e+00. This is the only suite case whose g-shell quartets reach the L_AB+L_CD=(7,8)/(8,8) buckets that Auto routes to Rys; it guards that otherwise-untested high-L Rys path (see docs/SHELLPAIR_GRANULARITY.md Phase B)."
   },
   {
    "id": "ne_rhf_ccpvqz_highL_engine_os_vs_rys",
@@ -7948,7 +7944,7 @@
     {"field": "scf_total_energy", "expected": -76.0571274203, "atol": 1e-07}
    ],
    "checks": [],
-   "_pyscf_reference": "Cross-CODE spherical gate for the L>=3 cart->sph transform (docs/SPHERICAL_F_SHELL_ACCURACY_SCOPE.md FU1/FU4). The pre-existing high-L gate ne_rhf_ccpvqz_highL_* is CARTESIAN and cross-ENGINE, so it never touches this transform and all engines agreed while all were wrong. Reference from PySCF 2.13.0 RHF, mol.cart=False, built from Planck's own GBS via pyscf.gto.basis.parse_gaussian so the basis coefficients match exactly. f-shell (L=3): PySCF -76.0571274203, Planck -76.0571274250 (4.7e-9), 19 iterations. THIS IS THE TRIPWIRE for the normalization defect: pre-fix Planck gave -76.0571775438, i.e. 2.14e-5 BELOW PySCF -- below the variational minimum in a same-spanning basis -- and took 83-142 iterations."
+   "_pyscf_reference": "Cross-CODE spherical gate for the L>=3 cart->sph transform (docs/SPHERICAL_F_SHELL_ACCURACY.md FU1/FU4). The pre-existing high-L gate ne_rhf_ccpvqz_highL_* is CARTESIAN and cross-ENGINE, so it never touches this transform and all engines agreed while all were wrong. Reference from PySCF 2.13.0 RHF, mol.cart=False, built from Planck's own GBS via pyscf.gto.basis.parse_gaussian so the basis coefficients match exactly. f-shell (L=3): PySCF -76.0571274203, Planck -76.0571274250 (4.7e-9), 19 iterations. THIS IS THE TRIPWIRE for the normalization defect: pre-fix Planck gave -76.0571775438, i.e. 2.14e-5 BELOW PySCF -- below the variational minimum in a same-spanning basis -- and took 83-142 iterations."
   },
   {
    "id": "ne_rhf_spherical_ccpvqz_gshell",
@@ -7966,7 +7962,7 @@
     {"field": "scf_total_energy", "expected": -128.5434696591, "atol": 1e-07}
    ],
    "checks": [],
-   "_pyscf_reference": "Cross-CODE spherical gate for the L>=3 cart->sph transform (docs/SPHERICAL_F_SHELL_ACCURACY_SCOPE.md FU1/FU4). The pre-existing high-L gate ne_rhf_ccpvqz_highL_* is CARTESIAN and cross-ENGINE, so it never touches this transform and all engines agreed while all were wrong. Reference from PySCF 2.13.0 RHF, mol.cart=False, built from Planck's own GBS via pyscf.gto.basis.parse_gaussian so the basis coefficients match exactly. g-shell (L=4): PySCF -128.5434696591, Planck matches to all 10 printed digits (0.0e+00), 11 iterations. Closes FU1 for g, which rode the fixed normalized_pseudoinverse path on a span-match argument with no end-to-end number."
+   "_pyscf_reference": "Cross-CODE spherical gate for the L>=3 cart->sph transform (docs/SPHERICAL_F_SHELL_ACCURACY.md FU1/FU4). The pre-existing high-L gate ne_rhf_ccpvqz_highL_* is CARTESIAN and cross-ENGINE, so it never touches this transform and all engines agreed while all were wrong. Reference from PySCF 2.13.0 RHF, mol.cart=False, built from Planck's own GBS via pyscf.gto.basis.parse_gaussian so the basis coefficients match exactly. g-shell (L=4): PySCF -128.5434696591, Planck matches to all 10 printed digits (0.0e+00), 11 iterations. Closes FU1 for g, which rode the fixed normalized_pseudoinverse path on a span-match argument with no end-to-end number."
   },
   {
    "id": "ne_rhf_spherical_ccpv5z_hshell",
@@ -7984,7 +7980,7 @@
     {"field": "scf_total_energy", "expected": -128.5467701295, "atol": 1e-07}
    ],
    "checks": [],
-   "_pyscf_reference": "Cross-CODE spherical gate for the L>=3 cart->sph transform (docs/SPHERICAL_F_SHELL_ACCURACY_SCOPE.md FU1/FU4). The pre-existing high-L gate ne_rhf_ccpvqz_highL_* is CARTESIAN and cross-ENGINE, so it never touches this transform and all engines agreed while all were wrong. Reference from PySCF 2.13.0 RHF, mol.cart=False, built from Planck's own GBS via pyscf.gto.basis.parse_gaussian so the basis coefficients match exactly. h-shell (L=5): PySCF -128.5467701295, Planck matches to all 10 printed digits (0.0e+00), 12 iterations, ~41 s. Top of the pseudoinverse range; L=6 delegates to the recurrence oracle instead. Closes FU1 for h."
+   "_pyscf_reference": "Cross-CODE spherical gate for the L>=3 cart->sph transform (docs/SPHERICAL_F_SHELL_ACCURACY.md FU1/FU4). The pre-existing high-L gate ne_rhf_ccpvqz_highL_* is CARTESIAN and cross-ENGINE, so it never touches this transform and all engines agreed while all were wrong. Reference from PySCF 2.13.0 RHF, mol.cart=False, built from Planck's own GBS via pyscf.gto.basis.parse_gaussian so the basis coefficients match exactly. h-shell (L=5): PySCF -128.5467701295, Planck matches to all 10 printed digits (0.0e+00), 12 iterations, ~41 s. Top of the pseudoinverse range; L=6 delegates to the recurrence oracle instead. Closes FU1 for h."
   },
   {
    "id": "oh_rohf_gradient_sto3g",
@@ -10154,11 +10150,11 @@
         "core",
         "ri"
       ],
-      "_note": "Boundary marker: derivatives under mp2_use_ri need an RHF or UHF reference (METHOD_SUPPORT's RI-MP2 column; B2 slice 3). The input asks for no correlated method: the old RI-MP2 check refused any derivative with mp2_use_ri on ROHF, Hartree-Fock included, and the table keeps that rule.",
+      "_note": "Boundary marker: MP2 derivatives under mp2_use_ri need an RHF or UHF reference: there is no RI-ROMP2 gradient (METHOD_SUPPORT's RI-MP2 column). Without a correlated method the setting does nothing and every reference accepts it.",
       "expected_exit_code": 1,
       "contains": [
         "Method :",
-        "Hartree-Fock with RI (mp2_use_ri) has no nuclear gradient on scf_type ROHF"
+        "RMP2 with RI (mp2_use_ri) has no nuclear gradient on scf_type ROHF"
       ]
     },
     {"id": "water_spherical_tddft_hf_rejected_json", "input": "tests/inputs/regression/spherical/water_spherical_tddft_hf_rejected.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "The failure record (B8, docs/RESULTS_SCHEMA.md): a refused run still writes its --json record, with status failed, the exit code and the refusal as its error, and no results.", "expected_exit_code": 1, "contains": ["Method :"], "json_checks": [{"field": "schema_version", "is": 1}, {"field": "program", "is": "hartree-fock"}, {"field": "status", "is": "failed"}, {"field": "exit_code", "is": 1}, {"field": "error", "is": "Method : Linear response (TDDFT) needs a density functional: add a %begin_dft section and run planck-dft."}]},
@@ -10721,6 +10717,9 @@
   {"id": "water_dimer_rmp2_fc_cp_631gd", "input": "tests/inputs/regression/bsse/water_dimer_rmp2_fc_cp_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "bsse"], "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, mp.MP2(frozen=n) with each sub-calculation's own count, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md steps 2 and 3). Cartesian 6-31G*.", "expected_exit_code": 0, "contains": ["Counterpoise / BSSE Report", "Counterpoise Parts"], "json_checks": [{"field": "schema_version", "is": 1}, {"field": "status", "is": "ok"}, {"field": "counterpoise", "is": true}, {"field": "method", "is": "rmp2"}, {"field": "bsse_correlation", "expected": -0.0015179844, "atol": 2e-09}, {"field": "interaction_cp_correlation", "expected": -0.000814165, "atol": 2e-09}, {"field": "dimer_energy", "expected": -152.4047270667, "atol": 2e-09}, {"field": "monomer_a_energy", "expected": -76.1966993528, "atol": 2e-09}, {"field": "monomer_b_energy", "expected": -76.1966694409, "atol": 2e-09}, {"field": "monomer_a_cp_energy", "expected": -76.1973433658, "atol": 2e-09}, {"field": "monomer_b_cp_energy", "expected": -76.1990270949, "atol": 2e-09}, {"field": "bsse", "expected": -0.0030016671, "atol": 2e-09}, {"field": "interaction_cp", "expected": -0.0083566059, "atol": 2e-09}, {"field": "bsse_scf", "expected": -0.0014836827, "atol": 2e-09}, {"field": "interaction_cp_scf", "expected": -0.0075424409, "atol": 2e-09}]},
   {"id": "water_dimer_rmp2_fc_cp_spherical_631gd", "input": "tests/inputs/regression/bsse/water_dimer_rmp2_fc_cp_spherical_631gd.hfinp", "executable": "hartree-fock", "tags": ["core", "bsse"], "_pyscf_reference": "PySCF 2.15.0 with Planck's basis file and Bohr, mp.MP2(frozen=n) with each sub-calculation's own count, tests/pyscf/cp_hf_references.py (docs/HF_COUNTERPOISE_SCOPE.md steps 2 and 3). Spherical 6-31G*.", "expected_exit_code": 0, "contains": ["Counterpoise / BSSE Report", "Counterpoise Parts"], "json_checks": [{"field": "bsse_correlation", "expected": -0.0013090694, "atol": 2e-09}, {"field": "interaction_cp_correlation", "expected": -0.0008325258, "atol": 2e-09}, {"field": "dimer_energy", "expected": -152.3989542964, "atol": 2e-09}, {"field": "monomer_a_energy", "expected": -76.1937956454, "atol": 2e-09}, {"field": "monomer_b_energy", "expected": -76.1937653951, "atol": 2e-09}, {"field": "monomer_a_cp_energy", "expected": -76.194521809, "atol": 2e-09}, {"field": "monomer_b_cp_energy", "expected": -76.1960697053, "atol": 2e-09}, {"field": "bsse", "expected": -0.0030304738, "atol": 2e-09}, {"field": "interaction_cp", "expected": -0.008362782, "atol": 2e-09}, {"field": "bsse_scf", "expected": -0.0017214044, "atol": 2e-09}, {"field": "interaction_cp_scf", "expected": -0.0075302562, "atol": 2e-09}]},
   {"id": "h2_dimer_frozen_mismatch_counterpoise_rejected", "input": "tests/inputs/regression/capabilities/h2_dimer_frozen_mismatch_counterpoise_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "_note": "Boundary marker: the fragments' frozen-core counts must add up to mp2_frozen.", "expected_exit_code": 1, "contains": ["Request :", "do not add up to mp2_frozen"]},
-  {"id": "water_dimer_rks_b2plyp_fc_cp_631gd", "input": "tests/inputs/regression/dft/water_dimer_rks_b2plyp_fc_cp_631gd.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "bsse"], "_pyscf_reference": "PySCF 2.15.0, B2PLYP as 0.47*B88 + 0.53*HF, 0.73*LYP plus 0.27 x mp.MP2(frozen=n) with each sub-calculation's own count, unpruned 150 x 590 grid with ghost grids at the element's Z, Planck's basis file and Bohr (tests/pyscf/cp_dft_references.py; docs/HF_COUNTERPOISE_SCOPE.md steps 2 and 3).", "expected_exit_code": 0, "contains": ["Counterpoise / BSSE Report", "Counterpoise Parts"], "json_checks": [{"field": "bsse_correlation", "expected": -0.0006251359, "atol": 1e-09}, {"field": "dimer_energy", "expected": -152.6815951663, "atol": 1e-09}, {"field": "monomer_a_energy", "expected": -76.3349419327, "atol": 1e-09}, {"field": "monomer_b_energy", "expected": -76.334919799, "atol": 1e-09}, {"field": "monomer_a_cp_energy", "expected": -76.3354403574, "atol": 1e-09}, {"field": "monomer_b_cp_energy", "expected": -76.3371060291, "atol": 1e-09}, {"field": "bsse", "expected": -0.0026846549, "atol": 1e-09}, {"field": "interaction_cp", "expected": -0.0090487798, "atol": 1e-09}, {"field": "bsse_scf", "expected": -0.002059519, "atol": 1e-09}, {"field": "interaction_cp_scf", "expected": -0.0087725999, "atol": 1e-09}, {"field": "interaction_cp_correlation", "expected": -0.0002761799, "atol": 1e-09}]}
+  {"id": "water_dimer_rks_b2plyp_fc_cp_631gd", "input": "tests/inputs/regression/dft/water_dimer_rks_b2plyp_fc_cp_631gd.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "bsse"], "_pyscf_reference": "PySCF 2.15.0, B2PLYP as 0.47*B88 + 0.53*HF, 0.73*LYP plus 0.27 x mp.MP2(frozen=n) with each sub-calculation's own count, unpruned 150 x 590 grid with ghost grids at the element's Z, Planck's basis file and Bohr (tests/pyscf/cp_dft_references.py; docs/HF_COUNTERPOISE_SCOPE.md steps 2 and 3).", "expected_exit_code": 0, "contains": ["Counterpoise / BSSE Report", "Counterpoise Parts"], "json_checks": [{"field": "bsse_correlation", "expected": -0.0006251359, "atol": 1e-09}, {"field": "dimer_energy", "expected": -152.6815951663, "atol": 1e-09}, {"field": "monomer_a_energy", "expected": -76.3349419327, "atol": 1e-09}, {"field": "monomer_b_energy", "expected": -76.334919799, "atol": 1e-09}, {"field": "monomer_a_cp_energy", "expected": -76.3354403574, "atol": 1e-09}, {"field": "monomer_b_cp_energy", "expected": -76.3371060291, "atol": 1e-09}, {"field": "bsse", "expected": -0.0026846549, "atol": 1e-09}, {"field": "interaction_cp", "expected": -0.0090487798, "atol": 1e-09}, {"field": "bsse_scf", "expected": -0.002059519, "atol": 1e-09}, {"field": "interaction_cp_scf", "expected": -0.0087725999, "atol": 1e-09}, {"field": "interaction_cp_correlation", "expected": -0.0002761799, "atol": 1e-09}]},
+  {"id": "be_cc3_rejected", "input": "tests/inputs/regression/capabilities/be_cc3_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "expected_exit_code": 1, "contains": ["the approximate CC3 model is not implemented", "write correlation ccsdt_gen."]},
+  {"id": "b_ucc3_rejected", "input": "tests/inputs/regression/capabilities/b_ucc3_rejected.hfinp", "executable": "hartree-fock", "tags": ["core", "smoke"], "expected_exit_code": 1, "contains": ["the approximate CC3 model is not implemented", "write correlation uccsdt_gen."]},
+  {"id": "water_rhf_geomopt_reoriented_gradient_sto3g", "input": "tests/inputs/regression/hf/water_rhf_geomopt_reoriented_gradient_sto3g.hfinp", "executable": "hartree-fock", "tags": ["core"], "_note": "In the C2v frame the O gradient lies on the C2 axis, so its x and y components vanish by symmetry; left in the input frame it does not (the torque of gradient and coordinates was 7.3e-2 a.u. before the fix).", "expected_exit_code": 0, "contains": ["Final Symmetry SCF :"], "json_checks": [{"field": "point_group", "is": "C2v"}, {"field": "gradient.0.0", "expected": 0.0, "atol": 1e-06}, {"field": "gradient.0.1", "expected": 0.0, "atol": 1e-06}]}
  ]
 }
