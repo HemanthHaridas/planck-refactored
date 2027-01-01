@@ -83,14 +83,17 @@ namespace DFT
     // Photon wavelength in nm for an energy in eV (0 for a non-positive energy).
     double energy_ev_to_wavelength_nm(double energy_ev);
 
-    // TDDFT / linear response (Casida or TDA) on a converged KS reference:
-    // builds A and B and solves for the lowest roots. It prints nothing of the
-    // result; print_linear_response_report (report.h) does.
+    // TDDFT / linear response (Casida or TDA) on a converged KS reference: the
+    // lowest roots, matrix-free (docs/TDDFT_MATRIX_FREE_SCOPE.md). It prints
+    // nothing of the result; print_linear_response_report (report.h) does.
+    // `dense` builds A and B instead, for the comparison in
+    // planck-dft-ks-response.
     std::expected<LinearResponseResult, std::string> run_linear_response(
         HartreeFock::Calculator &calculator,
         const Options &options,
         const DFT::XC::Functional &exchange_functional,
-        const DFT::XC::Functional &correlation_functional);
+        const DFT::XC::Functional &correlation_functional,
+        bool dense = false);
 
 } // namespace DFT
 

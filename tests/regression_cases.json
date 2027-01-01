@@ -4343,7 +4343,7 @@
    "expected_exit_code": 0,
    "contains": [
     "Reference :                   UKS",
-    "TDDFT / Dense Solve :         Building full Casida spin-conserving response with 3 solved roots",
+    "TDDFT / Solve :               Building full Casida spin-conserving response with 3 solved roots",
     "Root  2 dominant configurations:",
     "DFT Energy :"
    ],
@@ -4413,6 +4413,40 @@
     "Root  1 dominant configurations:"
    ],
    "checks": []
+  },
+  {
+   "id": "h2_stretched_rks_tddft_unstable_631g",
+   "input": "tests/inputs/regression/dft/h2_stretched_rks_tddft_unstable_631g.hfinp",
+   "executable": "planck-dft",
+   "_pyscf_reference": "PySCF 2.15 RKS B3LYP/6-31G, H2 at 2.5 A, grid level 5: E = -0.9535371012 Eh; triplet omega^2 from get_ab = -0.00737534, 0.69459995, 0.90225223. The first is the RKS -> UKS instability: dropped, with a warning.",
+   "tags": [
+    "smoke",
+    "core",
+    "extended",
+    "dft",
+    "tddft"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "The KS reference is unstable"
+   ],
+   "json_checks": [
+    {
+     "field": "total_energy",
+     "expected": -0.9535371012,
+     "atol": 1e-08
+    },
+    {
+     "field": "excited_states.0.excitation_energy",
+     "expected": 0.83342663,
+     "atol": 1e-06
+    },
+    {
+     "field": "excited_states.1.excitation_energy",
+     "expected": 0.94986959,
+     "atol": 1e-06
+    }
+   ]
   },
   {
    "id": "water_tddft_hse06_casida_sto3g",

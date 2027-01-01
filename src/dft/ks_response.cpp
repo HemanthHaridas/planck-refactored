@@ -227,28 +227,13 @@ namespace DFT
             eig->eigenvalues.minCoeff(&k);
             return std::pair<double, Eigen::VectorXd>{eig->eigenvalues(k), eig->eigenvectors.col(k)};
         }
-
-        // The spin-conserving KS orbital Hessian (A + B) at the converged
-        // reference, on packed rotations [alpha (a*n_alpha + i) | beta]. A UKS
-        // reference uses its own spins; an RKS one is the same operator at the
-        // closed-shell point (C_a = C_b, P_a = P_b = P/2) with polarized libxc
-        // handles, which this object owns behind stable pointers. The one
-        // construction behind KS stability (both references) and the KS
-        // polarizability (CPKS). `op` is empty when there are no rotations.
-        struct SpinConservingKsHessian
-        {
-            std::unique_ptr<DFT::XC::Functional> x_pol, c_pol; // RKS only
-            std::function<Eigen::VectorXd(const Eigen::VectorXd &)> op;
-            UksBatchOp op_batch;    // the same (A + B) on every column at once
-            UksPairOp pair;         // ((A + B) X, (A − B) Y) in one pass, dynamic α
-            int n_alpha = 0, n_beta = 0, nva = 0, nvb = 0;
-            Eigen::VectorXd diagonal; // orbital-energy differences, the preconditioner
-        };
+    } // namespace
 
         std::expected<SpinConservingKsHessian, std::string> build_spin_conserving_ks_hessian(
-            HartreeFock::Calculator &calculator,
+            const HartreeFock::Calculator &calculator,
             const PreparedSystem &prepared,
-            const InitializedFunctionals &functionals)
+            const XC::Functional &exchange_functional,
+            const XC::Functional &correlation_functional)
         {
             const auto &scf = calculator._info._scf;
             const bool restricted = calculator._scf._scf != HartreeFock::SCFType::UHF;
@@ -271,7 +256,7 @@ namespace DFT
                 return h;
 
             auto xc_grid = evaluate_current_density_and_xc(
-                calculator, prepared, functionals.exchange, functionals.correlation);
+                calculator, prepared, exchange_functional, correlation_functional);
             if (!xc_grid)
                 return std::unexpected("XC evaluation failed: " + xc_grid.error());
 
@@ -295,8 +280,8 @@ namespace DFT
             {
                 h_in.alpha_density = scf.alpha.density;
                 h_in.beta_density = scf.beta.density;
-                h_in.x_functional = &functionals.exchange;
-                h_in.c_functional = &functionals.correlation;
+                h_in.x_functional = &exchange_functional;
+                h_in.c_functional = &correlation_functional;
             }
             h_in.basis = &calculator._shells;
             h_in.ri = calculator._scf._ri_jk ? &calculator : nullptr;
@@ -329,7 +314,22 @@ namespace DFT
             return h;
         }
 
-    } // namespace
+        UksPairOp closed_shell_pair(UksPairOp pair, double beta_sign)
+        {
+            return [pair = std::move(pair), beta_sign](const Eigen::MatrixXd &Xp, const Eigen::MatrixXd &Xm)
+                       -> std::pair<Eigen::MatrixXd, Eigen::MatrixXd>
+            {
+                const auto stacked = [beta_sign](const Eigen::MatrixXd &X)
+                {
+                    Eigen::MatrixXd XX(2 * X.rows(), X.cols());
+                    XX.topRows(X.rows()) = X;
+                    XX.bottomRows(X.rows()) = beta_sign * X;
+                    return XX;
+                };
+                const auto Y = pair(stacked(Xp), stacked(Xm));
+                return {Y.first.topRows(Xp.rows()), Y.second.topRows(Xm.rows())};
+            };
+        }
 
         // Static KS polarizability by CPKS (docs/IR_RAMAN_SPECTRA.md step 3): the
         // same assembly as the SCF path (Properties::polarizability_from_response)
@@ -342,7 +342,8 @@ namespace DFT
             const PreparedSystem &prepared,
             const InitializedFunctionals &functionals)
         {
-            auto h = build_spin_conserving_ks_hessian(calculator, prepared, functionals);
+            auto h = build_spin_conserving_ks_hessian(calculator, prepared, functionals.exchange,
+                                                      functionals.correlation);
             if (!h)
                 return std::unexpected("KS response: " + h.error());
             if (!h->op)
@@ -401,7 +402,8 @@ namespace DFT
                 return HartreeFock::SCF::StabilityReport{};
             }
 
-            auto h = build_spin_conserving_ks_hessian(calculator, prepared, functionals);
+            auto h = build_spin_conserving_ks_hessian(calculator, prepared, functionals.exchange,
+                                                      functionals.correlation);
             if (!h)
                 return std::unexpected("UKS stability: " + h.error());
             const auto &h_op = h->op;
@@ -446,7 +448,8 @@ namespace DFT
                 return HartreeFock::SCF::StabilityReport{};
             }
 
-            auto uks_op = build_spin_conserving_ks_hessian(calculator, prepared, functionals);
+            auto uks_op = build_spin_conserving_ks_hessian(calculator, prepared, functionals.exchange,
+                                                          functionals.correlation);
             if (!uks_op)
                 return std::unexpected("RKS stability: " + uks_op.error());
             const int nov = nocc * nvirt;
@@ -454,12 +457,8 @@ namespace DFT
             HartreeFock::SCF::StabilityReport report;
             for (const double beta_sign : {1.0, -1.0})
             {
-                const auto channel_op = [&](const Eigen::VectorXd &x)
-                {
-                    Eigen::VectorXd xx(2 * nov);
-                    xx << x, beta_sign * x;
-                    return Eigen::VectorXd(uks_op->op(xx).head(nov));
-                };
+                const auto channel_op = [pair = closed_shell_pair(uks_op->pair, beta_sign)](const Eigen::VectorXd &x)
+                { return Eigen::VectorXd(pair(x, Eigen::MatrixXd(x.size(), 0)).first); };
                 const bool singlet = beta_sign > 0.0;
                 auto root = lowest_hessian_root(singlet ? "RKS singlet" : "RKS triplet", nov, diagonal, channel_op);
                 if (!root)

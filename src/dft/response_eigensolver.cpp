@@ -240,7 +240,8 @@ namespace DFT
             if (worst <= 1.0 || complete)
             {
                 const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(Mp, Eigen::EigenvaluesOnly);
-                result.unstable_reference = spectrum.eigenvalues()(0) < 0.0;
+                // The stability analysis's threshold: a zero mode is not unstable.
+                result.unstable_reference = spectrum.eigenvalues()(0) < -1e-5;
                 return result;
             }
 
