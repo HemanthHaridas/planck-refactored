@@ -5,10 +5,9 @@
 //   Rys2D block      K = 1 at L >= 4, K <= 3 at L >= 7 (K primitive quartets),
 //                    where it measured faster than the HGP block
 //                    (docs/ERI_KERNEL_VS_LIBCINT.md §4)
-//   HGP block        the rest of 4 <= L <= 12
+//   HGP block        the rest of 4 <= L <= 12, and every erf/erfc block to L = 12
 //
-// Above L = 12, and for screened kernels, blocks stay on the per-component
-// path.
+// Above L = 12 blocks stay on the per-component path.
 #pragma once
 
 #include "block_eri.h"
@@ -24,6 +23,7 @@ namespace HartreeFock::Integrals
     inline AutoBlockKernel auto_block_kernel()
     {
         return AutoBlockKernel{ClosedFormBlockKernel{3},
-                               {RysBlockKernel{4, 12, /*crossover=*/true}, HgpBlockKernel{4, 12}}};
+                               {RysBlockKernel{4, 12, /*crossover=*/true},
+                                HgpBlockKernel{0, 12, /*attenuated=*/true}}};
     }
 }

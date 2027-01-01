@@ -1,56 +1,43 @@
 #include "post_hf/cc/generated_arbitrary_runtime.h"
 
 #include "base/types.h"
+#include "post_hf/cc/block_layout.h"
 
 #include <algorithm>
 #include <exception>
 #include <format>
+#include <utility>
 
 namespace HartreeFock::Correlation::CC
 {
-    namespace
-    {
-        // The generated spin-adapted kernels index every ERI block as PHYSICIST
-        // <pq|rs> (ccgen derives in v=<pq||rs>), but build_tensor_cc_block_cache
-        // returns CHEMISTS (pq|rs) -- the convention the hand-written tensor
-        // backend consumes. The exact bridge is <pq|rs> = (pr|qs): a physicist
-        // block is the chemists tensor with its middle two axes swapped,
-        //   phys_block(p,q,r,s) = chem_source(p,r,q,s).
-        // Swapping o/v labels means each PHYSICIST block's data lives in a
-        // DIFFERENT chemists block: physicist oovv <ij|ab> = chemists (ia|jb) =
-        // the chemists OVOV block (and vice versa); oooo/ooov/ovvv/vvvv are
-        // self-sourced. So this is not an in-place transpose per name -- the
-        // oovv<->ovov sources cross. (The shared chemists cache is left untouched
-        // so the hand-written RCCSDT[TENSOR] path is unaffected.) All seven blocks
-        // are rebound -- ovvo IS referenced once the emit uses only the valid +1
-        // symmetries (the -1 antisym perms that used to route around ovvo are gone).
-        Tensor4D swap_mid_axes(const Tensor4D &c)
-        {
-            // out(p,q,r,s) = c(p,r,q,s); out dims = (d1, d3, d2, d4).
-            Tensor4D out(c.dim1, c.dim3, c.dim2, c.dim4, 0.0);
-            for (int p = 0; p < c.dim1; ++p)
-                for (int q = 0; q < c.dim3; ++q)
-                    for (int r = 0; r < c.dim2; ++r)
-                        for (int s = 0; s < c.dim4; ++s)
-                            out(p, q, r, s) = c(p, r, q, s);
-            return out;
-        }
-
-    } // namespace (anonymous)
-
+    // The generated spin-adapted kernels index every ERI block as PHYSICIST
+    // <pq|rs> (ccgen derives in v=<pq||rs>), but build_tensor_cc_block_cache
+    // returns CHEMISTS (pq|rs) -- the convention the hand-written tensor
+    // backend consumes. The exact bridge is <pq|rs> = (pr|qs): a physicist
+    // block is the chemists tensor with its middle two axes swapped,
+    //   phys_block(p,q,r,s) = chem_source(p,r,q,s).
+    // Swapping o/v labels means each PHYSICIST block's data lives in a
+    // DIFFERENT chemists block: physicist oovv <ij|ab> = chemists (ia|jb) =
+    // the chemists OVOV block (and vice versa); oooo/ooov/ovvv/vvvv are
+    // self-sourced. So this is not an in-place transpose per name -- the
+    // oovv<->ovov sources cross. (The shared chemists cache is left untouched
+    // so the hand-written RCCSDT[TENSOR] path is unaffected.) All seven blocks
+    // are rebound -- ovvo IS referenced once the emit uses only the valid +1
+    // symmetries (the -1 antisym perms that used to route around ovvo are gone).
+    //
     // Declared in generated_arbitrary_runtime.h: every generated-kernel consumer needs this,
     // not just the arbitrary-order path (V1.3/T1b).
     TensorCCBlockCache rebind_physicist(TensorCCBlockCache chem)
     {
-            TensorCCBlockCache phys;
-            phys.oooo = swap_mid_axes(chem.oooo); // <ij|kl> = (ik|jl)
-            phys.ooov = swap_mid_axes(chem.ooov); // <ij|ka> = (ik|ja)
-            phys.oovv = swap_mid_axes(chem.ovov); // <ij|ab> = (ia|jb)  <- OVOV
-            phys.ovov = swap_mid_axes(chem.oovv); // <ia|jb> = (ij|ab)  <- OOVV
-            phys.ovvo = swap_mid_axes(chem.ovvo); // <ia|bj> = (ib|aj)
-            phys.ovvv = swap_mid_axes(chem.ovvv); // <ia|bc> = (ib|ac)
-            phys.vvvv = swap_mid_axes(chem.vvvv); // <ab|cd> = (ac|bd)
-            phys.memory_report = std::move(chem.memory_report);
+        TensorCCBlockCache phys;
+        phys.oooo = swap_middle_axes(std::move(chem.oooo)); // <ij|kl> = (ik|jl)
+        phys.ooov = swap_middle_axes(std::move(chem.ooov)); // <ij|ka> = (ik|ja)
+        phys.oovv = swap_middle_axes(std::move(chem.ovov)); // <ij|ab> = (ia|jb)  <- OVOV
+        phys.ovov = swap_middle_axes(std::move(chem.oovv)); // <ia|jb> = (ij|ab)  <- OOVV
+        phys.ovvo = swap_middle_axes(std::move(chem.ovvo)); // <ia|bj> = (ib|aj)
+        phys.ovvv = swap_middle_axes(std::move(chem.ovvv)); // <ia|bc> = (ib|ac)
+        phys.vvvv = swap_middle_axes(std::move(chem.vvvv)); // <ab|cd> = (ac|bd)
+        phys.memory_report = std::move(chem.memory_report);
         phys.total_bytes = chem.total_bytes;
         return phys;
     }
@@ -154,7 +141,7 @@ namespace HartreeFock::Correlation::CC
             ArbitraryOrderTensorCCState<UCCReference> state{
                 .reference = std::move(*ref_res),
                 // Rebound to the physicist <pq|rs| the generated kernels index.
-                // Every block is self-sourced: swap_mid_axes on the block stored
+                // Every block is self-sourced: swap_middle_axes on the block stored
                 // under its own key. See rebind_physicist_ucc.
                 .mo_blocks = rebind_physicist_ucc(std::move(*blocks_res)),
                 .denominators = std::move(*denom_res),

@@ -475,8 +475,6 @@ Tracked in `vault/Status/Open Work.md`; none is needed at these sizes.
   RI-JK gradient run went 7.9 → 0.77 s.
 - **Block-level density screening** (`Q_ab Q_cd · max|Γ_block| < tol`) in the
   2e loop.
-- **Screened kernels in the derivative block kernels.** HSE06's long-range
-  term still takes the AO loop.
 - **UMP2 Z-vector from the stored ERI tensor.** The conventional path already
   holds the AO ERI tensor, so the action could contract against it instead of
   running direct Fock builds.

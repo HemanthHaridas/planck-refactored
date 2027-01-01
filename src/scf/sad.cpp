@@ -398,7 +398,7 @@ namespace HartreeFock
             // post-assembly transform, not by reading spherical atomic shells.
             (void)basis_type;
 
-            std::ifstream file(file_name);
+            std::ifstream file = HartreeFock::BasisFunctions::detail::open_basis_file(file_name);
             if (!file)
                 return std::unexpected("Cannot open basis file: " + file_name);
 

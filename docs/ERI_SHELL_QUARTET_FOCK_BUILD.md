@@ -407,7 +407,8 @@ Commits, tests and code comments cite these names.
 | R1 / R1b | — | closed-form readout in `prepare` / from a table | declined / not done |
 | scratch | `0e3e074d` | grow-only kernel scratch | 1.03–1.04× where HGP runs |
 | partition | `ea353a83` | partials keyed by bin, dynamic bins | G thread-count invariant; 1.06× at four threads (D2h) |
-| C5, F3 | — | screened kernels; skeleton from block kernels | not done |
+| C5 | `d87bcd143`, `084cdbf22` | erf/erfc quartets on the HGP block kernel, energies and gradients | benzene HSE06 / 6-31G\* 7.7× energy, 9.8× gradient |
+| F3 | — | skeleton from block kernels | not done |
 
 Measuring: `planck-eri-class-share` with no arguments prints per-class times
 and the fingerprints; `--k1 nwater basis` the headline production time;
@@ -423,11 +424,9 @@ unquoted variable.
 - **R1b:** the closed-form readout (2–13 %) from a per-AO table built once
   per build, with `value()` kept lazy, which avoids both of R1's costs.
   Bitwise; land only at ≥ 1.03× on 8 H2O, timed on the production loop.
-- **C5:** screened kernels in both block kernels, so range-separated hybrids
-  leave per-component HGP. Needs `hgp_vrr`'s scaling (T × `boys_scale`,
-  prefactor × `prefactor_scale`, W−P/W−Q × `screen.rho / rho`, the straddling
-  coupling × `boys_scale`: the `inv_2_delta` gotcha); gate against OS for
-  LongRange and ShortRange on a mixed bra/ket fixture.
+- **C5 for the Rys block kernel.** erf and erfc quartets run on the HGP block kernel
+  (`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md` step 1). The closed forms and the Rys2D
+  block still take Coulomb only; measure before adding them.
 - **F3:** feed the persisted full-group skeleton from the block kernels; a
   one-time build (0.017–0.054 s small, 1.3–3.4 s near n_b = 100), worth it
   only if `threshold` is raised routinely.
