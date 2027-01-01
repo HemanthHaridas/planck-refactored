@@ -170,6 +170,28 @@ passed locally and failed on the runner, and each is a rule now:
   `test_udh_molecular_audit` looked for DIIS scaling in `types.h` after it
   moved to `diis_coefficients.h`.
 
+## Thread-count identity with OpenBLAS (R11)
+
+Fixed in #243 for CASSCF, with the gate back at `atol 0`; one gap is open (last sentence).
+
+`water_casscf44_c1_ccpvdz_threads4` differed from one thread in the tenth decimal on some hosted Linux runs only (run 50026783708: -76.0781256221 against -76.0781256216). Cause: a large Eigen product called from serial code goes to OpenBLAS, and the OpenMP OpenBLAS threads it by `omp_get_max_threads()` without reading `OPENBLAS_NUM_THREADS` (`num_cpu_avail` in 0.3.26), so the CI pin did nothing. Above MNK 262144 the call takes the threaded driver at four threads and the serial one at one, which round differently on some runner CPUs; that is why identical code passed on some runs. macOS Accelerate does not follow `OMP_NUM_THREADS`, so it never reproduced. A `DYLD_INSERT_LIBRARIES` shim around `dgemm_`/`dgemv_` (logging calls made outside an OpenMP region above the threading threshold) on a Homebrew-OpenBLAS build found two sites in this case: `transform_eri`'s GEMMs from `paper`, now run inside Planck's own loops over fixed blocks, and the Krylov Gram matrix `Vᵀ HV` in `solve_orbital_action_system` (CI-relaxed CASSCF response), whose full rebuild crosses the threshold past ~45 subspace vectors; its subspace algebra now runs under `SerialBlasScope` (`omp_set_num_threads(1)` around the BLAS calls only, never the Hessian action). The first fix alone (`c7ab5e6e`) still failed in PR #243. Results equal the old one-thread values; water aug-cc-pVTZ CAS(4,4) 11.76–11.77 s against 11.76–11.80 s on `devel`, same 15 macro-iterations and energy. A variant that rewrote the subspace algebra with `lazyProduct` changed the rounding and took 17 macro-iterations (+9 %), so it was dropped. Open: at nb ≥ 65 every nb³ product (C^T M C) in serial code is still threaded by OpenBLAS on Linux, so thread-count identity there depends on OpenBLAS; no gate covers it.
+
+## Running the full gates on the 8 GB laptop
+
+- Run one build or gate chain at a time, with `-j4`, under `caffeinate -i` and plugged in.
+  A sleeping host makes wall times look like regressions and can time out CTests; rerun
+  a timed-out test alone before calling it a regression.
+- MPI smoke cases need an unsandboxed shell, one `--case` at a time, with stdin from
+  `/dev/null`: `mpirun` otherwise reads the rest of the loop's input.
+- The strict Python selection needs `opt_einsum`: `pip install -e './python[test]'` in a venv.
+- `HF=1 tests/log_gate.py` selects every `hartree-fock` case. `dihydrogen_rmp2_ccpvdz`
+  always differs in it, at roundoff; one binary does not reproduce it either.
+- Binaries run only from their build directory or an install's `bin`. Keep "before"
+  binaries in `build/Release/`, built with the same `PLANCK_CC_*` options.
+- Compare the 17-digit `--json` output for thread identity; the 8-decimal log hides 1e-16.
+- For a mutation test, rebuild the target by name and check that it was rebuilt. Afterwards
+  restore, `touch` the files and rebuild before the final gates.
+
 ## Disk is not a constraint
 
 The plan that preceded this doc assumed ~14 GB free. Measured on the runner

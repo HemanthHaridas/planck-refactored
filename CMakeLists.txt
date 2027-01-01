@@ -69,8 +69,14 @@ option(USE_CUDA "Enable CUDA GPU acceleration (requires CUDA toolkit)" OFF)
 #   cmake .. -DPLANCK_CC_MAXORDER=4
 set(PLANCK_CC_MAXORDER "3" CACHE STRING
     "Max CC excitation rank to generate Planck kernels for (2=CCSD, 3=CCSDT, 4=CCSDTQ, 5=CC5, 6=CC6)")
-option(PLANCK_CC_INCLUDE_INTERMEDIATES
-    "Emit ccgen intermediate builders in generated CC kernels" OFF)
+# Retired: spin adaptation and dressing both switch CSE off in the generator, so
+# this option never changed a kernel. A stale OFF in an old cache is harmless.
+if(PLANCK_CC_INCLUDE_INTERMEDIATES)
+    message(FATAL_ERROR
+        "PLANCK_CC_INCLUDE_INTERMEDIATES is retired: it had no effect on the generated "
+        "kernels. Remove it (cmake -U PLANCK_CC_INCLUDE_INTERMEDIATES); use "
+        "PLANCK_CC_DRESS_OPERATORS=ON for intermediates.")
+endif()
 # Spatial RCC is mandatory. Keep the compiler contract constant for consumers;
 # this is no longer a configurable cache option.
 add_compile_definitions(PLANCK_CC_SPIN_ADAPT=1)
@@ -655,9 +661,6 @@ if(Python3_Interpreter_FOUND)
         --engine ${PLANCK_CC_ENGINE}
         --intermediate-threshold ${PLANCK_CC_INTERMEDIATE_THRESHOLD}
     )
-    if(PLANCK_CC_INCLUDE_INTERMEDIATES)
-        list(APPEND _ccgen_planck_kernel_args --include-intermediates)
-    endif()
     if(PLANCK_CC_ARBITRARY_LOWER_RANKS)
         list(APPEND _ccgen_planck_kernel_args --arbitrary-lower-ranks)
     endif()

@@ -1,4 +1,4 @@
-# RI-MP2 workflows need an RHF or UHF reference (validate_ri_mp2_support).
+# There is no RI-ROMP2 gradient. Without MP2, mp2_use_ri does nothing and is accepted.
 %begin_control
     basis       sto-3g
     calculation gradient
@@ -7,6 +7,7 @@
 
 %begin_scf
     scf_type          rohf
+    correlation       rmp2
     mp2_use_ri        .true.
     mp2_ri_basis      cc-pVDZ-RIFIT
     guess             hcore

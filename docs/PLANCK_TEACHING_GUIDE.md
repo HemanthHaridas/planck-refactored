@@ -20,9 +20,8 @@ self-consistent field theory. It implements:
 - RCCSD for canonical closed-shell RHF references
 - Small-system determinant-space teaching prototypes for RCCSDT, UCCSD, and UCCSDT
 - Coupled-cluster kernels **generated at build time** by `ccgen`, to arbitrary
-  excitation rank: restricted (ranks 2-6, `ccsd_gen` … `ccsdtqph_gen`, or
-  `cc2`-`cc6`) and, opt-in, unrestricted (`uccsd_gen` … `uccsdtqph_gen`, or
-  `ucc2`-`ucc6`). Optionally dressed and OpenMP-threaded
+  excitation rank: restricted (ranks 2-6, `ccsd_gen` … `ccsdtqph_gen`)
+  and, opt-in, unrestricted (`uccsd_gen` … `uccsdtqph_gen`). Optionally dressed and OpenMP-threaded
 - Analytic RHF, UHF, ROHF, RKS, UKS, RMP2, and UMP2 nuclear gradients
 - Analytic RMP2 nuclear gradients include Z-vector / CPHF relaxation
 - Analytic restricted and unrestricted global-double-hybrid gradients include KS
@@ -5701,7 +5700,7 @@ and `mp2_use_ri`, and for a while the RKS branch checked only for solvent so
 `mp2_frozen 1` ran and printed a gradient 6.2e-5 Ha/Bohr off its own energy
 finite difference (`mp2_use_ri` was off by 4.8e-7). Both branches now share a
 single guard `validate_dh_gradient_pt2_options` (`src/dft/capabilities.cpp`),
-which today refuses only `mp2_level_shift != 0` and `mp2_with_t2 .false.`. The
+which today refuses only `mp2_with_t2 .false.`. The
 lesson still stands: when two code paths compute the same physics, give them
 one guard. Two copies drift apart.
 
@@ -6171,7 +6170,7 @@ frequencies all share the full DH gradient callback (`src/dft/capabilities.cpp`,
 `src/dft/ks_evaluator.cpp`). Displaced SCF calculations retain the user's
 requested iteration limit. Frequencies are central differences of analytic
 gradients, not an analytic DH Hessian. Range-separated DH gradients, solvent
-response, DH response workflows, `mp2_level_shift != 0`, and general meta-GGA
+response, DH response workflows, and general meta-GGA
 or independently spin-scaled DH gradient extensions remain outside scope.
 
 #### The Unrestricted Extension
@@ -6358,40 +6357,40 @@ rank needs no new enum member and no new driver branch. The ceiling is
 (`generated_cc_keyword`) gives every keyword its route, rank and whether (T)
 follows, so the three cannot drift apart.
 
-The spellings follow one rule on both sides: every rank 2–6 has an `X_gen` name
-and a numeric `ccN` / `uccN` name, and the plain method name means the generated
+The spellings follow one rule on both sides: every rank 2–6 has an `X_gen`
+name, and the plain method name means the generated
 route only where no hand-written solver claims it (ranks 4–6).
 
 | rank | restricted (`RCCGEN`) | unrestricted (`UCCGEN`, needs `-DPLANCK_CC_UCC=ON`) |
 |---|---|---|
-| 2 | `ccsd_gen`, `cc2` (every build) | `uccsd_gen`, `ucc2` |
+| 2 | `ccsd_gen` (every build) | `uccsd_gen` |
 | 2 + (T) | `ccsd(t)` | `uccsd(t)` |
-| 3 | `ccsdt_gen`, `cc3` (needs `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON`) | `uccsdt_gen`, `ucc3` |
-| 4 | `ccsdtq_gen`, `ccsdtq`, `cc4` | `uccsdtq_gen`, `uccsdtq`, `ucc4` |
-| 5 | `ccsdtqp_gen`, `ccsdtqp`, `cc5` | `uccsdtqp_gen`, `uccsdtqp`, `ucc5` |
-| 6 | `ccsdtqph_gen`, `ccsdtqph`, `cc6` | `uccsdtqph_gen`, `uccsdtqph`, `ucc6` |
+| 3 | `ccsdt_gen` (needs `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON`) | `uccsdt_gen` |
+| 4 | `ccsdtq_gen`, `ccsdtq` | `uccsdtq_gen`, `uccsdtq` |
+| 5 | `ccsdtqp_gen`, `ccsdtqp` | `uccsdtqp_gen`, `uccsdtqp` |
+| 6 | `ccsdtqph_gen`, `ccsdtqph` | `uccsdtqph_gen`, `uccsdtqph` |
 
-The numeric names mean rank N, **not** the CC2/CC3/CCn models of the literature:
-`cc3` is full CCSDT, not CC3. `docs/CC_APPROXIMATE_MODELS_SCOPE.md` scopes the real
-models and what to do about the names.
+`cc2`–`cc6` and `ucc2`–`ucc6` are refused, with the spelled name in the message: in
+the literature CC2, CC3 and CCn are cheaper approximate models, which Planck does not
+have (`docs/CC_APPROXIMATE_MODELS_SCOPE.md`).
 
 Two asymmetries that look like oversights and are not:
 
-- **Both `ccsd` and `cc2` exist.** `ccsd` runs the hand-written
-  spin-orbital RCCSD; `cc2` runs the generated spatial one, built in every
+- **Both `ccsd` and `ccsd_gen` exist.** `ccsd` runs the hand-written
+  spin-orbital RCCSD; `ccsd_gen` runs the generated spatial one, built in every
   build. For a long time there was no generated rank 2, because the
-  hand-written RCCSD covered it and a generated `cc2` had no consumer. (T)
+  hand-written RCCSD covered it and a generated one had no consumer. (T)
   became that consumer: the generated route hands spatial t1/t2 straight to
-  the triples kernel, and it is 48–59× faster, so `ccsd(t)` runs it. `ucc2`
+  the triples kernel, and it is 48–59× faster, so `ccsd(t)` runs it. `uccsd_gen`
   exists in every UCC build, because it is the comparison against
   hand-written UCCSD that validated the UCC route (it matches exactly), and
   it feeds `uccsd(t)`.
 - **`ccsdt_gen` is not the same as `ccsdt`.** `ccsdt` runs the hand-written
-  solver; `ccsdt_gen` (`cc3`) runs the generated one, which produces *spatial*
+  solver; `ccsdt_gen` runs the generated one, which produces *spatial*
   amplitudes and can therefore write a `.ccamp` seed that a later rank-4 run
   warm-starts from.
 
-**Validation.** `ucc4` reproduces the in-tree FCI energy to all ten digits on an
+**Validation.** `uccsdtq` reproduces the in-tree FCI energy to all ten digits on an
 open-shell system (B/STO-3G) — the strongest single result on the generated path,
 because CCSDTQ is exact there for a structural reason (T5 is unreachable in the
 basis), not because the system is small.
@@ -6401,7 +6400,7 @@ basis), not because the system is small.
 | flag | default | effect |
 |---|---|---|
 | `PLANCK_CC_MAXORDER` | `3` | highest rank emitted (2–6); spatial RCC is always mandatory (B6, `docs/CC_GENERATOR_MODES.md`) |
-| `PLANCK_CC_ARBITRARY_LOWER_RANKS` | `OFF` | also emit rank 3 in arbitrary-order form, enabling `cc3` (rank 2 is always emitted for `ccsd(t)`) |
+| `PLANCK_CC_ARBITRARY_LOWER_RANKS` | `OFF` | also emit rank 3 in arbitrary-order form, enabling `ccsdt_gen` (rank 2 is always emitted for `ccsd(t)`) |
 | `PLANCK_CC_UCC` | `OFF` | also emit the unrestricted (open-shell) kernels |
 | `PLANCK_CC_DRESS_OPERATORS` | `OFF` | enable the **derived dressing route** (`--dressing derived`) on arbitrary-order T kernels (always on for rank-2 `ccsd(t)` and Λ/density) |
 | `PLANCK_CC_OMP_COLLAPSE` | `3` | OpenMP `collapse(N)` depth for generated residual and builder nests |
@@ -7529,7 +7528,7 @@ Compare like with like: the denominator must come from the same orbital
 energies the CCSD amplitudes were solved with.
 
 **Running it.** `correlation ccsd(t)` runs the generated spatial RCCSD
-(`cc2`). At convergence `run_rccgen` passes its t1/t2 to
+(`ccsd_gen`). At convergence `run_rccgen` passes its t1/t2 to
 `compute_rccsd_t_energy` (`src/post_hf/cc/ccsd_t.cpp`), which evaluates the
 generated \(W\) and \(V\) kernels from `ccsd_t_planck_generated.cpp`. Until
 2026-11-22 it ran the hand-written spin-orbital RCCSD and projected its
@@ -7567,7 +7566,7 @@ water 6-31G by \(7.6\times10^{-6}\). Before trusting a gate, check that its
 fixture reaches the code being tested.
 
 **Open shells: UCCSD(T).** `correlation uccsd(t)` runs the generated
-`ucc2` and adds the unrestricted (T). The same two operator products are
+`uccsd_gen` and adds the unrestricted (T). The same two operator products are
 lowered onto all four triples blocks. There is no closed-shell shortcut,
 because α and β orbitals differ:
 
@@ -7641,7 +7640,7 @@ solves the projected equations exactly, so it never sees a Fock block.
 Handed the ROHF orbitals, it gives PySCF's `cc.UCCSD(rohf)` to every
 printed digit (`uccsd`, OH and NH\(_2\) / STO-3G) with no code change but
 the reference. The generated UCC kernels get the same result once the
-generator keeps the \(f_{ov}\) terms (`uccsd_gen`, `ucc2`…`ucc6`). The
+generator keeps the \(f_{ov}\) terms (`uccsd_gen` … `uccsdtqph_gen`). The
 runtime always passed the full \(f_{oo}\), \(f_{ov}\), \(f_{vv}\) blocks;
 only the dressed emit dropped the \(f_{ov}\) terms, because RCC references
 are canonical.
@@ -7722,7 +7721,7 @@ Bohr constant, not because of the method.
 
 Higher ranks have no outside ROHF reference, but they do not need one. CC
 truncated at the number of electrons is FCI, and FCI does not depend on the
-reference. So ROHF `ucc3` on the Li atom (3 electrons) and ROHF `ucc4` on
+reference. So ROHF `uccsdt_gen` on the Li atom (3 electrons) and ROHF `uccsdtq` on
 triplet Be (4 electrons) must equal FCI, and both do, to every printed
 digit. The same trick tests any CC code at any rank on a reference no other
 program accepts.
@@ -12433,7 +12432,7 @@ hf_driver.cpp  (invoked from driver.cpp via HartreeFock::Driver::run)
 | Feature | Status |
 |---|---|
 | RHF and UHF SCF | Complete |
-| ROHF SCF | Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So do the static and dynamic polarizability, the analytic Hessian with IR (`hessian auto`) and SOSCF. ROMP2 gradients take frozen core and frozen virtuals. ROHF-CC runs as determinant-space `uccsd` and on the generated UCC kernels (`uccsd_gen`, `ucc2`…`ucc6`, Λ, the 1-RDM, and `uccsd(t)` on semicanonical orbitals; see "Open-Shell CC on an ROHF Reference"). ROHF PCM is not yet supported |
+| ROHF SCF | Complete (Guest–Saunders effective Fock with SAD guess). FCI, CASSCF, RASSCF, and semicanonical ROMP2 energies and analytic gradients run from an ROHF reference; analytic ROHF gradients / geomopt / frequencies are supported (Cartesian and spherical). ROHF internal stability analysis and following run on the ROHF orbital Hessian. So do the static and dynamic polarizability, the analytic Hessian with IR (`hessian auto`) and SOSCF. ROMP2 gradients take frozen core and frozen virtuals. ROHF-CC runs as determinant-space `uccsd` and on the generated UCC kernels (`uccsd_gen` … `uccsdtqph_gen`, Λ, the 1-RDM, and `uccsd(t)` on semicanonical orbitals; see "Open-Shell CC on an ROHF Reference"). ROHF PCM is not yet supported |
 | Obara-Saika 1e and 2e integrals | Complete |
 | Rys quadrature ERIs | Complete |
 | Head-Gordon-Pople (HGP) ERI engine | Complete (VRR-inside / HRR-outside factorization; Cartesian and full-symmetry direct-Fock variants in `src/symmetry/hgp_symm.cpp`) |
@@ -12463,8 +12462,8 @@ hf_driver.cpp  (invoked from driver.cpp via HartreeFock::Driver::run)
 | RCCSDT single-point energy | Determinant prototype for tiny systems plus tensor production/optimized entry points for larger restricted references; size-based default selected by `choose_rccsdt_backend`, optional override via `rccsdt_backend` in `%begin_scf` |
 | UCCSDT single-point energy | Teaching-oriented small-system determinant-space prototype |
 | RCCSDTQ single-point energy | Generated restricted tensor kernels when built with CCSDTQ support |
-| Generated arbitrary-order RCC (ranks 2-6) | Complete. One enum value (`RCCGEN`) carrying the rank separately, so the ceiling is `PLANCK_CC_MAXORDER` alone. `cc3` needs `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON`; gated by `lih_rccsdt_generated_sto3g`, `ch4_rccsdt_generated_sto3g`, `be_rccsdtq_sto3g` |
-| Generated arbitrary-order UCC (`ucc2`-`ucc6`) | Complete behind `-DPLANCK_CC_UCC=ON` (default off: the UCC translation units roughly triple generated-kernel compile time). `ucc2` == hand-written UCCSD exactly; `ucc4` == in-tree FCI to all ten digits on open-shell B/STO-3G. Gated by `b_ucc{2,3,4}_sto3g`, which skip cleanly in a default build |
+| Generated arbitrary-order RCC (ranks 2-6) | Complete. One enum value (`RCCGEN`) carrying the rank separately, so the ceiling is `PLANCK_CC_MAXORDER` alone. `ccsdt_gen` needs `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON`; gated by `lih_rccsdt_generated_sto3g`, `ch4_rccsdt_generated_sto3g`, `be_rccsdtq_sto3g` |
+| Generated arbitrary-order UCC (ranks 2-6) | Complete behind `-DPLANCK_CC_UCC=ON` (default off: the UCC translation units roughly triple generated-kernel compile time). `uccsd_gen` == hand-written UCCSD exactly; `uccsdtq` == in-tree FCI to all ten digits on open-shell B/STO-3G. Gated by `b_ucc{2,3,4}_sto3g`, which skip cleanly in a default build |
 | ccgen dressed-operator kernels | Complete for the `derived` route (`-DPLANCK_CC_DRESS_OPERATORS=ON`), measured ~3.5× faster solves. The `recognized` route is retired and produces wrong kernels |
 | OpenMP-threaded CC kernels | Complete, **on by default** via CMake `PLANCK_CC_OMP_COLLAPSE=3` (which passes `CCGEN_OMP_COLLAPSE=3` to `ccgen`; set `0` for unthreaded). 3.22× at 4 threads with energies bitwise identical across thread counts. CC was the last hot path in Planck with no threading |
 | Analytic RHF gradient | Complete |
@@ -12487,7 +12486,7 @@ hf_driver.cpp  (invoked from driver.cpp via HartreeFock::Driver::run)
 | Harmonic vibrational analysis | Complete |
 | Analytic RHF and RI-JK Hessian | The default for closed-shell RHF and RHF RI-JK frequency runs (`hessian auto`), Cartesian or spherical, with ECPs, symmetry and MPI; every element equals PySCF `hessian.RHF` / `df.hessian.rhf` to ≤ 8e-10 / 3.2e-9 Ha/Bohr² (Section 21, `docs/ANALYTIC_HESSIAN.md`, `docs/RI_JK_HESSIAN.md`). IR intensities and both static and dynamic (laser-wavelength) Raman activities from analytic dipole and polarizability derivatives (`docs/ANALYTIC_PROPERTY_DERIVATIVES.md`, `docs/ANALYTIC_DYNAMIC_RAMAN.md`). 6.7× faster than semi-numerical on 18-atom cyclohexane, 6.3× at equal MPI ranks. UHF, RKS and UKS run on the same route per spin, and ROHF on its own assembly (`docs/ROHF_ANALYTIC_HESSIAN.md`), all with IR. PCM, correlated methods and Raman outside RHF fall back to the semi-numerical Hessian |
 | Checkpoint save/restart | Complete |
-| CC amplitude checkpoint (`.ccamp` sidecar) | Complete for generated RCC (`cc3`-`cc6`), generated UCC, and hand-written RCCSD (projected to the spatial layout); a later run warm-starts from it, including across ranks |
+| CC amplitude checkpoint (`.ccamp` sidecar) | Complete for generated RCC (ranks 3-6), generated UCC, and hand-written RCCSD (projected to the spatial layout); a later run warm-starts from it, including across ranks |
 | Cross-basis density projection | Complete |
 | Kohn-Sham DFT (RKS/UKS) | Complete |
 | LDA XC functionals (Slater, VWN5) | Complete |
@@ -12504,7 +12503,7 @@ hf_driver.cpp  (invoked from driver.cpp via HartreeFock::Driver::run)
 | Meta-GGA XC functionals (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh; any τ-dependent libxc entry) | Complete: RKS/UKS single points, TDDFT, SOSCF, stability, polarizability, IR and Raman, Cartesian and spherical, symmetry and MPI, equal to PySCF on the same grid. Analytic gradients, geometry optimization and frequencies on `grid ultrafine` only. Laplacian-dependent functionals and meta-GGA double hybrids refused by name |
 | VV10 nonlocal correlation (ωB97M-V, B97M-V, ωB97X-V) | Complete for RKS/UKS single points, analytic gradients, geometry optimization and frequencies, on its own grid (PySCF's `nlcgrids` default); energies equal to PySCF to every printed digit, gradients to ≤ 1.5e-9 Ha/Bohr. TDDFT, SOSCF, stability and polarizability refuse VV10 by name |
 | Double-hybrid XC functionals (for example B2PLYP) | Single-point energies for RKS and UKS; derivative workflows per the next two rows |
-| Restricted global-double-hybrid analytic gradient | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), all-active and frozen-core (`mp2_frozen`), and LDA/GGA XC-II: `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `frequency` (central differences of analytic gradients), and `geomoptfreq`. Water and C1 H2O2 B2PLYP/STO-3G energy-FD validated at two steps (Section 15). Range separation, solvent response, `mp2_level_shift != 0`, and DH response (TDDFT) workflows remain excluded |
+| Restricted global-double-hybrid analytic gradient | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), all-active and frozen-core (`mp2_frozen`), and LDA/GGA XC-II: `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `frequency` (central differences of analytic gradients), and `geomoptfreq`. Water and C1 H2O2 B2PLYP/STO-3G energy-FD validated at two steps (Section 15). Range separation, solvent response, and DH response (TDDFT) workflows remain excluded |
 | UKS global-double-hybrid analytic gradient, geomopt and frequencies | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), and all-active or frozen-core (`mp2_frozen`) UMP2 (requiring stored T2, zero PT2 level shift, and no solvent) on the qualified grid `grid_policy g4-3-v4` + `grid_radial_points 135` with no angular override; supports `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `freq`, and `optfreq` |
 | Range-separated double hybrids (for example \(\omega\)B2PLYP) | Complete for single-point energies |
 | Spherical harmonic basis | Complete for `hartree-fock` (real-spherical AO basis via fixed cart→sph transform; SCF, SAO blocking + MO irreps, full point-group ERI reduction, post-HF, RHF/UHF/ROHF gradients, geomopt and frequencies, PCM). `planck-dft` runs spherical RKS/UKS single points, gradients, geomopt, frequencies, TDDFT, SOSCF, stability, checkpoint restart and PCM (`docs/SPHERICAL_DFT.md`). Dense and RI RMP2/UMP2 gradients, geometry optimization and frequencies run spherical too (Section 15), and so do global double-hybrid gradients (RKS and UKS: MOs and densities lifted to Cartesian AOs at the gradient boundary, `docs/DH_GRADIENT_EXTENSIONS_SCOPE.md`) |
@@ -12539,7 +12538,7 @@ Recommended reading order for the HF/post-HF pipeline:
 Recommended reading order for the **generated** CC layer (read after item 8, and
 after `docs/CCGEN_TEACHING_GUIDE.md` for the Python side):
 
-- `src/post_hf/cc/rccgen.cpp` / `uccgen.cpp` — the drivers the `cc3`/`ucc3`
+- `src/post_hf/cc/rccgen.cpp` / `uccgen.cpp` — the drivers the `ccsdt_gen`/`uccsdt_gen`
   keywords reach. Start here: they are small, and they show what the generated
   path needs that the hand-written one does not
 - `src/post_hf/cc/generated_kernel_registry.cpp` — the seam. This is where the

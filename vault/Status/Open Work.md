@@ -27,7 +27,7 @@ docs also cite section numbers; the table at the end maps those to the letters.
 | | Section | Tag | Closes when | Waits on |
 |---|---|---|---|---|
 | A | SCF convergence (item 2) | necessary | 32 waters converge with RKS | more than 8 GB |
-| B | Quick decisions and clean-up | expected | the list is empty | four decisions |
+| B | Clean-up | expected | the old branch is deleted | #308 |
 | C | Test suite and CI | expected | the full suite runs in CTest, and only stability and convergence checks read the log | one decision |
 | D | Analytic Hessians and Raman (item 12) | expected | no HF or KS frequency run needs the semi-numerical Hessian, PCM and VV10 aside | nothing; scoped |
 | E | Tight DFT grid (item 13) | expected | meta-GGA and UKS double-hybrid gradients choose their own grid | ≥ 12 GB for its data |
@@ -44,8 +44,7 @@ docs also cite section numbers; the table at the end maps those to the letters.
 | P | Internal design | nice to have | each piece is scoped and built, or declined | its own scope each |
 | Q | Waiting upstream | – | the releases exist | others |
 
-**Suggested order:** B and C first: they are small, and C makes every later gate
-cheaper. Then D, which is scoped. A goes first as soon as a larger machine is
+**Suggested order:** C first: it is small, and it makes every later gate cheaper. Then D, which is scoped. A goes first as soon as a larger machine is
 available; the same session can collect E's data.
 
 **Links between sections**
@@ -61,51 +60,10 @@ RKS on 32 waters hits `max_cycles`, at 4.8 GB
 1. Reproduce it on the current build, on a larger machine.
 2. Then, depending on what that shows: SAD, SOSCF stall, level shift, EDIIS+DIIS.
 
-## B. Quick decisions and clean-up — expected
+## B. Clean-up — expected
 
-Small, independent pieces for one or two sittings. Nothing here needs a design.
-
-**Decide, then do**
-- `mp2_level_shift` does nothing for MP2. It is parsed, and only the double-hybrid
-  gradient checks look at it, to refuse it. Wire it in, or delete it.
-- `ccN` keywords: `cc3` runs full CCSDT, which misleads anyone expecting CC3. Refuse
-  them, or keep them. If refused, four inputs migrate: `be_rccsdtq_sto3g`,
-  `h6_rccsdtq_lambda_sto3g` and two under `investigation/`
-  (`docs/CC_APPROXIMATE_MODELS_SCOPE.md`).
-- RCCSDT routing: `water_rccsdt_sto3g` and `ch4_rccsdt_sto3g` fail because they expect
-  the hand-written solver's log text. Decide which solver `ccsdt` routes to, then fix
-  the route or the cases. The generated residual plateaus near 1.7e-10.
-- `mp2_use_ri` on an ROHF Hartree-Fock gradient: keep refusing it?
-
-**Delete or retire**
-- The `optimization` branch. Everything worth porting is ported
-  (`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md`).
-- `PLANCK_CC_INCLUDE_INTERMEDIATES`: the generator ignores it. Refuse it at configure
-  time and delete `apply_cse`, which only tests call.
-- The FCIQMC probabilistic-spawning option, which has no effect.
-
-**Code**
-- Reports should only print. `log_esp_report_dft` and both `log_multipole_report`s
-  still compute.
-- One rule for reruns at the same geometry. The semi-numerical Hessian uses
-  `Results::keep_properties_from`; the final symmetry SCF moves the whole `Results`
-  out and back. Check on the way that the symmetry SCF does not leave the optimizer's
-  gradient in the old frame beside reoriented coordinates (unverified).
-- Record the frame in the density provenance, once a caller reuses a density across a
-  reorientation. None does today.
-- Audit reversed-shell-pair reconstruction in the explicit-engine and screened gradient
-  fallbacks.
-- FCI F2: `occupied_orbitals` returns a vector (0.1–0.2 %).
-- CASSCF log labels should name the chosen step uniquely (cosmetic).
-
-**Docs**
-- 48 docs are still called `_SCOPE`, `_HANDOFF` or `_PLAN`, many of them for finished
-  work. `build/cp-1/resume/rename_docs.py` renames 18 of them; it is untracked and
-  predates the newer docs, so rehearse it again.
-- `docs/INFRASTRUCTURE_HANDOFF.md` is out of date (its "in flight" list is from
-  2026-12-23). Keep the R11 record and retire the rest.
-- Reconcile two records, without redoing the work: the Auto-table refit (`45ef3cef`)
-  and the Boys v1.2.1 re-pin checklist.
+- Delete the `optimization` branch once #308 is merged. Everything worth porting is
+  ported (`docs/OPTIMIZATION_BRANCH_PORT_SCOPE.md`).
 
 ## C. Test suite and CI — expected
 
@@ -117,7 +75,7 @@ Small, independent pieces for one or two sittings. Nothing here needs a design.
   CC dipole). Others need new check forms (FCIQMC error bars, orderings, cross-case
   comparisons). Stability eigenvalues and convergence diagnostics stay on the log.
 - **Thread-count identity on Linux at nb ≥ 65.** OpenBLAS threads large products called
-  from serial code and may round differently (`docs/INFRASTRUCTURE_HANDOFF.md`, R11).
+  from serial code and may round differently (`docs/CI.md`, R11).
   No gate covers it. Decide: serial BLAS, or a gate that accepts it.
 - **The log gate ignores `.uvvis.dat` files.**
 - **B5:** try a real fork PR (needs a second GitHub account); macOS or another compiler
@@ -316,7 +274,9 @@ supports.
 Each needs its own scope and gates (`docs/INFRASTRUCTURE_DESIGN_AUDIT_SCOPE.md`), and
 each can be declined.
 
-- The `WorkingState` grouping, and immutable configuration.
+- The `WorkingState` grouping, and immutable configuration. Record the frame in the
+  density provenance too, once a caller reuses a density across a reorientation; none
+  does today.
 - One KS SCF loop, with convergence shared with HF. Worth doing before A's fixes if they
   would otherwise be written twice.
 - **B7:** runtime provisioning.

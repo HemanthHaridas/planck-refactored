@@ -178,7 +178,7 @@ namespace DFT::Driver
 
     namespace
     {
-        // The DH gradient Lagrangian (RKS and UKS) is unshifted PT2 with
+        // The DH gradient Lagrangian (RKS and UKS) is PT2 with
         // stored T2. Any other PT2 option changes the energy but not the
         // gradient (before each was built, frozen core missed its own energy FD
         // by 6.2e-5 Ha/Bohr and RI by 4.8e-7 on water/STO-3G B2PLYP). Frozen
@@ -189,15 +189,11 @@ namespace DFT::Driver
             const HartreeFock::Calculator &calculator)
         {
             const auto &mp2 = calculator._mp2;
-            const char *reason = mp2.level_shift != 0.0  ? "mp2_level_shift"
-                                 : !mp2.with_t2           ? "mp2_with_t2 .false."
-                                                          : nullptr;
-            if (reason == nullptr)
+            if (mp2.with_t2)
                 return {};
-            return std::unexpected(std::format(
-                "Double-hybrid analytic gradients do not support {}; they require "
-                "unshifted PT2 with stored T2.",
-                reason));
+            return std::unexpected(
+                "Double-hybrid analytic gradients do not support mp2_with_t2 .false.; they require "
+                "PT2 with stored T2.");
         }
 
         // B2 (docs/CAPABILITIES.md): what each functional feature restricts. A

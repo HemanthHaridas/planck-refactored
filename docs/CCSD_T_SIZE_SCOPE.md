@@ -320,7 +320,7 @@ restructure (below, "Open") is not needed to pass PySCF.
 
 ## UCC
 
-`uccsd(t)` runs the generated `ucc2`, then (T) over the four t3 spin
+`uccsd(t)` runs the generated `uccsd_gen`, then (T) over the four t3 spin
 blocks. Every change below is in the generator or the shared runtime; the
 restricted output is byte-identical or, where noted, equal to every printed
 digit.
@@ -404,7 +404,7 @@ same basis is 0.039 s per iteration, and UCC costs ~3× inherently.
   through one table per file, built in dependency order
   (`_operator_slot_spins`), and a disagreement is refused.
 - **Tiny GEMMs need to run serially.** The lowering first made B STO-3G
-  `ucc4` 1.82 → 5.82 s (thousands of calls, each opening parallel regions);
+  `uccsdtq` 1.82 → 5.82 s (thousands of calls, each opening parallel regions);
   small calls now run serially, which also sped up the small restricted
   cases (`be_rccsdtq_sto3g` 6.99 → 1.16 s, `lih_rccsdt_generated_sto3g`
   3.18 → 0.51 s).

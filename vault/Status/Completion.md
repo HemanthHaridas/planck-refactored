@@ -44,8 +44,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   RI-MP2 gradients): Planck's gradient against Planck's own energy finite
   differences.
 - **Regression suite** (`tests/run_regressions.py`, `tests/regression_cases.json`):
-  `core` 333 cases, plus `smoke` and `extended`. The four
-  `{h2,lih,water,ch4}_rccsdt_sto3g` cases fail on routing, a known defect.
+  `core` 333 cases, plus `smoke` and `extended`.
+  The water and CH4 RCCSDT cases check energies, not which solver ran (2027-01-01).
 - **Unit tests** (`ctest`, `planck-*`): run with live asserts in every build
   type.
 - **Refusals.** Unsupported combinations exit with a message naming the
@@ -245,8 +245,8 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
 - **Hand-written:** RCCSD, UCCSD, RCCSDT, UCCSDT, RCCSDTQ, in determinant and
   tensor backends (`rccsdt_backend` keyword). RCCSD matches PySCF to every
   printed digit.
-- **Generated (ccgen):** arbitrary-order RCC (`cc2`…`cc6`), the default
-  route for rank 3 and 4, and arbitrary-order UCC (`ucc2`…`ucc6`, behind
+- **Generated (ccgen):** arbitrary-order RCC (`ccsd_gen` … `ccsdtqph`), the default
+  route for rank 3 and 4, and arbitrary-order UCC (`uccsd_gen` … `uccsdtqph`, behind
   `-DPLANCK_CC_UCC=ON`). `ucc4` equals FCI on open-shell B/STO-3G. Kernels
   are threaded, compiled in shards, read amplitudes through fixed-rank views,
   and lower large contractions to GEMMs.
@@ -268,13 +268,15 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   spin orbitals.
 - **ROHF on generated UCC** (2026-12-30, `docs/ROHF_CC_GENERATED_SCOPE.md`
   step 1): the derived UCC kernels keep the f_ov terms, so `uccsd_gen`,
-  `ucc2`…`ucc6`, Λ and the unrelaxed 1-RDM take ROHF. Equal to PySCF
+  ranks 2–6, Λ and the unrelaxed 1-RDM take ROHF. Equal to PySCF
   `cc.UCCSD(rohf)` (OH, water⁺, CH3 / 6-31G*), to FCI at full rank (Li
   `ucc3`, triplet Be `ucc4`) and to PySCF `make_rdm1`, every printed digit.
 - **ROHF-CCSD(T)** (2026-12-30, same doc, steps 2 and 3): on semicanonical
   orbitals, with the f_ov term of V. Equal to PySCF UCCSD(T) on those
   orbitals (OH, water⁺, CH3 / 6-31G*) and to Psi4 `ccenergy` (OH), every
   printed digit of E(T).
+- `cc2`…`cc6` and `ucc2`…`ucc6` are refused, with the full-CC keyword in the message: in
+  the literature those names are approximate models, which Planck does not have (2027-01-01).
 - RCC references are canonical (f_ov = 0); the RCC kernels drop the f_ov
   terms.
 
@@ -310,6 +312,9 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   (RKS and UKS), meta-GGAs (on `grid ultrafine`). Cartesian and spherical.
 - **Geometry optimization:** IC-BFGS and Cartesian L-BFGS, constraints,
   `geomopt_grad_tol`.
+  In `hartree-fock` results JSON written before 2027-01-01, the gradient of an optimization
+  whose final symmetry step turned the molecule is in the old frame, beside reoriented
+  coordinates. Energies and geometries were right.
 - **Transition-state search** (`calculation tsopt`, `docs/IRC_SCOPE.md` step 1,
   #255): P-RFO with Bofill updates from a starting Hessian, then a frequency
   check that must find one imaginary mode, in both binaries. Equal to PySCF +

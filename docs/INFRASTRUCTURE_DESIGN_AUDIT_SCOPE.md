@@ -10,8 +10,8 @@ ownership (A2), behavioural workflow tests (B3), build isolation (B4), hosted CI
 The first slices of B1 and B2 are merged (#249), and B2 slice 2 is merged (#253).
 B2 slice 3, the last of `hartree-fock`'s separate checks, is 2026-12-28 (#282).
 B1 slice 2 (the CC references) is done on `b1/cc-references`.
-The audits of the `paper` branch are in [the handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found)
-and [OPTIMIZATION_INVESTIGATIONS.md](OPTIMIZATION_INVESTIGATIONS.md#post-paper-audit-fixes).
+The audits of the `paper` branch are in
+[OPTIMIZATION_INVESTIGATIONS.md](OPTIMIZATION_INVESTIGATIONS.md#post-paper-audit-fixes).
 This document lists what remains, in dependency order,
 with each open finding's evidence, solution, blast radius and acceptance gates.
 
@@ -23,7 +23,7 @@ Calculator note is superseded here.
 
 [Open Work](../vault/Status/Open%20Work.md) and
 [Completion](../vault/Status/Completion.md) are the canonical status records;
-[the handoff](INFRASTRUCTURE_HANDOFF.md) holds the active working notes and merge order. Each
+[CI.md](CI.md#running-the-full-gates-on-the-8-gb-laptop) has the working notes. Each
 delivered milestone's design and evidence live in its own document.
 
 ## Order of the remaining work
@@ -67,7 +67,7 @@ hosted Ubuntu. The state column says whether it is merged into `devel`.
 | B3 DH and UDH source policies (slice 2) | #227 | merged 2026-12-14 | 16 of 19 source-reading modules removed, formulas proven by the C++ oracles under 12 mutations; absence properties kept as named policies (`test_dh_static_policies.py`, 6 mutations); two UKS DH refusals; the UKS DH gradient case in `core` | [BUILD_CONTRACTS.md](BUILD_CONTRACTS.md#dh-and-udh-source-policies-b3-slice-2-2026-12-14) |
 | A3 DFT driver services (S0–S8) | #228–#231, #233, #234, #236, #238 | merged 2026-12-18 | KS potential, prepared system, KS SCF, evaluator, response, capabilities and reporting out of `dft/driver.cpp` | [DRIVER_SERVICES_SCOPE.md](DRIVER_SERVICES_SCOPE.md) |
 | A3 HF driver services (H1–H4) | #247, #248 | merged 2026-12-18 | Phase functions, `scf/capabilities`, `post_hf/dispatch` and `hf_report`; `HF=1 tests/log_gate.py` covers every HF case; a symmetry-label bug fixed | same |
-| R11 CASSCF thread identity | #243 | merged 2026-12-18 | Large BLAS products called from serial code no longer depend on the thread count in CASSCF | [handoff](INFRASTRUCTURE_HANDOFF.md#what-the-paper-audits-found) |
+| R11 CASSCF thread identity | #243 | merged 2026-12-18 | Large BLAS products called from serial code no longer depend on the thread count in CASSCF | [CI.md](CI.md#thread-count-identity-with-openblas-r11) |
 | B1 slice 1, orbital rotations | #249 | merged 2026-12-18 | `RotationBlock` replaces the hand-written packing in CPHF, SOSCF, the KS orbital Hessian, polarizability and the double-hybrid Z-vectors; results unchanged | [B1](#b1-informal-index-layouts-and-spin-representations) |
 | B2 slice 1, method support | #249 | merged 2026-12-18 | One table decides workflow, reference and method before the SCF; CASSCF derivatives that were silently Hartree-Fock ones are refused | [CAPABILITIES.md](CAPABILITIES.md) |
 

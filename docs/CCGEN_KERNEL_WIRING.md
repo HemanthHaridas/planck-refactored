@@ -48,13 +48,13 @@ headers, never the `.cpp` shards). The former rank-2/3 spin-orbital warm start
 
 | artifact (sharded in `planck_cc_generated`) | how it enters | reached by |
 |---|---|---|
-| `ccsd_arbitrary_planck_generated` (+ `lambda`, `density`, `ccsd_t`) | registry, emitted in **every build** (`make_generated_rcc_kernels` floors at rank 2) | `rccgen.cpp` / `ccsd_t.cpp` (`ccsd(t)`, `cc2`, Λ-CCSD, unrelaxed 1-RDM) |
+| `ccsd_arbitrary_planck_generated` (+ `lambda`, `density`, `ccsd_t`) | registry, emitted in **every build** (`make_generated_rcc_kernels` floors at rank 2) | `rccgen.cpp` / `ccsd_t.cpp` (`ccsd(t)`, `ccsd_gen`, Λ-CCSD, unrelaxed 1-RDM) |
 | `ccsdt_arbitrary_planck_generated` (+ `lambda`, `density`) | registry, behind `PLANCK_CC_ARBITRARY_LOWER_RANKS=ON` | `rccgen.cpp` → arbitrary-order harness |
 | `<method>_planck_generated` (rank ≥ 4; + `lambda`, `density`) | registry, behind `PLANCK_CC_MAXORDER` | `rccgen.cpp` → arbitrary-order harness |
 | `<method>_ucc_planck_generated` (rank 2..`MAXORDER`; + `lambda`, `density`, `uccsd_t`) | registry, behind `PLANCK_CC_UCC=ON` | `uccgen.cpp` → arbitrary-order UCC harness / `uccsd(t)` |
 
 Note: `ccsd_arbitrary_planck_generated` is emitted in **every** build (always with
-derived dressing) and backs `ccsd(t)` as well as `cc2` and Λ-CCSD. Rank 3 requires
+derived dressing) and backs `ccsd(t)` as well as `ccsd_gen` and Λ-CCSD. Rank 3 requires
 `-DPLANCK_CC_ARBITRARY_LOWER_RANKS=ON` (otherwise `ccsdt` uses the hand-written
 backends), and ranks ≥ 4 follow `PLANCK_CC_MAXORDER`.
 

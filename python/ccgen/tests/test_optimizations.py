@@ -58,7 +58,6 @@ from ccgen.optimization.intermediates import (
 from ccgen.optimization.subexpression import (
     detect_common_subexpressions,
     factor_common_subexpressions,
-    apply_cse,
     CSESpec,
 )
 from ccgen.emit.einsum import (
@@ -1285,12 +1284,6 @@ class CSETests(unittest.TestCase):
         # After merge_like_terms, no duplicate contractions should exist
         self.assertEqual(len(specs), 0)
         self.assertEqual(len(rewritten), len(eqs["doubles"]))
-
-    def test_apply_cse_preserves_structure(self) -> None:
-        eqs = generate_cc_equations("ccsd", engine="wick")
-        new_eqs, all_specs = apply_cse(eqs)
-        for manifold in eqs:
-            self.assertIn(manifold, new_eqs)
 
     def test_cse_spec_fields(self) -> None:
         from ccgen.project import AlgebraTerm

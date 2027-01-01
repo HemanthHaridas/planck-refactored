@@ -904,7 +904,6 @@ namespace HartreeFock
         // evolution nor the estimator; it only records work and wall-time
         // counters around the existing fixed-order propagation phases.
         bool profile = false;
-        bool sample_low_weight_parents = false;
 
         // The seed is USER-VISIBLE on purpose. The reproducibility contract --
         // same seed reproduces the trajectory bitwise -- is worthless if the seed
@@ -912,7 +911,7 @@ namespace HartreeFock
         unsigned long long seed = 20250901ULL;
     };
 
-    // MP2 options. Mirrors PySCF's mp.MP2Base attributes (frozen, level_shift,
+    // MP2 options. Mirrors PySCF's mp.MP2Base attributes (frozen,
     // max_cycle, conv_tol, conv_tol_normt, diis_space, with_t2). Defaults match
     // PySCF so behavior is unchanged when none of the keywords are supplied.
     struct OptionsMP2
@@ -925,7 +924,6 @@ namespace HartreeFock
         // flat list is given).
         std::vector<int> frozen;
 
-        double level_shift = 0.0;       // virtual-orbital level shift in iterative MP2
         double conv_tol = 1e-7;         // |ΔE| threshold for iterative MP2
         double conv_tol_normt = 1e-5;   // ‖ΔT2‖ threshold for iterative MP2
         int max_cycle = 50;             // maximum iterative MP2 cycles

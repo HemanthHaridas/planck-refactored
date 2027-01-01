@@ -48,7 +48,11 @@ cost. **Build the models when an excited-state CC scope is opened, or when a
 user asks for a ground-state CC3 number.** Step 0 is the exception: it
 fixes a naming defect that exists today.
 
-## Step 0. The keyword collision (needed regardless)
+## Step 0. The keyword collision (done 2027-01-01)
+
+`cc2`…`cc6` and `ucc2`…`ucc6` are refused, and the message names the spelled full-CC
+keyword (`numeric_cc_refusal` in `src/io/io.cpp`). The names are free for the real models.
+The rest of this section is how that was decided.
 
 Every `ccN` and `uccN` keyword means "generated CC truncated at rank N"
 (`src/io/io.cpp`, `generated_cc_keyword`, one table giving route, rank and

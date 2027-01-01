@@ -390,12 +390,9 @@ namespace HartreeFock::Correlation
                             opt.initiator_threshold));
         logging(LogLevel::Info, tag + " :",
                 std::format("{} equilibration + {} sampling steps, {} spawn "
-                            "attempts per {} determinant",
+                            "attempts per occupied determinant",
                             opt.equilibration_steps, opt.sampling_steps,
-                            opt.spawn_attempts,
-                            opt.sample_low_weight_parents ? "selected" : "occupied"));
-        if (opt.sample_low_weight_parents)
-            logging(LogLevel::Info, tag + " :", "probabilistic spawning from low-weight parents enabled");
+                            opt.spawn_attempts));
 
         // ── Propagate ──────────────────────────────────────────────────────────
         CanonicalWalkerPopulation pop;
@@ -501,7 +498,7 @@ namespace HartreeFock::Correlation
                                  ctl.shift, rng, opt.spawn_attempts,
                                  opt.walker_granularity,
                                  opt.initiator_threshold, spawn_ws, next_pop,
-                                 step_profile, opt.sample_low_weight_parents);
+                                 step_profile);
             if (opt.profile)
                 peak_population_bytes = std::max(
                     peak_population_bytes, pop.retained_bytes() + next_pop.retained_bytes());

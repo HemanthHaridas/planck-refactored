@@ -804,8 +804,7 @@ namespace HartreeFock::Correlation::CI::QMC
         double initiator_threshold,
         SpawnWorkspace &ws,
         CanonicalWalkerPopulation &out,
-        FCIQMCPropagationProfile *profile = nullptr,
-        bool sample_low_weight_parents = false);
+        FCIQMCPropagationProfile *profile = nullptr);
 
     WalkerPopulation propagate_stochastic(
         const WalkerPopulation &population,
