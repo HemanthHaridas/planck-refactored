@@ -301,16 +301,30 @@ namespace HartreeFock::Integrals
         // block kernel that covers every block of the basis (every total L up to
         // four times the largest shell L, for this kernel; the Auto chain covers
         // Coulomb through f shells), no integral symmetry or skeleton mode (K1.4;
-        // replication mode keeps the per-component loop), and symmetric
-        // densities: the final (G + G^T)/2 keeps only K of the density's
-        // symmetric part.
+        // replication mode keeps the per-component loop), and densities
+        // of one parity: the final (G + s G^T)/2 keeps only K of the density's
+        // symmetric (s = 1) or antisymmetric (s = -1) part. A batch channel
+        // without a Coulomb term may be antisymmetric: the (A - B) half of a
+        // response (docs/TDDFT_MATRIX_FREE_SCOPE.md, finding 2).
         // ponytail: same 1e-10 absolute tolerance as skeleton mode.
         bool dense = dense_digest && (!use_sym || skeleton);
         for (int lt = 0; dense && lt <= 4 * *std::max_element(group_L.begin(), group_L.end()); ++lt)
             dense = block_kernel.covers(lt, kernel);
-        for (const Eigen::MatrixXd *D : all_dens)
-            if (dense && D && (*D - D->transpose()).cwiseAbs().maxCoeff() > kSkeletonDensityTol)
+        const auto symmetric = [](const Eigen::MatrixXd *D)
+        { return !D || (*D - D->transpose()).cwiseAbs().maxCoeff() <= kSkeletonDensityTol; };
+        for (const Eigen::MatrixXd *D : {dens.P, dens.Pt, dens.Pa, dens.Pb})
+            dense = dense && symmetric(D);
+        std::vector<double> parity(n_ch, 1.0); // s of each batch channel
+        for (std::size_t ch = 0; dense && ch < n_ch; ++ch)
+        {
+            const FockChannel &f = dens.channels[ch];
+            if (symmetric(f.Pj) && symmetric(f.Pk))
+                continue;
+            if (!f.Pj && (*f.Pk + f.Pk->transpose()).cwiseAbs().maxCoeff() <= kSkeletonDensityTol)
+                parity[ch] = -1.0;
+            else
                 dense = false;
+        }
 
         // Shell-pair Schwarz bound: Qmax[p] = max over the components (ca,cb) of
         // shell-pair p of Q(i,j). Since every component quartet of the block
@@ -781,6 +795,10 @@ namespace HartreeFock::Integrals
         // and out <- (out + out^T)/2 after the merge. Against the 8-fold orbit
         // sum this is exact for a symmetric density: cj = 1/2 for Coulomb,
         // ck = 1/4 for raw K, so -1/8 for RHF's -K/2 and -1/4 for UHF's -K.
+        // For an antisymmetric exchange density (s = -1) the bra-ket swapped
+        // half of the orbit is minus the transpose, so out <- (out - out^T)/2,
+        // and the two writes below that go to a transposed element, (d,b) and
+        // (d,a), change sign.
         struct DenseChannel
         {
             const Eigen::MatrixXd *Pj = nullptr;
@@ -939,11 +957,12 @@ namespace HartreeFock::Integrals
                                     O[b * nb + a] += P[d * nb + c] * w;
                                     O[c * nb + d] += P[b * nb + a] * w;
                                 };
-                                const auto exch = [&](double *O, const double *P, double w)
+                                // wt = s w: the weight of the transposed writes.
+                                const auto exch = [&](double *O, const double *P, double w, double wt)
                                 {
                                     O[c * nb + a] += P[d * nb + b] * w;
-                                    O[b * nb + d] += P[c * nb + a] * w;
-                                    O[a * nb + d] += P[c * nb + b] * w;
+                                    O[b * nb + d] += P[c * nb + a] * wt;
+                                    O[a * nb + d] += P[c * nb + b] * wt;
                                     O[c * nb + b] += P[d * nb + a] * w;
                                 };
                                 if constexpr (kBatch)
@@ -955,17 +974,20 @@ namespace HartreeFock::Integrals
                                         if (f.Pj)
                                             coul(o, f.Pj->data(), 0.5 * f.cj * v);
                                         if (f.Pk)
-                                            exch(o, f.Pk->data(), 0.25 * f.ck * v);
+                                        {
+                                            const double w = 0.25 * f.ck * v;
+                                            exch(o, f.Pk->data(), w, parity[ch] * w);
+                                        }
                                     }
                                 }
                                 if constexpr ((kMode & 1) != 0)
                                     coul(o0, j0, cj0 * v);
                                 if constexpr ((kMode & 2) != 0)
-                                    exch(o0, k0, ck0 * v);
+                                    exch(o0, k0, ck0 * v, ck0 * v);
                                 if constexpr ((kMode & 4) != 0)
                                     coul(o1, j1, cj1 * v);
                                 if constexpr ((kMode & 8) != 0)
-                                    exch(o1, k1, ck1 * v);
+                                    exch(o1, k1, ck1 * v, ck1 * v);
                             }
                         }
                     }
@@ -1065,7 +1087,7 @@ namespace HartreeFock::Integrals
                 merge(out, ch_partials, ch, n_ch);
                 HartreeFock::Mpi::allreduce_inplace(out.data(), static_cast<std::size_t>(out.size()));
                 if (dense)
-                    out = (0.5 * (out + out.transpose())).eval();
+                    out = (0.5 * (out + parity[ch] * out.transpose())).eval();
                 if (skeleton)
                     symmetrize_over_ops(out, *sym_ops);
             }
