@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -196,7 +197,8 @@ namespace HartreeFock::Correlation::CC
         const std::vector<double> &eri,
         std::size_t nb,
         const UHFReference &reference,
-        const std::vector<std::pair<std::string, std::string>> &blocks)
+        const std::vector<std::pair<std::string, std::string>> &blocks,
+        const std::function<void()> &release_ao)
     {
         // Slice the alpha/beta occupied and virtual columns once. UHFReference
         // stores whole C matrices (the determinant-space solvers interleave spin
@@ -267,12 +269,19 @@ namespace HartreeFock::Correlation::CC
                 const Eigen::MatrixXd &c_s = column_block(space[3], spin[3]);
 
                 // Stored in CHEMISTS order (p r | q s); rebind_physicist transposes
-                // the middle axes, exactly as it does for the RCC blocks.
-                Tensor4D block(
-                    extent(space[0], spin[0]), extent(space[2], spin[2]),
-                    extent(space[1], spin[1]), extent(space[3], spin[3]),
-                    HartreeFock::Correlation::transform_eri(
-                        eri, nb, c_p, c_r, c_q, c_s));
+                // the middle axes, exactly as it does for the RCC blocks. vvvv is
+                // left empty here and built below, after the AO tensor is freed.
+                Tensor4D block;
+                if (space != "vvvv")
+                    block = Tensor4D(
+                        extent(space[0], spin[0]), extent(space[2], spin[2]),
+                        extent(space[1], spin[1]), extent(space[3], spin[3]),
+                        HartreeFock::Correlation::transform_eri(
+                            eri, nb, c_p, c_r, c_q, c_s));
+                else if (spin[0] != spin[2] || spin[1] != spin[3])
+                    return std::unexpected(std::format(
+                        "build_ucc_spin_block_cache_from_eri: spin tag '{}' does not "
+                        "conserve spin.", spin));
 
                 if (auto mem_res = detail::append_block_memory(
                         cache.memory_report, cache.total_bytes,
@@ -285,6 +294,33 @@ namespace HartreeFock::Correlation::CC
                 }
 
                 cache.spin_blocks.push_back({{space, spin}, std::move(block)});
+            }
+
+            // vvvv last: (a c | b d) from the half-transformed (a c | λσ) of its
+            // first spin. Both halves exist before the AO tensor goes.
+            PairHalf half_alpha, half_beta;
+            for (const auto &[space, spin] : blocks)
+            {
+                PairHalf &half = spin[0] == 'a' ? half_alpha : half_beta;
+                if (space == "vvvv" && half.size() == 0)
+                    half = transform_eri_pair_half(eri, nb, column_block('v', spin[0]));
+            }
+            if (release_ao)
+                release_ao();
+            for (const char bra : {'a', 'b'})
+            {
+                PairHalf &half = bra == 'a' ? half_alpha : half_beta;
+                for (auto &[key, block] : cache.spin_blocks)
+                {
+                    const auto &[space, spin] = key;
+                    if (space != "vvvv" || spin[0] != bra)
+                        continue;
+                    const int n_bra = extent('v', bra), n_ket = extent('v', spin[1]);
+                    block = Tensor4D(n_bra, n_bra, n_ket, n_ket,
+                                     transform_eri_from_pair_half(
+                                         half, static_cast<std::size_t>(n_bra), column_block('v', spin[1])));
+                }
+                half.resize(0, 0);
             }
         }
         catch (const std::exception &ex)

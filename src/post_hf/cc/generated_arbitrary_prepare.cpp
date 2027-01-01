@@ -47,7 +47,8 @@ namespace HartreeFock::Correlation::CC
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         int max_excitation_rank,
-        const std::string &tag)
+        const std::string &tag,
+        std::optional<TensorCCBlockCache> blocks)
     {
         if (max_excitation_rank < 1)
         {
@@ -59,10 +60,14 @@ namespace HartreeFock::Correlation::CC
         if (!ref_res)
             return std::unexpected(ref_res.error());
 
-        auto blocks_res = build_tensor_cc_block_cache(
-            calculator, shell_pairs, *ref_res, tag);
-        if (!blocks_res)
-            return std::unexpected(blocks_res.error());
+        if (!blocks)
+        {
+            auto blocks_res = build_tensor_cc_block_cache(
+                calculator, shell_pairs, *ref_res, tag, /*release_ao=*/true);
+            if (!blocks_res)
+                return std::unexpected(blocks_res.error());
+            blocks = rebind_physicist(std::move(*blocks_res));
+        }
 
         auto denom_res = build_arbitrary_order_denominator_cache(
             ref_res->orbital_partition,
@@ -75,7 +80,7 @@ namespace HartreeFock::Correlation::CC
             const RHFReference partition = ref_res->orbital_partition;
             ArbitraryOrderTensorCCState<RCCReference> state{
                 .reference = std::move(*ref_res),
-                .mo_blocks = rebind_physicist(std::move(*blocks_res)),
+                .mo_blocks = std::move(*blocks),
                 .denominators = std::move(*denom_res),
                 .amplitudes = make_zero_rcc_amplitudes(
                     partition,

@@ -246,9 +246,6 @@ namespace HartreeFock::Correlation::CC
         if (damping < 0.0 || damping > 1.0)
             return std::unexpected("run_uccgen: cc_damping must be between 0 and 1.");
 
-        // The iterations and (T) read only the CC blocks.
-        HartreeFock::Correlation::release_eri(calculator, "UCC[GENERATED] :");
-
         auto solve_res = run_generated_arbitrary_order_iterations(
             std::move(*state_res), *kernels_res,
             std::max(calculator._scf.get_max_cycles(calculator._shells.nbasis()), 100u),

@@ -61,6 +61,26 @@ namespace HartreeFock::Correlation
         const Eigen::MatrixXd &C3,  // nb × n3
         const Eigen::MatrixXd &C4); // nb × n4
 
+    // ── (ac|bd) in two halves (vvvv of the CC blocks) ─────────────────────────
+    //
+    // For C1 == C2 and C3 == C4 the transform splits into two halves that use the
+    // symmetry of both pairs, and the AO tensor is needed only by the first:
+    //   half(λσ, ac) = Σ_μν C(μ,a) C(ν,c) eri[λσμν],  λ >= σ, a >= c (packed)
+    //   out[a,c,b,d] = Σ_λσ C_ket(λ,b) C_ket(σ,d) half(λσ, ac)
+    // So a caller can free the tensor in between and never holds it beside an
+    // n^4 block. out has transform_eri's layout and equals
+    // transform_eri(eri, nb, C, C, C_ket, C_ket) to rounding. eri must carry the
+    // 8-fold permutational symmetry of real orbitals.
+    using PairHalf = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+    PairHalf transform_eri_pair_half(
+        const std::vector<double> &eri,
+        std::size_t nb,
+        const Eigen::MatrixXd &C);
+    std::vector<double> transform_eri_from_pair_half(
+        const PairHalf &half,
+        std::size_t n_bra, // columns of the C that built `half`
+        const Eigen::MatrixXd &C_ket);
+
     // Same-bra 2-ket variant: shares Quarter 1 and Quarter 2 (C1, C2) across
     // two ket pairs (C3_a, C4_a) and (C3_b, C4_b).
     std::pair<std::vector<double>, std::vector<double>> transform_eri_shared_bra(

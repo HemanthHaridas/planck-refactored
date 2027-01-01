@@ -122,7 +122,8 @@ namespace HartreeFock::Correlation::CC
         HartreeFock::Calculator &calculator,
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         const RCCReference &reference,
-        const std::string &tag)
+        const std::string &tag,
+        bool release_ao)
     {
         std::vector<double> eri_local;
         const std::vector<double> &eri = HartreeFock::Correlation::ensure_eri(
@@ -233,12 +234,21 @@ namespace HartreeFock::Correlation::CC
                 return std::unexpected("build_tensor_cc_block_cache: " + mem_res.error());
             }
 
-            blocks.vvvv = Tensor4D(
-                partition.n_virt, partition.n_virt, partition.n_virt, partition.n_virt,
-                HartreeFock::Correlation::transform_eri(
-                    eri, nb,
-                    partition.C_virt, partition.C_virt,
-                    partition.C_virt, partition.C_virt));
+            // vvvv comes last and in two halves: only the first needs the AO
+            // tensor, so the two never coexist.
+            {
+                const auto half = HartreeFock::Correlation::transform_eri_pair_half(
+                    eri, nb, partition.C_virt);
+                if (release_ao)
+                {
+                    std::vector<double>().swap(eri_local);
+                    HartreeFock::Correlation::release_eri(calculator, tag);
+                }
+                blocks.vvvv = Tensor4D(
+                    partition.n_virt, partition.n_virt, partition.n_virt, partition.n_virt,
+                    HartreeFock::Correlation::transform_eri_from_pair_half(
+                        half, static_cast<std::size_t>(partition.n_virt), partition.C_virt));
+            }
             if (auto mem_res = detail::append_block_memory(
                     blocks.memory_report,
                     blocks.total_bytes,
@@ -343,7 +353,8 @@ namespace HartreeFock::Correlation::CC
             return std::unexpected(ref_res.error());
 
         auto blocks_res = build_tensor_cc_block_cache(
-            calculator, shell_pairs, *ref_res, "RCCSDT[TENSOR] :");
+            calculator, shell_pairs, *ref_res, "RCCSDT[TENSOR] :",
+            /*release_ao=*/false); // the residual builders transform it again
         if (!blocks_res)
             return std::unexpected(blocks_res.error());
 
@@ -388,6 +399,11 @@ namespace HartreeFock::Correlation::CC
         const std::vector<double> &eri = HartreeFock::Correlation::ensure_eri(
             calculator, shell_pairs, eri_local, tag);
         return build_ucc_spin_block_cache_from_eri(
-            eri, static_cast<std::size_t>(reference.n_ao), reference, blocks);
+            eri, static_cast<std::size_t>(reference.n_ao), reference, blocks,
+            [&]
+            {
+                std::vector<double>().swap(eri_local);
+                HartreeFock::Correlation::release_eri(calculator, tag);
+            });
     }
 } // namespace HartreeFock::Correlation::CC
