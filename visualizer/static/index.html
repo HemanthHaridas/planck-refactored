@@ -280,28 +280,26 @@
             <button class="btn btn-sm" id="ed-add-atom">＋ Atom</button>
           </div>
         </div>
-        <div class="ed-row" style="gap:4px;margin-bottom:4px;">
-          <span style="font-size:10.5px;color:var(--text2);width:54px;">Bond:</span>
-          <input id="ed-bond-i" type="number" min="1" value="1" class="ed-in" style="width:40px" title="Atom i" />
-          <input id="ed-bond-j" type="number" min="1" value="2" class="ed-in" style="width:40px" title="Atom j" />
-          <input id="ed-bond-len" type="number" step="0.01" value="0.96" class="ed-in" style="width:58px" title="Target Å" />
+        <div class="ed-geom-grid">
+          <span class="ed-geom-lbl">Bond:</span>
+          <input id="ed-bond-i" type="number" min="1" value="1" class="ed-in" title="Atom i" />
+          <input id="ed-bond-j" type="number" min="1" value="2" class="ed-in" title="Atom j" />
+          <input id="ed-bond-len" type="number" step="0.01" value="0.96" class="ed-in ed-geom-val" title="Target Å" />
           <button class="btn btn-sm" id="ed-set-bond">Apply Å</button>
-        </div>
-        <div class="ed-row" style="gap:4px;margin-bottom:4px;">
-          <span style="font-size:10.5px;color:var(--text2);width:54px;">Angle:</span>
-          <input id="ed-ang-i" type="number" min="1" value="2" class="ed-in" style="width:36px" title="Atom i" />
-          <input id="ed-ang-j" type="number" min="1" value="1" class="ed-in" style="width:36px" title="Vertex j" />
-          <input id="ed-ang-k" type="number" min="1" value="3" class="ed-in" style="width:36px" title="Atom k" />
-          <input id="ed-ang-val" type="number" step="0.5" value="104.5" class="ed-in" style="width:58px" title="Target °" />
+
+          <span class="ed-geom-lbl">Angle:</span>
+          <input id="ed-ang-i" type="number" min="1" value="2" class="ed-in" title="Atom i" />
+          <input id="ed-ang-j" type="number" min="1" value="1" class="ed-in" title="Vertex j" />
+          <input id="ed-ang-k" type="number" min="1" value="3" class="ed-in" title="Atom k" />
+          <input id="ed-ang-val" type="number" step="0.5" value="104.5" class="ed-in ed-geom-val" title="Target °" />
           <button class="btn btn-sm" id="ed-set-angle">Apply °</button>
-        </div>
-        <div class="ed-row" style="gap:4px;margin-bottom:6px;">
-          <span style="font-size:10.5px;color:var(--text2);width:54px;">Dihedral:</span>
-          <input id="ed-dih-i" type="number" min="1" value="1" class="ed-in" style="width:34px" title="Atom i" />
-          <input id="ed-dih-j" type="number" min="1" value="2" class="ed-in" style="width:34px" title="Atom j" />
-          <input id="ed-dih-k" type="number" min="1" value="3" class="ed-in" style="width:34px" title="Atom k" />
-          <input id="ed-dih-l" type="number" min="1" value="4" class="ed-in" style="width:34px" title="Atom l" />
-          <input id="ed-dih-val" type="number" step="1" value="180" class="ed-in" style="width:52px" title="Target °" />
+
+          <span class="ed-geom-lbl">Dihedral:</span>
+          <input id="ed-dih-i" type="number" min="1" value="1" class="ed-in" title="Atom i" />
+          <input id="ed-dih-j" type="number" min="1" value="2" class="ed-in" title="Atom j" />
+          <input id="ed-dih-k" type="number" min="1" value="3" class="ed-in" title="Atom k" />
+          <input id="ed-dih-l" type="number" min="1" value="4" class="ed-in" title="Atom l" />
+          <input id="ed-dih-val" type="number" step="1" value="180" class="ed-in ed-geom-val" title="Target °" />
           <button class="btn btn-sm" id="ed-set-dihedral">Apply °</button>
         </div>
         <div style="max-height:220px;overflow:auto;">
