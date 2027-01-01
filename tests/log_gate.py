@@ -10,7 +10,7 @@ cases with one build, record them again with the other, and compare:
 record runs every non-MPI case whose input is a gradient, optimization or
 frequency workflow, TDDFT, a stability or polarizability request, or a double
 hybrid, at one and four threads (or the case's pinned OMP_NUM_THREADS), and
-writes each log, without timing lines, and its results JSON. ONLY=<regex>
+writes each log, without timing lines, its results JSON and any UV-Vis spectrum. ONLY=<regex>
 restricts it to inputs matching the regex. HF=1 selects every hartree-fock case
 instead, single points and refusals included. compare exits 1 on any difference
 that is not a timing.
@@ -79,6 +79,9 @@ def record(bin_dir, out, list_only):
         env = {**os.environ, **(case.get("env") or {}), "OMP_NUM_THREADS": threads}
         timeout = int(case.get("timeout_s", 120))
         stem = f"{case['id']}.omp{threads}"
+        # TDDFT writes its broadened spectrum beside the checkpoint.
+        spectrum = rr.checkpoint_path_for(REPO / case["input"], exe).with_suffix(".uvvis.dat")
+        spectrum.unlink(missing_ok=True)
         try:
             err = rr.run_setup(case, REPO, exe, timeout)
             cmd = rr.build_command(exe, REPO / case["input"], REPO / bin_dir, case.get("args"))
@@ -91,6 +94,8 @@ def record(bin_dir, out, list_only):
             err, rc, text = None, "timeout", ""
         log = "\n".join(l for l in text.splitlines() if not TIMING_LINE.search(l))
         (out / f"{stem}.log").write_text(f"exit={rc} setup={err}\n{log}\n")
+        if spectrum.exists():
+            spectrum.replace(out / f"{stem}.uvvis.dat")
         print(case["id"], threads, rc, flush=True)
 
     # ponytail: one-thread runs two at a time, four-thread runs alone (8 GB host)
@@ -143,14 +148,24 @@ def compare_json(a, b):
     return len(names), bad
 
 
+def compare_spectra(a, b):
+    """Returns (file count, names missing on one side or different)."""
+    names = sorted({p.name for d in (a, b) for p in d.glob("*.uvvis.dat")})
+    return len(names), [(name, "spectrum differs") for name in names
+                        if not ((a / name).exists() and (b / name).exists())
+                        or (a / name).read_bytes() != (b / name).read_bytes()]
+
+
 def compare(a, b):
     n_logs, timing, log_bad = compare_logs(a, b)
     n_json, json_bad = compare_json(a, b)
+    n_spectra, spectra_bad = compare_spectra(a, b)
     print(f"{n_logs} logs; {timing} lines differ only in timings; {len(log_bad)} other differences")
     print(f"{n_json} JSON files; {len(json_bad)} differ")
-    for item in log_bad + json_bad:
+    print(f"{n_spectra} UV-Vis spectra; {len(spectra_bad)} differ")
+    for item in log_bad + json_bad + spectra_bad:
         print(item)
-    return 1 if log_bad or json_bad else 0
+    return 1 if log_bad or json_bad or spectra_bad else 0
 
 
 def main(argv):

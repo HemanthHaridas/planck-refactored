@@ -113,6 +113,9 @@ energies.
     integer exactly. It is type-strict, because in Python `1 == True`;
   - has a check `{"field": f, "le": v}`, a numeric field at most `v` (a
     missing or `null` field fails), for convergence thresholds.
+  - has checks for a field at least `v` (`ge`), below another field (`lt_field`), within
+    `n_sigma` of the run's own error bar (`sigma_field`), and equal to the same field of
+    another case (`case`).
 
 ## Gates
 
@@ -215,16 +218,18 @@ energies.
     did; that gate's case already pinned its roots, so its log checks only
     went. Each ran beside its log check first; all held (log checks 339 →
     270, `json_checks` 1,263 → 1,328).
-  - **What remains** (270 log checks):
-    1. **Could move, not yet planned:** energies the energy step did not map
-       (the CCSD(T), UCCSD(T), RCCSDTQ, UCCSD and UCCSDT totals and a few
-       more); the IRC energies, the saddle check's imaginary frequency and
-       the CC dipole components, which the record holds under other names;
-       and, with new `json_checks` forms, the FCIQMC σ checks, the
-       in-case orderings and the cross-case comparisons.
-    2. **Stay on the log:** the stability eigenvalues (~35 checks; decided
-       2026-12-29), SCF and SOSCF iteration counts and last gradients, the
-       CASSCF SA gradient norms and other convergence diagnostics, and every
-       `contains` / `not_contains` text check. They test the log, as the
-       audit intends.
+  - **The rest that had a field, done 2027-01-01:** 122 checks in 74 cases (log checks
+    297 → 175): the remaining correlated totals, the in-case orderings (a correlated
+    energy below its SCF energy), the CC dipole, the IRC energies, the saddle's
+    imaginary frequency (`frequencies_cm1.0`, negative), six gradients, the FCIQMC
+    error-bar checks and the cross-case comparisons. Same references and tolerances;
+    a cross-case tolerance of 0 now compares 17 digits, not the log's 10. New forms:
+    `ge`, `lt_field`, `sigma_field` with `n_sigma`, and `case`.
+  - **What remains** (175 log checks):
+    1. **Needs a field first:** the CC density norms and traces, natural occupations and
+       Λ norms (66).
+    2. **Stay on the log:** the stability eigenvalues (decided 2026-12-29), SCF and SOSCF
+       iteration counts and last gradients, the CASSCF SA gradient norms and other
+       convergence diagnostics, and every `contains` / `not_contains` text check. They
+       test the log, as the audit intends.
 - **Checkpoint format evolution** stays separate, as the audit says.

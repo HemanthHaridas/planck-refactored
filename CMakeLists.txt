@@ -2764,13 +2764,18 @@ if(BUILD_TESTING AND Python3_Interpreter_FOUND)
                 --suite core
     )
 
-    add_test(
-        NAME planck-regression-extended
-        COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_SOURCE_DIR}/tests/run_regressions.py
-                --build-dir ${CMAKE_BINARY_DIR}
-                --suite extended
-    )
+    # About 50 minutes of cases, more than one test's time limit. The shards share
+    # no files, so `ctest -j2` can run two at once.
+    foreach(_shard RANGE 1 4)
+        add_test(
+            NAME planck-regression-extended-${_shard}
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/run_regressions.py
+                    --build-dir ${CMAKE_BINARY_DIR}
+                    --suite extended
+                    --shard ${_shard}/4
+        )
+    endforeach()
 
     add_custom_target(regression-smoke
         COMMAND ${Python3_EXECUTABLE}
