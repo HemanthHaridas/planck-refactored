@@ -1,0 +1,53 @@
+# The case the dense solver could not store (2 x 13.9 GB): 3,591 excitations,
+# degenerate E1u roots. The overlap's lowest eigenvalue is 2e-6, which keeps the
+# density moving by ~2e-10: a 1e-10 density tolerance never converges here.
+# Reference: tests/pyscf/tddft_references.py.
+%begin_control
+    basis       aug-cc-pvdz
+    calculation tddft
+    basis_type  spherical
+%end_control
+
+%begin_scf
+    scf_type          rhf
+    engine            auto
+    scf_mode          direct
+    guess             sad
+    max_cycles        100
+    tol_energy        1.0e-9
+    tol_density       1.0e-8
+    save_checkpoint   .false.
+%end_scf
+
+%begin_dft
+    grid                normal
+    exchange            hyb_gga_xc_cam_b3lyp
+    correlation         pbe
+    lr_nstates          10
+    lr_spin             singlet
+    lr_method           casida
+    print_grid_summary  .false.
+%end_dft
+
+%begin_geom
+    coord_type  cartesian
+    coord_units angstrom
+    use_symm    .false.
+%end_geom
+
+%begin_coords
+12
+0   1
+C    1.39700000   0.00000000   0.00000000
+C    0.69850000   1.20983749   0.00000000
+C   -0.69850000   1.20983749   0.00000000
+C   -1.39700000   0.00000000   0.00000000
+C   -0.69850000  -1.20983749   0.00000000
+C    0.69850000  -1.20983749   0.00000000
+H    2.48100000   0.00000000   0.00000000
+H    1.24050000   2.14860903   0.00000000
+H   -1.24050000   2.14860903   0.00000000
+H   -2.48100000   0.00000000   0.00000000
+H   -1.24050000  -2.14860903   0.00000000
+H    1.24050000  -2.14860903   0.00000000
+%end_coords

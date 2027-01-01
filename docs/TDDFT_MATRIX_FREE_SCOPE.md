@@ -1,7 +1,7 @@
 # Scope: TDDFT without the nb⁴ tensors
 
-Scoped 2027-01-01. Open Work section H, item 1. Steps 1, 2, 3
-and 5 are built: TDDFT runs matrix-free and the dense path is gone. When the rest lands, rewrite this as the answer to "How does Planck solve TDDFT?" and fold
+Scoped 2027-01-01. Open Work section H, item 1. All steps are
+built. One check is open: benzene has no PySCF reference yet (step 4). When the rest lands, rewrite this as the answer to "How does Planck solve TDDFT?" and fold
 `docs/RS_TDDFT.md` into it. It replaces Finding 3 and step 3 of
 `docs/RYDBERG_ORBITALS_SCOPE.md`, which were written before the (A − B)
 operator existed.
@@ -22,10 +22,11 @@ operator existed.
 - **The next memory limit is the grid.** Benzene's AO values and gradients take
   about 2.6 GB on the default grid, so the benzene case should run on
   `grid normal` on the 8 GB laptop (Measurements).
-- **Two changes made it fast.** An antisymmetric density, which (A − B) needs,
+- **Three changes made it fast.** An antisymmetric density, which (A − B) needs,
   sent the whole integral pass down a slow path, 97 % of the work on water /
-  aug-cc-pVTZ (Finding 2). And a closed shell built its exchange twice. Together
-  they cut that run from 108 s to 28 s.
+  aug-cc-pVTZ (Finding 2). A closed shell built its exchange twice. And the
+  trial densities were separate matrices, so every one was a cache miss. Together
+  they cut that run from 108 s to 7 s.
 - **The dense builder is deleted,** not kept beside the new one. In a
   small excitation space the new solver spans the whole space and is exact.
 - **Size:** about 250–350 new lines, about 350 deleted, one new unit test and
@@ -196,12 +197,24 @@ has 143,556 points, which cuts the AO arrays to 0.9 GB and each vector to 9 MB.
 
 | Basis | Excitations | Iterations | Products | Solve | Peak memory |
 |---|---|---|---|---|---|
-| aug-cc-pVDZ | 180 | 7 | 78 | 4.0 → 2.4 → 1.9 s | 0.43 GB (dense: 0.94 GB) |
-| aug-cc-pVTZ | 435 | 8 | 82 | 108 → 51 → 28 s | 0.85 GB |
+| aug-cc-pVDZ | 180 | 7 | 78 | 4.0 → 2.4 → 1.9 → 1.3 s | 0.43 GB (dense: 0.94 GB) |
+| aug-cc-pVTZ | 435 | 8 | 82 | 108 → 51 → 28 → 7.2 s | 0.85 GB |
 
 The roots are unchanged to every printed digit in aug-cc-pVDZ. PySCF used 180
-vectors there. The three times are after step 2, with the dense path for
-antisymmetric densities, and with tied spins (step 5).
+vectors there. The times are after step 2, with the dense path for
+antisymmetric densities, with tied spins, and with interleaved channels (step 5).
+
+**Benzene / aug-cc-pVDZ, CAM-B3LYP Casida, 10 roots, `grid normal`, 4 threads**
+
+| | Before interleaving | After |
+|---|---|---|
+| Solve: 9 iterations, 222 products | 967 s | 134 s |
+| Whole run | 17.6 min | 3.7 min |
+| Peak memory | 1.8 GB | 2.3 GB |
+
+The roots agree between the two to 7e-15 Ha. The bright E₁ᵤ pair is at 0.257738
+and 0.257739 Ha, with strength 0.6171 each. The dense solver would have needed
+28 GB.
 
 ## Behaviour
 
@@ -260,7 +273,7 @@ antisymmetric densities, and with tied spins (step 5).
 - One case matches the `TDDFT / Dense Solve` log line; move it to the JSON or
   the new label.
 
-**4. New cases, and RI-JK**
+**4. New cases, and RI-JK** — done 2027-01-01, except benzene's reference
 
 | Case | Checks | Reference |
 |---|---|---|
@@ -274,8 +287,14 @@ antisymmetric densities, and with tied spins (step 5).
 
 References come from a script in `tests/pyscf/` that reads Planck's own basis
 files and uses the matching PySCF grid: level 5 for the default, level 3 for
-`grid normal`. Benzene goes in the `extended` suite if its time allows;
-otherwise run it by hand and record it.
+`grid normal`.
+
+- All seven water cases agree with PySCF to 1.1e-9 Ha and 5e-7 in the oscillator
+  strength. TDDFT with RI-JK is among them, so the refusal is gone.
+- **Benzene is not in the suite.** It takes 3.7 minutes, and PySCF has not
+  confirmed it: on the 8 GB laptop PySCF pushed the machine into swap and was
+  stopped. Run
+  `tests/pyscf/tddft_references.py` on its input on a larger machine, then pin it.
 
 **5. Speed** — done 2027-01-01
 - *Dense digestion for antisymmetric channels* (`fused_fock.h`): the per-channel
@@ -288,6 +307,23 @@ otherwise run it by hand and record it.
   and the RKS polarizability use it. Stability gains nothing from it (0.29 s per
   product before and after): its Davidson applies one vector at a time, so the
   integrals dominate. Batching it would help more.
+- *Interleaved channels* (`fused_fock.h`): a batch stores element (r, c) of every
+  density, and of every output, side by side. Benzene showed why. Its first run
+  took 967 s for 222 products. 90 % of the working time was the digestion loop
+  and 9 % the integrals, because 36 channels are 24 MB of separate matrices and
+  each integral touched all of them. A stand-alone loop, time per integral and
+  channel:
+
+  | Channels | Separate matrices | Interleaved |
+  |---|---|---|
+  | 2 | 1.6 ns | 2.0 ns |
+  | 4 | 1.4 ns | 1.0 ns |
+  | 16 | 11.6 ns | 0.9 ns |
+  | 72 | 14.6 ns | 0.6 ns |
+
+  The batch may also use 512 MB of partial sums instead of 256, for more bins:
+  threads were idle 20 % of the time. Builds with one density do not use this
+  route and are unchanged.
 
 ## Risks
 

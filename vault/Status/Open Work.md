@@ -32,7 +32,7 @@ docs also cite section numbers; the table at the end maps those to the letters.
 | E | Tight DFT grid (item 13) | expected | meta-GGA and UKS double-hybrid gradients choose their own grid | ≥ 12 GB for its data |
 | F | PCM response | expected | PCM is refused nowhere HF and KS run | nothing; not scoped |
 | G | CASSCF gradients | expected | SA, RASSCF and RI-CASSCF gradients match PySCF or FD | one decision |
-| H | TDDFT and response kernels | expected | TDDFT runs benzene / aug-cc-pVDZ on the laptop | nothing |
+| H | TDDFT and response kernels | expected | benzene TDDFT is pinned to PySCF and VV10 is in the response kernels | nothing |
 | I | Double hybrids (item 8) | expected | cost and memory no longer limit them before the SCF does | nothing |
 | J | Coupled cluster: speed | expected | CCSD is within an agreed factor of PySCF, on one node and several | nothing |
 | K | Coupled cluster: densities and gradients | nice to have | a CC gradient matches FD | nothing |
@@ -135,11 +135,8 @@ macOS) and never reproduced; if it recurs, capture `sample <pid>`.
 
 ## H. TDDFT and response kernels — expected
 
-1. **Finish matrix-free TDDFT** (`docs/TDDFT_MATRIX_FREE_SCOPE.md` step 4). It runs, and
-   the dense path is gone. Left: benzene / aug-cc-pVDZ on the laptop, TDDFT with RI-JK,
-   and the thread and MPI cases.
-2. **Diffuse-basis cases.** No regression case uses a diffuse basis. They are part of the
-   same step.
+1. **Pin benzene TDDFT to PySCF** (`docs/TDDFT_MATRIX_FREE_SCOPE.md` step 4). Planck runs
+   it in 3.7 minutes on the laptop; PySCF needs a larger machine.
 3. **VV10 in the response kernels:** TDDFT, SOSCF, stability, polarizability and Raman
    refuse it by name.
 4. Nice to have: resonance Raman, which needs a damped (complex-ω) response.

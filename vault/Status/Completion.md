@@ -503,10 +503,11 @@ Each subsystem's answer doc in `docs/` holds its design and evidence.
   analytic f_xc kernel. Cartesian and spherical; PySCF within 4e-4 eV per
   root. Matrix-free since 2027-01-01 (`docs/TDDFT_MATRIX_FREE_SCOPE.md`): no
   nb⁴ tensor and no A or B, equal to the old dense route to 4.2e-13 Ha on
-  every TDDFT input. Water / aug-cc-pVTZ CAM-B3LYP, 4 roots: 28 s at four
-  threads, 0.85 GB. An unstable reference prints a warning. The same work put
-  antisymmetric exchange densities on the fast Fock path, which dynamic
-  polarizability and Raman use too.
+  every TDDFT input. Water / aug-cc-pVTZ CAM-B3LYP, 4 roots: 7 s at four
+  threads. Benzene / aug-cc-pVDZ, 10 roots: 134 s, 2.3 GB (not yet checked
+  against PySCF). RI-JK included. Seven cases pinned to PySCF, five in a diffuse basis. An unstable reference prints a warning. The same work made
+  batched Fock builds fast for antisymmetric densities and for many densities
+  at once, which every block response solve uses.
 - **Double hybrids** (`docs/DOUBLE_HYBRID_GRADIENTS.md`,
   `DH_IMPLEMENTATION.md`): single points (RKS, UKS, Cartesian and
   spherical; range-separated DH single points only). Analytic gradients,

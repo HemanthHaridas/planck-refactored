@@ -281,10 +281,9 @@ namespace DFT::Driver
         {
             if (calculator._mp2.ri_basis_name.empty())
                 return std::unexpected("RI-JK SCF (scf_ri_jk) needs an auxiliary basis: set mp2_ri_basis.");
-            if (tddft || pcm)
-                return std::unexpected("RI-JK (scf_ri_jk) in planck-dft does not support " +
-                                       (tddft ? workflow_label(calc) : std::string("PCM")) +
-                                       ". Disable RI-JK (scf_ri_jk false).");
+            if (pcm)
+                return std::unexpected("RI-JK (scf_ri_jk) in planck-dft does not support PCM. "
+                                       "Disable RI-JK (scf_ri_jk false).");
         }
 
         // Numerical preconditions of the gradients the table admits.
