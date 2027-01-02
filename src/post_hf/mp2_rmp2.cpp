@@ -1,5 +1,6 @@
 #include "mp2.h"
 #include "mp2_internal.h"
+#include "post_hf/ri/ri_eri.h"
 
 #include <Eigen/Eigenvalues>
 #include <cmath>
@@ -138,8 +139,9 @@ namespace HartreeFock::Correlation
         const RMP2Dims &dims = *dims_res;
 
         const bool compact_direct=options.with_t2 && options.compact_t2_storage;
+        const bool stream_ri_energy = calculator._mp2.use_ri && !options.with_t2;
         auto eris_res = detail::make_eris_rmp2(calculator, shell_pairs, dims,
-                                                !compact_direct);
+                                                !compact_direct && !stream_ri_energy);
         if (!eris_res)
             return std::unexpected(eris_res.error());
         const ChemistsERIs &eris = *eris_res;
@@ -152,6 +154,74 @@ namespace HartreeFock::Correlation
         out.mo_energy = eris.mo_energy;
         out.mo_occ = Eigen::VectorXd::Zero(dims.n_mo);
         out.mo_occ.head(dims.n_occ).setConstant(2.0);
+
+        if (stream_ri_energy)
+        {
+            // Streaming energy-only RI-MP2 (W3.5): compute only upper-triangle
+            // G_ij = B_i * B_j^T (nvirt x nvirt) per (i <= j) pair without
+            // materializing the O(o^2 v^2) ovov tensor (2x fewer FLOPs, O(v^2) RAM).
+            auto ri_ready = HartreeFock::Correlation::RI::ensure_ri_3c_ready(calculator);
+            if (!ri_ready)
+                return std::unexpected("rmp2_kernel: " + ri_ready.error());
+            if (!calculator._ri_metric_factor)
+                return std::unexpected("rmp2_kernel: RI metric factorization is missing.");
+            const Eigen::MatrixXd &pair_factors =
+                HartreeFock::Correlation::RI::build_ri_pair_factors(calculator);
+            const Eigen::MatrixXd C_occ = eris.mo_coeff.leftCols(dims.n_occ);
+            const Eigen::MatrixXd C_virt = eris.mo_coeff.middleCols(dims.n_occ, dims.n_virt);
+            const Eigen::MatrixXd b_ov =
+                HartreeFock::Correlation::RI::build_ri_mo_block(pair_factors, C_occ, C_virt);
+
+            const int no = dims.n_occ, nv = dims.n_virt;
+            const int n_pairs = no * (no + 1) / 2;
+            std::vector<double> pair_e_ss(static_cast<std::size_t>(n_pairs), 0.0);
+            std::vector<double> pair_e_os(static_cast<std::size_t>(n_pairs), 0.0);
+            const auto row_start = [no](int i) { return i * no - i * (i - 1) / 2; };
+
+#pragma omp parallel
+            {
+                Eigen::MatrixXd G(nv, nv);
+#pragma omp for schedule(dynamic, 1)
+                for (int ij = 0; ij < n_pairs; ++ij)
+                {
+                    int i = 0;
+                    while (row_start(i + 1) <= ij)
+                        ++i;
+                    const int j = ij - row_start(i) + i;
+                    const auto Bi = b_ov.middleRows(static_cast<Eigen::Index>(i) * nv, nv);
+                    const auto Bj = b_ov.middleRows(static_cast<Eigen::Index>(j) * nv, nv);
+                    G.noalias() = Bi * Bj.transpose();
+
+                    const double sym_factor = (i == j) ? 1.0 : 2.0;
+                    const double eij = eris.mo_energy(i) + eris.mo_energy(j);
+                    double pair_ss = 0.0, pair_os = 0.0;
+                    for (int a = 0; a < nv; ++a)
+                    {
+                        const double eija = eij - eris.mo_energy(no + a);
+                        for (int b = 0; b < nv; ++b)
+                        {
+                            const double gijab = G(a, b);
+                            const double gijba = G(b, a);
+                            const double t = gijab / (eija - eris.mo_energy(no + b));
+                            const double edi = 2.0 * t * gijab;
+                            pair_ss += 0.5 * edi - t * gijba;
+                            pair_os += 0.5 * edi;
+                        }
+                    }
+                    pair_e_ss[static_cast<std::size_t>(ij)] = sym_factor * pair_ss;
+                    pair_e_os[static_cast<std::size_t>(ij)] = sym_factor * pair_os;
+                }
+            }
+            out.e_corr_ss = 0.0;
+            out.e_corr_os = 0.0;
+            for (int ij = 0; ij < n_pairs; ++ij)
+            {
+                out.e_corr_ss += pair_e_ss[static_cast<std::size_t>(ij)];
+                out.e_corr_os += pair_e_os[static_cast<std::size_t>(ij)];
+            }
+            out.e_corr = out.e_corr_ss + out.e_corr_os;
+            return out;
+        }
 
         OVOVTileProducer direct_ovov;
         if (compact_direct)

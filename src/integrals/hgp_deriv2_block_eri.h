@@ -52,9 +52,13 @@ namespace HartreeFock::Integrals
                 return false;
             req_ = &r;
 
-            // Primitive pass over the doubly raised grid, contracted ten ways.
-            const int Nf = n_upto(LCD + 2), Md = LAB + LCD + 5;
-            const std::size_t nacc = static_cast<std::size_t>(n_upto(LAB + 2)) * Nf;
+            // Primitive pass over the doubly raised grid capped at total L <= LAB+LCD+2
+            // (a second derivative raises total L by at most 2, saving 2 Boys orders
+            // and the dead upper triangle ce.L + cf.L > LAB + LCD + 2).
+            const int maxL = LAB + LCD + 2;
+            const int Ne = n_upto(LAB + 2), Nf = n_upto(LCD + 2), Md = maxL + 1;
+            const std::size_t nacc = static_cast<std::size_t>(Ne) * Nf;
+            const auto &T = hgp_block::table();
             for (auto &a : acc_)
             {
                 grow_to(a, nacc);
@@ -85,16 +89,22 @@ namespace HartreeFock::Integrals
                     }
                     for (int ip = 0; ip < kp.n; ++ip)
                     {
-                        hgp_block::vrr_lanes<B>(pa, pc, LAB + 2, LCD + 2, VL_.data(), kp.omega[ip]);
-                        for (std::size_t ef = 0; ef < nacc; ++ef)
+                        hgp_block::vrr_lanes<B>(pa, pc, LAB + 2, LCD + 2, VL_.data(), kp.omega[ip], maxL);
+                        for (int e = 0; e < Ne; ++e)
                         {
-                            const double *x = &VL_[ef * Md * B];
-                            for (int s = 0; s < kAcc; ++s)
+                            const int f_cap = n_upto(std::min(LCD + 2, maxL - T[e].L));
+                            const std::size_t row = static_cast<std::size_t>(e) * Nf;
+                            for (int f = 0; f < f_cap; ++f)
                             {
-                                double sum = 0.0;
-                                for (int l = 0; l < B; ++l)
-                                    sum += w[s][l] * x[l];
-                                acc_[s][ef] += kp.sign[ip] * sum;
+                                const std::size_t ef = row + static_cast<std::size_t>(f);
+                                const double *x = &VL_[ef * Md * B];
+                                for (int s = 0; s < kAcc; ++s)
+                                {
+                                    double sum = 0.0;
+                                    for (int l = 0; l < B; ++l)
+                                        sum += w[s][l] * x[l];
+                                    acc_[s][ef] += kp.sign[ip] * sum;
+                                }
                             }
                         }
                     }

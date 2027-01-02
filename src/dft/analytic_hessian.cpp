@@ -195,15 +195,13 @@ namespace DFT
         const Eigen::Index npoints=ao.npoints(), nbasis=ao.nbasis();
         const std::size_t k=densities.size();
         if (k==0) return std::unexpected("RKS XC cache: empty trial batch.");
-        std::vector<DensityOnGrid> trial;
-        trial.reserve(k);
+        std::vector<Eigen::MatrixXd> sym_densities;
+        sym_densities.reserve(k);
         for (const auto &D:densities)
         {
             if (D.rows()!=nbasis || D.cols()!=nbasis || !D.allFinite())
                 return std::unexpected("RKS XC cache: invalid trial density.");
-            auto t=evaluate_density_on_grid(ao,D);
-            if (!t) return std::unexpected(t.error());
-            trial.push_back(std::move(*t));
+            sym_densities.push_back(0.5 * (D + D.transpose()));
         }
 
         // Each output is Z + Zᵀ with Z = Σ_blocks φᵀ (½ φ∘c + Σ_k ∂_kφ∘t_k):
@@ -225,7 +223,8 @@ namespace DFT
         {
             Eigen::MatrixXd &Z=partial[static_cast<std::size_t>(bin)];
             Z.setZero(nbasis,nch*nbasis);
-            Eigen::MatrixXd rhs, product;
+            Eigen::MatrixXd rhs, product, D_sub, phiD;
+            Eigen::VectorXd drho_v, dgx_v, dgy_v, dgz_v;
             Eigen::VectorXd coefficient, term_x, term_y, term_z;
             const Eigen::Index b_end=std::min(nblocks,(bin+1)*blocks_per_bin);
             for (Eigen::Index blk=bin*blocks_per_bin;blk<b_end;++blk)
@@ -241,25 +240,36 @@ namespace DFT
                 if (d.gga) { term_x.resize(count); term_y.resize(count); term_z.resize(count); }
                 for (std::size_t t=0;t<k;++t)
                 {
-                    const auto &tr=trial[t].total;
+                    if (view.cols)
+                        D_sub = sym_densities[t](*view.cols, *view.cols);
+                    const Eigen::MatrixXd &Dm = view.cols ? D_sub : sym_densities[t];
+                    phiD.noalias() = phi * Dm;
+                    drho_v = phi.cwiseProduct(phiD).rowwise().sum();
+                    if (d.gga)
+                    {
+                        dgx_v = 2.0 * view.grad[0].cwiseProduct(phiD).rowwise().sum();
+                        dgy_v = 2.0 * view.grad[1].cwiseProduct(phiD).rowwise().sum();
+                        dgz_v = 2.0 * view.grad[2].cwiseProduct(phiD).rowwise().sum();
+                    }
                     for (Eigen::Index local=0;local<count;++local)
                     {
                         const Eigen::Index p=first+local;
                         const std::size_t index=static_cast<std::size_t>(p);
-                        const double drho=tr.rho(p);
+                        const double drho=drho_v(local);
                         if (!d.gga)
                         {
                             coefficient(local)=d.weights(p)*d.rr[index]*drho;
                             continue;
                         }
-                        const double dot=d.ground.grad_x(p)*tr.grad_x(p)+
-                            d.ground.grad_y(p)*tr.grad_y(p)+d.ground.grad_z(p)*tr.grad_z(p);
+                        const double dgx=dgx_v(local), dgy=dgy_v(local), dgz=dgz_v(local);
+                        const double dot=d.ground.grad_x(p)*dgx+
+                            d.ground.grad_y(p)*dgy+d.ground.grad_z(p)*dgz;
                         const double delta_vrho=d.rr[index]*drho+2.0*d.rs[index]*dot;
                         const double delta_vsigma=d.rs[index]*drho+2.0*d.ss[index]*dot;
                         coefficient(local)=d.weights(p)*delta_vrho;
-                        term_x(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_x(p)+2.0*d.vs[index]*tr.grad_x(p));
-                        term_y(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_y(p)+2.0*d.vs[index]*tr.grad_y(p));
-                        term_z(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_z(p)+2.0*d.vs[index]*tr.grad_z(p));
+                        term_x(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_x(p)+2.0*d.vs[index]*dgx);
+                        term_y(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_y(p)+2.0*d.vs[index]*dgy);
+                        term_z(local)=d.weights(p)*(2.0*delta_vsigma*d.ground.grad_z(p)+2.0*d.vs[index]*dgz);
                     }
                     auto r=rhs.middleCols(static_cast<Eigen::Index>(t)*kc,kc);
                     r=0.5*(phi.array().colwise()*coefficient.array()).matrix();
@@ -614,15 +624,17 @@ namespace DFT
         const std::size_t k = trial_alpha.size();
         if (k == 0 || trial_beta.size() != k)
             return std::unexpected("UKS XC kernel: invalid trial batch.");
-        std::vector<DensityOnGrid> trial;
-        trial.reserve(k);
+        std::vector<Eigen::MatrixXd> sym_a, sym_b;
+        sym_a.reserve(k);
+        sym_b.reserve(k);
         for (std::size_t t = 0; t < k; ++t)
         {
-            if (trial_alpha[t].rows() != nbasis || trial_beta[t].rows() != nbasis)
+            if (trial_alpha[t].rows() != nbasis || trial_alpha[t].cols() != nbasis ||
+                trial_beta[t].rows() != nbasis || trial_beta[t].cols() != nbasis ||
+                !trial_alpha[t].allFinite() || !trial_beta[t].allFinite())
                 return std::unexpected("UKS XC kernel: invalid trial density.");
-            auto dens = evaluate_density_on_grid(ao, trial_alpha[t], trial_beta[t], 0, -1, d.meta);
-            if (!dens) return std::unexpected("UKS XC kernel: " + dens.error());
-            trial.push_back(std::move(*dens));
+            sym_a.push_back(0.5 * (trial_alpha[t] + trial_alpha[t].transpose()));
+            sym_b.push_back(0.5 * (trial_beta[t] + trial_beta[t].transpose()));
         }
         const auto &ga = d.ground_a;
         const auto &gb = d.ground_b;
@@ -648,10 +660,10 @@ namespace DFT
 #endif
         for (std::size_t bin = 0; bin < n_bins; ++bin)
         {
-            Eigen::MatrixXd rhs, product; // rhs: count x (2k kc)
+            Eigen::MatrixXd rhs, product, Da_sub, Db_sub, phiDa, phiDb, gDa, gDb; // rhs: count x (2k kc)
             std::array<Eigen::MatrixXd, 3> rhs_tau; // meta-GGA: diag(w dvtau / 4) grad_k phi
-            Eigen::VectorXd ca, cb, ua, ub;
-            Eigen::MatrixXd tva, tvb;
+            Eigen::VectorXd dra_v, drb_v, dta_v, dtb_v, ca, cb, ua, ub;
+            Eigen::MatrixXd dga_m, dgb_m, tva, tvb;
             for (Eigen::Index blk = static_cast<Eigen::Index>(bin); blk < nblocks;
                  blk += static_cast<Eigen::Index>(n_bins))
             {
@@ -669,16 +681,50 @@ namespace DFT
                 ca.resize(count), cb.resize(count);
                 ua.resize(count), ub.resize(count);
                 tva.resize(count, 3), tvb.resize(count, 3);
+                if (d.gga)
+                {
+                    dga_m.resize(count, 3);
+                    dgb_m.resize(count, 3);
+                }
                 for (std::size_t t = 0; t < k; ++t)
                 {
-                    const auto &ta = trial[t].alpha;
-                    const auto &tb = trial[t].beta;
+                    if (view.cols)
+                    {
+                        Da_sub = sym_a[t](*view.cols, *view.cols);
+                        Db_sub = sym_b[t](*view.cols, *view.cols);
+                    }
+                    const Eigen::MatrixXd &Dam = view.cols ? Da_sub : sym_a[t];
+                    const Eigen::MatrixXd &Dbm = view.cols ? Db_sub : sym_b[t];
+                    phiDa.noalias() = phi * Dam;
+                    phiDb.noalias() = phi * Dbm;
+                    dra_v = phi.cwiseProduct(phiDa).rowwise().sum();
+                    drb_v = phi.cwiseProduct(phiDb).rowwise().sum();
+                    if (d.gga)
+                    {
+                        for (int q = 0; q < 3; ++q)
+                        {
+                            dga_m.col(q) = 2.0 * view.grad[q].cwiseProduct(phiDa).rowwise().sum();
+                            dgb_m.col(q) = 2.0 * view.grad[q].cwiseProduct(phiDb).rowwise().sum();
+                        }
+                    }
+                    if (d.meta)
+                    {
+                        dta_v = Eigen::VectorXd::Zero(count);
+                        dtb_v = Eigen::VectorXd::Zero(count);
+                        for (int q = 0; q < 3; ++q)
+                        {
+                            gDa.noalias() = view.grad[q] * Dam;
+                            gDb.noalias() = view.grad[q] * Dbm;
+                            dta_v.noalias() += 0.5 * view.grad[q].cwiseProduct(gDa).rowwise().sum();
+                            dtb_v.noalias() += 0.5 * view.grad[q].cwiseProduct(gDb).rowwise().sum();
+                        }
+                    }
                     for (Eigen::Index local = 0; local < count; ++local)
                     {
                         const Eigen::Index p = first + local;
                         const std::size_t i = static_cast<std::size_t>(p);
                         const double w = d.weights(p);
-                        const double dra = ta.rho(p), drb = tb.rho(p);
+                        const double dra = dra_v(local), drb = drb_v(local);
                         const double rr_aa = d.rr[3 * i], rr_ab = d.rr[3 * i + 1], rr_bb = d.rr[3 * i + 2];
                         if (!d.gga)
                         {
@@ -688,8 +734,8 @@ namespace DFT
                         }
                         const Eigen::Vector3d gra{ga.grad_x(p), ga.grad_y(p), ga.grad_z(p)};
                         const Eigen::Vector3d grb{gb.grad_x(p), gb.grad_y(p), gb.grad_z(p)};
-                        const Eigen::Vector3d dga{ta.grad_x(p), ta.grad_y(p), ta.grad_z(p)};
-                        const Eigen::Vector3d dgb{tb.grad_x(p), tb.grad_y(p), tb.grad_z(p)};
+                        const Eigen::Vector3d dga{dga_m(local, 0), dga_m(local, 1), dga_m(local, 2)};
+                        const Eigen::Vector3d dgb{dgb_m(local, 0), dgb_m(local, 1), dgb_m(local, 2)};
                         const double *rs = &d.rs[6 * i], *ss = &d.ss[6 * i], *vs = &d.vs[3 * i];
                         const double dsaa = 2.0 * gra.dot(dga);
                         const double dsab = grb.dot(dga) + gra.dot(dgb);
@@ -704,7 +750,7 @@ namespace DFT
                         if (d.meta)
                         {
                             // The tau couplings, and dvtau for the V^tau term.
-                            const double dta = ta.tau(p), dtb = tb.tau(p);
+                            const double dta = dta_v(local), dtb = dtb_v(local);
                             const double *rt = &d.rt[4 * i], *st = &d.st[6 * i], *tt = &d.tt[3 * i];
                             dvrho_a += rt[0] * dta + rt[1] * dtb;
                             dvrho_b += rt[2] * dta + rt[3] * dtb;

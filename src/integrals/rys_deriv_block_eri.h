@@ -128,6 +128,7 @@ namespace HartreeFock::Integrals
                     }
                     const double two_exp[3] = {2.0 * p.alpha, 2.0 * p.beta, 2.0 * q.alpha};
                     const double *T[3] = {I_[0].data(), I_[1].data(), I_[2].data()};
+                    double wuv[32];
                     for (std::size_t c = 0; c < nc; ++c)
                     {
                         const Component &m = cls[c];
@@ -136,6 +137,8 @@ namespace HartreeFock::Integrals
                         for (int q = 0; q < 3; ++q)
                         {
                             const double *u = ax[(q + 1) % 3], *v = ax[(q + 2) % 3];
+                            for (int k = 0; k < n; ++k)
+                                wuv[k] = w[k] * u[k] * v[k];
                             for (int s = 0; s < 3; ++s)
                             {
                                 const double *up = ax[q] + step[s];
@@ -145,11 +148,11 @@ namespace HartreeFock::Integrals
                                 {
                                     const double *dn = ax[q] - step[s];
                                     for (int k = 0; k < n; ++k)
-                                        sum += w[k] * (two_exp[s] * up[k] - e * dn[k]) * u[k] * v[k];
+                                        sum += wuv[k] * (two_exp[s] * up[k] - e * dn[k]);
                                 }
                                 else
                                     for (int k = 0; k < n; ++k)
-                                        sum += w[k] * two_exp[s] * up[k] * u[k] * v[k];
+                                        sum += wuv[k] * two_exp[s] * up[k];
                                 o[3 * s + q] += sum;
                             }
                         }

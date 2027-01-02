@@ -240,10 +240,12 @@ namespace HartreeFock::Gradient
                                             const std::size_t l = groups[s4[3]].first_ao + cd;
                                             if (k > l || (P == Q && i * nb + j > k * nb + l))
                                                 continue;
-                                            if (schwarz_q(i, j) * schwarz_q(k, l) < tol_eri)
+                                            const double qprod = schwarz_q(i, j) * schwarz_q(k, l);
+                                            if (qprod < tol_eri)
                                                 continue;
                                             const double gamma = folded(i, j, k, l);
-                                            if (std::abs(gamma) < 1e-14)
+                                            const double abs_gamma = std::abs(gamma);
+                                            if (abs_gamma < 1e-14 || qprod * abs_gamma < 1e-3 * tol_eri)
                                                 continue;
 
                                             if (!prepared)

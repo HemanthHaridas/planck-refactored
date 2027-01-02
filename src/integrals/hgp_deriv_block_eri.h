@@ -51,9 +51,13 @@ namespace HartreeFock::Integrals
                 return false;
             req_ = &r;
 
-            // Primitive pass over the raised grid, contracted four ways.
-            const int Ne = n_upto(LAB + 1), Nf = n_upto(LCD + 1), Md = LAB + LCD + 3;
+            // Primitive pass over the raised grid capped at total L <= LAB+LCD+1
+            // (a first derivative raises at most one shell, so the (LAB+1|LCD+1)
+            // corner is never read and Boys order stays at LAB+LCD+1).
+            const int maxL = LAB + LCD + 1;
+            const int Ne = n_upto(LAB + 1), Nf = n_upto(LCD + 1), Md = maxL + 1;
             const std::size_t nacc = static_cast<std::size_t>(Ne) * Nf;
+            const auto &T = hgp_block::table();
             for (auto &a : acc_)
             {
                 grow_to(a, nacc);
@@ -83,16 +87,22 @@ namespace HartreeFock::Integrals
                     }
                     for (int ip = 0; ip < kp.n; ++ip)
                     {
-                        hgp_block::vrr_lanes<B>(pa, pc, LAB + 1, LCD + 1, VL_.data(), kp.omega[ip]);
-                        for (std::size_t ef = 0; ef < nacc; ++ef)
+                        hgp_block::vrr_lanes<B>(pa, pc, LAB + 1, LCD + 1, VL_.data(), kp.omega[ip], maxL);
+                        for (int e = 0; e < Ne; ++e)
                         {
-                            const double *x = &VL_[ef * Md * B];
-                            for (int s = 0; s < 4; ++s)
+                            const int f_cap = n_upto(std::min(LCD + 1, maxL - T[e].L));
+                            const std::size_t row = static_cast<std::size_t>(e) * Nf;
+                            for (int f = 0; f < f_cap; ++f)
                             {
-                                double sum = 0.0;
-                                for (int l = 0; l < B; ++l)
-                                    sum += w[s][l] * x[l];
-                                acc_[s][ef] += kp.sign[ip] * sum;
+                                const std::size_t ef = row + static_cast<std::size_t>(f);
+                                const double *x = &VL_[ef * Md * B];
+                                for (int s = 0; s < 4; ++s)
+                                {
+                                    double sum = 0.0;
+                                    for (int l = 0; l < B; ++l)
+                                        sum += w[s][l] * x[l];
+                                    acc_[s][ef] += kp.sign[ip] * sum;
+                                }
                             }
                         }
                     }

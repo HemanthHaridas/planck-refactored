@@ -141,10 +141,12 @@ namespace HartreeFock::Integrals
         template <int B>
         inline void vrr_lanes(const HartreeFock::PrimitivePair *const (&ab)[B],
                               const HartreeFock::PrimitivePair *const (&cd)[B],
-                              int LAB, int LCD, double *out, double omega = 0.0)
+                              int LAB, int LCD, double *out, double omega = 0.0,
+                              int max_total_L = -1)
         {
             const auto &T = table();
-            const int M = LAB + LCD, Ne = n_upto(LAB), Nf = n_upto(LCD), Md = M + 1;
+            const int M = (max_total_L >= 0 ? max_total_L : LAB + LCD);
+            const int Ne = n_upto(LAB), Nf = n_upto(LCD), Md = M + 1;
             const auto v = [&](int e, int f) { return out + (static_cast<std::size_t>(e) * Nf + f) * Md * B; };
             const double two_over_sqrt_pi = 2.0 / std::sqrt(std::numbers::pi);
             alignas(64) double pa[3][B], wp[3][B], qc[3][B], wq[3][B], i2z[B], rz[B], i2e[B], re[B], i2d[B],
@@ -215,6 +217,8 @@ namespace HartreeFock::Integrals
                 {
                     const Cart &ce = T[e];
                     const int mt = M - ce.L - cf.L;
+                    if (mt < 0)
+                        continue;
                     const double *a = v(e, fm);
                     double *o = v(e, f);
                     for (int m = 0; m <= mt; ++m)

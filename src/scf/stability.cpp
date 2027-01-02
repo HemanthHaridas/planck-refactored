@@ -1,15 +1,18 @@
 #include "stability.h"
 
 #include <Eigen/Eigenvalues>
+#include <Eigen/QR>
 #include <Eigen/SVD>
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <numeric>
 
 #include "io/logging.h"
 #include "base/rotation_block.h"
 #include "post_hf/integrals.h"
 #include "post_hf/orbital_hessian.h"
+#include "scf/fock_build.h"
 #include "scf/orbital_rotation.h"
 #include "scf/scf.h"
 
@@ -274,6 +277,156 @@ namespace HartreeFock::SCF
             calculator._info._delta_density_rms = 0.0;
             calculator._scf._guess = HartreeFock::SCFGuess::ReadDensity;
         }
+        // Matrix-free batched Davidson for the lowest eigenpair of a real
+        // symmetric orbital Hessian operator. Avoids O(N^4) ERI materialization
+        // and O(N^6) dense eigensolves while preserving exact lowest root.
+        template <typename ApplyBatch>
+        std::expected<LowestEig, std::string> davidson_lowest_root(
+            int dim,
+            const Eigen::VectorXd &diag,
+            ApplyBatch &&apply_batch,
+            double residual_tol = 1e-8,
+            int max_iter = 80,
+            int max_subspace = 48)
+        {
+            if (dim <= 0 || diag.size() != dim)
+                return std::unexpected("davidson_lowest_root: invalid dimension");
+            const int init_m = std::min(dim, 4);
+            const int sub_lim = std::min(dim, std::max(init_m + 4, max_subspace));
+
+            std::vector<int> order(static_cast<std::size_t>(dim));
+            std::iota(order.begin(), order.end(), 0);
+            std::stable_sort(order.begin(), order.end(),
+                             [&](int a, int b) { return diag(a) < diag(b); });
+
+            Eigen::MatrixXd V = Eigen::MatrixXd::Zero(dim, init_m);
+            for (int c = 0; c < init_m; ++c)
+                V(order[static_cast<std::size_t>(c)], c) = 1.0;
+
+            Eigen::MatrixXd AV(dim, 0);
+            double best_val = 0.0;
+            Eigen::VectorXd best_vec = V.col(0);
+
+            for (int iter = 0; iter < max_iter; ++iter)
+            {
+                const int m = static_cast<int>(V.cols());
+                const int have = static_cast<int>(AV.cols());
+                if (m > have)
+                {
+                    Eigen::MatrixXd block_av = apply_batch(V.middleCols(have, m - have));
+                    if (!block_av.allFinite())
+                        return std::unexpected("davidson_lowest_root: Hessian action returned non-finite values");
+                    AV.conservativeResize(Eigen::NoChange, m);
+                    AV.middleCols(have, m - have) = std::move(block_av);
+                }
+
+                Eigen::MatrixXd H = V.transpose() * AV;
+                H = 0.5 * (H + H.transpose());
+                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(H);
+                if (es.info() != Eigen::Success)
+                    return std::unexpected("davidson_lowest_root: subspace diagonalization failed");
+
+                best_val = es.eigenvalues()(0);
+                const Eigen::VectorXd y = es.eigenvectors().col(0);
+                best_vec = V * y;
+                Eigen::VectorXd r = AV * y - best_val * best_vec;
+                const double rnorm = r.norm();
+                if (rnorm <= residual_tol || m == dim)
+                {
+                    if (best_vec.norm() > 0.0)
+                        best_vec.normalize();
+                    return LowestEig{best_val, best_vec};
+                }
+
+                // Preconditioned correction vector (diagonal shift).
+                for (int i = 0; i < dim; ++i)
+                {
+                    double denom = best_val - diag(i);
+                    if (std::abs(denom) < 1e-10)
+                        denom = (denom >= 0.0) ? 1e-10 : -1e-10;
+                    r(i) /= denom;
+                }
+                // Two-pass Gram-Schmidt against V.
+                for (int pass = 0; pass < 2; ++pass)
+                    for (int c = 0; c < m; ++c)
+                        r -= V.col(c).dot(r) * V.col(c);
+                const double cnorm = r.norm();
+                if (cnorm <= 1e-12)
+                {
+                    if (best_vec.norm() > 0.0)
+                        best_vec.normalize();
+                    return LowestEig{best_val, best_vec};
+                }
+                r /= cnorm;
+
+                if (m >= sub_lim)
+                {
+                    // Restart keeping lowest 2 Ritz vectors + new correction.
+                    const int keep = std::min(2, m);
+                    Eigen::MatrixXd V_new(dim, keep + 1);
+                    Eigen::MatrixXd AV_new(dim, keep);
+                    V_new.leftCols(keep) = V * es.eigenvectors().leftCols(keep);
+                    AV_new = AV * es.eigenvectors().leftCols(keep);
+                    V_new.col(keep) = r;
+                    V = std::move(V_new);
+                    AV = std::move(AV_new);
+                }
+                else
+                {
+                    V.conservativeResize(Eigen::NoChange, m + 1);
+                    V.col(m) = r;
+                }
+            }
+            if (best_vec.norm() > 0.0)
+                best_vec.normalize();
+            return LowestEig{best_val, best_vec};
+        }
+
+        // Batched RHF triplet (A + B) action:
+        //   (T x)_ai = (eps_a - eps_i) x_ai - [Cv^T K(D + D^T) Co]_ai
+        // where D = Cv x Co^T.
+        Eigen::MatrixXd apply_rhf_triplet_batch(
+            const HartreeFock::Calculator &calc,
+            const std::vector<HartreeFock::ShellPair> &shell_pairs,
+            const Eigen::MatrixXd &C_occ,
+            const Eigen::MatrixXd &C_virt,
+            const Eigen::VectorXd &diag,
+            const Eigen::MatrixXd &X)
+        {
+            const int n_occ = static_cast<int>(C_occ.cols());
+            const int n_virt = static_cast<int>(C_virt.cols());
+            const Eigen::Index k = X.cols();
+            std::vector<Eigen::MatrixXd> Ds(static_cast<std::size_t>(k));
+            std::vector<HartreeFock::Integrals::FockChannel> channels(static_cast<std::size_t>(k));
+            for (Eigen::Index c = 0; c < k; ++c)
+            {
+                const Eigen::MatrixXd xmat = reshape_mode(X.col(c), n_virt, n_occ);
+                const Eigen::MatrixXd D = C_virt * xmat * C_occ.transpose();
+                Ds[static_cast<std::size_t>(c)] = D + D.transpose();
+                channels[static_cast<std::size_t>(c)] = {nullptr, 0.0, &Ds[static_cast<std::size_t>(c)], -1.0};
+            }
+            auto Ks = HartreeFock::SCF::fock_batch(calc, shell_pairs, channels);
+            if (!Ks)
+                return Eigen::MatrixXd::Constant(X.rows(), k, std::numeric_limits<double>::quiet_NaN());
+            Eigen::MatrixXd Y(X.rows(), k);
+            for (Eigen::Index c = 0; c < k; ++c)
+            {
+                const Eigen::MatrixXd K_vo = C_virt.transpose() * (*Ks)[static_cast<std::size_t>(c)] * C_occ;
+                Eigen::VectorXd col = diag.cwiseProduct(X.col(c));
+                for (int a = 0; a < n_virt; ++a)
+                    for (int i = 0; i < n_occ; ++i)
+                        col(flat_ai(a, i, n_occ)) += K_vo(a, i);
+                Y.col(c) = col;
+            }
+            return Y;
+        }
+
+        // Empirical crossover: below ~1000 rotations, in-memory ERI + dense
+        // eigensolve beats direct Fock Davidson; above 1000 (or for ROHF,
+        // where materialization costs `nov` Fock builds), matrix-free batched
+        // Davidson wins in both time and memory.
+        constexpr int kDenseStabilityMaxDim = 1000;
+        constexpr int kDenseRohfStabilityMaxDim = 32;
     } // namespace
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -301,6 +454,54 @@ namespace HartreeFock::SCF
 
         const Eigen::MatrixXd &C = calculator._info._scf.alpha.mo_coefficients;
         const Eigen::VectorXd &eps = calculator._info._scf.alpha.mo_energies;
+        const int nov = n_occ * n_virt;
+
+        if (nov > kDenseStabilityMaxDim)
+        {
+            const auto hessian = HartreeFock::Correlation::OrbitalHessian::rhf(
+                calculator, shell_pairs, C, eps, n_occ);
+            const Eigen::VectorXd &diag = hessian.diagonal();
+            const Eigen::MatrixXd C_occ = C.leftCols(n_occ);
+            const Eigen::MatrixXd C_virt = C.middleCols(n_occ, n_virt);
+            const Eigen::MatrixXd empty(nov, 0);
+
+            StabilityReport report;
+            report.channels.reserve(3);
+
+            auto e_ab = davidson_lowest_root(
+                nov, diag, [&](const Eigen::MatrixXd &X) { return hessian.apply(X); });
+            if (!e_ab)
+                return std::unexpected("analyze_rhf_stability (RHF->RHF): " + e_ab.error());
+
+            auto e_amb = davidson_lowest_root(
+                nov, diag, [&](const Eigen::MatrixXd &X) { return hessian.apply_pair(empty, X).second; });
+            if (!e_amb)
+                return std::unexpected("analyze_rhf_stability (complex): " + e_amb.error());
+
+            auto e_trip = davidson_lowest_root(
+                nov, diag, [&](const Eigen::MatrixXd &X)
+                { return apply_rhf_triplet_batch(calculator, shell_pairs, C_occ, C_virt, diag, X); });
+            if (!e_trip)
+                return std::unexpected("analyze_rhf_stability (triplet): " + e_trip.error());
+
+            const std::pair<const char *, LowestEig *> items[3] = {
+                {"RHF -> RHF (real, internal)", &(*e_ab)},
+                {"RHF -> complex RHF (internal)", &(*e_amb)},
+                {"RHF -> UHF (triplet, external)", &(*e_trip)},
+            };
+            for (const auto &[label, eig] : items)
+            {
+                StabilityChannel sc;
+                sc.label = label;
+                sc.lowest_eigenvalue = eig->value;
+                sc.is_unstable = eig->value < -tol;
+                sc.lowest_mode = reshape_mode(eig->vector, n_virt, n_occ);
+                if (sc.is_unstable)
+                    report.any_unstable = true;
+                report.channels.push_back(std::move(sc));
+            }
+            return report;
+        }
 
         // Two MO blocks shared across the three channels (fitted under scf_ri_jk).
         MOBlocks mo(calculator, shell_pairs);
@@ -398,112 +599,107 @@ namespace HartreeFock::SCF
         const Eigen::MatrixXd &Cb = calculator._info._scf.beta.mo_coefficients;
         const Eigen::VectorXd &eps_a = calculator._info._scf.alpha.mo_energies;
         const Eigen::VectorXd &eps_b = calculator._info._scf.beta.mo_energies;
-
-        MOBlocks mo(calculator, shell_pairs); // fitted under scf_ri_jk
-
-        const Eigen::MatrixXd Ca_occ = Ca.leftCols(n_alpha);
-        const Eigen::MatrixXd Ca_virt = Ca.middleCols(n_alpha, nva);
-        const Eigen::MatrixXd Cb_occ = Cb.leftCols(n_beta);
-        const Eigen::MatrixXd Cb_virt = Cb.middleCols(n_beta, nvb);
-
-        // Same-spin (ai|bj) and (ab|ij) blocks.
-        auto aibj_aa_r = mo(Ca_virt, Ca_occ, Ca_virt, Ca_occ);
-        if (!aibj_aa_r)
-            return std::unexpected("analyze_uhf_stability: " + aibj_aa_r.error());
-        const std::vector<double> &aibj_aa = *aibj_aa_r;
-        auto abij_aa_r = mo(Ca_virt, Ca_virt, Ca_occ, Ca_occ);
-        if (!abij_aa_r)
-            return std::unexpected("analyze_uhf_stability: " + abij_aa_r.error());
-        const std::vector<double> &abij_aa = *abij_aa_r;
-        auto aibj_bb_r = mo(Cb_virt, Cb_occ, Cb_virt, Cb_occ);
-        if (!aibj_bb_r)
-            return std::unexpected("analyze_uhf_stability: " + aibj_bb_r.error());
-        const std::vector<double> &aibj_bb = *aibj_bb_r;
-        auto abij_bb_r = mo(Cb_virt, Cb_virt, Cb_occ, Cb_occ);
-        if (!abij_bb_r)
-            return std::unexpected("analyze_uhf_stability: " + abij_bb_r.error());
-        const std::vector<double> &abij_bb = *abij_bb_r;
-
-        // Cross-spin Coulomb (ai_α | bj_β). No exchange in opposite-spin block.
-        auto aibj_ab_r = mo(Ca_virt, Ca_occ, Cb_virt, Cb_occ);
-        if (!aibj_ab_r)
-            return std::unexpected("analyze_uhf_stability: " + aibj_ab_r.error());
-        const std::vector<double> &aibj_ab = *aibj_ab_r;
-
-        // Spin-conserving real (A + B) matrix in the αα ⊕ ββ basis: the Hessian
-        // of a real UHF → UHF orbital rotation. Same spin:
-        //   (A + B)_{ai,bj} = (ε_a − ε_i)δ + 2(ai|bj) − (ab|ij) − (aj|bi)
-        // opposite spin: 2(ai_α|bj_β) (A = B = (ai|bj), no exchange).
-        // The same-spin blocks used to carry A − B (the complex-orbital test)
-        // while the cross-spin block carried A + B, so the matrix was neither
-        // test and its lowest mode was not a descent direction: following it
-        // fell straight back to the saddle (4 H2O+ / cc-pVDZ, hcore guess).
         const int nov_a = nva * n_alpha;
         const int nov_b = nvb * n_beta;
         const int nov = nov_a + nov_b;
 
-        Eigen::MatrixXd M = Eigen::MatrixXd::Zero(nov, nov);
+        std::expected<LowestEig, std::string> eig_internal;
+        if (nov > kDenseStabilityMaxDim)
+        {
+            const auto hessian = HartreeFock::Correlation::OrbitalHessian::uhf(
+                calculator, shell_pairs, Ca, Cb, eps_a, eps_b, n_alpha, n_beta);
+            eig_internal = davidson_lowest_root(
+                nov, hessian.diagonal(), [&](const Eigen::MatrixXd &X) { return hessian.apply(X); });
+        }
+        else
+        {
+            MOBlocks mo(calculator, shell_pairs); // fitted under scf_ri_jk
 
-        // αα block (top-left)
-        for (int a = 0; a < nva; ++a)
-            for (int i = 0; i < n_alpha; ++i)
-            {
-                const int ai = flat_ai(a, i, n_alpha);
-                for (int b = 0; b < nva; ++b)
-                    for (int j = 0; j < n_alpha; ++j)
-                    {
-                        const int bj = flat_ai(b, j, n_alpha);
-                        double val = 0.0;
-                        if (a == b && i == j)
-                            val += eps_a(n_alpha + a) - eps_a(i);
-                        const double ai_bj = aibj_aa[ix4(a, i, b, j, n_alpha, nva, n_alpha)];
-                        const double ab_ij = abij_aa[ix4(a, b, i, j, nva, n_alpha, n_alpha)];
-                        const double aj_bi = aibj_aa[ix4(a, j, b, i, n_alpha, nva, n_alpha)];
-                        val += 2.0 * ai_bj - ab_ij - aj_bi;
-                        M(ai, bj) = val;
-                    }
-            }
+            const Eigen::MatrixXd Ca_occ = Ca.leftCols(n_alpha);
+            const Eigen::MatrixXd Ca_virt = Ca.middleCols(n_alpha, nva);
+            const Eigen::MatrixXd Cb_occ = Cb.leftCols(n_beta);
+            const Eigen::MatrixXd Cb_virt = Cb.middleCols(n_beta, nvb);
 
-        // ββ block (bottom-right)
-        for (int a = 0; a < nvb; ++a)
-            for (int i = 0; i < n_beta; ++i)
-            {
-                const int ai = nov_a + flat_ai(a, i, n_beta);
-                for (int b = 0; b < nvb; ++b)
-                    for (int j = 0; j < n_beta; ++j)
-                    {
-                        const int bj = nov_a + flat_ai(b, j, n_beta);
-                        double val = 0.0;
-                        if (a == b && i == j)
-                            val += eps_b(n_beta + a) - eps_b(i);
-                        const double ai_bj = aibj_bb[ix4(a, i, b, j, n_beta, nvb, n_beta)];
-                        const double ab_ij = abij_bb[ix4(a, b, i, j, nvb, n_beta, n_beta)];
-                        const double aj_bi = aibj_bb[ix4(a, j, b, i, n_beta, nvb, n_beta)];
-                        val += 2.0 * ai_bj - ab_ij - aj_bi;
-                        M(ai, bj) = val;
-                    }
-            }
+            auto aibj_aa_r = mo(Ca_virt, Ca_occ, Ca_virt, Ca_occ);
+            if (!aibj_aa_r)
+                return std::unexpected("analyze_uhf_stability: " + aibj_aa_r.error());
+            const std::vector<double> &aibj_aa = *aibj_aa_r;
+            auto abij_aa_r = mo(Ca_virt, Ca_virt, Ca_occ, Ca_occ);
+            if (!abij_aa_r)
+                return std::unexpected("analyze_uhf_stability: " + abij_aa_r.error());
+            const std::vector<double> &abij_aa = *abij_aa_r;
+            auto aibj_bb_r = mo(Cb_virt, Cb_occ, Cb_virt, Cb_occ);
+            if (!aibj_bb_r)
+                return std::unexpected("analyze_uhf_stability: " + aibj_bb_r.error());
+            const std::vector<double> &aibj_bb = *aibj_bb_r;
+            auto abij_bb_r = mo(Cb_virt, Cb_virt, Cb_occ, Cb_occ);
+            if (!abij_bb_r)
+                return std::unexpected("analyze_uhf_stability: " + abij_bb_r.error());
+            const std::vector<double> &abij_bb = *abij_bb_r;
+            auto aibj_ab_r = mo(Ca_virt, Ca_occ, Cb_virt, Cb_occ);
+            if (!aibj_ab_r)
+                return std::unexpected("analyze_uhf_stability: " + aibj_ab_r.error());
+            const std::vector<double> &aibj_ab = *aibj_ab_r;
 
-        // αβ off-diagonal: +2 (ai_α | bj_β), the A + B of an opposite-spin
-        // pair (no exchange between opposite spins).
-        for (int a = 0; a < nva; ++a)
-            for (int i = 0; i < n_alpha; ++i)
-            {
-                const int ai = flat_ai(a, i, n_alpha);
-                for (int b = 0; b < nvb; ++b)
-                    for (int j = 0; j < n_beta; ++j)
-                    {
-                        const int bj = nov_a + flat_ai(b, j, n_beta);
-                        const double ai_bj = aibj_ab[ix4(a, i, b, j, n_alpha, nvb, n_beta)];
-                        M(ai, bj) = 2.0 * ai_bj;
-                        M(bj, ai) = 2.0 * ai_bj;
-                    }
-            }
+            Eigen::MatrixXd M = Eigen::MatrixXd::Zero(nov, nov);
 
-        M = 0.5 * (M + M.transpose());
+            for (int a = 0; a < nva; ++a)
+                for (int i = 0; i < n_alpha; ++i)
+                {
+                    const int ai = flat_ai(a, i, n_alpha);
+                    for (int b = 0; b < nva; ++b)
+                        for (int j = 0; j < n_alpha; ++j)
+                        {
+                            const int bj = flat_ai(b, j, n_alpha);
+                            double val = 0.0;
+                            if (a == b && i == j)
+                                val += eps_a(n_alpha + a) - eps_a(i);
+                            const double ai_bj = aibj_aa[ix4(a, i, b, j, n_alpha, nva, n_alpha)];
+                            const double ab_ij = abij_aa[ix4(a, b, i, j, nva, n_alpha, n_alpha)];
+                            const double aj_bi = aibj_aa[ix4(a, j, b, i, n_alpha, nva, n_alpha)];
+                            val += 2.0 * ai_bj - ab_ij - aj_bi;
+                            M(ai, bj) = val;
+                        }
+                }
+
+            for (int a = 0; a < nvb; ++a)
+                for (int i = 0; i < n_beta; ++i)
+                {
+                    const int ai = nov_a + flat_ai(a, i, n_beta);
+                    for (int b = 0; b < nvb; ++b)
+                        for (int j = 0; j < n_beta; ++j)
+                        {
+                            const int bj = nov_a + flat_ai(b, j, n_beta);
+                            double val = 0.0;
+                            if (a == b && i == j)
+                                val += eps_b(n_beta + a) - eps_b(i);
+                            const double ai_bj = aibj_bb[ix4(a, i, b, j, n_beta, nvb, n_beta)];
+                            const double ab_ij = abij_bb[ix4(a, b, i, j, nvb, n_beta, n_beta)];
+                            const double aj_bi = aibj_bb[ix4(a, j, b, i, n_beta, nvb, n_beta)];
+                            val += 2.0 * ai_bj - ab_ij - aj_bi;
+                            M(ai, bj) = val;
+                        }
+                }
+
+            for (int a = 0; a < nva; ++a)
+                for (int i = 0; i < n_alpha; ++i)
+                {
+                    const int ai = flat_ai(a, i, n_alpha);
+                    for (int b = 0; b < nvb; ++b)
+                        for (int j = 0; j < n_beta; ++j)
+                        {
+                            const int bj = nov_a + flat_ai(b, j, n_beta);
+                            const double ai_bj = aibj_ab[ix4(a, i, b, j, n_alpha, nvb, n_beta)];
+                            M(ai, bj) = 2.0 * ai_bj;
+                            M(bj, ai) = 2.0 * ai_bj;
+                        }
+                }
+
+            M = 0.5 * (M + M.transpose());
+            eig_internal = lowest_symmetric_eig(M);
+        }
 
         StabilityReport report;
-        auto eig_internal = lowest_symmetric_eig(M);
         if (!eig_internal)
             return std::unexpected(eig_internal.error());
 
@@ -581,10 +777,20 @@ namespace HartreeFock::SCF
 
         const auto hessian = HartreeFock::Correlation::OrbitalHessian::rohf(
             calculator, shell_pairs, C, scf.alpha.fock, scf.beta.fock, n_closed, n_open);
-        Eigen::MatrixXd H = hessian.materialize();
-        if (!H.allFinite())
-            return std::unexpected("analyze_rohf_stability: the orbital Hessian build failed.");
-        auto eig = lowest_symmetric_eig(0.25 * (H + H.transpose()));
+        std::expected<LowestEig, std::string> eig;
+        if (hessian.size() > kDenseRohfStabilityMaxDim)
+        {
+            eig = davidson_lowest_root(
+                static_cast<int>(hessian.size()), 0.5 * hessian.diagonal(),
+                [&](const Eigen::MatrixXd &X) { return 0.5 * hessian.apply(X); });
+        }
+        else
+        {
+            Eigen::MatrixXd H = hessian.materialize();
+            if (!H.allFinite())
+                return std::unexpected("analyze_rohf_stability: the orbital Hessian build failed.");
+            eig = lowest_symmetric_eig(0.25 * (H + H.transpose()));
+        }
         if (!eig)
             return std::unexpected(eig.error());
 

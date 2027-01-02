@@ -121,8 +121,11 @@ Eigen::MatrixXd HartreeFock::Gradient::detail::build_pair_schwarz_table(
     std::size_t nbasis)
 {
     Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(nbasis, nbasis);
-    for (const auto &sp : shell_pairs)
+    const std::size_t nsp = shell_pairs.size();
+#pragma omp parallel for schedule(dynamic, 16)
+    for (std::size_t idx = 0; idx < nsp; ++idx)
     {
+        const auto &sp = shell_pairs[idx];
         const std::size_t i = sp.A._index;
         const std::size_t j = sp.B._index;
         const int lAx = sp.A._cartesian[0], lAy = sp.A._cartesian[1], lAz = sp.A._cartesian[2];
