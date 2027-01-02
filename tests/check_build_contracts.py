@@ -259,7 +259,7 @@ POLICY_MODULES = {
                         forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),
     "DFT XC": dict(directory="src/dft",
                    sources=("analytic_hessian", "dft_gradient", "ks_matrix", "udh_relaxed_density",
-                            "udh_two_particle_density", "udh_xc_ii", "udh_xc_ii_gga", "xc_grid"),
+                            "udh_two_particle_density", "udh_xc_ii", "udh_xc_ii_gga", "vv10_kernel", "xc_grid"),
                    partial_directory=True, libraries={"planck_dft_xc_" + p: p for p in THREADING},
                    mpi_distinct=False, forbidden=EXTERNAL_BUILDS - {"libxc"} | {"planck_boys_loader"}),
     "DFT core": dict(directory="src/dft",
