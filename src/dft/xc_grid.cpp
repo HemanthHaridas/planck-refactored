@@ -103,44 +103,54 @@ namespace DFT
 #ifdef USE_OPENMP
             // Degrade to serial if a caller ever wraps this in its own region,
             // rather than oversubscribing the cores.
-#pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel())
+#pragma omp parallel if (!omp_in_parallel())
 #endif
-            for (Eigen::Index b = b_lo; b < b_hi; ++b)
             {
-                const AOBlockView blk = ao_grid.block(b);
-                const Eigen::Index r0 = std::max(lo, blk.p0) - blk.p0;
-                const Eigen::Index rows = std::min(hi, blk.p0 + blk.n) - blk.p0 - r0;
-                if (rows <= 0)
-                    continue;
-                const Eigen::Index start = blk.p0 + r0;
-
                 Eigen::MatrixXd P_sub;
-                if (blk.cols)
-                    P_sub = symmetric_density(*blk.cols, *blk.cols);
-                const Eigen::MatrixXd &P = blk.cols ? P_sub : symmetric_density;
-
-                const auto values_block = blk.phi.middleRows(r0, rows);
-                Eigen::MatrixXd density_times_values(rows, blk.ncols());
-                density_times_values.noalias() = values_block * P;
-
-                channel.rho.segment(start, rows) =
-                    (values_block.array() * density_times_values.array()).rowwise().sum();
-                channel.grad_x.segment(start, rows) =
-                    (2.0 * blk.grad[0].middleRows(r0, rows).array() * density_times_values.array()).rowwise().sum();
-                channel.grad_y.segment(start, rows) =
-                    (2.0 * blk.grad[1].middleRows(r0, rows).array() * density_times_values.array()).rowwise().sum();
-                channel.grad_z.segment(start, rows) =
-                    (2.0 * blk.grad[2].middleRows(r0, rows).array() * density_times_values.array()).rowwise().sum();
-                if (with_tau)
+                Eigen::MatrixXd density_times_values;
+                Eigen::MatrixXd grad_times_density;
+#ifdef USE_OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+                for (Eigen::Index b = b_lo; b < b_hi; ++b)
                 {
-                    // τ = ½ Σ_k (∇_k φ) P (∇_k φ)ᵀ per point.
-                    Eigen::MatrixXd grad_times_density(rows, blk.ncols());
-                    for (int k = 0; k < 3; ++k)
+                    const AOBlockView blk = ao_grid.block(b);
+                    const Eigen::Index nc = blk.ncols();
+                    if (nc == 0)
+                        continue;
+                    const Eigen::Index r0 = std::max(lo, blk.p0) - blk.p0;
+                    const Eigen::Index rows = std::min(hi, blk.p0 + blk.n) - blk.p0 - r0;
+                    if (rows <= 0)
+                        continue;
+                    const Eigen::Index start = blk.p0 + r0;
+
+                    if (blk.cols)
+                        P_sub = symmetric_density(*blk.cols, *blk.cols);
+                    const Eigen::MatrixXd &P = blk.cols ? P_sub : symmetric_density;
+
+                    const auto values_block = blk.phi.middleRows(r0, rows);
+                    density_times_values.resize(rows, nc);
+                    density_times_values.noalias() = values_block * P;
+
+                    channel.rho.segment(start, rows) =
+                        (values_block.array() * density_times_values.array()).rowwise().sum();
+                    channel.grad_x.segment(start, rows) =
+                        (2.0 * blk.grad[0].middleRows(r0, rows).array() * density_times_values.array()).rowwise().sum();
+                    channel.grad_y.segment(start, rows) =
+                        (2.0 * blk.grad[1].middleRows(r0, rows).array() * density_times_values.array()).rowwise().sum();
+                    channel.grad_z.segment(start, rows) =
+                        (2.0 * blk.grad[2].middleRows(r0, rows).array() * density_times_values.array()).rowwise().sum();
+                    if (with_tau)
                     {
-                        const auto grad_block = blk.grad[k].middleRows(r0, rows);
-                        grad_times_density.noalias() = grad_block * P;
-                        channel.tau.segment(start, rows) +=
-                            (0.5 * grad_block.array() * grad_times_density.array()).rowwise().sum().matrix();
+                        // τ = ½ Σ_k (∇_k φ) P (∇_k φ)ᵀ per point.
+                        grad_times_density.resize(rows, nc);
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            const auto grad_block = blk.grad[k].middleRows(r0, rows);
+                            grad_times_density.noalias() = grad_block * P;
+                            channel.tau.segment(start, rows) +=
+                                (0.5 * grad_block.array() * grad_times_density.array()).rowwise().sum().matrix();
+                        }
                     }
                 }
             }

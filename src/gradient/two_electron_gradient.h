@@ -136,6 +136,20 @@ namespace HartreeFock::Gradient
         // derivative. Visits exactly the AO quartets of the AO loop below: shell-group
         // pairs Q >= P, within a group i <= j, and in a diagonal block (P == Q) each
         // unordered pair of AO pairs once.
+        // Optional shell-quartet-level density bound for screening entire (P, Q)
+        // shell-quartet blocks before entering the (ca, cb, cc, cd) component loop.
+        // Bounds |folded(i, j, k, l)| over all 8 index permutations of
+        //   coulomb_scale * Pt(i,j)*Pt(k,l) - exchange_scale * [Pa(i,k)*Pa(j,l) (+ Pb(i,k)*Pb(j,l))]
+        // where Pt/Pa/Pb are symmetric Cartesian density matrices.
+        struct BlockDensityBound
+        {
+            const Eigen::MatrixXd *Pt = nullptr;
+            const Eigen::MatrixXd *Pa = nullptr;
+            const Eigen::MatrixXd *Pb = nullptr;
+            double coulomb_scale = 0.0;
+            double exchange_scale = 0.0;
+        };
+
         template <typename GammaFn>
         void accumulate_block_eri_gradient(
             const HartreeFock::Calculator &calc,
@@ -147,7 +161,8 @@ namespace HartreeFock::Gradient
             const GammaFn &folded,
             HartreeFock::ERIKernel eri_kernel,
             double omega,
-            const BraSubset *subset)
+            const BraSubset *subset,
+            const BlockDensityBound *density_bound = nullptr)
         {
             using HartreeFock::Integrals::BlockEriRequest;
             const std::size_t nb = calc._shells.nbasis();
@@ -191,6 +206,53 @@ namespace HartreeFock::Gradient
             const std::size_t ngp = gpairs.size();
             const auto owned = owned_bra_units(ngp, subset, [&](std::size_t P) { return groups[gpairs[P].a].first_ao; });
 
+            const double coulomb_coeff =
+                (density_bound && density_bound->Pt) ? 8.0 * std::abs(density_bound->coulomb_scale) : 0.0;
+            const double exchange_coeff =
+                (density_bound && density_bound->Pa) ? 4.0 * std::abs(density_bound->exchange_scale) : 0.0;
+            const bool has_density_bound = (coulomb_coeff > 0.0 || exchange_coeff > 0.0);
+            Eigen::MatrixXd Mt_block, Ma_block, Mb_block;
+            const Eigen::MatrixXd *Ma_ptr = nullptr;
+            const Eigen::MatrixXd *Mb_ptr = nullptr;
+            if (has_density_bound)
+            {
+                auto build_block_max = [&](const Eigen::MatrixXd &M)
+                {
+                    Eigen::MatrixXd B(ng, ng);
+                    for (std::size_t a = 0; a < ng; ++a)
+                    {
+                        const auto &ga = groups[a];
+                        for (std::size_t b = a; b < ng; ++b)
+                        {
+                            const auto &gb = groups[b];
+                            const double v = M.block(ga.first_ao, gb.first_ao, ga.n_components, gb.n_components)
+                                                 .cwiseAbs()
+                                                 .maxCoeff();
+                            B(a, b) = v;
+                            B(b, a) = v;
+                        }
+                    }
+                    return B;
+                };
+                if (coulomb_coeff > 0.0)
+                    Mt_block = build_block_max(*density_bound->Pt);
+                if (exchange_coeff > 0.0)
+                {
+                    if (coulomb_coeff > 0.0 && density_bound->Pa == density_bound->Pt)
+                        Ma_ptr = &Mt_block;
+                    else
+                    {
+                        Ma_block = build_block_max(*density_bound->Pa);
+                        Ma_ptr = &Ma_block;
+                    }
+                    if (density_bound->Pb)
+                    {
+                        Mb_block = build_block_max(*density_bound->Pb);
+                        Mb_ptr = &Mb_block;
+                    }
+                }
+            }
+
             std::vector<Eigen::MatrixXd> partial(kGradientBins, Eigen::MatrixXd::Zero(grad.rows(), 3));
         #pragma omp parallel
             {
@@ -208,7 +270,8 @@ namespace HartreeFock::Gradient
                     for (std::size_t u = bin; u < owned.size(); u += kGradientBins)
                         for (std::size_t P = owned[u], Q = P; Q < ngp; ++Q)
                         {
-                            if (gpairs[P].qmax * gpairs[Q].qmax < tol_eri)
+                            const double qmax_prod = gpairs[P].qmax * gpairs[Q].qmax;
+                            if (qmax_prod < tol_eri)
                                 continue;
                             const std::size_t s4[4] = {gpairs[P].a, gpairs[P].b, gpairs[Q].a, gpairs[Q].b};
                             // Exact translational invariance: 1-center quartets have identically zero gradient.
@@ -216,6 +279,22 @@ namespace HartreeFock::Gradient
                                 group_atom[s4[0]] == group_atom[s4[2]] &&
                                 group_atom[s4[0]] == group_atom[s4[3]])
                                 continue;
+                            if (has_density_bound)
+                            {
+                                double gmax = 0.0;
+                                if (coulomb_coeff > 0.0)
+                                    gmax += coulomb_coeff * Mt_block(s4[0], s4[1]) * Mt_block(s4[2], s4[3]);
+                                if (exchange_coeff > 0.0)
+                                {
+                                    gmax += exchange_coeff * ((*Ma_ptr)(s4[0], s4[2]) * (*Ma_ptr)(s4[1], s4[3]) +
+                                                              (*Ma_ptr)(s4[0], s4[3]) * (*Ma_ptr)(s4[1], s4[2]));
+                                    if (Mb_ptr)
+                                        gmax += exchange_coeff * ((*Mb_ptr)(s4[0], s4[2]) * (*Mb_ptr)(s4[1], s4[3]) +
+                                                                  (*Mb_ptr)(s4[0], s4[3]) * (*Mb_ptr)(s4[1], s4[2]));
+                                }
+                                if (gmax < 1e-14 || qmax_prod * gmax < 1e-3 * tol_eri)
+                                    continue;
+                            }
                             r.ab = pair_of[groups[s4[0]].first_ao * nb + groups[s4[1]].first_ao];
                             r.cd = pair_of[groups[s4[2]].first_ao * nb + groups[s4[3]].first_ao];
                             for (int s = 0; s < 4; ++s)
@@ -281,14 +360,15 @@ namespace HartreeFock::Gradient
             const GammaFn &folded,
             HartreeFock::ERIKernel kernel,
             double omega,
-            const BraSubset *subset)
+            const BraSubset *subset,
+            const BlockDensityBound *density_bound = nullptr)
         {
             // Auto takes the shell-quartet path, for every ERI kernel; explicit engines
             // keep the per-component AO loop (so the cross-engine comparators still
             // compare engines).
             if (calc._integral._engine == HartreeFock::IntegralMethod::Auto)
             {
-                accumulate_block_eri_gradient(calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, folded, kernel, omega, subset);
+                accumulate_block_eri_gradient(calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, folded, kernel, omega, subset, density_bound);
                 return;
             }
 
@@ -350,10 +430,11 @@ namespace HartreeFock::Gradient
             Eigen::MatrixXd &grad,
             const GammaFn &gamma_fn,
             HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
-            double omega = 0.0)
+            double omega = 0.0,
+            const BlockDensityBound *density_bound = nullptr)
         {
             accumulate_folded_eri_gradient(calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad,
-                                           folded_gamma(gamma_fn), kernel, omega, nullptr);
+                                           folded_gamma(gamma_fn), kernel, omega, nullptr, density_bound);
         }
     }
 
@@ -368,7 +449,8 @@ namespace HartreeFock::Gradient
         const FoldedFn &folded,
         HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
         double omega = 0.0,
-        const BraSubset *subset = nullptr)
+        const BraSubset *subset = nullptr,
+        const detail::BlockDensityBound *density_bound = nullptr)
     {
         const auto &basis = calc._shells;
         const std::size_t nb = basis.nbasis();
@@ -399,7 +481,8 @@ namespace HartreeFock::Gradient
             folded,
             kernel,
             omega,
-            subset);
+            subset,
+            density_bound);
         return grad;
     }
 
@@ -410,8 +493,9 @@ namespace HartreeFock::Gradient
         const std::vector<HartreeFock::ShellPair> &shell_pairs,
         const GammaFn &gamma_fn,
         HartreeFock::ERIKernel kernel = HartreeFock::ERIKernel::Coulomb,
-        double omega = 0.0)
+        double omega = 0.0,
+        const detail::BlockDensityBound *density_bound = nullptr)
     {
-        return two_electron_gradient_folded(calc, shell_pairs, detail::folded_gamma(gamma_fn), kernel, omega);
+        return two_electron_gradient_folded(calc, shell_pairs, detail::folded_gamma(gamma_fn), kernel, omega, nullptr, density_bound);
     }
 }

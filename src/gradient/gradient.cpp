@@ -258,7 +258,8 @@ static std::expected<Eigen::MatrixXd, std::string> compute_closed_shell_gradient
     GammaFn &&gamma_fn,
     HartreeFock::Gradient::WavefunctionGradientBreakdown *breakdown = nullptr,
     const std::vector<HartreeFock::Correlation::RI::RIExchangeTerm> &ri_exchange =
-        {{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}})
+        {{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}},
+    const HartreeFock::Gradient::detail::BlockDensityBound *density_bound = nullptr)
 {
     // Shared restricted-reference gradient builder:
     //   core/Pulay + nucleus-position attraction + 2e contraction + Vnn.
@@ -316,7 +317,10 @@ static std::expected<Eigen::MatrixXd, std::string> compute_closed_shell_gradient
             bf_shell,
             schwarz_q,
             two_electron,
-            gamma_fn);
+            gamma_fn,
+            HartreeFock::ERIKernel::Coulomb,
+            0.0,
+            density_bound);
     const Eigen::MatrixXd nuclear_repulsion = HartreeFock::Gradient::compute_nuclear_repulsion_gradient(calc);
     const Eigen::MatrixXd total = core_pulay + two_electron + nuclear_repulsion;
     if (breakdown)
@@ -345,12 +349,15 @@ static std::expected<Eigen::MatrixXd, std::string> compute_closed_shell_exchange
     {
         return -exchange_coefficient * P(ii, kk) * P(jj, ll);
     };
+    const HartreeFock::Gradient::detail::BlockDensityBound bound{
+        nullptr, &P, nullptr, 0.0, std::abs(exchange_coefficient)};
     return two_electron_gradient(
         calc,
         shell_pairs,
         gamma_fn,
         kernel,
-        omega);
+        omega,
+        &bound);
 }
 
 // ─── RHF Gradient ─────────────────────────────────────────────────────────────
@@ -406,7 +413,10 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_rhf_g
     {
         return 2.0 * P(ii, jj) * P(kk, ll) - P(ii, kk) * P(jj, ll);
     };
-    return compute_closed_shell_gradient_from_density(calc, shell_pairs, P, W, gamma_fn);
+    const HartreeFock::Gradient::detail::BlockDensityBound bound{&P, &P, nullptr, 2.0, 1.0};
+    return compute_closed_shell_gradient_from_density(
+        calc, shell_pairs, P, W, gamma_fn, nullptr,
+        {{HartreeFock::ERIKernel::Coulomb, 1.0, 0.0}}, &bound);
 }
 
 std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_rks_gradient(
@@ -446,9 +456,10 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_rks_g
     const auto ri_exchange = HartreeFock::Correlation::RI::ri_exchange_terms(
         exchange_kernel.full_range_exchange_coefficient, exchange_kernel.short_range_exchange_coefficient,
         exchange_kernel.range_separation_omega);
+    const HartreeFock::Gradient::detail::BlockDensityBound bound{&P, &P, nullptr, 2.0, std::abs(cx_total)};
     WavefunctionGradientBreakdown breakdown;
     auto grad = compute_closed_shell_gradient_from_density(
-        calc, shell_pairs, P, W, gamma_fn, &breakdown, ri_exchange);
+        calc, shell_pairs, P, W, gamma_fn, &breakdown, ri_exchange, &bound);
     if (!grad)
         return grad;
 
@@ -589,8 +600,12 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uhf_g
         grad += *ri;
     }
     else
+    {
+        const HartreeFock::Gradient::detail::BlockDensityBound bound{&P_t, &P_a, &P_b, 2.0, 2.0};
         accumulate_shell_pair_eri_gradient(
-            calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, gamma_fn);
+            calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, gamma_fn,
+            HartreeFock::ERIKernel::Coulomb, 0.0, &bound);
+    }
 
     // ── Term 4: nuclear repulsion ─────────────────────────────────────────────
     for (std::size_t a = 0; a < natoms; ++a)
@@ -714,8 +729,12 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_rohf_
         grad += *ri;
     }
     else
+    {
+        const HartreeFock::Gradient::detail::BlockDensityBound bound{&P_t, &P_a, &P_b, 2.0, 2.0};
         accumulate_shell_pair_eri_gradient(
-            calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, gamma_fn);
+            calc, shell_pairs, shell_atom, bf_shell, schwarz_q, grad, gamma_fn,
+            HartreeFock::ERIKernel::Coulomb, 0.0, &bound);
+    }
 
     // ── Term 4: nuclear repulsion ─────────────────────────────────────────────
     for (std::size_t a = 0; a < natoms; ++a)
@@ -836,6 +855,9 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uks_g
         two_electron = *ri;
     }
     else
+    {
+        const HartreeFock::Gradient::detail::BlockDensityBound bound{
+            &P_t, &P_a, &P_b, 2.0, 2.0 * std::abs(cx_total)};
         accumulate_shell_pair_eri_gradient(
             calc,
             shell_pairs,
@@ -843,7 +865,11 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uks_g
             bf_shell,
             schwarz_q,
             two_electron,
-            gamma_fn);
+            gamma_fn,
+            HartreeFock::ERIKernel::Coulomb,
+            0.0,
+            &bound);
+    }
 
     Eigen::MatrixXd exchange_long_range_correction =
         Eigen::MatrixXd::Zero(natoms, 3);
@@ -857,6 +883,8 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uks_g
             return cx_short *
                    (2.0 * P_a(ii, kk) * P_a(jj, ll) + 2.0 * P_b(ii, kk) * P_b(jj, ll));
         };
+        const HartreeFock::Gradient::detail::BlockDensityBound lr_bound{
+            nullptr, &P_a, &P_b, 0.0, 2.0 * std::abs(cx_short)};
         accumulate_shell_pair_eri_gradient(
             calc,
             shell_pairs,
@@ -866,7 +894,8 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uks_g
             exchange_long_range_correction,
             long_range_gamma,
             HartreeFock::ERIKernel::LongRange,
-            exchange_kernel.range_separation_omega);
+            exchange_kernel.range_separation_omega,
+            &lr_bound);
         two_electron += exchange_long_range_correction;
     }
 

@@ -87,7 +87,7 @@ namespace DFT
             const auto phi = blk.phi.middleRows(r0, n);
             for (Eigen::Index i = 0; i < n; ++i)
                 a0(i) = (w(i) == 0.0) ? 0.0 : 0.5 * w(i) * vrho(i);
-            A.noalias() = a0.head(n).asDiagonal() * phi;
+            A = (phi.array().colwise() * a0.array()).matrix();
             if (coeff)
             {
                 ck.resize(n);
@@ -95,9 +95,25 @@ namespace DFT
                 {
                     for (Eigen::Index i = 0; i < n; ++i)
                         ck(i) = (w(i) == 0.0) ? 0.0 : w(i) * (*coeff)(i, k);
-                    A.noalias() += ck.head(n).asDiagonal() * blk.grad[k].middleRows(r0, n);
+                    A.array() += blk.grad[k].middleRows(r0, n).array().colwise() * ck.array();
                 }
             }
+            const auto scatter_add = [&](const Eigen::MatrixXd &src)
+            {
+                if (!blk.cols)
+                {
+                    M.noalias() += src;
+                    return;
+                }
+                const auto &cols = *blk.cols;
+                const Eigen::Index nc = static_cast<Eigen::Index>(cols.size());
+                for (Eigen::Index j = 0; j < nc; ++j)
+                {
+                    const int cj = cols[static_cast<std::size_t>(j)];
+                    for (Eigen::Index i = 0; i < nc; ++i)
+                        M(cols[static_cast<std::size_t>(i)], cj) += src(i, j);
+                }
+            };
             if (!vtau)
             {
                 if (!blk.cols)
@@ -106,7 +122,7 @@ namespace DFT
                     return;
                 }
                 Mk.noalias() = phi.transpose() * A;
-                M(*blk.cols, *blk.cols) += Mk;
+                scatter_add(Mk);
                 return;
             }
             Mk.noalias() = phi.transpose() * A;
@@ -116,13 +132,10 @@ namespace DFT
             for (int k = 0; k < 3; ++k)
             {
                 const auto gk = blk.grad[k].middleRows(r0, n);
-                A.noalias() = t.head(n).asDiagonal() * gk;
+                A = (gk.array().colwise() * t.array()).matrix();
                 Mk.noalias() += gk.transpose() * A;
             }
-            if (!blk.cols)
-                M.noalias() += Mk;
-            else
-                M(*blk.cols, *blk.cols) += Mk;
+            scatter_add(Mk);
         }
 
         template <class AOGrid>
