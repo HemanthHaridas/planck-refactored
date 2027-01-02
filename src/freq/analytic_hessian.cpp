@@ -880,6 +880,18 @@ namespace HartreeFock::Freq
                            (X * dF.topLeftCorner(nocc, nocc) * Y.transpose()).trace();
                 };
 
+                // Hoist coordinate-independent O(N^3) products (Su[a]*Gt[b] + Su[b]*Gt[a])^T
+                // and (Aw[a]*Kt[b] + Aw[b]*Kt[a])^T outside the nuclear coordinate loop so
+                // trace(U * M) becomes an O(N^2) dot product per coordinate.
+                std::array<std::array<Eigen::MatrixXd, 3>, 3> SuGt_t, AwKt_t;
+                for (std::size_t a = 0; a < 3; ++a)
+                    for (std::size_t b = 0; b < 3; ++b)
+                    {
+                        SuGt_t[a][b] = (Su[a] * Gt[b] + Su[b] * Gt[a]).transpose();
+                        if (dynamic)
+                            AwKt_t[a][b] = (Aw[a] * Kt[b] + Aw[b] * Kt[a]).transpose();
+                    }
+
                 Eigen::MatrixXd dalpha = Eigen::MatrixXd::Zero(6, static_cast<Eigen::Index>(ncoord));
                 static constexpr int pair[6][2] = {{0, 0}, {0, 1}, {0, 2}, {1, 1}, {1, 2}, {2, 2}};
                 for (std::size_t c = 0; c < ncol; ++c)
@@ -904,12 +916,12 @@ namespace HartreeFock::Freq
                             const double dterm = dd[a].cwiseProduct(Ul[b]).sum() + dd[b].cwiseProduct(Ul[a]).sum();
                             const double tp = delta_eps(dF, Ul[a], Ul[b]) +
                                               0.25 * Pl_cart[a].cwiseProduct((*Glx)[x * nl + b].transpose()).sum() +
-                                              (U * Su[a] * Gt[b]).trace() + (U * Su[b] * Gt[a]).trace();
+                                              U.cwiseProduct(SuGt_t[a][b]).sum();
                             double tm = 0.0;
                             if (dynamic)
                                 tm = delta_eps(dF, Wl[a], Wl[b]) +
                                      0.5 * Al_cart[a].cwiseProduct((*Glx)[x * nl + 3 + b].transpose()).sum() +
-                                     (U * Aw[a] * Kt[b]).trace() + (U * Aw[b] * Kt[a]).trace();
+                                     U.cwiseProduct(AwKt_t[a][b]).sum();
                             da(static_cast<Eigen::Index>(a), static_cast<Eigen::Index>(b)) = -4.0 * (dterm + tp + tm);
                         }
                     out.alpha_asymmetry = std::max(out.alpha_asymmetry, (da - da.transpose()).cwiseAbs().maxCoeff());

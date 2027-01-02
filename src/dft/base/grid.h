@@ -713,26 +713,92 @@ namespace DFT
                 }
         }
 
+        // Precompute interatomic inverse distances and Treutler-Becke
+        // adjustments once per geometry so each grid point needs only O(natoms)
+        // sqrts and zero heap allocations (thread-local dist/weights buffers).
+        const std::size_t na = static_cast<std::size_t>(natoms);
+        std::vector<double> inv_Rij(na * na, 0.0);
+        std::vector<double> aij_table(na * na, 0.0);
+        std::vector<double> ax(na), ay(na), az(na);
+        for (Eigen::Index i = 0; i < natoms; ++i)
+        {
+            ax[static_cast<std::size_t>(i)] = coordinates_bohr(i, 0);
+            ay[static_cast<std::size_t>(i)] = coordinates_bohr(i, 1);
+            az[static_cast<std::size_t>(i)] = coordinates_bohr(i, 2);
+            for (Eigen::Index j = i + 1; j < natoms; ++j)
+            {
+                const double dx = coordinates_bohr(i, 0) - coordinates_bohr(j, 0);
+                const double dy = coordinates_bohr(i, 1) - coordinates_bohr(j, 1);
+                const double dz = coordinates_bohr(i, 2) - coordinates_bohr(j, 2);
+                const double Rij = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const std::size_t idx = static_cast<std::size_t>(i) * na + static_cast<std::size_t>(j);
+                inv_Rij[idx] = (Rij >= 1e-14) ? (1.0 / Rij) : 0.0;
+                aij_table[idx] = detail::treutler_becke_adjustment(atomic_numbers(i), atomic_numbers(j));
+            }
+        }
+
         bool underflow = false;
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(dynamic, 512) reduction(|| : underflow)
+#pragma omp parallel reduction(|| : underflow)
 #endif
-        for (Eigen::Index row = 0; row < total_points; ++row)
         {
-            const int atom = result.owner(row);
-            const Eigen::MatrixXd &atomic_grid = atomic_grids[static_cast<std::size_t>(atom)];
-            const Eigen::Index i = local[static_cast<std::size_t>(row)];
-            const Eigen::Vector3d point = atomic_grid.row(i).head<3>().transpose();
-            const auto partition = detail::becke_partition_weight(atom, point, atomic_numbers, coordinates_bohr);
-            if (!partition)
+            std::vector<double> dist(na);
+            std::vector<double> weights(na);
+#ifdef USE_OPENMP
+#pragma omp for schedule(dynamic, 512)
+#endif
+            for (Eigen::Index row = 0; row < total_points; ++row)
             {
-                underflow = true;
-                continue;
+                const int atom = result.owner(row);
+                const Eigen::MatrixXd &atomic_grid = atomic_grids[static_cast<std::size_t>(atom)];
+                const Eigen::Index i = local[static_cast<std::size_t>(row)];
+                const double px = atomic_grid(i, 0);
+                const double py = atomic_grid(i, 1);
+                const double pz = atomic_grid(i, 2);
+
+                for (std::size_t a = 0; a < na; ++a)
+                {
+                    const double dx = px - ax[a];
+                    const double dy = py - ay[a];
+                    const double dz = pz - az[a];
+                    dist[a] = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    weights[a] = 1.0;
+                }
+                for (std::size_t a = 0; a < na; ++a)
+                {
+                    const std::size_t row_off = a * na;
+                    const double da = dist[a];
+                    for (std::size_t b = a + 1; b < na; ++b)
+                    {
+                        const double inv_r = inv_Rij[row_off + b];
+                        double sij = 0.5;
+                        if (inv_r > 0.0)
+                        {
+                            double mu = (da - dist[b]) * inv_r;
+                            mu += aij_table[row_off + b] * (1.0 - mu * mu);
+                            mu = std::clamp(mu, -1.0, 1.0);
+                            sij = detail::becke_switch(mu);
+                        }
+                        weights[a] *= sij;
+                        weights[b] *= (1.0 - sij);
+                    }
+                }
+                double sum = 0.0;
+                for (std::size_t a = 0; a < na; ++a)
+                    sum += weights[a];
+                if (sum <= 0.0)
+                {
+                    underflow = true;
+                    continue;
+                }
+                const double partition = weights[static_cast<std::size_t>(atom)] / sum;
+                result.points(row, 0) = px;
+                result.points(row, 1) = py;
+                result.points(row, 2) = pz;
+                result.points(row, 3) = atomic_grid(i, 3) * partition;
+                result.atomic_weights(row) = atomic_grid(i, 3);
+                result.partition_weights(row) = partition;
             }
-            result.points.row(row).head<3>() = point.transpose();
-            result.points(row, 3) = atomic_grid(i, 3) * (*partition);
-            result.atomic_weights(row) = atomic_grid(i, 3);
-            result.partition_weights(row) = *partition;
         }
         if (underflow)
             return std::unexpected("becke_partition_weight: partition weights underflowed");

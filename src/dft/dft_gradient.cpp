@@ -461,23 +461,21 @@ namespace DFT::Gradient
                 Eigen::MatrixXd &bf_t = bf_bin[bin];
                 grad.setZero(natoms, 3);
                 bf_t.setZero(nb, 3);
-                Eigen::MatrixXd phi, A, Aq, AP, phiP, E, owner_t, P_sub;
+                Eigen::MatrixXd A, Aq, AP, phiP, E, owner_t, P_sub;
                 std::array<Eigen::MatrixXd, 3> gP; // meta-GGA: g_k P
-                std::array<Eigen::MatrixXd, 3> g;
-                std::array<Eigen::MatrixXd, 6> h; // xx xy xz yy yz zz
-                MolecularGrid block_grid;         // GGA: this block's points, for its AO Hessian
+                std::array<Eigen::MatrixXd, 6> h;  // xx xy xz yy yz zz
+                MolecularGrid block_grid;          // GGA: this block's points, for its AO Hessian
 
                 const Eigen::Index b_end = std::min(nblocks, (bin + 1) * blocks_per_bin);
                 for (Eigen::Index b = bin * blocks_per_bin; b < b_end && err_bin[bin].empty(); ++b)
                 {
                     // A screened block works on its kept AOs only: every
-                    // product below is zero on the others.
+                    // product below is zero on the others. Zero-copy views.
                     const AOBlockView blk = ao.block(b);
                     const Eigen::Index p0 = blk.p0;
                     const Eigen::Index n = blk.n;
-                    phi = blk.phi;
-                    for (int k = 0; k < 3; ++k)
-                        g[k] = blk.grad[k];
+                    const auto &phi = blk.phi;
+                    const auto &g = blk.grad;
                     if (gga)
                     {
                         block_grid.points = grid.points.middleRows(p0, n);
@@ -545,13 +543,17 @@ namespace DFT::Gradient
                         const Eigen::Index owner = grid.owner(ip);
                         grad.row(owner) += 2.0 * owner_t.row(i);
 
-                        auto dpartition = becke_partition_owner_derivatives(grid, mol, ip);
-                        if (!dpartition)
+                        const double w_ed = grid.atomic_weights(ip) * xc.energy_density(ip);
+                        if (w_ed != 0.0)
                         {
-                            err_bin[bin] = dpartition.error();
-                            break;
+                            auto dpartition = becke_partition_owner_derivatives(grid, mol, ip);
+                            if (!dpartition)
+                            {
+                                err_bin[bin] = dpartition.error();
+                                break;
+                            }
+                            grad += w_ed * (*dpartition);
                         }
-                        grad += (grid.atomic_weights(ip) * xc.energy_density(ip)) * (*dpartition);
                     }
                 }
             }
@@ -776,16 +778,22 @@ namespace DFT::Gradient
         for (std::size_t i = 0; i < np; ++i)
         {
             double gx = 0.0, gy = 0.0, gz = 0.0;
+            const double xi = x[i], yi = y[i], zi = z[i], w0i = w0[i], ki = k[i];
+            const int oi = owner[i];
             for (std::size_t j = 0; j < np; ++j)
             {
-                if (owner[j] == owner[i])
+                if (owner[j] == oi)
                     continue;
-                const double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
+                const double dx = xi - x[j], dy = yi - y[j], dz = zi - z[j];
                 const double r2 = dx * dx + dy * dy + dz * dz;
-                const double g = r2 * w0[i] + k[i];
-                const double gp = r2 * w0[j] + k[j];
+                const double g = r2 * w0i + ki;
+                const double w0j = w0[j];
+                const double gp = r2 * w0j + k[j];
                 const double gt = g + gp;
-                const double dphi = 1.5 / (g * gp * gt) * (w0[i] / g + w0[j] / gp + (w0[i] + w0[j]) / gt);
+                const double inv = 1.0 / (g * gp * gt);
+                // Exact 1-division identity: w0i/g + w0j/gp + (w0i+w0j)/gt
+                // = (gt*(w0i*gp + w0j*g) + (w0i + w0j)*g*gp) * inv.
+                const double dphi = (1.5 * inv * inv) * (gt * (w0i * gp + w0j * g) + (w0i + w0j) * g * gp);
                 const double f = 2.0 * rw[j] * dphi;
                 gx += f * dx, gy += f * dy, gz += f * dz;
             }

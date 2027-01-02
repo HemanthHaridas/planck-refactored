@@ -2316,8 +2316,11 @@ Eigen::MatrixXd eri_hessian_from_gamma(
     // pair of pairs once).
     Eigen::MatrixXd Qs = Eigen::MatrixXd::Zero(nb, nb);
     std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
-    for (const auto &sp : shell_pairs)
+    const std::size_t nsp_h = shell_pairs.size();
+#pragma omp parallel for schedule(dynamic, 16)
+    for (std::size_t idx = 0; idx < nsp_h; ++idx)
     {
+        const auto &sp = shell_pairs[idx];
         const std::size_t i = sp.A._index, j = sp.B._index;
         pair_of[i * nb + j] = &sp;
         const double v = std::sqrt(std::abs(_contracted_eri_elem(
@@ -2352,27 +2355,36 @@ Eigen::MatrixXd eri_hessian_from_gamma(
                                   .maxCoeff()});
     const std::size_t ngp = gpairs.size();
 
-    // Centre X's derivative in terms of (A, B, C): D = −(A + B + C), by
-    // translational invariance of the ERI.
-    static constexpr double T[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {-1, -1, -1}};
+    // Direct 12x12 translational completion: D = -(A + B + C), replacing the
+    // 6-deep 1296-iteration loop with ~144 flops.
     const auto scatter = [&](Eigen::MatrixXd &H, const std::array<double, 81> &M, const int (&atom)[4], double fac)
     {
+        double F[12][12];
+        for (int r = 0; r < 9; ++r)
+        {
+            const double *mr = &M[static_cast<std::size_t>(9 * r)];
+            for (int c = 0; c < 9; ++c)
+                F[r][c] = mr[c];
+            F[r][9] = -(mr[0] + mr[3] + mr[6]);
+            F[r][10] = -(mr[1] + mr[4] + mr[7]);
+            F[r][11] = -(mr[2] + mr[5] + mr[8]);
+        }
+        for (int s = 0; s < 3; ++s)
+            for (int c = 0; c < 12; ++c)
+                F[9 + s][c] = -(F[s][c] + F[3 + s][c] + F[6 + s][c]);
         for (int X = 0; X < 4; ++X)
+        {
+            const int rx = 3 * atom[X];
+            const int fx = 3 * X;
             for (int Y = 0; Y < 4; ++Y)
+            {
+                const int cy = 3 * atom[Y];
+                const int fy = 3 * Y;
                 for (int s = 0; s < 3; ++s)
                     for (int t = 0; t < 3; ++t)
-                    {
-                        double v = 0.0;
-                        for (int a = 0; a < 3; ++a)
-                        {
-                            if (T[X][a] == 0.0)
-                                continue;
-                            for (int b = 0; b < 3; ++b)
-                                if (T[Y][b] != 0.0)
-                                    v += T[X][a] * T[Y][b] * M[9 * (3 * a + s) + 3 * b + t];
-                        }
-                        H(3 * atom[X] + s, 3 * atom[Y] + t) += fac * v;
-                    }
+                        H(rx + s, cy + t) += fac * F[fx + s][fy + t];
+            }
+        }
     };
 
     constexpr std::size_t kBins = 64;
@@ -2528,8 +2540,11 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
 
     Eigen::MatrixXd Qs = Eigen::MatrixXd::Zero(nb, nb);
     std::vector<const HartreeFock::ShellPair *> pair_of(nb * nb, nullptr);
-    for (const auto &sp : shell_pairs)
+    const std::size_t nsp_d = shell_pairs.size();
+#pragma omp parallel for schedule(dynamic, 16)
+    for (std::size_t idx = 0; idx < nsp_d; ++idx)
     {
+        const auto &sp = shell_pairs[idx];
         const std::size_t i = sp.A._index, j = sp.B._index;
         pair_of[i * nb + j] = &sp;
         Qs(i, j) = Qs(j, i) = std::sqrt(std::abs(_contracted_eri_elem(
@@ -2632,17 +2647,59 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
                                     else
                                         dI = _compute_eri_deriv_elem(*pair_of[i * nb + j], *pair_of[k * nb + l],
                                                                      eri_kernel, omega);
-                                    // A derivative integral keeps the ERI's 8-fold
-                                    // index symmetry, so each of the 12 values goes
-                                    // through the orbit accumulator into the
-                                    // output of the coordinate it belongs to.
+                                    // Merge coincident atoms and compute distinct_eri_orbit ONCE
+                                    // per quartet instead of up to 12 times.
                                     const int atom[4] = {ao_atom[i], ao_atom[j], ao_atom[k], ao_atom[l]};
+                                    int uatom[4];
+                                    double udI[4][3];
+                                    int nu = 0;
                                     for (int X = 0; X < 4; ++X)
-                                        for (int d = 0; d < 3; ++d)
-                                            if (dI[3 * X + d] != 0.0)
-                                                HartreeFock::Integrals::channel_accumulate(
-                                                    &G[nd * static_cast<std::size_t>(3 * atom[X] + d)],
-                                                    channel.data(), nd, i, j, k, l, dI[3 * X + d]);
+                                    {
+                                        int found = -1;
+                                        for (int u = 0; u < nu; ++u)
+                                            if (uatom[u] == atom[X])
+                                            {
+                                                found = u;
+                                                break;
+                                            }
+                                        if (found < 0)
+                                        {
+                                            found = nu++;
+                                            uatom[found] = atom[X];
+                                            udI[found][0] = udI[found][1] = udI[found][2] = 0.0;
+                                        }
+                                        udI[found][0] += dI[3 * X + 0];
+                                        udI[found][1] += dI[3 * X + 1];
+                                        udI[found][2] += dI[3 * X + 2];
+                                    }
+                                    std::array<std::array<std::size_t, 4>, 8> orbit;
+                                    const std::size_t norb = HartreeFock::Integrals::distinct_eri_orbit(i, j, k, l, orbit);
+                                    for (std::size_t m = 0; m < norb; ++m)
+                                    {
+                                        const std::size_t oa = orbit[m][0], ob = orbit[m][1];
+                                        const std::size_t oc = orbit[m][2], od = orbit[m][3];
+                                        for (std::size_t ch = 0; ch < nd; ++ch)
+                                        {
+                                            const FockChannel &fc = channel[ch];
+                                            const double j_fac = fc.Pj ? fc.cj * (*fc.Pj)(oc, od) : 0.0;
+                                            const double k_fac = fc.Pk ? fc.ck * (*fc.Pk)(ob, od) : 0.0;
+                                            for (int u = 0; u < nu; ++u)
+                                            {
+                                                const std::size_t base = nd * static_cast<std::size_t>(3 * uatom[u]) + ch;
+                                                for (int d = 0; d < 3; ++d)
+                                                {
+                                                    const double val = udI[u][d];
+                                                    if (val == 0.0)
+                                                        continue;
+                                                    Eigen::MatrixXd &Gm = G[base + nd * static_cast<std::size_t>(d)];
+                                                    if (fc.Pj)
+                                                        Gm(oa, ob) += j_fac * val;
+                                                    if (fc.Pk)
+                                                        Gm(oa, oc) += k_fac * val;
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                         }
                 }

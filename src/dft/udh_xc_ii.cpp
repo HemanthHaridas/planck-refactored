@@ -80,42 +80,108 @@ namespace DFT::Gradient
         }
         for(const auto *a:{&v,&rr}) for(double value:*a)
             if(!std::isfinite(value)) return std::unexpected("UDH U8a XC-II: nonfinite XC potential/kernel.");
+        // Build AO -> atom map for screened block BLAS-3 contraction.
+        std::vector<int> ao_atom(static_cast<std::size_t>(nb), -1);
+        for(std::size_t a=0;a<atoms->size();++a)
+            for(int mu:(*atoms)[a]) ao_atom[static_cast<std::size_t>(mu)]=static_cast<int>(a);
+
         // Columns 3c..3c+2 of the block sum: c = 0 P side, 1 D side, 2 Becke
-        // partition, 3 point translation.
-        auto summed=sum_dense_ao_blocks(ao,grid,nullptr,static_cast<Eigen::Index>(mol.natoms),12,
-            [&](Eigen::Index p0,const AOGridEvaluation &blk,const AOGridHessian *,M &lg)
-            -> std::expected<void,std::string>
+        // partition, 3 point translation. Screened BLAS-3 per block, fixed-bin
+        // OpenMP reduction for bitwise thread-count invariance.
+        const Eigen::Index nblocks=ao.nblocks();
+        const Eigen::Index nbins=fixed_bin_count(8.0*static_cast<double>(mol.natoms)*12.0,nblocks);
+        const Eigen::Index blocks_per_bin=(nblocks+nbins-1)/nbins;
+        std::vector<M> bins(static_cast<std::size_t>(nbins),M::Zero(static_cast<Eigen::Index>(mol.natoms),12));
+        std::vector<std::string> err_bin(static_cast<std::size_t>(nbins));
+
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic,1)
+#endif
+        for(Eigen::Index bin=0;bin<nbins;++bin)
         {
-        for(Eigen::Index l=0;l<blk.npoints();++l)
-        {
-            const Eigen::Index p=p0+l;
-            if(grid.atomic_weights(p)==0) continue;
-            const double weight=grid.points(p,3),da=difference->alpha.rho(p),db=difference->beta.rho(p);
-            const double va=v[2*p],vb=v[2*p+1];
-            // Coefficients of d(rho_Palpha), d(rho_Pbeta) in D^T f_rr dP.
-            const double qa=da*rr[3*p]+db*rr[3*p+1];
-            const double qb=da*rr[3*p+1]+db*rr[3*p+2];
-            const double integrand=va*da+vb*db;
-            const auto partition=becke_partition_owner_derivatives(grid,mol,p);
-            if(!partition) return std::unexpected(partition.error());
-            for(std::size_t a=0;a<mol.natoms;++a) for(int k=0;k<3;++k)
+            M &lg=bins[static_cast<std::size_t>(bin)];
+            M Pa_sub,Pb_sub,Da_sub,Db_sub,phiPa,phiPb,phiDa,phiDb;
+            const Eigen::Index b_end=std::min(nblocks,(bin+1)*blocks_per_bin);
+            for(Eigen::Index b=bin*blocks_per_bin;b<b_end && err_bin[static_cast<std::size_t>(bin)].empty();++b)
             {
-                lg(a,k)+=weight*(qa*drho_channel(in.ground_density.alpha,blk,l,a,k,*atoms)+
-                    qb*drho_channel(in.ground_density.beta,blk,l,a,k,*atoms));
-                lg(a,3+k)+=weight*(va*drho_channel(in.relaxed_density.alpha,blk,l,a,k,*atoms)+
-                    vb*drho_channel(in.relaxed_density.beta,blk,l,a,k,*atoms));
-                lg(a,6+k)+=grid.atomic_weights(p)*(*partition)(a,k)*integrand;
+                const AOBlockView blk=ao.block(b);
+                const Eigen::Index p0=blk.p0, n=blk.n;
+                if(n==0) continue;
+                const bool has_cols=(blk.cols && !blk.cols->empty());
+                const Eigen::Index nc=blk.cols?static_cast<Eigen::Index>(blk.cols->size()):nb;
+
+                Eigen::VectorXd wqa(n),wqb(n),wva(n),wvb(n);
+                for(Eigen::Index l=0;l<n;++l)
+                {
+                    const Eigen::Index p=p0+l;
+                    if(grid.atomic_weights(p)==0.0)
+                    {
+                        wqa(l)=wqb(l)=wva(l)=wvb(l)=0.0;
+                        continue;
+                    }
+                    const double weight=grid.points(p,3);
+                    const double da=difference->alpha.rho(p),db=difference->beta.rho(p);
+                    const double va=v[static_cast<std::size_t>(2*p)],vb=v[static_cast<std::size_t>(2*p+1)];
+                    const double qa=da*rr[static_cast<std::size_t>(3*p)]+db*rr[static_cast<std::size_t>(3*p+1)];
+                    const double qb=da*rr[static_cast<std::size_t>(3*p+1)]+db*rr[static_cast<std::size_t>(3*p+2)];
+                    wqa(l)=weight*qa; wqb(l)=weight*qb;
+                    wva(l)=weight*va; wvb(l)=weight*vb;
+                    const double integrand=va*da+vb*db;
+                    if(integrand!=0.0)
+                    {
+                        const auto partition=becke_partition_owner_derivatives(grid,mol,p);
+                        if(!partition) { err_bin[static_cast<std::size_t>(bin)]=partition.error(); break; }
+                        lg.middleCols(6,3)+=(grid.atomic_weights(p)*integrand)*(*partition);
+                    }
+                    const int own=grid.owner(p);
+                    for(int k=0;k<3;++k)
+                        lg(own,9+k)+=weight*(qa*gradient(ground->alpha,p,k)+qb*gradient(ground->beta,p,k)+
+                            va*gradient(difference->alpha,p,k)+vb*gradient(difference->beta,p,k));
+                }
+                if(!err_bin[static_cast<std::size_t>(bin)].empty()) break;
+                if(nc==0) continue;
+
+                if(has_cols)
+                {
+                    Pa_sub=in.ground_density.alpha(*blk.cols,*blk.cols);
+                    Pb_sub=in.ground_density.beta(*blk.cols,*blk.cols);
+                    Da_sub=in.relaxed_density.alpha(*blk.cols,*blk.cols);
+                    Db_sub=in.relaxed_density.beta(*blk.cols,*blk.cols);
+                }
+                const M &Pa=has_cols?Pa_sub:in.ground_density.alpha;
+                const M &Pb=has_cols?Pb_sub:in.ground_density.beta;
+                const M &Da=has_cols?Da_sub:in.relaxed_density.alpha;
+                const M &Db=has_cols?Db_sub:in.relaxed_density.beta;
+                phiPa.noalias()=blk.phi*Pa;
+                phiPb.noalias()=blk.phi*Pb;
+                phiDa.noalias()=blk.phi*Da;
+                phiDb.noalias()=blk.phi*Db;
+                for(int k=0;k<3;++k)
+                {
+                    const Eigen::RowVectorXd p_col=-2.0*(wqa.transpose()*(blk.grad[k].cwiseProduct(phiPa))+
+                        wqb.transpose()*(blk.grad[k].cwiseProduct(phiPb)));
+                    const Eigen::RowVectorXd d_col=-2.0*(wva.transpose()*(blk.grad[k].cwiseProduct(phiDa))+
+                        wvb.transpose()*(blk.grad[k].cwiseProduct(phiDb)));
+                    for(Eigen::Index j=0;j<nc;++j)
+                    {
+                        const int mu=has_cols?(*blk.cols)[static_cast<std::size_t>(j)]:static_cast<int>(j);
+                        const int a=ao_atom[static_cast<std::size_t>(mu)];
+                        lg(a,k)+=p_col(j);
+                        lg(a,3+k)+=d_col(j);
+                    }
+                }
             }
-            for(int k=0;k<3;++k)
-                lg(grid.owner(p),9+k)+=weight*(qa*gradient(ground->alpha,p,k)+
-                    qb*gradient(ground->beta,p,k)+va*gradient(difference->alpha,p,k)+vb*gradient(difference->beta,p,k));
         }
-        return {};
-        });
-        if(!summed) return std::unexpected("UDH U8a XC-II: "+summed.error());
+        M summed=M::Zero(static_cast<Eigen::Index>(mol.natoms),12);
+        for(Eigen::Index bin=0;bin<nbins;++bin)
+        {
+            if(!err_bin[static_cast<std::size_t>(bin)].empty())
+                return std::unexpected("UDH U8a XC-II: "+err_bin[static_cast<std::size_t>(bin)]);
+            summed+=bins[static_cast<std::size_t>(bin)];
+        }
         UDHCompleteXCIIGradient out;
-        out.p_side_fixed=summed->middleCols(0,3); out.d_side_ao=summed->middleCols(3,3);
-        out.becke_partition=summed->middleCols(6,3); out.point_translation=summed->middleCols(9,3);
+        out.p_side_fixed=summed.middleCols(0,3); out.d_side_ao=summed.middleCols(3,3);
+        out.becke_partition=summed.middleCols(6,3); out.point_translation=summed.middleCols(9,3);
         out.total=out.p_side_fixed+out.d_side_ao+out.becke_partition+out.point_translation;
         for(const auto *m:{&out.p_side_fixed,&out.d_side_ao,&out.becke_partition,&out.point_translation,&out.total})
             if(!m->allFinite()) return std::unexpected("UDH U8a XC-II: nonfinite geometry channel.");

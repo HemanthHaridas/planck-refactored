@@ -6,6 +6,7 @@
 #include <cmath>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -225,6 +226,214 @@ namespace DFT
                 h_yy(point_index) = dyy;
                 h_yz(point_index) = dyz;
                 h_zz(point_index) = dzz;
+            }
+        }
+
+        struct AOShellGroup
+        {
+            const HartreeFock::Shell *shell = nullptr;
+            Eigen::Vector3d center = Eigen::Vector3d::Zero();
+            int first_ao = 0;
+            int count = 0;
+            double r_max = 0.0; // conservative radial extent for screening
+        };
+
+        inline double shell_conservative_extent(
+            const HartreeFock::Basis &basis,
+            int first_ao,
+            int count,
+            double tolerance)
+        {
+            if (tolerance <= 0.0 || count <= 0)
+                return std::numeric_limits<double>::infinity();
+            const auto &bf0 = basis._basis_functions[static_cast<std::size_t>(first_ao)];
+            const auto exps = bf0.exponents();
+            const auto coeffs = bf0.coefficients();
+            const auto norms = bf0.normalizations();
+            int L = bf0._cartesian.x() + bf0._cartesian.y() + bf0._cartesian.z();
+            double c_max = 0.0;
+            for (int k = 0; k < count; ++k)
+                c_max = std::max(c_max, std::abs(basis._basis_functions[static_cast<std::size_t>(first_ao + k)]._component_norm));
+            double alpha_min = std::numeric_limits<double>::infinity();
+            for (std::size_t p = 0; p < exps.size(); ++p)
+                if (exps[p] > 0.0)
+                    alpha_min = std::min(alpha_min, exps[p]);
+            if (!std::isfinite(alpha_min) || alpha_min <= 0.0)
+                return std::numeric_limits<double>::infinity();
+
+            // Upper bound on max(|phi|, |dphi/dx|, |dphi/dy|, |dphi/dz|) at radius r.
+            const auto bound = [&](double r) -> double
+            {
+                const double r2 = r * r;
+                const double r_l = ao_integer_power(r, L);
+                const double r_lm1 = (L > 0) ? ao_integer_power(r, L - 1) : 0.0;
+                const double r_lp1 = r_l * r;
+                double s_val = 0.0, s_grad = 0.0;
+                for (std::size_t p = 0; p < exps.size(); ++p)
+                {
+                    const double a = exps[p];
+                    const double w = c_max * std::abs(coeffs[p] * norms[p]) * std::exp(-a * r2);
+                    s_val += w * r_l;
+                    s_grad += w * (static_cast<double>(L) * r_lm1 + 2.0 * a * r_lp1);
+                }
+                return std::max(s_val, s_grad);
+            };
+
+            const double target = 0.01 * tolerance;
+            // Peak of r^(L+1) * exp(-alpha_min * r^2) is at sqrt((L+1)/(2*alpha_min)).
+            double r_peak = std::sqrt(static_cast<double>(L + 1) / (2.0 * alpha_min));
+            double r_hi = std::max(r_peak + 1.0, 2.0);
+            while (bound(r_hi) > target && r_hi < 1e4)
+                r_hi *= 1.5;
+            if (r_hi >= 1e4)
+                return std::numeric_limits<double>::infinity();
+            double r_lo = r_peak;
+            for (int it = 0; it < 20; ++it)
+            {
+                const double mid = 0.5 * (r_lo + r_hi);
+                if (bound(mid) > target)
+                    r_lo = mid;
+                else
+                    r_hi = mid;
+            }
+            return r_hi;
+        }
+
+        inline std::vector<AOShellGroup> build_ao_shell_groups(
+            const HartreeFock::Basis &basis,
+            double tolerance = 0.0)
+        {
+            std::vector<AOShellGroup> groups;
+            const int nb = static_cast<int>(basis.nbasis());
+            int mu = 0;
+            while (mu < nb)
+            {
+                const HartreeFock::Shell *sh = basis._basis_functions[static_cast<std::size_t>(mu)]._shell;
+                int end = mu + 1;
+                while (end < nb && basis._basis_functions[static_cast<std::size_t>(end)]._shell == sh)
+                    ++end;
+                AOShellGroup g;
+                g.shell = sh;
+                g.center = basis._basis_functions[static_cast<std::size_t>(mu)].center();
+                g.first_ao = mu;
+                g.count = end - mu;
+                g.r_max = shell_conservative_extent(basis, mu, g.count, tolerance);
+                groups.push_back(g);
+                mu = end;
+            }
+            return groups;
+        }
+
+        // Evaluate all Cartesian components of one shell on a block of grid
+        // points, computing exp(-alpha * r^2) radial contractions S0, S1 once
+        // per shell instead of once per Cartesian component.
+        inline void evaluate_shell_group_on_grid(
+            const HartreeFock::Basis &basis,
+            const AOShellGroup &group,
+            const Eigen::Ref<const Eigen::MatrixXd> &grid_points,
+            Eigen::MatrixXd &vals,
+            Eigen::MatrixXd &gx,
+            Eigen::MatrixXd &gy,
+            Eigen::MatrixXd &gz)
+        {
+            const Eigen::Index npts = grid_points.rows();
+            const int nc = group.count;
+            vals.resize(npts, nc);
+            gx.resize(npts, nc);
+            gy.resize(npts, nc);
+            gz.resize(npts, nc);
+
+            const auto &bf0 = basis._basis_functions[static_cast<std::size_t>(group.first_ao)];
+            const double cx = group.center.x(), cy = group.center.y(), cz = group.center.z();
+            const auto exponents = bf0.exponents();
+            const auto coefficients = bf0.coefficients();
+            const auto normalizations = bf0.normalizations();
+            const std::size_t nprim = exponents.size();
+
+            // Precompute c_p * N_p once per shell.
+            double cn_prim[64];
+            std::vector<double> cn_heap;
+            double *cn_ptr = cn_prim;
+            if (nprim > 64)
+            {
+                cn_heap.resize(nprim);
+                cn_ptr = cn_heap.data();
+            }
+            for (std::size_t p = 0; p < nprim; ++p)
+                cn_ptr[p] = coefficients[p] * normalizations[p];
+
+            int lx[32], ly[32], lz[32];
+            double cnorm[32];
+            std::vector<int> lx_h, ly_h, lz_h;
+            std::vector<double> cn_h;
+            int *lx_p = lx, *ly_p = ly, *lz_p = lz;
+            double *cnorm_p = cnorm;
+            if (nc > 32)
+            {
+                lx_h.resize(static_cast<std::size_t>(nc));
+                ly_h.resize(static_cast<std::size_t>(nc));
+                lz_h.resize(static_cast<std::size_t>(nc));
+                cn_h.resize(static_cast<std::size_t>(nc));
+                lx_p = lx_h.data();
+                ly_p = ly_h.data();
+                lz_p = lz_h.data();
+                cnorm_p = cn_h.data();
+            }
+            int max_l = 0;
+            for (int k = 0; k < nc; ++k)
+            {
+                const auto &bf = basis._basis_functions[static_cast<std::size_t>(group.first_ao + k)];
+                lx_p[k] = bf._cartesian.x();
+                ly_p[k] = bf._cartesian.y();
+                lz_p[k] = bf._cartesian.z();
+                cnorm_p[k] = bf._component_norm;
+                max_l = std::max({max_l, lx_p[k], ly_p[k], lz_p[k]});
+            }
+
+            double xp[16], yp[16], zp[16];
+            for (Eigen::Index pt = 0; pt < npts; ++pt)
+            {
+                const double dx = grid_points(pt, 0) - cx;
+                const double dy = grid_points(pt, 1) - cy;
+                const double dz = grid_points(pt, 2) - cz;
+                const double r2 = dx * dx + dy * dy + dz * dz;
+
+                double s0 = 0.0;
+                double s1 = 0.0;
+                for (std::size_t p = 0; p < nprim; ++p)
+                {
+                    const double alpha = exponents[p];
+                    const double g = cn_ptr[p] * std::exp(-alpha * r2);
+                    s0 += g;
+                    s1 -= 2.0 * alpha * g;
+                }
+
+                xp[0] = 1.0;
+                yp[0] = 1.0;
+                zp[0] = 1.0;
+                for (int l = 1; l <= max_l + 1; ++l)
+                {
+                    xp[l] = xp[l - 1] * dx;
+                    yp[l] = yp[l - 1] * dy;
+                    zp[l] = zp[l - 1] * dz;
+                }
+
+                for (int k = 0; k < nc; ++k)
+                {
+                    const int ix = lx_p[k], iy = ly_p[k], iz = lz_p[k];
+                    const double w = cnorm_p[k];
+                    const double xl = xp[ix], yl = yp[iy], zl = zp[iz];
+                    const double yz = yl * zl;
+                    const double xz = xl * zl;
+                    const double xy = xl * yl;
+                    const double s0w = w * s0;
+                    const double s1w = w * s1;
+
+                    vals(pt, k) = s0w * xl * yz;
+                    gx(pt, k) = (ix > 0 ? static_cast<double>(ix) * xp[ix - 1] * yz * s0w : 0.0) + xp[ix + 1] * yz * s1w;
+                    gy(pt, k) = (iy > 0 ? static_cast<double>(iy) * yp[iy - 1] * xz * s0w : 0.0) + yp[iy + 1] * xz * s1w;
+                    gz(pt, k) = (iz > 0 ? static_cast<double>(iz) * zp[iz - 1] * xy * s0w : 0.0) + zp[iz + 1] * xy * s1w;
+                }
             }
         }
 
@@ -584,34 +793,30 @@ namespace DFT
             if (basis_function._shell == nullptr)
                 return std::unexpected("AO grid evaluation encountered a basis function with a null shell");
 
-        // Columns are disjoint, so this is bitwise at any thread count. Serial
-        // when called from inside a caller's parallel region.
+        // Shell groups are disjoint in columns, so this is bitwise at any
+        // thread count while sharing exp(-alpha * r^2) across shell components.
+        const auto groups = detail::build_ao_shell_groups(basis, 0.0);
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(dynamic, 1) if (!omp_in_parallel())
 #endif
-        for (Eigen::Index basis_index = 0; basis_index < nbasis; ++basis_index)
+        for (std::size_t g = 0; g < groups.size(); ++g)
         {
-            const auto &basis_function = basis._basis_functions[static_cast<std::size_t>(basis_index)];
-            detail::evaluate_contracted_gaussian_on_grid(
-                basis_function,
-                molecular_grid.points,
-                evaluation.values.col(basis_index),
-                evaluation.grad_x.col(basis_index),
-                evaluation.grad_y.col(basis_index),
-                evaluation.grad_z.col(basis_index));
+            Eigen::MatrixXd v, gx, gy, gz;
+            detail::evaluate_shell_group_on_grid(basis, groups[g], molecular_grid.points, v, gx, gy, gz);
+            const Eigen::Index c0 = groups[g].first_ao;
+            const Eigen::Index nc = groups[g].count;
+            evaluation.values.middleCols(c0, nc) = v;
+            evaluation.grad_x.middleCols(c0, nc) = gx;
+            evaluation.grad_y.middleCols(c0, nc) = gy;
+            evaluation.grad_z.middleCols(c0, nc) = gz;
         }
 
         return evaluation;
     }
 
-    // Pass 1 evaluates every AO per block and keeps the columns whose value
-    // or gradient exceeds `tolerance` anywhere in the block; pass 2 evaluates
-    // the kept columns straight into one contiguous buffer (per-block
-    // allocations fragmented the heap by ~15 % of the stored size). Blocks are
-    // disjoint, so both passes are bitwise at any thread count.
-    // ponytail: pass 1 evaluates every AO only to decide what to keep; prescreen
-    // shells by their extent against the block's bounding sphere if AO
-    // evaluation ever matters (it is ~1 % of a gradient run today).
+    // Shell-by-shell screened AO evaluation with conservative bounding-sphere
+    // prescreening (exact `m > tolerance` check preserved for all shells
+    // within radial extent). Blocks are disjoint, so bitwise at any thread count.
     inline std::expected<ScreenedAOGrid, std::string>
     evaluate_screened_ao_basis_on_grid(
         const HartreeFock::Basis &basis,
@@ -629,9 +834,7 @@ namespace DFT
         S.nb = static_cast<Eigen::Index>(basis.nbasis());
         const Eigen::Index nblocks = ao_block_count(S.npts);
         S.cols.resize(static_cast<std::size_t>(nblocks));
-        const auto bf = [&](Eigen::Index mu) -> const auto & {
-            return basis._basis_functions[static_cast<std::size_t>(mu)];
-        };
+        const auto groups = detail::build_ao_shell_groups(basis, tolerance);
 
         struct BlockScratch
         {
@@ -646,21 +849,39 @@ namespace DFT
         {
             const Eigen::Index n = S.block_rows(b);
             const auto points = molecular_grid.points.middleRows(b * kAOBlock, n);
-            Eigen::VectorXd v(n), gx(n), gy(n), gz(n);
+
+            // Compute block bounding sphere for conservative shell prescreening.
+            Eigen::Vector3d bmin = points.leftCols<3>().colwise().minCoeff();
+            Eigen::Vector3d bmax = points.leftCols<3>().colwise().maxCoeff();
+            const Eigen::Vector3d bcenter = 0.5 * (bmin + bmax);
+            const double bradius = 0.5 * (bmax - bmin).norm();
+
+            Eigen::MatrixXd sv, sgx, sgy, sgz;
             auto &keep = S.cols[static_cast<std::size_t>(b)];
             auto &bs = blk_scratch[static_cast<std::size_t>(b)];
-            for (Eigen::Index mu = 0; mu < S.nb; ++mu)
+            for (const auto &grp : groups)
             {
-                detail::evaluate_contracted_gaussian_on_grid(bf(mu), points, v, gx, gy, gz);
-                const double m = std::max({v.cwiseAbs().maxCoeff(), gx.cwiseAbs().maxCoeff(),
-                                           gy.cwiseAbs().maxCoeff(), gz.cwiseAbs().maxCoeff()});
-                if (m > tolerance)
+                if (std::isfinite(grp.r_max))
                 {
-                    keep.push_back(static_cast<int>(mu));
-                    bs.v.insert(bs.v.end(), v.data(), v.data() + n);
-                    bs.gx.insert(bs.gx.end(), gx.data(), gx.data() + n);
-                    bs.gy.insert(bs.gy.end(), gy.data(), gy.data() + n);
-                    bs.gz.insert(bs.gz.end(), gz.data(), gz.data() + n);
+                    const double dist = (grp.center - bcenter).norm();
+                    if (dist - bradius > grp.r_max)
+                        continue;
+                }
+                detail::evaluate_shell_group_on_grid(basis, grp, points, sv, sgx, sgy, sgz);
+                for (int k = 0; k < grp.count; ++k)
+                {
+                    const double m = std::max({sv.col(k).cwiseAbs().maxCoeff(),
+                                               sgx.col(k).cwiseAbs().maxCoeff(),
+                                               sgy.col(k).cwiseAbs().maxCoeff(),
+                                               sgz.col(k).cwiseAbs().maxCoeff()});
+                    if (m > tolerance)
+                    {
+                        keep.push_back(grp.first_ao + k);
+                        bs.v.insert(bs.v.end(), sv.col(k).data(), sv.col(k).data() + n);
+                        bs.gx.insert(bs.gx.end(), sgx.col(k).data(), sgx.col(k).data() + n);
+                        bs.gy.insert(bs.gy.end(), sgy.col(k).data(), sgy.col(k).data() + n);
+                        bs.gz.insert(bs.gz.end(), sgz.col(k).data(), sgz.col(k).data() + n);
+                    }
                 }
             }
         }

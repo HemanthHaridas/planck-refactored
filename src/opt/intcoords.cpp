@@ -191,16 +191,18 @@ namespace
         sC = -(sA + sB + sD);
     }
 
-    // ── Pseudoinverse of a symmetric PSD matrix via Jacobi SVD ───────────────────
+    // ── Pseudoinverse of a symmetric PSD matrix via SelfAdjointEigenSolver ─────
     static Eigen::MatrixXd pinv_sym(const Eigen::MatrixXd &G, double eps = 1e-8)
     {
-        Eigen::JacobiSVD<Eigen::MatrixXd> svd(G,
-                                              Eigen::ComputeFullU | Eigen::ComputeFullV);
-        const double tol = eps * svd.singularValues().maxCoeff();
-        Eigen::VectorXd sv_inv = svd.singularValues().unaryExpr(
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(G);
+        const Eigen::VectorXd &evals = eig.eigenvalues();
+        const double max_eval = evals.cwiseAbs().maxCoeff();
+        const double tol = eps * max_eval;
+        Eigen::VectorXd inv = evals.unaryExpr(
             [tol](double s)
             { return (s > tol) ? 1.0 / s : 0.0; });
-        return svd.matrixV() * sv_inv.asDiagonal() * svd.matrixU().transpose();
+        const Eigen::MatrixXd &U = eig.eigenvectors();
+        return U * inv.asDiagonal() * U.transpose();
     }
 
 } // anonymous namespace

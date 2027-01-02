@@ -149,51 +149,60 @@ namespace HartreeFock::Correlation
                     T1_slab.middleCols(c0, nc).noalias() = C1_slab_t * eri_mat.middleCols(c0, nc);
                 }
 
+                const Eigen::MatrixXd C2_t = C2.transpose();
+                std::vector<Eigen::MatrixXd> C3_t(n_kets);
+                for (std::size_t k_idx = 0; k_idx < n_kets; ++k_idx)
+                    C3_t[k_idx] = kets[k_idx].C3->transpose();
+
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel
 #endif
-                for (std::size_t ii = 0; ii < k; ++ii)
                 {
                     std::vector<double> T2(n2 * nb2), T3(n2 * max_n3 * nb);
-                    const std::size_t i = i0 + ii;
-                    const double *t1_i = T1.data() + ii * nb3;
-
-                    // Quarter 2: T2[a,λ*σ] = Σ_ν C2(ν,a) T1[ν,λ*σ]   shape n2 × nb²
+#ifdef USE_OPENMP
+#pragma omp for schedule(static)
+#endif
+                    for (std::size_t ii = 0; ii < k; ++ii)
                     {
-                        const Eigen::Map<const RowMat> T1_mat(
-                            t1_i, static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb2));
-                        Eigen::Map<RowMat> T2_mat(
-                            T2.data(), static_cast<Eigen::Index>(n2), static_cast<Eigen::Index>(nb2));
-                        T2_mat.noalias() = C2.transpose() * T1_mat;
-                    }
+                        const std::size_t i = i0 + ii;
+                        const double *t1_i = T1.data() + ii * nb3;
 
-                    for (std::size_t k_idx = 0; k_idx < n_kets; ++k_idx)
-                    {
-                        const Eigen::MatrixXd &C3 = *kets[k_idx].C3;
-                        const Eigen::MatrixXd &C4 = *kets[k_idx].C4;
-                        const std::size_t n3 = static_cast<std::size_t>(C3.cols());
-                        const std::size_t n4 = static_cast<std::size_t>(C4.cols());
-                        if (n3 == 0 || n4 == 0)
-                            continue;
-
-                        // Quarter 3: T3[a][j,σ] = Σ_λ C3(λ,j) T2[a][λ,σ]
-                        for (std::size_t a = 0; a < n2; ++a)
+                        // Quarter 2: T2[a,λ*σ] = Σ_ν C2(ν,a) T1[ν,λ*σ]   shape n2 × nb²
                         {
-                            const Eigen::Map<const RowMat> T2_a(
-                                T2.data() + a * nb2, static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb));
-                            Eigen::Map<RowMat> T3_a(
-                                T3.data() + a * n3 * nb, static_cast<Eigen::Index>(n3), static_cast<Eigen::Index>(nb));
-                            T3_a.noalias() = C3.transpose() * T2_a;
+                            const Eigen::Map<const RowMat> T1_mat(
+                                t1_i, static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb2));
+                            Eigen::Map<RowMat> T2_mat(
+                                T2.data(), static_cast<Eigen::Index>(n2), static_cast<Eigen::Index>(nb2));
+                            T2_mat.noalias() = C2_t * T1_mat;
                         }
 
-                        // Quarter 4: out[i][a*n3+j, b] = Σ_σ T3[a*n3+j, σ] C4(σ,b)
-                        const Eigen::Map<const RowMat> T3_mat(
-                            T3.data(), static_cast<Eigen::Index>(n2 * n3), static_cast<Eigen::Index>(nb));
-                        Eigen::Map<RowMat> out_i(
-                            kets[k_idx].out->data() + i * n2 * n3 * n4,
-                            static_cast<Eigen::Index>(n2 * n3),
-                            static_cast<Eigen::Index>(n4));
-                        out_i.noalias() = T3_mat * C4;
+                        for (std::size_t k_idx = 0; k_idx < n_kets; ++k_idx)
+                        {
+                            const Eigen::MatrixXd &C4 = *kets[k_idx].C4;
+                            const std::size_t n3 = static_cast<std::size_t>(C3_t[k_idx].rows());
+                            const std::size_t n4 = static_cast<std::size_t>(C4.cols());
+                            if (n3 == 0 || n4 == 0)
+                                continue;
+
+                            // Quarter 3: T3[a][j,σ] = Σ_λ C3(λ,j) T2[a][λ,σ]
+                            for (std::size_t a = 0; a < n2; ++a)
+                            {
+                                const Eigen::Map<const RowMat> T2_a(
+                                    T2.data() + a * nb2, static_cast<Eigen::Index>(nb), static_cast<Eigen::Index>(nb));
+                                Eigen::Map<RowMat> T3_a(
+                                    T3.data() + a * n3 * nb, static_cast<Eigen::Index>(n3), static_cast<Eigen::Index>(nb));
+                                T3_a.noalias() = C3_t[k_idx] * T2_a;
+                            }
+
+                            // Quarter 4: out[i][a*n3+j, b] = Σ_σ T3[a*n3+j, σ] C4(σ,b)
+                            const Eigen::Map<const RowMat> T3_mat(
+                                T3.data(), static_cast<Eigen::Index>(n2 * n3), static_cast<Eigen::Index>(nb));
+                            Eigen::Map<RowMat> out_i(
+                                kets[k_idx].out->data() + i * n2 * n3 * n4,
+                                static_cast<Eigen::Index>(n2 * n3),
+                                static_cast<Eigen::Index>(n4));
+                            out_i.noalias() = T3_mat * C4;
+                        }
                     }
                 }
             }

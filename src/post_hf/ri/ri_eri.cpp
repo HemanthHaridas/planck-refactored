@@ -3200,18 +3200,32 @@ namespace HartreeFock::Correlation::RI
         const Eigen::MatrixXd &D,
         const std::vector<Eigen::MatrixXd> *unpacked)
     {
-        std::vector<Eigen::MatrixXd> owned;
-        if (!unpacked)
-        {
-            owned = build_ri_3index_unpacked(calculator);
-            unpacked = &owned;
-        }
-        const auto &B = *unpacked;
         const Eigen::Index nb = D.rows();
 
         Eigen::MatrixXd K = Eigen::MatrixXd::Zero(nb, nb);
         if (D.cwiseAbs().maxCoeff() == 0.0)
             return K;
+
+        const Eigen::MatrixXd *packed_factors = nullptr;
+        const HartreeFock::Mpi::Stripe stripe;
+        std::vector<std::size_t> mine;
+        if (unpacked)
+        {
+            for (std::size_t Q = 0; Q < unpacked->size(); ++Q)
+                if ((*unpacked)[Q].size())
+                    mine.push_back(Q);
+        }
+        else
+        {
+            // Stream B_Q on-the-fly from packed pair_factors instead of
+            // allocating and writing the entire O(naux * nb^2) tensor.
+            packed_factors = &build_ri_pair_factors(calculator);
+            const std::size_t naux = static_cast<std::size_t>(packed_factors->cols());
+            mine.reserve(naux);
+            for (std::size_t Q = 0; Q < naux; ++Q)
+                if (stripe.owns(Q))
+                    mine.push_back(Q);
+        }
 
         // B2 (docs/ERI_FOCK_BLAS_SCOPE.md): factor D = X s Xᵀ over its
         // nonzero eigenvalues, so K = Σ_Q (B_Q X) s (B_Q X)ᵀ costs rank/nb of
@@ -3232,10 +3246,6 @@ namespace HartreeFock::Correlation::RI
         // threading is off). A chunk is ~64 MB of factors. Empty B[Q] belong
         // to other ranks (build_ri_3index_unpacked); the sum over ranks
         // completes K.
-        std::vector<std::size_t> mine;
-        for (std::size_t Q = 0; Q < B.size(); ++Q)
-            if (B[Q].size())
-                mine.push_back(Q);
         const bool low_rank = rank < nb;
         const bool psd_low_rank = low_rank && s.minCoeff() > 0.0;
         const Eigen::Index width = low_rank ? rank : nb;
@@ -3252,24 +3262,44 @@ namespace HartreeFock::Correlation::RI
             right.resize(nb, nq * width);
             if (!psd_low_rank)
                 left.resize(nb, nq * width);
-#pragma omp parallel for schedule(static)
-            for (Eigen::Index i = 0; i < nq; ++i)
+#pragma omp parallel
             {
-                const Eigen::MatrixXd &BQ = B[mine[q0 + static_cast<std::size_t>(i)]];
-                if (psd_low_rank)
+                Eigen::MatrixXd bq_scratch;
+                if (!unpacked)
+                    bq_scratch.resize(nb, nb);
+#pragma omp for schedule(static)
+                for (Eigen::Index i = 0; i < nq; ++i)
                 {
-                    right.middleCols(i * width, width).noalias() = BQ * X_eval;
-                }
-                else if (low_rank)
-                {
-                    auto R = right.middleCols(i * width, width);
-                    R.noalias() = BQ * X;
-                    left.middleCols(i * width, width).noalias() = R * s.asDiagonal();
-                }
-                else
-                {
-                    right.middleCols(i * width, width) = BQ;
-                    left.middleCols(i * width, width).noalias() = BQ * D;
+                    const std::size_t Q = mine[q0 + static_cast<std::size_t>(i)];
+                    const Eigen::MatrixXd *BQ_ptr = nullptr;
+                    if (unpacked)
+                    {
+                        BQ_ptr = &(*unpacked)[Q];
+                    }
+                    else
+                    {
+                        const double *col = packed_factors->col(static_cast<Eigen::Index>(Q)).data();
+                        for (Eigen::Index mu = 0; mu < nb; ++mu)
+                            for (Eigen::Index nu = 0; nu <= mu; ++nu)
+                                bq_scratch(mu, nu) = bq_scratch(nu, mu) = *col++;
+                        BQ_ptr = &bq_scratch;
+                    }
+                    const Eigen::MatrixXd &BQ = *BQ_ptr;
+                    if (psd_low_rank)
+                    {
+                        right.middleCols(i * width, width).noalias() = BQ * X_eval;
+                    }
+                    else if (low_rank)
+                    {
+                        auto R = right.middleCols(i * width, width);
+                        R.noalias() = BQ * X;
+                        left.middleCols(i * width, width).noalias() = R * s.asDiagonal();
+                    }
+                    else
+                    {
+                        right.middleCols(i * width, width) = BQ;
+                        left.middleCols(i * width, width).noalias() = BQ * D;
+                    }
                 }
             }
             const Eigen::MatrixXd &L_mat = psd_low_rank ? right : left;
@@ -3289,12 +3319,8 @@ namespace HartreeFock::Correlation::RI
         const HartreeFock::Calculator &calculator,
         const Eigen::MatrixXd &D)
     {
-        // Share one unpacked tensor across J and K. J uses the packed factors
-        // (via build_ri_j), K uses the unpacked ones; build the latter once.
-        const std::vector<Eigen::MatrixXd> unpacked =
-            build_ri_3index_unpacked(calculator);
         const Eigen::MatrixXd J = build_ri_j(calculator, D);
-        const Eigen::MatrixXd K = build_ri_k(calculator, D, &unpacked);
+        const Eigen::MatrixXd K = build_ri_k(calculator, D, nullptr);
         return J - 0.5 * K;
     }
 

@@ -267,77 +267,54 @@ namespace HartreeFock::Correlation
         Eigen::MatrixXd dvva = Eigen::MatrixXd::Zero(result.nvira, result.nvira);
         Eigen::MatrixXd dvvb = Eigen::MatrixXd::Zero(result.nvirb, result.nvirb);
 
-        // Build the occupied and virtual one-particle-density corrections for
-        // each spin block separately, then combine them into alpha/beta 1-RDMs.
-        for (int i = 0; i < result.nocca; ++i)
-            for (int j = 0; j < result.nocca; ++j)
-                for (int m = 0; m < result.nocca; ++m)
-                    for (int e = 0; e < result.nvira; ++e)
-                        for (int f = 0; f < result.nvira; ++f)
-                        {
-                            dooa(i, j) -= 0.5 *
-                                result.t2_aa[idx_t2(i, m, e, f, result.nocca, result.nvira)] *
-                                result.t2_aa[idx_t2(j, m, e, f, result.nocca, result.nvira)];
-                        }
-        for (int i = 0; i < result.nocca; ++i)
-            for (int j = 0; j < result.nocca; ++j)
-                for (int m = 0; m < result.noccb; ++m)
-                    for (int e = 0; e < result.nvira; ++e)
-                        for (int f = 0; f < result.nvirb; ++f)
-                            dooa(i, j) -=
-                                result.t2_ab[idx_t2_ab(i, m, e, f, result.nocca, result.noccb, result.nvira, result.nvirb)] *
-                                result.t2_ab[idx_t2_ab(j, m, e, f, result.nocca, result.noccb, result.nvira, result.nvirb)];
+        const Eigen::Index noa = result.nocca, nob = result.noccb;
+        const Eigen::Index nva = result.nvira, nvb = result.nvirb;
+        using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
-        for (int i = 0; i < result.noccb; ++i)
-            for (int j = 0; j < result.noccb; ++j)
-                for (int m = 0; m < result.noccb; ++m)
-                    for (int e = 0; e < result.nvirb; ++e)
-                        for (int f = 0; f < result.nvirb; ++f)
-                            doob(i, j) -= 0.5 *
-                                result.t2_bb[idx_t2(i, m, e, f, result.noccb, result.nvirb)] *
-                                result.t2_bb[idx_t2(j, m, e, f, result.noccb, result.nvirb)];
-        for (int i = 0; i < result.noccb; ++i)
-            for (int j = 0; j < result.noccb; ++j)
-                for (int m = 0; m < result.nocca; ++m)
-                    for (int e = 0; e < result.nvira; ++e)
-                        for (int f = 0; f < result.nvirb; ++f)
-                            doob(i, j) -=
-                                result.t2_ab[idx_t2_ab(m, i, e, f, result.nocca, result.noccb, result.nvira, result.nvirb)] *
-                                result.t2_ab[idx_t2_ab(m, j, e, f, result.nocca, result.noccb, result.nvira, result.nvirb)];
+        // BLAS-3 DGEMMs over contiguous row-major views of t2_aa, t2_bb, t2_ab.
+        if (noa > 0 && nva > 0)
+        {
+            const Eigen::Map<const RowMat> Taa_i(result.t2_aa.data(), noa, noa * nva * nva);
+            dooa.noalias() -= 0.5 * (Taa_i * Taa_i.transpose());
 
-        for (int b = 0; b < result.nvira; ++b)
-            for (int a = 0; a < result.nvira; ++a)
-                for (int m = 0; m < result.nocca; ++m)
-                    for (int n = 0; n < result.nocca; ++n)
-                        for (int e = 0; e < result.nvira; ++e)
-                            dvva(b, a) += 0.5 *
-                                result.t2_aa[idx_t2(m, n, a, e, result.nocca, result.nvira)] *
-                                result.t2_aa[idx_t2(m, n, b, e, result.nocca, result.nvira)];
-        for (int b = 0; b < result.nvira; ++b)
-            for (int a = 0; a < result.nvira; ++a)
-                for (int m = 0; m < result.nocca; ++m)
-                    for (int n = 0; n < result.noccb; ++n)
-                        for (int e = 0; e < result.nvirb; ++e)
-                            dvva(b, a) +=
-                                result.t2_ab[idx_t2_ab(m, n, a, e, result.nocca, result.noccb, result.nvira, result.nvirb)] *
-                                result.t2_ab[idx_t2_ab(m, n, b, e, result.nocca, result.noccb, result.nvira, result.nvirb)];
+            const Eigen::Index mn_aa = noa * noa;
+            for (Eigen::Index mn = 0; mn < mn_aa; ++mn)
+            {
+                const Eigen::Map<const RowMat> Taa_mn(result.t2_aa.data() + mn * nva * nva, nva, nva);
+                dvva.noalias() += 0.5 * (Taa_mn * Taa_mn.transpose());
+            }
+        }
+        if (nob > 0 && nvb > 0)
+        {
+            const Eigen::Map<const RowMat> Tbb_i(result.t2_bb.data(), nob, nob * nvb * nvb);
+            doob.noalias() -= 0.5 * (Tbb_i * Tbb_i.transpose());
 
-        for (int b = 0; b < result.nvirb; ++b)
-            for (int a = 0; a < result.nvirb; ++a)
-                for (int m = 0; m < result.noccb; ++m)
-                    for (int n = 0; n < result.noccb; ++n)
-                        for (int e = 0; e < result.nvirb; ++e)
-                            dvvb(b, a) += 0.5 *
-                                result.t2_bb[idx_t2(m, n, a, e, result.noccb, result.nvirb)] *
-                                result.t2_bb[idx_t2(m, n, b, e, result.noccb, result.nvirb)];
-        for (int b = 0; b < result.nvirb; ++b)
-            for (int a = 0; a < result.nvirb; ++a)
-                for (int m = 0; m < result.nocca; ++m)
-                    for (int n = 0; n < result.noccb; ++n)
-                        for (int e = 0; e < result.nvira; ++e)
-                            dvvb(b, a) +=
-                                result.t2_ab[idx_t2_ab(m, n, e, a, result.nocca, result.noccb, result.nvira, result.nvirb)] *
-                                result.t2_ab[idx_t2_ab(m, n, e, b, result.nocca, result.noccb, result.nvira, result.nvirb)];
+            const Eigen::Index mn_bb = nob * nob;
+            for (Eigen::Index mn = 0; mn < mn_bb; ++mn)
+            {
+                const Eigen::Map<const RowMat> Tbb_mn(result.t2_bb.data() + mn * nvb * nvb, nvb, nvb);
+                dvvb.noalias() += 0.5 * (Tbb_mn * Tbb_mn.transpose());
+            }
+        }
+        if (noa > 0 && nob > 0 && nva > 0 && nvb > 0)
+        {
+            const Eigen::Map<const RowMat> Tab_i(result.t2_ab.data(), noa, nob * nva * nvb);
+            dooa.noalias() -= Tab_i * Tab_i.transpose();
+
+            for (Eigen::Index m = 0; m < noa; ++m)
+            {
+                const Eigen::Map<const RowMat> Tab_m(result.t2_ab.data() + m * nob * nva * nvb, nob, nva * nvb);
+                doob.noalias() -= Tab_m * Tab_m.transpose();
+            }
+
+            const Eigen::Index mn_ab = noa * nob;
+            for (Eigen::Index mn = 0; mn < mn_ab; ++mn)
+            {
+                const Eigen::Map<const RowMat> Tab_mn(result.t2_ab.data() + mn * nva * nvb, nva, nvb);
+                dvva.noalias() += Tab_mn * Tab_mn.transpose();
+                dvvb.noalias() += Tab_mn.transpose() * Tab_mn;
+            }
+        }
 
         return std::make_pair(std::make_pair(dooa, doob), std::make_pair(dvva, dvvb));
     }

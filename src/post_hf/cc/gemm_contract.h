@@ -362,13 +362,41 @@ namespace HartreeFock::Correlation::CC
             return m[0] == 'i' ? std::pair{x * C, N} : std::pair{Eigen::Index{0}, (x + 1) * C};
         };
 
+        // Fast path: when output layout is already contiguous M x N row-major
+        // (out_labels == m + n, no stair/pair_half), accumulate directly into
+        // `out` with zero `prod` allocation and zero scatter loop.
+        const bool direct_out = !stair && !pair_half &&
+                                (out_labels.size() == m.size() + n.size()) &&
+                                (out_labels.compare(0, m.size(), m) == 0) &&
+                                (out_labels.compare(m.size(), n.size(), n) == 0);
+
+        constexpr Eigen::Index block = 64;
+        if (direct_out)
+        {
+            Eigen::Map<CCRowMat> out_mat(out, M, N);
+            with_operands([&](const auto &A, const auto &B)
+            {
+                const bool by_rows = M >= N;
+                const Eigen::Index extent = by_rows ? M : N;
+                const Eigen::Index n_blocks = (extent + block - 1) / block;
+#pragma omp parallel for schedule(static) if (M * N * K >= cc_parallel_min)
+                for (Eigen::Index t = 0; t < n_blocks; ++t) {
+                    const Eigen::Index s = t * block, w = std::min(block, extent - s);
+                    if (by_rows)
+                        out_mat.middleRows(s, w).noalias() += coeff * (A.middleRows(s, w) * B);
+                    else
+                        out_mat.middleCols(s, w).noalias() += coeff * (A * B.middleCols(s, w));
+                }
+            });
+            return;
+        }
+
         // Threaded by the loops below, never by one large product: OpenMP OpenBLAS
         // threads a product called from serial code by OMP_NUM_THREADS, and may then
         // round differently (docs/OPTIMIZATION_BRANCH_PORT.md, step 5).
         thread_local CCRowMat prod;
         prod.resize(M, N);
         CCRowMat &prod_mut = prod;
-        constexpr Eigen::Index block = 64;
         with_operands([&](const auto &A, const auto &B)
         {
             if (stair) {

@@ -107,52 +107,159 @@ namespace DFT::Gradient
             if(!std::isfinite(value)) return std::unexpected("UDH U8b XC-II: nonfinite XC potential/kernel.");
         const std::array<const M*,2> pd{&in.ground_density.alpha,&in.ground_density.beta};
         const std::array<const M*,2> dd{&in.relaxed_density.alpha,&in.relaxed_density.beta};
+        std::vector<int> ao_atom(static_cast<std::size_t>(nb), -1);
+        for(std::size_t a=0;a<atoms->size();++a)
+            for(int mu:(*atoms)[a]) ao_atom[static_cast<std::size_t>(mu)]=static_cast<int>(a);
+
         // Columns 3c..3c+2 of the block sum: c = 0 P side, 1 D side, 2 Becke
-        // partition, 3 point translation. Each block brings its AO Hessian.
-        auto summed=sum_dense_ao_blocks(ao,grid,in.basis,static_cast<Eigen::Index>(mol.natoms),12,
-            [&](Eigen::Index p0,const AOGridEvaluation &blk,const AOGridHessian *hp,M &lg)
-            -> std::expected<void,std::string>
+        // partition, 3 point translation. Screened BLAS-3 per block, fixed-bin
+        // OpenMP reduction for bitwise thread-count invariance.
+        constexpr int hidx[3][3]={{0,1,2},{1,3,4},{2,4,5}};
+        const Eigen::Index nblocks=ao.nblocks();
+        const Eigen::Index nbins=fixed_bin_count(8.0*static_cast<double>(mol.natoms)*12.0,nblocks);
+        const Eigen::Index blocks_per_bin=(nblocks+nbins-1)/nbins;
+        std::vector<M> bins(static_cast<std::size_t>(nbins),M::Zero(static_cast<Eigen::Index>(mol.natoms),12));
+        std::vector<std::string> err_bin(static_cast<std::size_t>(nbins));
+
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic,1)
+#endif
+        for(Eigen::Index bin=0;bin<nbins;++bin)
         {
-        const AOGridHessian &hess=*hp;
-        for(Eigen::Index l=0;l<blk.npoints();++l)
-        {
-            const Eigen::Index p=p0+l;
-            if(grid.atomic_weights(p)==0) continue;
-            SpinGradients u,v;
-            u.col(0)=grad(ground->alpha,p); u.col(1)=grad(ground->beta,p);
-            v.col(0)=grad(difference->alpha,p); v.col(1)=grad(difference->beta,p);
-            detail::GGA5 fy; fy<<vr[2*p],vr[2*p+1],vs[3*p],vs[3*p+1],vs[3*p+2];
-            const auto h=detail::unpack_udh_gga_kernel(rr.data()+3*p,rs.data()+6*p,ss.data()+6*p);
-            const auto q=detail::udh_gga_xc_ii_partials({difference->alpha.rho(p),difference->beta.rho(p)},u,v,fy,h);
-            const double weight=grid.points(p,3);
-            const auto partition=becke_partition_owner_derivatives(grid,mol,p);
-            if(!partition) return std::unexpected(partition.error());
-            for(std::size_t a=0;a<mol.natoms;++a) for(int k=0;k<3;++k)
+            M &lg=bins[static_cast<std::size_t>(bin)];
+            MolecularGrid block_grid;
+            std::array<M,2> P_sub,D_sub,phiP,phiD;
+            std::array<std::array<M,3>,2> gP,gD;
+            M Ep,Ed,Ap,Ad;
+            const Eigen::Index b_end=std::min(nblocks,(bin+1)*blocks_per_bin);
+            for(Eigen::Index b=bin*blocks_per_bin;b<b_end && err_bin[static_cast<std::size_t>(bin)].empty();++b)
             {
+                const AOBlockView blk=ao.block(b);
+                const Eigen::Index p0=blk.p0, n=blk.n;
+                if(n==0) continue;
+                const bool has_cols=(blk.cols && !blk.cols->empty());
+                const Eigen::Index nc=blk.cols?static_cast<Eigen::Index>(blk.cols->size()):nb;
+
+                std::array<Eigen::VectorXd,2> wp_rho,wd_rho;
+                std::array<std::array<Eigen::VectorXd,3>,2> wp_grad,wd_grad;
                 for(int spin=0;spin<2;++spin)
                 {
-                    double dp=q.p_rho(spin)*drho_channel(*pd[spin],blk,l,a,k,*atoms);
-                    double ddensity=q.d_rho(spin)*drho_channel(*dd[spin],blk,l,a,k,*atoms);
+                    wp_rho[spin]=Eigen::VectorXd::Zero(n);
+                    wd_rho[spin]=Eigen::VectorXd::Zero(n);
                     for(int g=0;g<3;++g)
                     {
-                        dp+=q.p_gradient(g,spin)*dg_axis_spin(*pd[spin],blk,hess,l,g,a,k,*atoms);
-                        ddensity+=q.d_gradient(g,spin)*dg_axis_spin(*dd[spin],blk,hess,l,g,a,k,*atoms);
+                        wp_grad[spin][g]=Eigen::VectorXd::Zero(n);
+                        wd_grad[spin][g]=Eigen::VectorXd::Zero(n);
                     }
-                    lg(a,k)+=weight*dp; lg(a,3+k)+=weight*ddensity;
                 }
-                lg(a,6+k)+=grid.atomic_weights(p)*(*partition)(a,k)*q.scalar;
+                for(Eigen::Index l=0;l<n;++l)
+                {
+                    const Eigen::Index p=p0+l;
+                    if(grid.atomic_weights(p)==0.0) continue;
+                    SpinGradients u,v;
+                    u.col(0)=grad(ground->alpha,p); u.col(1)=grad(ground->beta,p);
+                    v.col(0)=grad(difference->alpha,p); v.col(1)=grad(difference->beta,p);
+                    detail::GGA5 fy; fy<<vr[static_cast<std::size_t>(2*p)],vr[static_cast<std::size_t>(2*p+1)],
+                        vs[static_cast<std::size_t>(3*p)],vs[static_cast<std::size_t>(3*p+1)],vs[static_cast<std::size_t>(3*p+2)];
+                    const auto h=detail::unpack_udh_gga_kernel(
+                        rr.data()+3*p,rs.data()+6*p,ss.data()+6*p);
+                    const auto q=detail::udh_gga_xc_ii_partials({difference->alpha.rho(p),difference->beta.rho(p)},u,v,fy,h);
+                    const double weight=grid.points(p,3);
+                    for(int spin=0;spin<2;++spin)
+                    {
+                        wp_rho[spin](l)=weight*q.p_rho(spin);
+                        wd_rho[spin](l)=weight*q.d_rho(spin);
+                        for(int g=0;g<3;++g)
+                        {
+                            wp_grad[spin][g](l)=weight*q.p_gradient(g,spin);
+                            wd_grad[spin][g](l)=weight*q.d_gradient(g,spin);
+                        }
+                    }
+                    if(q.scalar!=0.0)
+                    {
+                        const auto partition=becke_partition_owner_derivatives(grid,mol,p);
+                        if(!partition) { err_bin[static_cast<std::size_t>(bin)]=partition.error(); break; }
+                        lg.middleCols(6,3)+=(grid.atomic_weights(p)*q.scalar)*(*partition);
+                    }
+                    const int own=grid.owner(p);
+                    for(int k=0;k<3;++k)
+                        for(int spin=0;spin<2;++spin)
+                            lg(own,9+k)+=weight*(q.p_rho(spin)*u(k,spin)+q.d_rho(spin)*v(k,spin));
+                }
+                if(!err_bin[static_cast<std::size_t>(bin)].empty()) break;
+                if(nc==0) continue;
+
+                block_grid.points=grid.points.middleRows(p0,n);
+                auto hess=evaluate_ao_hessian_on_grid(*in.basis,block_grid,blk.cols);
+                if(!hess) { err_bin[static_cast<std::size_t>(bin)]=hess.error(); break; }
+                const std::array<const M*,6> hm{&hess->h_xx,&hess->h_xy,&hess->h_xz,&hess->h_yy,&hess->h_yz,&hess->h_zz};
+
+                for(int spin=0;spin<2;++spin)
+                {
+                    if(has_cols)
+                    {
+                        P_sub[spin]=(*pd[spin])(*blk.cols,*blk.cols);
+                        D_sub[spin]=(*dd[spin])(*blk.cols,*blk.cols);
+                    }
+                    const M &Pmat=has_cols?P_sub[spin]:*pd[spin];
+                    const M &Dmat=has_cols?D_sub[spin]:*dd[spin];
+                    phiP[spin].noalias()=blk.phi*Pmat;
+                    phiD[spin].noalias()=blk.phi*Dmat;
+                    for(int g=0;g<3;++g)
+                    {
+                        gP[spin][g].noalias()=blk.grad[g]*Pmat;
+                        gD[spin][g].noalias()=blk.grad[g]*Dmat;
+                    }
+                }
+
+                for(int k=0;k<3;++k)
+                {
+                    Eigen::RowVectorXd p_col=Eigen::RowVectorXd::Zero(nc);
+                    Eigen::RowVectorXd d_col=Eigen::RowVectorXd::Zero(nc);
+                    Eigen::VectorXd trans_pt=Eigen::VectorXd::Zero(n);
+                    for(int spin=0;spin<2;++spin)
+                    {
+                        // Rho part: -2 * wp_rho * grad[k] * phiP
+                        p_col.noalias()-=2.0*(wp_rho[spin].transpose()*blk.grad[k].cwiseProduct(phiP[spin]));
+                        d_col.noalias()-=2.0*(wd_rho[spin].transpose()*blk.grad[k].cwiseProduct(phiD[spin]));
+                        // Grad part: -2 * sum_g wp_grad[g] * (h[g][k] * phiP + grad[k] * gP[g])
+                        // Point-translation grad part is the negative row-sum over all AOs.
+                        Ap=M::Zero(n,nc);
+                        Ad=M::Zero(n,nc);
+                        for(int g=0;g<3;++g)
+                        {
+                            const M &hgk=*hm[hidx[g][k]];
+                            Ep=hgk.cwiseProduct(phiP[spin])+blk.grad[k].cwiseProduct(gP[spin][g]);
+                            Ed=hgk.cwiseProduct(phiD[spin])+blk.grad[k].cwiseProduct(gD[spin][g]);
+                            Ap.noalias()+=wp_grad[spin][g].asDiagonal()*Ep;
+                            Ad.noalias()+=wd_grad[spin][g].asDiagonal()*Ed;
+                        }
+                        p_col.noalias()-=2.0*Ap.colwise().sum();
+                        d_col.noalias()-=2.0*Ad.colwise().sum();
+                        trans_pt.noalias()+=2.0*(Ap.rowwise().sum()+Ad.rowwise().sum());
+                    }
+                    for(Eigen::Index j=0;j<nc;++j)
+                    {
+                        const int mu=has_cols?(*blk.cols)[static_cast<std::size_t>(j)]:static_cast<int>(j);
+                        const int a=ao_atom[static_cast<std::size_t>(mu)];
+                        lg(a,k)+=p_col(j);
+                        lg(a,3+k)+=d_col(j);
+                    }
+                    for(Eigen::Index l=0;l<n;++l)
+                        lg(grid.owner(p0+l),9+k)+=trans_pt(l);
+                }
             }
-            for(int k=0;k<3;++k) for(int spin=0;spin<2;++spin)
-                lg(grid.owner(p),9+k)+=weight*(q.p_rho(spin)*u(k,spin)+q.d_rho(spin)*v(k,spin)+
-                    q.p_gradient.col(spin).dot(spatial_column(*pd[spin],blk,hess,l,k))+
-                    q.d_gradient.col(spin).dot(spatial_column(*dd[spin],blk,hess,l,k)));
         }
-        return {};
-        });
-        if(!summed) return std::unexpected("UDH U8b XC-II: "+summed.error());
+        M summed=M::Zero(static_cast<Eigen::Index>(mol.natoms),12);
+        for(Eigen::Index bin=0;bin<nbins;++bin)
+        {
+            if(!err_bin[static_cast<std::size_t>(bin)].empty())
+                return std::unexpected("UDH U8b XC-II: "+err_bin[static_cast<std::size_t>(bin)]);
+            summed+=bins[static_cast<std::size_t>(bin)];
+        }
         UDHCompleteXCIIGradient out;
-        out.p_side_fixed=summed->middleCols(0,3); out.d_side_ao=summed->middleCols(3,3);
-        out.becke_partition=summed->middleCols(6,3); out.point_translation=summed->middleCols(9,3);
+        out.p_side_fixed=summed.middleCols(0,3); out.d_side_ao=summed.middleCols(3,3);
+        out.becke_partition=summed.middleCols(6,3); out.point_translation=summed.middleCols(9,3);
         out.total=out.p_side_fixed+out.d_side_ao+out.becke_partition+out.point_translation;
         for(const auto *m:{&out.p_side_fixed,&out.d_side_ao,&out.becke_partition,&out.point_translation,&out.total})
             if(!m->allFinite()) return std::unexpected("UDH U8b XC-II: nonfinite geometry channel.");

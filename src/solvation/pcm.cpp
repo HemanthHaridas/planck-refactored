@@ -336,14 +336,19 @@ Eigen::MatrixXd HartreeFock::Solvation::pcm_influence_matrix(const std::vector<P
 {
     const Eigen::Index n = static_cast<Eigen::Index>(points.size());
     Eigen::MatrixXd influence(n, n);
+    const double sqrt_2_pi = std::sqrt(2.0 / std::numbers::pi);
+#pragma omp parallel for schedule(dynamic, 16)
     for (Eigen::Index i = 0; i < n; ++i)
     {
         const auto &site = points[static_cast<std::size_t>(i)];
-        influence(i, i) = site.exponent * std::sqrt(2.0 / std::numbers::pi) / site.switching;
+        const double ei = site.exponent;
+        const double ei2 = ei * ei;
+        influence(i, i) = ei * sqrt_2_pi / site.switching;
         for (Eigen::Index j = 0; j < i; ++j)
         {
             const auto &other = points[static_cast<std::size_t>(j)];
-            const double xi_ij = site.exponent * other.exponent / std::hypot(site.exponent, other.exponent);
+            const double ej = other.exponent;
+            const double xi_ij = (ei * ej) / std::sqrt(ei2 + ej * ej);
             const double distance = (site.position - other.position).norm();
             influence(i, j) = influence(j, i) = std::erf(xi_ij * distance) / distance;
         }
@@ -392,43 +397,62 @@ Eigen::MatrixXd HartreeFock::Solvation::pcm_grad_solver(const HartreeFock::Molec
                                                         const PCMState &state, const Eigen::VectorXd &q)
 {
     const auto &pts = state.surface_points;
-    Eigen::MatrixXd grad = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(molecule.natoms), 3);
-    for (std::size_t i = 0; i < pts.size(); ++i)
-    {
-        const double qi = q(static_cast<Eigen::Index>(i));
-        const auto Ai = static_cast<Eigen::Index>(pts[i].atom_index);
-        for (std::size_t j = 0; j < i; ++j)
-        {
-            const auto Aj = static_cast<Eigen::Index>(pts[j].atom_index);
-            if (Ai == Aj)
-                continue; // same sphere: the distance is rigid
-            const double xi_ij = pts[i].exponent * pts[j].exponent / std::hypot(pts[i].exponent, pts[j].exponent);
-            const Eigen::Vector3d d = pts[i].position - pts[j].position;
-            const double r = d.norm();
-            const Eigen::RowVector3d v =
-                (2.0 * qi * q(static_cast<Eigen::Index>(j)) * erf_kernel_dr(xi_ij, r) / r) * d.transpose();
-            grad.row(Ai) += v;
-            grad.row(Aj) -= v;
-        }
+    const std::size_t npts = pts.size();
+    const Eigen::Index natoms = static_cast<Eigen::Index>(molecule.natoms);
+    const double sqrt_2_pi = std::sqrt(2.0 / std::numbers::pi);
+    constexpr std::size_t nbins = 16;
+    std::vector<Eigen::MatrixXd> bins(nbins, Eigen::MatrixXd::Zero(natoms, 3));
+    const std::size_t chunk = (npts + nbins - 1) / nbins;
 
-        const double s_ii = pts[i].exponent * std::sqrt(2.0 / std::numbers::pi) / pts[i].switching;
-        for (std::size_t atom = 0; atom < molecule.natoms; ++atom)
+#pragma omp parallel for schedule(dynamic, 1)
+    for (std::size_t bin = 0; bin < nbins; ++bin)
+    {
+        Eigen::MatrixXd &grad = bins[bin];
+        const std::size_t i_begin = bin * chunk;
+        const std::size_t i_end = std::min(npts, i_begin + chunk);
+        for (std::size_t i = i_begin; i < i_end; ++i)
         {
-            if (atom == pts[i].atom_index)
-                continue;
-            const Eigen::Vector3d d =
-                pts[i].position - molecule._standard.row(static_cast<Eigen::Index>(atom)).transpose();
-            const double r = d.norm();
-            const double x = (r - state.switch_inner[atom]) / state.switch_width[atom];
-            const double dh = switch_dh(x);
-            if (dh == 0.0)
-                continue;
-            const Eigen::RowVector3d v =
-                (-qi * qi * s_ii * dh / switch_h(x) / (state.switch_width[atom] * r)) * d.transpose();
-            grad.row(Ai) += v;
-            grad.row(static_cast<Eigen::Index>(atom)) -= v;
+            const double qi = q(static_cast<Eigen::Index>(i));
+            const auto Ai = static_cast<Eigen::Index>(pts[i].atom_index);
+            const double ei = pts[i].exponent;
+            const double ei2 = ei * ei;
+            for (std::size_t j = 0; j < i; ++j)
+            {
+                const auto Aj = static_cast<Eigen::Index>(pts[j].atom_index);
+                if (Ai == Aj)
+                    continue; // same sphere: the distance is rigid
+                const double ej = pts[j].exponent;
+                const double xi_ij = (ei * ej) / std::sqrt(ei2 + ej * ej);
+                const Eigen::Vector3d d = pts[i].position - pts[j].position;
+                const double r = d.norm();
+                const Eigen::RowVector3d v =
+                    (2.0 * qi * q(static_cast<Eigen::Index>(j)) * erf_kernel_dr(xi_ij, r) / r) * d.transpose();
+                grad.row(Ai) += v;
+                grad.row(Aj) -= v;
+            }
+
+            const double s_ii = ei * sqrt_2_pi / pts[i].switching;
+            for (std::size_t atom = 0; atom < molecule.natoms; ++atom)
+            {
+                if (atom == pts[i].atom_index)
+                    continue;
+                const Eigen::Vector3d d =
+                    pts[i].position - molecule._standard.row(static_cast<Eigen::Index>(atom)).transpose();
+                const double r = d.norm();
+                const double x = (r - state.switch_inner[atom]) / state.switch_width[atom];
+                const double dh = switch_dh(x);
+                if (dh == 0.0)
+                    continue;
+                const Eigen::RowVector3d v =
+                    (-qi * qi * s_ii * dh / switch_h(x) / (state.switch_width[atom] * r)) * d.transpose();
+                grad.row(Ai) += v;
+                grad.row(static_cast<Eigen::Index>(atom)) -= v;
+            }
         }
     }
+    Eigen::MatrixXd grad = Eigen::MatrixXd::Zero(natoms, 3);
+    for (std::size_t bin = 0; bin < nbins; ++bin)
+        grad += bins[bin];
     return grad / (2.0 * state.dielectric_factor);
 }
 

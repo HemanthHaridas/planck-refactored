@@ -943,11 +943,23 @@ namespace DFT
         std::vector<std::vector<Eigen::Index>> cols(natoms);
         for (Eigen::Index mu = 0; mu < nb; ++mu)
             cols[static_cast<std::size_t>(ao_atom[static_cast<std::size_t>(mu)])].push_back(mu);
-        const auto masked = [&](const Eigen::MatrixXd &M, std::size_t A)
+
+        // Slice only atom A's active columns (n x |cols[A]|) instead of
+        // allocating zero-padded n x nb matrices.
+        const auto slice_cols = [&](const Eigen::MatrixXd &M, std::size_t A)
         {
-            Eigen::MatrixXd out = Eigen::MatrixXd::Zero(M.rows(), M.cols());
-            for (const Eigen::Index mu : cols[A])
-                out.col(mu) = M.col(mu);
+            const auto &ca = cols[A];
+            Eigen::MatrixXd out(M.rows(), static_cast<Eigen::Index>(ca.size()));
+            for (std::size_t i = 0; i < ca.size(); ++i)
+                out.col(static_cast<Eigen::Index>(i)) = M.col(ca[i]);
+            return out;
+        };
+        const auto slice_rows = [&](const Eigen::MatrixXd &M, std::size_t A)
+        {
+            const auto &ca = cols[A];
+            Eigen::MatrixXd out(static_cast<Eigen::Index>(ca.size()), M.cols());
+            for (std::size_t i = 0; i < ca.size(); ++i)
+                out.row(static_cast<Eigen::Index>(i)) = M.row(ca[i]);
             return out;
         };
 
@@ -961,16 +973,28 @@ namespace DFT
             for (auto &m : GR[s])
                 m = Eigen::MatrixXd::Zero(n, gga ? ncoord : 0);
             for (std::size_t A = 0; A < natoms; ++A)
+            {
+                const auto &ca = cols[A];
+                if (ca.empty())
+                    continue;
                 for (int q = 0; q < 3; ++q)
                 {
                     const Eigen::Index xi = static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(q));
-                    const Eigen::MatrixXd Gq = masked(*G[q], A);
-                    Q[s].col(xi) = -2.0 * rowsum(Gq, phiP[s]);
+                    Eigen::VectorXd qsum = Eigen::VectorXd::Zero(n);
+                    for (const Eigen::Index mu : ca)
+                        qsum.noalias() += G[q]->col(mu).cwiseProduct(phiP[s].col(mu));
+                    Q[s].col(xi) = -2.0 * qsum;
                     if (gga)
                         for (int k = 0; k < 3; ++k)
-                            GR[s][static_cast<std::size_t>(k)].col(xi) =
-                                -2.0 * (rowsum(masked(*H2[k][q], A), phiP[s]) + rowsum(Gq, gP[s][static_cast<std::size_t>(k)]));
+                        {
+                            Eigen::VectorXd gsum = Eigen::VectorXd::Zero(n);
+                            for (const Eigen::Index mu : ca)
+                                gsum.noalias() += H2[k][q]->col(mu).cwiseProduct(phiP[s].col(mu)) +
+                                                  G[q]->col(mu).cwiseProduct(gP[s][static_cast<std::size_t>(k)].col(mu));
+                            GR[s][static_cast<std::size_t>(k)].col(xi) = -2.0 * gsum;
+                        }
                 }
+            }
         }
         for (int cs = 0; cs < nsig; ++cs)
             for (int k = 0; k < 3; ++k)
@@ -1018,58 +1042,102 @@ namespace DFT
                     r += g.col(k).asDiagonal() * (*d[static_cast<std::size_t>(k)]);
                 return r;
             };
+            const auto g_dot_slice = [&](const std::array<const Eigen::MatrixXd *, 3> &d, std::size_t A)
+            {
+                const auto &ca = cols[A];
+                Eigen::MatrixXd r = Eigen::MatrixXd::Zero(n, static_cast<Eigen::Index>(ca.size()));
+                for (int k = 0; k < 3; ++k)
+                    for (std::size_t i = 0; i < ca.size(); ++i)
+                        r.col(static_cast<Eigen::Index>(i)).noalias() += g.col(k).cwiseProduct(d[static_cast<std::size_t>(k)]->col(ca[i]));
+                return r;
+            };
             const auto &gPs = gP[s];
             const Eigen::MatrixXd gphiP = gga ? Eigen::MatrixXd(g_dot({&gPs[0], &gPs[1], &gPs[2]})) : Eigen::MatrixXd();
             std::vector<Eigen::MatrixXd> GPy(static_cast<std::size_t>(ncoord)), HPy(static_cast<std::size_t>(ncoord));
             for (std::size_t B = 0; B < natoms; ++B)
+            {
+                if (cols[B].empty())
+                    continue;
+                const Eigen::MatrixXd P_B = slice_rows(P[s], B);
                 for (int q = 0; q < 3; ++q)
                 {
                     const std::size_t yi = 3 * B + static_cast<std::size_t>(q);
-                    GPy[yi] = masked(*G[q], B) * P[s];
+                    GPy[yi].noalias() = slice_cols(*G[q], B) * P_B;
                     if (gga)
-                        HPy[yi] = masked(g_dot({H2[0][q], H2[1][q], H2[2][q]}), B) * P[s];
+                        HPy[yi].noalias() = g_dot_slice({H2[0][q], H2[1][q], H2[2][q]}, B) * P_B;
                 }
+            }
             for (std::size_t A = 0; A < natoms; ++A)
+            {
+                const auto &ca = cols[A];
+                if (ca.empty())
+                    continue;
+                const Eigen::MatrixXd phiP_A = slice_cols(phiP[s], A);
+                const Eigen::MatrixXd gphiP_A = gga ? slice_cols(gphiP, A) : Eigen::MatrixXd();
                 for (int p = 0; p < 3; ++p)
                 {
                     const Eigen::Index xi = static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(p));
-                    const Eigen::MatrixXd Gp = masked(*G[p], A);
-                    Eigen::MatrixXd X = u.asDiagonal() * Gp;
+                    const Eigen::MatrixXd Gp_A = slice_cols(*G[p], A);
+                    Eigen::MatrixXd X_A = u.asDiagonal() * Gp_A;
                     if (gga)
-                        X += masked(g_dot({H2[0][p], H2[1][p], H2[2][p]}), A);
+                        X_A += g_dot_slice({H2[0][p], H2[1][p], H2[2][p]}, A);
                     for (Eigen::Index yj = 0; yj < ncoord; ++yj)
                     {
-                        double v = 2.0 * X.cwiseProduct(GPy[static_cast<std::size_t>(yj)]).sum();
-                        if (gga)
-                            v += 2.0 * Gp.cwiseProduct(HPy[static_cast<std::size_t>(yj)]).sum();
-                        out.hessian(xi, yj) += v;
+                        if (GPy[static_cast<std::size_t>(yj)].size() == 0)
+                            continue;
+                        double v = 0.0;
+                        for (std::size_t i = 0; i < ca.size(); ++i)
+                        {
+                            const Eigen::Index ci = static_cast<Eigen::Index>(i);
+                            const Eigen::Index mu = ca[i];
+                            v += X_A.col(ci).dot(GPy[static_cast<std::size_t>(yj)].col(mu));
+                            if (gga)
+                                v += Gp_A.col(ci).dot(HPy[static_cast<std::size_t>(yj)].col(mu));
+                        }
+                        out.hessian(xi, yj) += 2.0 * v;
                     }
                     for (int q = 0; q < 3; ++q)
                     {
-                        const Eigen::MatrixXd Hpq = masked(*H2[p][q], A);
-                        Eigen::MatrixXd Y = u.asDiagonal() * Hpq;
+                        const Eigen::MatrixXd Hpq_A = slice_cols(*H2[p][q], A);
+                        Eigen::MatrixXd Y_A = u.asDiagonal() * Hpq_A;
                         double v = 0.0;
                         if (gga)
                         {
-                            Y += masked(g_dot({&ao3->at(0, p, q), &ao3->at(1, p, q), &ao3->at(2, p, q)}), A);
-                            v += Hpq.cwiseProduct(gphiP).sum();
+                            Y_A += g_dot_slice({&ao3->at(0, p, q), &ao3->at(1, p, q), &ao3->at(2, p, q)}, A);
+                            v += Hpq_A.cwiseProduct(gphiP_A).sum();
                         }
-                        v += Y.cwiseProduct(phiP[s]).sum();
+                        v += Y_A.cwiseProduct(phiP_A).sum();
                         out.hessian(xi, static_cast<Eigen::Index>(3 * A + static_cast<std::size_t>(q))) += 2.0 * v;
                     }
                 }
+            }
 
             const Eigen::MatrixXd gphi = gga ? Eigen::MatrixXd(g_dot({G[0], G[1], G[2]})) : Eigen::MatrixXd();
             for (std::size_t A = 0; A < natoms; ++A)
+            {
+                const auto &ca = cols[A];
                 for (int q = 0; q < 3; ++q)
                 {
                     const std::size_t xi = 3 * A + static_cast<std::size_t>(q);
                     const Eigen::Index xc = static_cast<Eigen::Index>(xi);
-                    const Eigen::MatrixXd Gq = masked(*G[q], A);
-                    Eigen::MatrixXd Bm = (u.asDiagonal() * Gq).transpose() * ao.values;
-                    if (gga)
-                        Bm += masked(g_dot({H2[0][q], H2[1][q], H2[2][q]}), A).transpose() * ao.values + Gq.transpose() * gphi;
-                    Eigen::MatrixXd V = -(Bm + Bm.transpose()) + ao.values.transpose() * W[s].col(xc).asDiagonal() * ao.values;
+                    Eigen::MatrixXd V = ao.values.transpose() * W[s].col(xc).asDiagonal() * ao.values;
+                    if (!ca.empty())
+                    {
+                        const Eigen::MatrixXd Gq_A = slice_cols(*G[q], A);
+                        Eigen::MatrixXd Xq_A = u.asDiagonal() * Gq_A;
+                        if (gga)
+                            Xq_A += g_dot_slice({H2[0][q], H2[1][q], H2[2][q]}, A);
+                        Eigen::MatrixXd Bm_A = Xq_A.transpose() * ao.values;
+                        if (gga)
+                            Bm_A.noalias() += Gq_A.transpose() * gphi;
+                        for (std::size_t i = 0; i < ca.size(); ++i)
+                        {
+                            const Eigen::Index ci = static_cast<Eigen::Index>(i);
+                            const Eigen::Index mu = ca[i];
+                            V.row(mu) -= Bm_A.row(ci);
+                            V.col(mu) -= Bm_A.row(ci).transpose();
+                        }
+                    }
                     if (gga)
                     {
                         Eigen::MatrixXd M = Eigen::MatrixXd::Zero(nb, nb);
@@ -1086,12 +1154,13 @@ namespace DFT
                             }
                             for (int t = 0; t < ns; ++t)
                                 db += Mst[s][t].cwiseProduct(GR[t][static_cast<std::size_t>(k)].col(xc));
-                            M += ao.values.transpose() * db.asDiagonal() * (*G[k]);
+                            M.noalias() += ao.values.transpose() * db.asDiagonal() * (*G[k]);
                         }
                         V += M + M.transpose();
                     }
                     out.fock[static_cast<std::size_t>(ns) * xi + static_cast<std::size_t>(s)] = std::move(V);
                 }
+            }
         }
         return out;
     }

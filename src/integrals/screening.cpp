@@ -83,8 +83,11 @@ std::vector<double> HartreeFock::Screening::schwarz_table_hgp(
     std::vector<double> Q(nb * nb, 0.0);
     const bool use_sym = use_symmetry_ops(sym_ops);
 
-    for (const auto &sp : shell_pairs)
+    const std::size_t nsp = shell_pairs.size();
+#pragma omp parallel for schedule(dynamic, 16)
+    for (std::size_t idx = 0; idx < nsp; ++idx)
     {
+        const auto &sp = shell_pairs[idx];
         const std::size_t i = sp.A._index;
         const std::size_t j = sp.B._index;
         std::vector<PairOrbitElem> orbit;

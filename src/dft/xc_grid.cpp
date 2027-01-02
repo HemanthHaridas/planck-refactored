@@ -292,56 +292,145 @@ namespace DFT
             result.polarized = density.polarized;
             result.uses_gradients = functional.is_gga_like() || functional.is_meta_gga_like();
 
-            const std::vector<double> rho = pack_rho(density);
-            std::vector<double> exc;
-            std::vector<double> vrho;
-            std::vector<double> vsigma;
-            std::vector<double> vtau;
+            const bool is_lda = functional.is_lda_like();
+            const bool is_gga = !is_lda && functional.is_gga_like();
+            const bool is_mgga = !is_lda && !is_gga && functional.is_meta_gga_like();
+            if (!is_lda && !is_gga && !is_mgga)
+                return std::unexpected(label + " evaluation reached an unsupported functional family");
 
-            // LDA depends on rho alone, GGA additionally on the sigma =
-            // grad(rho)·grad(rho) spin invariants, and a meta-GGA also on tau.
-            if (functional.is_lda_like())
+            const int spin_cols = functional.spin_components();
+            const int sigma_cols = (is_gga || is_mgga) ? functional.sigma_components() : 0;
+            const int tau_cols = is_mgga ? spin_cols : 0;
+
+            result.exc.resize(npoints);
+            result.vrho.resize(npoints, spin_cols);
+            result.vsigma.resize(npoints, sigma_cols);
+            result.vtau.resize(npoints, tau_cols);
+
+            constexpr Eigen::Index kChunk = 1024;
+            const Eigen::Index nchunks = (npoints + kChunk - 1) / kChunk;
+            std::string first_error;
+            bool failed = false;
+
+#ifdef USE_OPENMP
+#pragma omp parallel if (nchunks > 1 && !omp_in_parallel())
+#endif
             {
-                if (auto eval = functional.evaluate_lda_exc_vxc(rho, static_cast<int>(npoints), exc, vrho); !eval)
-                    return std::unexpected(label + " LDA evaluation failed: " + eval.error());
-            }
-            else if (functional.is_gga_like())
-            {
-                const std::vector<double> sigma = pack_sigma(density);
-                if (auto eval = functional.evaluate_gga_exc_vxc(
-                        rho,
-                        sigma,
-                        static_cast<int>(npoints),
-                        exc,
-                        vrho,
-                        vsigma);
-                    !eval)
+                std::vector<double> rho_buf, sigma_buf, tau_buf, exc_buf, vrho_buf, vsigma_buf, vtau_buf;
+                rho_buf.reserve(static_cast<std::size_t>(kChunk * spin_cols));
+                if (sigma_cols > 0)
+                    sigma_buf.reserve(static_cast<std::size_t>(kChunk * sigma_cols));
+                if (tau_cols > 0)
+                    tau_buf.reserve(static_cast<std::size_t>(kChunk * tau_cols));
+
+#ifdef USE_OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+                for (Eigen::Index c = 0; c < nchunks; ++c)
                 {
-                    return std::unexpected(label + " GGA evaluation failed: " + eval.error());
+                    if (failed)
+                        continue;
+                    const Eigen::Index lo = c * kChunk;
+                    const Eigen::Index np = std::min(kChunk, npoints - lo);
+                    rho_buf.resize(static_cast<std::size_t>(np * spin_cols));
+                    if (!density.polarized)
+                    {
+                        for (Eigen::Index p = 0; p < np; ++p)
+                            rho_buf[static_cast<std::size_t>(p)] = density.total.rho(lo + p);
+                    }
+                    else
+                    {
+                        for (Eigen::Index p = 0; p < np; ++p)
+                        {
+                            rho_buf[static_cast<std::size_t>(2 * p)] = density.alpha.rho(lo + p);
+                            rho_buf[static_cast<std::size_t>(2 * p + 1)] = density.beta.rho(lo + p);
+                        }
+                    }
+
+                    if (sigma_cols > 0)
+                    {
+                        sigma_buf.resize(static_cast<std::size_t>(np * sigma_cols));
+                        if (!density.polarized)
+                        {
+                            for (Eigen::Index p = 0; p < np; ++p)
+                            {
+                                const Eigen::Index gp = lo + p;
+                                const double gx = density.total.grad_x(gp);
+                                const double gy = density.total.grad_y(gp);
+                                const double gz = density.total.grad_z(gp);
+                                sigma_buf[static_cast<std::size_t>(p)] = gx * gx + gy * gy + gz * gz;
+                            }
+                        }
+                        else
+                        {
+                            for (Eigen::Index p = 0; p < np; ++p)
+                            {
+                                const Eigen::Index gp = lo + p;
+                                const double ax = density.alpha.grad_x(gp), ay = density.alpha.grad_y(gp), az = density.alpha.grad_z(gp);
+                                const double bx = density.beta.grad_x(gp), by = density.beta.grad_y(gp), bz = density.beta.grad_z(gp);
+                                const std::size_t off = static_cast<std::size_t>(3 * p);
+                                sigma_buf[off] = ax * ax + ay * ay + az * az;
+                                sigma_buf[off + 1] = ax * bx + ay * by + az * bz;
+                                sigma_buf[off + 2] = bx * bx + by * by + bz * bz;
+                            }
+                        }
+                    }
+
+                    if (tau_cols > 0)
+                    {
+                        tau_buf.resize(static_cast<std::size_t>(np * tau_cols));
+                        if (!density.polarized)
+                        {
+                            for (Eigen::Index p = 0; p < np; ++p)
+                                tau_buf[static_cast<std::size_t>(p)] = density.total.tau(lo + p);
+                        }
+                        else
+                        {
+                            for (Eigen::Index p = 0; p < np; ++p)
+                            {
+                                tau_buf[static_cast<std::size_t>(2 * p)] = density.alpha.tau(lo + p);
+                                tau_buf[static_cast<std::size_t>(2 * p + 1)] = density.beta.tau(lo + p);
+                            }
+                        }
+                    }
+
+                    std::expected<void, std::string> eval;
+                    if (is_lda)
+                        eval = functional.evaluate_lda_exc_vxc(rho_buf, static_cast<int>(np), exc_buf, vrho_buf);
+                    else if (is_gga)
+                        eval = functional.evaluate_gga_exc_vxc(rho_buf, sigma_buf, static_cast<int>(np), exc_buf, vrho_buf, vsigma_buf);
+                    else
+                        eval = functional.evaluate_mgga_exc_vxc(rho_buf, sigma_buf, tau_buf, static_cast<int>(np), exc_buf, vrho_buf, vsigma_buf, vtau_buf);
+
+                    if (!eval)
+                    {
+#ifdef USE_OPENMP
+#pragma omp critical
+#endif
+                        {
+                            if (!failed)
+                            {
+                                failed = true;
+                                first_error = label + " evaluation failed: " + eval.error();
+                            }
+                        }
+                        continue;
+                    }
+
+                    for (Eigen::Index p = 0; p < np; ++p)
+                    {
+                        result.exc(lo + p) = exc_buf[static_cast<std::size_t>(p)];
+                        for (int col = 0; col < spin_cols; ++col)
+                            result.vrho(lo + p, col) = vrho_buf[static_cast<std::size_t>(p * spin_cols + col)];
+                        for (int col = 0; col < sigma_cols; ++col)
+                            result.vsigma(lo + p, col) = vsigma_buf[static_cast<std::size_t>(p * sigma_cols + col)];
+                        for (int col = 0; col < tau_cols; ++col)
+                            result.vtau(lo + p, col) = vtau_buf[static_cast<std::size_t>(p * tau_cols + col)];
+                    }
                 }
             }
-            else if (functional.is_meta_gga_like())
-            {
-                if (auto eval = functional.evaluate_mgga_exc_vxc(
-                        rho, pack_sigma(density), pack_tau(density), static_cast<int>(npoints), exc, vrho, vsigma, vtau);
-                    !eval)
-                    return std::unexpected(label + " meta-GGA evaluation failed: " + eval.error());
-            }
-            else
-            {
-                return std::unexpected(label + " evaluation reached an unsupported functional family");
-            }
-
-            result.exc = Eigen::Map<const Eigen::VectorXd>(exc.data(), npoints);
-            result.vrho = unpack_point_major(vrho, npoints, functional.spin_components());
-            if (vsigma.empty())
-                result.vsigma.resize(npoints, 0);
-            else
-                result.vsigma = unpack_point_major(vsigma, npoints, functional.sigma_components());
-            if (vtau.empty())
-                result.vtau.resize(npoints, 0);
-            else
-                result.vtau = unpack_point_major(vtau, npoints, functional.spin_components());
+            if (failed)
+                return std::unexpected(first_error);
 
             // The XC energy density stored here is the quadrature-ready
             // integrand rho(r) * eps_xc(r).  The actual scalar XC contribution
@@ -753,11 +842,13 @@ namespace DFT
                 const double gp = r2 * w0p[j] + kp[j];
                 const double g = r2 * w0 + k;
                 const double gt = g + gp;
-                double t = rpw[j] / (g * gp * gt);
+                const double inv = 1.0 / (g * gp * gt);
+                const double t = rpw[j] * inv;
                 F += t;
-                t *= 1.0 / g + 1.0 / gt;
-                U += t;
-                W += t * r2;
+                // Exact algebraic identity: 1/g + 1/gt = gp*(g + gt) / (g*gp*gt).
+                const double u = t * (gp * (g + gt) * inv);
+                U += u;
+                W += u * r2;
             }
             F *= -1.5;
             out.exc(i) = beta + 0.5 * F;
