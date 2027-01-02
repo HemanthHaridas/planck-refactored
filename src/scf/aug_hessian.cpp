@@ -168,6 +168,7 @@ namespace HartreeFock::SCF
 
         double prev_eigenvalue = std::numeric_limits<double>::infinity();
         Eigen::VectorXd best_x = Eigen::VectorXd::Zero(x0.size());
+        Eigen::VectorXd best_Hx = Eigen::VectorXd::Zero(x0.size());
         double best_residual = std::numeric_limits<double>::infinity();
         double best_eigenvalue = 0.0;
         double best_v0 = 0.0;
@@ -224,6 +225,7 @@ namespace HartreeFock::SCF
             {
                 best_residual = residual_norm;
                 best_x = x_trial;
+                best_Hx = Hx_trial;
                 best_eigenvalue = w;
                 best_v0 = mode.v0;
             }
@@ -283,12 +285,21 @@ namespace HartreeFock::SCF
                 Eigen::MatrixXd V_new(x0.size(), 0);
                 Eigen::MatrixXd HV_new(x0.size(), 0);
 
-                auto append_restart = [&](Eigen::VectorXd v)
+                auto append_restart = [&](Eigen::VectorXd v, const Eigen::VectorXd *hv_cached)
                 {
                     const double v_norm = v.norm();
                     if (!(std::isfinite(v_norm)) || v_norm < lindep)
                         return;
-                    v /= v_norm;
+                    const double inv_norm = 1.0 / v_norm;
+                    v *= inv_norm;
+                    if (V_new.cols() == 0 && hv_cached != nullptr)
+                    {
+                        V_new.conservativeResize(Eigen::NoChange, 1);
+                        HV_new.conservativeResize(Eigen::NoChange, 1);
+                        V_new.col(0) = v;
+                        HV_new.col(0) = (*hv_cached) * inv_norm;
+                        return;
+                    }
                     if (orthonormalize_against(v, V_new, lindep) == 0.0)
                         return;
                     V_new.conservativeResize(Eigen::NoChange, V_new.cols() + 1);
@@ -297,8 +308,8 @@ namespace HartreeFock::SCF
                     HV_new.col(HV_new.cols() - 1) = h_op(v);
                 };
 
-                append_restart(best_x);
-                append_restart(next);
+                append_restart(best_x, &best_Hx);
+                append_restart(next, nullptr);
                 if (V_new.cols() == 0)
                     break;
                 V = std::move(V_new);

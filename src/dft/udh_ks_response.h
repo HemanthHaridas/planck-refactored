@@ -22,6 +22,10 @@ namespace DFT::Gradient
 
     using UDHMatrixResponseFn = std::function<std::expected<Eigen::MatrixXd, std::string>(
         const Eigen::Ref<const Eigen::MatrixXd> &)>;
+    using UDHBatchedJKFn = std::function<std::expected<std::array<Eigen::MatrixXd, 3>, std::string>(
+        const Eigen::Ref<const Eigen::MatrixXd> &total,
+        const Eigen::Ref<const Eigen::MatrixXd> &alpha,
+        const Eigen::Ref<const Eigen::MatrixXd> &beta)>;
     using UDHXCResponseFn = std::function<std::expected<UDHSpinMatrices, std::string>(
         const UDHSpinMatrices &)>;
 
@@ -39,7 +43,8 @@ namespace DFT::Gradient
         Eigen::Index nbasis = 0;
         double exact_exchange = 0.0;
         UDHMatrixResponseFn coulomb, exchange; // raw J and K (no coefficients)
-        UDHXCResponseFn xc;                  // physical polarized dVxc/dP
+        UDHXCResponseFn xc;                    // physical polarized dVxc/dP
+        UDHBatchedJKFn batched_jk;             // optional fused (J[Pa+Pb], K[Pa], K[Pb])
 
         [[nodiscard]] std::expected<UDHKSResponseChannels, std::string>
         apply_channels(const UDHSpinMatrices &trial) const;

@@ -299,35 +299,31 @@ std::expected<std::vector<double>, std::string> transform_eri_cart_to_sph_impl(
     if (eri_cart.size() != nc * nc * nc * nc)
         return std::unexpected("transform_eri_cart_to_sph: eri_cart size does not match n_cart^4");
 
-    // Four successive single-index contractions. Each step replaces one Cartesian index
-    // (size nc) with a spherical index (size ns); intermediates shrink as we go.
-    // Indexing is row-major in the order (a,b,c,d).
-    auto Cval = [&](std::size_t s, std::size_t c) -> double {
-        return C(static_cast<Eigen::Index>(s), static_cast<Eigen::Index>(c));
-    };
+    // Precompute CSR nonzeros of the block-diagonal Cartesian->spherical matrix C
+    // (1-6 nonzeros per row) so every contraction stage skips exact zeros without
+    // scanning all nc columns.
+    struct RowEntry { std::size_t col; double val; };
+    std::vector<std::vector<RowEntry>> c_rows(ns);
+    for (std::size_t s = 0; s < ns; ++s)
+        for (std::size_t c = 0; c < nc; ++c)
+        {
+            const double v = C(static_cast<Eigen::Index>(s), static_cast<Eigen::Index>(c));
+            if (v != 0.0)
+                c_rows[s].push_back({c, v});
+        }
 
     // Step 1: t1[p,ν,λ,σ] = Σ_μ C[p,μ] eri[μ,ν,λ,σ]   shape ns·nc·nc·nc
-    //
-    // Each step is parallelized over its outermost index, which owns a disjoint
-    // output slab (t1[p*...], t2[(p,q)*...], t3[(pq,r)*...], out[pqr*...]). No
-    // thread shares a write target and the inner accumulation order is
-    // unchanged, so the result is bitwise-identical to the serial version — a
-    // scheduling change only. This transform is never called from inside an
-    // OpenMP parallel region, so there is no nesting / over-subscription risk.
     std::vector<double> t1(ns * nc * nc * nc, 0.0);
 #ifdef USE_OPENMP
 #pragma omp parallel for schedule(static)
 #endif
     for (std::size_t p = 0; p < ns; ++p)
-        for (std::size_t mu = 0; mu < nc; ++mu)
+        for (const auto &e : c_rows[p])
         {
-            const double c = Cval(p, mu);
-            if (c == 0.0)
-                continue;
-            const double *src = &eri_cart[mu * nc * nc * nc];
+            const double *src = &eri_cart[e.col * nc * nc * nc];
             double *dst = &t1[p * nc * nc * nc];
             for (std::size_t k = 0; k < nc * nc * nc; ++k)
-                dst[k] += c * src[k];
+                dst[k] += e.val * src[k];
         }
     if (release)
     {
@@ -342,15 +338,12 @@ std::expected<std::vector<double>, std::string> transform_eri_cart_to_sph_impl(
 #endif
     for (std::size_t p = 0; p < ns; ++p)
         for (std::size_t q = 0; q < ns; ++q)
-            for (std::size_t nu = 0; nu < nc; ++nu)
+            for (const auto &e : c_rows[q])
             {
-                const double c = Cval(q, nu);
-                if (c == 0.0)
-                    continue;
-                const double *src = &t1[(p * nc + nu) * nc * nc];
+                const double *src = &t1[(p * nc + e.col) * nc * nc];
                 double *dst = &t2[(p * ns + q) * nc * nc];
                 for (std::size_t k = 0; k < nc * nc; ++k)
-                    dst[k] += c * src[k];
+                    dst[k] += e.val * src[k];
             }
     t1.clear();
     t1.shrink_to_fit();
@@ -362,15 +355,12 @@ std::expected<std::vector<double>, std::string> transform_eri_cart_to_sph_impl(
 #endif
     for (std::size_t pq = 0; pq < ns * ns; ++pq)
         for (std::size_t r = 0; r < ns; ++r)
-            for (std::size_t lam = 0; lam < nc; ++lam)
+            for (const auto &e : c_rows[r])
             {
-                const double c = Cval(r, lam);
-                if (c == 0.0)
-                    continue;
-                const double *src = &t2[(pq * nc + lam) * nc];
+                const double *src = &t2[(pq * nc + e.col) * nc];
                 double *dst = &t3[(pq * ns + r) * nc];
                 for (std::size_t s = 0; s < nc; ++s)
-                    dst[s] += c * src[s];
+                    dst[s] += e.val * src[s];
             }
     t2.clear();
     t2.shrink_to_fit();
@@ -387,8 +377,8 @@ std::expected<std::vector<double>, std::string> transform_eri_cart_to_sph_impl(
         for (std::size_t s = 0; s < ns; ++s)
         {
             double acc = 0.0;
-            for (std::size_t sig = 0; sig < nc; ++sig)
-                acc += Cval(s, sig) * src[sig];
+            for (const auto &e : c_rows[s])
+                acc += e.val * src[e.col];
             dst[s] = acc;
         }
     }

@@ -211,6 +211,11 @@ namespace HartreeFock::Gradient
                             if (gpairs[P].qmax * gpairs[Q].qmax < tol_eri)
                                 continue;
                             const std::size_t s4[4] = {gpairs[P].a, gpairs[P].b, gpairs[Q].a, gpairs[Q].b};
+                            // Exact translational invariance: 1-center quartets have identically zero gradient.
+                            if (group_atom[s4[0]] == group_atom[s4[1]] &&
+                                group_atom[s4[0]] == group_atom[s4[2]] &&
+                                group_atom[s4[0]] == group_atom[s4[3]])
+                                continue;
                             r.ab = pair_of[groups[s4[0]].first_ao * nb + groups[s4[1]].first_ao];
                             r.cd = pair_of[groups[s4[2]].first_ao * nb + groups[s4[3]].first_ao];
                             for (int s = 0; s < 4; ++s)

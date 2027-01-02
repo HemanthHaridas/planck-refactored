@@ -71,7 +71,6 @@ namespace DFT::Gradient
         stats.krylov_matrix_bytes=result->krylov_matrix_bytes;
         stats.true_residuals=std::move(result->true_residuals);
         // Independently refreshed, unpreconditioned residual after the solve.
-        // No preconditioner floor or denominator shift enters this action.
         auto final=counted(z);
         if (!final) return std::unexpected(final.error());
         stats.residual_max_abs=(*final-b).cwiseAbs().maxCoeff();

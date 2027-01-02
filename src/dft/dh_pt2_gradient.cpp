@@ -728,26 +728,39 @@ namespace DFT::Gradient
         // the raw Cv z Co^T matrix into R(D') misses this symmetrization and
         // its factor of two, most visibly in the XC Hessian channel.
         const Eigen::MatrixXd delta_density = 2.0 * (out.raw_z_ao + out.raw_z_ao.transpose());
-        auto coulomb = response.coulomb(delta_density);
-        if (!coulomb) return std::unexpected("DH Eq. 27 Coulomb: "+coulomb.error());
         auto xc = response.xc(delta_density);
         if (!xc) return std::unexpected("DH Eq. 27 XC: "+xc.error());
-        if (coulomb->rows() != nao || coulomb->cols() != nao || xc->rows() != nao || xc->cols() != nao)
-            return std::unexpected("DH Eq. 27 Hessian: Coulomb or XC orbital-density response has wrong dimensions.");
-        if (!coulomb->allFinite() || !xc->allFinite())
-            return std::unexpected("DH Eq. 27 Hessian: nonfinite Coulomb or XC response.");
+        if (xc->rows() != nao || xc->cols() != nao || !xc->allFinite())
+            return std::unexpected("DH Eq. 27 Hessian: nonfinite or wrong-sized XC response.");
         const auto transform_ai = [&c_occ, &c_virt](const Eigen::MatrixXd &ao)
         { return c_virt.transpose() * ao * c_occ; };
-        out.coulomb_ai = transform_ai(*coulomb);
         out.xc_ai = transform_ai(*xc);
         out.exchange_ai = Eigen::MatrixXd::Zero(nv, no);
-        if (response.exact_exchange != 0.0)
+        if (response.exact_exchange != 0.0 && response.paired_coulomb_exchange)
         {
-            auto exchange = response.exchange(delta_density);
-            if (!exchange) return std::unexpected("DH Eq. 27 exchange: "+exchange.error());
-            if (exchange->rows() != nao || exchange->cols() != nao || !exchange->allFinite())
-                return std::unexpected("DH Eq. 27 Hessian: exchange orbital-density response failed.");
-            out.exchange_ai.noalias() = -0.5 * response.exact_exchange * transform_ai(*exchange);
+            auto jk = response.paired_coulomb_exchange(delta_density);
+            if (!jk) return std::unexpected("DH Eq. 27 J/K: "+jk.error());
+            if (jk->first.rows() != nao || jk->first.cols() != nao || !jk->first.allFinite() ||
+                jk->second.rows() != nao || jk->second.cols() != nao || !jk->second.allFinite())
+                return std::unexpected("DH Eq. 27 Hessian: paired J/K orbital-density response failed.");
+            out.coulomb_ai = transform_ai(jk->first);
+            out.exchange_ai.noalias() = -0.5 * response.exact_exchange * transform_ai(jk->second);
+        }
+        else
+        {
+            auto coulomb = response.coulomb(delta_density);
+            if (!coulomb) return std::unexpected("DH Eq. 27 Coulomb: "+coulomb.error());
+            if (coulomb->rows() != nao || coulomb->cols() != nao || !coulomb->allFinite())
+                return std::unexpected("DH Eq. 27 Hessian: Coulomb orbital-density response has wrong dimensions.");
+            out.coulomb_ai = transform_ai(*coulomb);
+            if (response.exact_exchange != 0.0)
+            {
+                auto exchange = response.exchange(delta_density);
+                if (!exchange) return std::unexpected("DH Eq. 27 exchange: "+exchange.error());
+                if (exchange->rows() != nao || exchange->cols() != nao || !exchange->allFinite())
+                    return std::unexpected("DH Eq. 27 Hessian: exchange orbital-density response failed.");
+                out.exchange_ai.noalias() = -0.5 * response.exact_exchange * transform_ai(*exchange);
+            }
         }
         out.response_ai = out.coulomb_ai + out.exchange_ai + out.xc_ai;
         out.orbital_energy_ai = Eigen::MatrixXd::Zero(nv, no);

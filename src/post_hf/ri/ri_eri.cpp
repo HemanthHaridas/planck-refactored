@@ -2750,6 +2750,9 @@ namespace HartreeFock::Correlation::RI
                         {
                             const Eigen::MatrixXd *Dj = channels[m].Pj, *Dk = channels[m].Pk;
                             const double c = ctil(P, static_cast<Eigen::Index>(m));
+                            Eigen::MatrixXd W;
+                            if (Dk)
+                                W.noalias() = *Dk * YP;
                             for (int q = 0; q < 3; ++q)
                             {
                                 const Eigen::MatrixXd &g = ip1[3 * cc + q];
@@ -2769,7 +2772,6 @@ namespace HartreeFock::Correlation::RI
                                 }
                                 if (!Dk)
                                     continue;
-                                const Eigen::MatrixXd W = *Dk * YP;
                                 const Eigen::MatrixXd E = g * W;
                                 S[slot(m, q, 1)] += E;
                                 Eigen::MatrixXd F = Eigen::MatrixXd::Zero(nb, nb); // ip1ᵀ W

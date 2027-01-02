@@ -49,10 +49,40 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Default to -O3 when no CMAKE_BUILD_TYPE is set. Debug/RelWithDebInfo/etc.
+# Default to -O3 -DNDEBUG when no CMAKE_BUILD_TYPE is set. Debug/RelWithDebInfo/etc.
 # keep their standard flags so debugging and profiling builds aren't clobbered.
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-O3>)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-O3> $<$<COMPILE_LANGUAGE:CXX>:-DNDEBUG>)
+endif()
+
+# Exact-IEEE-754 vectorization helper: -fno-math-errno removes errno side-effects
+# on sqrt/exp/log without relaxing floating-point precision (unlike -ffast-math).
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    add_compile_options($<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CONFIG:Debug>>>:-fno-math-errno>)
+endif()
+
+# Opt-in SIMD/architecture tuning and LTO (off/portable by default so cluster
+# binaries stay portable across heterogeneous nodes).
+set(PLANCK_ARCH "portable" CACHE STRING "CPU architecture tuning: portable, native, x86-64-v3, x86-64-v4")
+if(PLANCK_ARCH STREQUAL "native")
+    if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-mcpu=native>)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-march=native>)
+    endif()
+elseif(NOT PLANCK_ARCH STREQUAL "portable" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-march=${PLANCK_ARCH}>)
+endif()
+
+option(PLANCK_LTO "Enable Link-Time Optimization (IPO) on non-generated targets" OFF)
+if(PLANCK_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _planck_ipo_ok OUTPUT _planck_ipo_err)
+    if(_planck_ipo_ok)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+    else()
+        message(WARNING "PLANCK_LTO requested but IPO is not supported: ${_planck_ipo_err}")
+    endif()
 endif()
 
 message(STATUS "Building on : ${CMAKE_SYSTEM_NAME} using following compiler flags : ${CMAKE_CXX_FLAGS}")

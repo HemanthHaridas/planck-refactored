@@ -22,6 +22,7 @@ std::expected<int, std::string> HartreeFock::Correlation::run_post_hf(
     calculator._ccsd_reference_correlation_energy = 0.0;
     std::expected<void, std::string> corr_res;
     std::string corr_tag;
+    std::optional<HartreeFock::Correlation::RMP2Result> saved_rmp2;
 
     // Which methods take an ROHF reference is METHOD_SUPPORT's decision
     // (src/scf/capabilities.cpp), made before the SCF.
@@ -47,9 +48,13 @@ std::expected<int, std::string> HartreeFock::Correlation::run_post_hf(
         corr_tag = "RMP2 :";
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, corr_tag, "Computing MP2 correlation energy");
         auto mp2_res = HartreeFock::Correlation::rmp2_kernel(calculator, shellpairs, calculator._mp2);
-        corr_res = mp2_res
-                       ? HartreeFock::Correlation::apply_rmp2_result(calculator, *mp2_res)
-                       : std::unexpected(mp2_res.error());
+        if (mp2_res)
+        {
+            corr_res = HartreeFock::Correlation::apply_rmp2_result(calculator, *mp2_res);
+            saved_rmp2 = std::move(*mp2_res);
+        }
+        else
+            corr_res = std::unexpected(mp2_res.error());
     }
     else if (calculator._correlation == HartreeFock::PostHF::UMP2)
     {
@@ -162,10 +167,9 @@ std::expected<int, std::string> HartreeFock::Correlation::run_post_hf(
 
             if (calculator._correlation == HartreeFock::PostHF::RMP2)
             {
-                auto mp2_res = HartreeFock::Correlation::rmp2_kernel(calculator, shellpairs, calculator._mp2);
-                auto nat_res = mp2_res
-                                   ? HartreeFock::Correlation::rmp2_make_natural_orbitals(*mp2_res)
-                                   : std::unexpected(mp2_res.error());
+                auto nat_res = saved_rmp2
+                                   ? HartreeFock::Correlation::rmp2_make_natural_orbitals(*saved_rmp2)
+                                   : std::unexpected(std::string("RMP2 result unavailable"));
                 if (nat_res)
                     HartreeFock::Logger::mp2_natural_orbitals(
                         nat_res->occupations, nat_res->coefficients_mo);

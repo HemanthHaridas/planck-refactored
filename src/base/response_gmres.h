@@ -57,9 +57,8 @@ namespace DFT::Response
         const double target = tolerance * std::max(1.0, b.cwiseAbs().maxCoeff());
         if (!std::isfinite(target)) return std::unexpected("GMRES: nonfinite residual target");
         out.x = Eigen::VectorXd::Zero(n);
-        auto ax = apply(out.x);
-        if (!ax) return std::unexpected(ax.error());
-        Eigen::VectorXd residual = b - *ax;
+        Eigen::VectorXd ax = Eigen::VectorXd::Zero(n);
+        Eigen::VectorXd residual = b;
         out.true_residuals.push_back(residual.cwiseAbs().maxCoeff());
         if (out.true_residuals.back() <= target)
         {
@@ -72,10 +71,12 @@ namespace DFT::Response
             const int width = std::min({restart, static_cast<int>(n), max_iterations - out.iterations});
             Eigen::MatrixXd basis = Eigen::MatrixXd::Zero(n, width + 1);
             Eigen::MatrixXd directions = Eigen::MatrixXd::Zero(n, width);
+            Eigen::MatrixXd az = Eigen::MatrixXd::Zero(n, width);
             Eigen::MatrixXd h = Eigen::MatrixXd::Zero(width + 1, width);
             out.krylov_matrix_bytes = std::max(out.krylov_matrix_bytes,
-                sizeof(double)*static_cast<std::size_t>(basis.size()+directions.size()+h.size()));
+                sizeof(double)*static_cast<std::size_t>(basis.size()+directions.size()+az.size()+h.size()));
             const Eigen::VectorXd start = out.x;
+            const Eigen::VectorXd ax0 = ax;
             const double beta = residual.norm();
             if (!std::isfinite(beta) || beta==0.0) return std::unexpected("GMRES: invalid residual norm");
             basis.col(0) = residual / beta;
@@ -84,6 +85,7 @@ namespace DFT::Response
                 directions.col(j) = inverse.cwiseProduct(basis.col(j));
                 auto applied = apply(directions.col(j));
                 if (!applied) return std::unexpected(applied.error());
+                az.col(j) = *applied;
                 Eigen::VectorXd w = *applied;
                 const double initial_norm = w.norm();
                 if (!std::isfinite(initial_norm)) return std::unexpected("GMRES: nonfinite action norm");
@@ -104,16 +106,29 @@ namespace DFT::Response
                     .colPivHouseholderQr().solve(target_vector);
                 out.x = start + directions.leftCols(j + 1) * y;
                 if (!out.x.allFinite()) return std::unexpected("GMRES: nonfinite iterate");
-                ax = apply(out.x);
-                if (!ax) return std::unexpected(ax.error());
-                residual = b - *ax;
+                // A is linear: A x = A x0 + (A Z) y uses the products already
+                // held, avoiding a second operator action per iteration.
+                ax = ax0 + az.leftCols(j + 1) * y;
+                residual = b - ax;
                 ++out.iterations;
-                out.true_residuals.push_back(residual.cwiseAbs().maxCoeff());
-                if (out.true_residuals.back() <= target)
+                const double est_res = residual.cwiseAbs().maxCoeff();
+                if (est_res <= target)
                 {
-                    out.converged = true;
-                    return out;
+                    auto fresh = apply(out.x);
+                    if (!fresh) return std::unexpected(fresh.error());
+                    ax = std::move(*fresh);
+                    residual = b - ax;
+                    const double true_res = residual.cwiseAbs().maxCoeff();
+                    out.true_residuals.push_back(true_res);
+                    if (true_res <= target)
+                    {
+                        out.converged = true;
+                        return out;
+                    }
+                    // Drift on confirmation: restart Krylov subspace from fresh residual.
+                    break;
                 }
+                out.true_residuals.push_back(est_res);
                 if (breakdown) return out; // Report failure; never substitute dense Z.
             }
         }

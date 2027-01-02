@@ -221,7 +221,7 @@ namespace
             near(analytic*pack(solved->z_ai),-pack(rectangular_rhs),1e-11);
             const V reference=fd.transpose().colPivHouseholderQr().solve(-pack(rectangular_rhs));
             near(pack(solved->z_ai),reference,2e-9);
-            check(solved->iterations>0 && solved->action_count==2+2*solved->iterations);
+            check(solved->iterations>0 && solved->action_count==2+solved->iterations);
             std::cout<<"U4 rectangular pairs="<<n<<" Fock-column FD="<<largest<<" channel FD="<<channels
                 <<" Z FD="<<maxabs(pack(solved->z_ai)-reference)<<" residual="<<solved->residual_max_abs
                 <<"; U3 all-active rejection confirmed\n";
@@ -230,7 +230,7 @@ namespace
         check(rhs.has_value()); if(!rhs) throw std::runtime_error(rhs.error());
         auto solved=solve_udh_zvector(in,rhs->total_ai);
         check(solved.has_value()); if(!solved) throw std::runtime_error(solved.error());
-        check(solved->action_count==2+2*solved->iterations);
+        check(solved->action_count==(solved->iterations==0 ? 1 : 2+solved->iterations));
         near(TestOracle::dense_udh_jacobian(in),analytic,0);
         near(analytic*pack(solved->z_ai),-pack(rhs->total_ai),1e-11);
         const V reference=fd.transpose().colPivHouseholderQr().solve(-pack(rhs->total_ai));

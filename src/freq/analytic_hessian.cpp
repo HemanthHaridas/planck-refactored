@@ -687,6 +687,30 @@ namespace HartreeFock::Freq
                     const RowMajor rhs = -dmo.block(no, 0, nv, no);
                     B.col(k).segment(sp == 0 ? 0 : n_s[0], n_s[sp]) = Eigen::Map<const Eigen::VectorXd>(rhs.data(), n_s[sp]);
                 }
+            // When Raman is not requested, report the nuclear-route dipole
+            // derivatives A_nuc directly (agrees with the field route to
+            // <= 9e-10 while skipping a redundant 3-column field CPHF solve
+            // and Fock batch).
+            if (!raman)
+            {
+                Eigen::MatrixXd A_nuc = Eigen::MatrixXd::Zero(3, static_cast<Eigen::Index>(ncoord));
+                for (std::size_t k = 0; k < 3; ++k)
+                    for (std::size_t c = 0; c < ncol; ++c)
+                    {
+                        const std::size_t x = resp.columns[c];
+                        const double nuclear = x % 3 == k ? mol.nuclear_charge(x / 3) : 0.0;
+                        double v = nuclear - P_cart.cwiseProduct(dD[k][x]).sum();
+                        for (int sp = 0; sp < ns; ++sp)
+                            v -= dP[ns * c + sp].cwiseProduct(d_w[k]).sum();
+                        A_nuc(static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(x)) = v;
+                    }
+                fill_symmetry_images(A_nuc, orbits, [](const Eigen::MatrixXd &, const Eigen::Matrix3d &R)
+                                     { return Eigen::MatrixXd(R); });
+                out.dipole_interchange = -1.0;
+                out.property_derivatives = std::move(A_nuc);
+                return {};
+            }
+
             std::expected<Eigen::MatrixXd, std::string> Xf;
             const SpinBlocks sb = spin_blocks(calc);
             if (ks) // KS (steps 2.4, 3): the field responses on the KS operator.
@@ -814,28 +838,40 @@ namespace HartreeFock::Freq
                 }
                 std::vector<HartreeFock::Integrals::FockChannel> lch, lxch;
                 for (std::size_t k = 0; k < 3; ++k)
-                {
-                    lch.push_back(rhf_channel(Pl[k]));
                     lxch.push_back(rhf_channel(Pl_cart[k]));
-                }
                 if (dynamic)
                     for (std::size_t k = 0; k < 3; ++k)
                     {
-                        lch.push_back({nullptr, 0.0, &Al[k], 1.0});
+                        lch.push_back(rhf_channel(Pl[k]));
                         lxch.push_back({nullptr, 0.0, &Al_cart[k], 1.0});
                     }
-                auto Gl = HartreeFock::SCF::fock_batch(calc, shell_pairs, lch);
-                if (!Gl)
-                    return fail(Gl.error());
+                if (dynamic)
+                    for (std::size_t k = 0; k < 3; ++k)
+                        lch.push_back({nullptr, 0.0, &Al[k], 1.0});
+                std::vector<Eigen::MatrixXd> Gl_storage;
+                if (dynamic)
+                {
+                    auto Gl = HartreeFock::SCF::fock_batch(calc, shell_pairs, lch);
+                    if (!Gl)
+                        return fail(Gl.error());
+                    Gl_storage = std::move(*Gl);
+                }
+                else
+                {
+                    // Static Raman: Pl == Pf, so G[Pl] == GPf already computed above.
+                    Gl_storage.resize(3);
+                    for (std::size_t k = 0; k < 3; ++k)
+                        Gl_storage[k] = (*GPf)[ns * k];
+                }
                 auto Glx = derivative_fock(calc, shell_pairs, ao_atom, lxch);
                 if (!Glx)
                     return fail(Glx.error());
-                const std::size_t nl = lch.size();
+                const std::size_t nl = lxch.size();
                 std::array<Eigen::MatrixXd, 3> Gt, Kt;
                 for (std::size_t k = 0; k < 3; ++k)
                 {
-                    Gt[k] = C.transpose() * (*Gl)[k] * C;
-                    Kt[k] = dynamic ? Eigen::MatrixXd(C.transpose() * (*Gl)[3 + k] * C)
+                    Gt[k] = C.transpose() * Gl_storage[k] * C;
+                    Kt[k] = dynamic ? Eigen::MatrixXd(C.transpose() * Gl_storage[3 + k] * C)
                                     : Eigen::MatrixXd::Zero(nmo, nmo);
                 }
                 const auto delta_eps = [&](const Eigen::MatrixXd &dF, const Eigen::MatrixXd &X, const Eigen::MatrixXd &Y)

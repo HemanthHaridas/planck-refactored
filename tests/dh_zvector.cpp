@@ -43,13 +43,13 @@ bool test_dh_zvector()
     const auto iterative=solve_dh_zvector(rhs,co,cv,eps,*response,gmres_options);
     check(iterative && (dense-known).norm()<1e-11 &&
         (iterative->z_ai-known).norm()<1e-11 && (iterative->z_ai-dense).norm()<1e-11 &&
-        iterative->restarts>0 && iterative->action_count==2+2*iterative->iterations &&
+        iterative->restarts>0 && iterative->action_count==2+iterative->iterations &&
         iterative->residual_max_abs<=1e-13,"dense oracle, packing, restart and fresh residual");
     gmres_options.max_iterations=1;
     const auto exhausted=solve_dh_zvector(rhs,co,cv,eps,*response,gmres_options);
     check(!exhausted && exhausted.error().find("no dense fallback")!=std::string::npos,"iteration exhaustion fails closed");
     const auto zero=solve_dh_zvector(Eigen::MatrixXd::Zero(nv,no),co,cv,eps,*response);
-    check(zero && zero->iterations==0 && zero->action_count==2 && zero->z_ai.norm()==0,"zero RHS still final-checked");
+    check(zero && zero->iterations==0 && zero->action_count==1 && zero->z_ai.norm()==0,"zero RHS still final-checked");
     for (int channel=0;channel<3;++channel)
     {
         auto failed=*response;
@@ -84,10 +84,10 @@ bool test_dh_zvector()
     }
     int xc_calls=0;
     scalar.xc=[&](const Eigen::Ref<const Eigen::MatrixXd> &q)->std::expected<Eigen::MatrixXd,std::string>
-    { ++xc_calls; return Eigen::MatrixXd::Constant(q.rows(),q.cols(),xc_calls>=4?.1:0).eval(); };
+    { ++xc_calls; return Eigen::MatrixXd::Constant(q.rows(),q.cols(),xc_calls>=3?.1:0).eval(); };
     const auto changed=solve_dh_zvector(Eigen::MatrixXd::Constant(1,1,-.6),
         one_c.leftCols(1),one_c.rightCols(1),Eigen::Vector2d::Zero(),scalar);
-    check(!changed && xc_calls==4 && changed.error().find("fresh final residual")!=std::string::npos,
+    check(!changed && xc_calls==3 && changed.error().find("fresh final residual")!=std::string::npos,
         "fresh residual detects changed callback after convergence");
     scalar.coulomb=map(Eigen::MatrixXd::Zero(2,2)); scalar.xc=scalar.coulomb;
     check(!solve_dh_zvector(Eigen::MatrixXd::Ones(1,1),one_c.leftCols(1),one_c.rightCols(1),

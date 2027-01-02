@@ -117,14 +117,19 @@ namespace DFT
         data->ground=std::move(ground->total); data->gga=x.is_gga_like();
         std::vector<double> rho(static_cast<std::size_t>(n)),sigma;
         for (Eigen::Index p=0;p<n;++p) rho[p]=data->ground.rho(p);
+        const bool separate_c = !x.is_combined_exchange_correlation();
         std::vector<double> rr_c,rs_c,ss_c,vs_c;
         if (!data->gga)
         {
             auto a=x.evaluate_lda_fxc(rho,static_cast<int>(n),data->rr);
             if (!a) return std::unexpected(a.error());
-            auto b=c.evaluate_lda_fxc(rho,static_cast<int>(n),rr_c);
-            if (!b) return std::unexpected(b.error());
-            drop_correlation_if_combined(x,rr_c);
+            if (separate_c)
+            {
+                auto b=c.evaluate_lda_fxc(rho,static_cast<int>(n),rr_c);
+                if (!b) return std::unexpected(b.error());
+            }
+            else
+                rr_c.assign(static_cast<std::size_t>(n), 0.0);
         }
         else
         {
@@ -134,13 +139,22 @@ namespace DFT
             std::vector<double> exc,vrho;
             auto a=x.evaluate_gga_exc_vxc(rho,sigma,static_cast<int>(n),exc,vrho,data->vs);
             if (!a) return std::unexpected(a.error());
-            auto b=c.evaluate_gga_exc_vxc(rho,sigma,static_cast<int>(n),exc,vrho,vs_c);
-            if (!b) return std::unexpected(b.error());
             auto f=x.evaluate_gga_fxc(rho,sigma,static_cast<int>(n),data->rr,data->rs,data->ss);
             if (!f) return std::unexpected(f.error());
-            auto g=c.evaluate_gga_fxc(rho,sigma,static_cast<int>(n),rr_c,rs_c,ss_c);
-            if (!g) return std::unexpected(g.error());
-            drop_correlation_if_combined(x,rr_c,rs_c,ss_c,vs_c);
+            if (separate_c)
+            {
+                auto b=c.evaluate_gga_exc_vxc(rho,sigma,static_cast<int>(n),exc,vrho,vs_c);
+                if (!b) return std::unexpected(b.error());
+                auto g=c.evaluate_gga_fxc(rho,sigma,static_cast<int>(n),rr_c,rs_c,ss_c);
+                if (!g) return std::unexpected(g.error());
+            }
+            else
+            {
+                rr_c.assign(static_cast<std::size_t>(n), 0.0);
+                rs_c.assign(static_cast<std::size_t>(n), 0.0);
+                ss_c.assign(static_cast<std::size_t>(n), 0.0);
+                vs_c.assign(static_cast<std::size_t>(n), 0.0);
+            }
         }
         const auto combine=[n](std::vector<double> &a,const std::vector<double> &b)
         {

@@ -844,9 +844,10 @@ namespace DFT::Driver
             return std::unexpected(H.error());
         HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
                                      std::format("max |H - H^T| before symmetrizing {:.3e} Ha/Bohr^2", extras.asymmetry));
-        HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
-                                     std::format("dipole derivatives, nuclear vs field response: max diff {:.3e} a.u.",
-                                                 extras.dipole_interchange));
+        if (extras.dipole_interchange >= 0.0)
+            HartreeFock::Logger::logging(HartreeFock::LogLevel::Info, "Analytic Hessian :",
+                                         std::format("dipole derivatives, nuclear vs field response: max diff {:.3e} a.u.",
+                                                     extras.dipole_interchange));
         // D3/D4 depend on the nuclei alone: their Hessian is an additive block
         // with no orbital response (Open Work item 12a).
         auto H_disp = Dispersion::hessian(calculator);

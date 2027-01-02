@@ -286,12 +286,17 @@ namespace HartreeFock
             const Eigen::MatrixXd &C, const Eigen::MatrixXd &density_sph,
             const GroupOperations &ops, bool use_sym)
         {
-            auto eri_sph = HartreeFock::BasisFunctions::transform_eri_cart_to_sph(
-                eri_cart, C, nb_cart);
-            if (!eri_sph)
-                return std::unexpected(eri_sph.error());
-            const std::size_t nb_sph = static_cast<std::size_t>(C.rows());
-            Eigen::MatrixXd G = contract_fock_rhf(*eri_sph, nb_sph, density_sph);
+            if (static_cast<std::size_t>(C.cols()) != nb_cart)
+                return std::unexpected("spherical_fock_rhf_from_skeleton: C.cols() does not match nb_cart");
+            if (eri_cart.size() != nb_cart * nb_cart * nb_cart * nb_cart)
+                return std::unexpected("spherical_fock_rhf_from_skeleton: eri_cart size does not match nb_cart^4");
+            // Exact O(N^3) contraction identity:
+            //   sum_{rs} (T^sph_{pqrs} - 1/2 T^sph_{prqs}) P^sph_{rs}
+            //   == (C * G_cart[C^T P_sph C] * C^T)_{pq},
+            // avoiding the O(N^5) 4-index ERI transform on every SCF iteration.
+            const Eigen::MatrixXd P_cart = C.transpose() * density_sph * C;
+            const Eigen::MatrixXd G_cart = contract_fock_rhf(eri_cart, nb_cart, P_cart);
+            Eigen::MatrixXd G = C * G_cart * C.transpose();
             if (!use_sym)
                 return G;
             return symmetrize_matrix(G, ops);
@@ -303,12 +308,15 @@ namespace HartreeFock
             const Eigen::MatrixXd &C, const Eigen::MatrixXd &Pa_sph,
             const Eigen::MatrixXd &Pb_sph, const GroupOperations &ops, bool use_sym)
         {
-            auto eri_sph = HartreeFock::BasisFunctions::transform_eri_cart_to_sph(
-                eri_cart, C, nb_cart);
-            if (!eri_sph)
-                return std::unexpected(eri_sph.error());
-            const std::size_t nb_sph = static_cast<std::size_t>(C.rows());
-            auto [Ga, Gb] = contract_fock_uhf(*eri_sph, nb_sph, Pa_sph, Pb_sph);
+            if (static_cast<std::size_t>(C.cols()) != nb_cart)
+                return std::unexpected("spherical_fock_uhf_from_skeleton: C.cols() does not match nb_cart");
+            if (eri_cart.size() != nb_cart * nb_cart * nb_cart * nb_cart)
+                return std::unexpected("spherical_fock_uhf_from_skeleton: eri_cart size does not match nb_cart^4");
+            const Eigen::MatrixXd Pa_cart = C.transpose() * Pa_sph * C;
+            const Eigen::MatrixXd Pb_cart = C.transpose() * Pb_sph * C;
+            auto [Ga_cart, Gb_cart] = contract_fock_uhf(eri_cart, nb_cart, Pa_cart, Pb_cart);
+            Eigen::MatrixXd Ga = C * Ga_cart * C.transpose();
+            Eigen::MatrixXd Gb = C * Gb_cart * C.transpose();
             if (!use_sym)
                 return std::make_pair(Ga, Gb);
             auto Ga_s = symmetrize_matrix(Ga, ops);

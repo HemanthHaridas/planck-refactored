@@ -275,7 +275,8 @@ static std::expected<Eigen::MatrixXd, std::string> compute_closed_shell_gradient
     const auto &shells = basis._shells;
     const auto &bfs = basis._basis_functions;
     const std::size_t nshells = shells.size();
-    const Eigen::MatrixXd schwarz_q = build_pair_schwarz_table(shell_pairs, nb);
+    const Eigen::MatrixXd schwarz_q =
+        calc._scf._ri_jk ? Eigen::MatrixXd() : build_pair_schwarz_table(shell_pairs, nb);
 
     std::vector<int> bf_shell(nb, -1);
     for (std::size_t s = 0; s < nshells; ++s)
@@ -548,7 +549,8 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uhf_g
     const auto &shells = basis._shells;
     const auto &bfs = basis._basis_functions;
     const std::size_t nshells = shells.size();
-    const Eigen::MatrixXd schwarz_q = build_pair_schwarz_table(shell_pairs, nb);
+    const Eigen::MatrixXd schwarz_q =
+        calc._scf._ri_jk ? Eigen::MatrixXd() : build_pair_schwarz_table(shell_pairs, nb);
 
     std::vector<int> bf_shell(nb, -1);
     for (std::size_t s = 0; s < nshells; ++s)
@@ -672,7 +674,8 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_rohf_
     const auto &shells = basis._shells;
     const auto &bfs = basis._basis_functions;
     const std::size_t nshells = shells.size();
-    const Eigen::MatrixXd schwarz_q = build_pair_schwarz_table(shell_pairs, nb);
+    const Eigen::MatrixXd schwarz_q =
+        calc._scf._ri_jk ? Eigen::MatrixXd() : build_pair_schwarz_table(shell_pairs, nb);
 
     std::vector<int> bf_shell(nb, -1);
     for (std::size_t s = 0; s < nshells; ++s)
@@ -788,7 +791,8 @@ std::expected<Eigen::MatrixXd, std::string> HartreeFock::Gradient::compute_uks_g
     const auto &shells = basis._shells;
     const auto &bfs = basis._basis_functions;
     const std::size_t nshells = shells.size();
-    const Eigen::MatrixXd schwarz_q = build_pair_schwarz_table(shell_pairs, nb);
+    const Eigen::MatrixXd schwarz_q =
+        calc._scf._ri_jk ? Eigen::MatrixXd() : build_pair_schwarz_table(shell_pairs, nb);
 
     std::vector<int> bf_shell(nb, -1);
     for (std::size_t s = 0; s < nshells; ++s)

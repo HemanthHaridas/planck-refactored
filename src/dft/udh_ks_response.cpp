@@ -83,18 +83,31 @@ namespace DFT::Gradient
         const Eigen::MatrixXd zero = Eigen::MatrixXd::Zero(n, n);
         const Eigen::MatrixXd sum = trial.alpha + trial.beta;
         if (!sum.allFinite()) return std::unexpected("UDH U2: nonfinite total trial density.");
-        auto j = matrix_action(op.coulomb, sum, n, "UDH U2 J");
-        if (!j) return std::unexpected(j.error());
         UDHKSResponseChannels out;
-        out.coulomb = std::move(*j);
-        out.exchange = {zero, zero};
-        if (op.exact_exchange != 0.0)
+        if (op.exact_exchange != 0.0 && op.batched_jk)
         {
-            auto ka = matrix_action(op.exchange, trial.alpha, n, "UDH U2 K-alpha");
-            if (!ka) return std::unexpected(ka.error());
-            auto kb = matrix_action(op.exchange, trial.beta, n, "UDH U2 K-beta");
-            if (!kb) return std::unexpected(kb.error());
-            out.exchange = {-op.exact_exchange * *ka, -op.exact_exchange * *kb};
+            auto jk = op.batched_jk(sum, trial.alpha, trial.beta);
+            if (!jk) return std::unexpected("UDH U2 batched J/K: " + jk.error());
+            for (const auto &m : *jk)
+                if (m.rows() != n || m.cols() != n || !m.allFinite())
+                    return std::unexpected("UDH U2: invalid batched J/K response.");
+            out.coulomb = std::move((*jk)[0]);
+            out.exchange = {-op.exact_exchange * (*jk)[1], -op.exact_exchange * (*jk)[2]};
+        }
+        else
+        {
+            auto j = matrix_action(op.coulomb, sum, n, "UDH U2 J");
+            if (!j) return std::unexpected(j.error());
+            out.coulomb = std::move(*j);
+            out.exchange = {zero, zero};
+            if (op.exact_exchange != 0.0)
+            {
+                auto ka = matrix_action(op.exchange, trial.alpha, n, "UDH U2 K-alpha");
+                if (!ka) return std::unexpected(ka.error());
+                auto kb = matrix_action(op.exchange, trial.beta, n, "UDH U2 K-beta");
+                if (!kb) return std::unexpected(kb.error());
+                out.exchange = {-op.exact_exchange * *ka, -op.exact_exchange * *kb};
+            }
         }
         if (!valid_pair(out.exchange, n))
             return std::unexpected("UDH U2: invalid assembled physical response.");
@@ -185,6 +198,24 @@ namespace DFT::Gradient
             -> std::expected<Eigen::MatrixXd, std::string>
         { return _compute_2e_k_direct(*pairs, q, static_cast<std::size_t>(n),
             engine, HartreeFock::ERIKernel::Coulomb, 0.0, tol, nullptr); };
+        UDHBatchedJKFn batched_jk = [pairs=inputs.shell_pairs, n, engine=inputs.engine, tol=inputs.tol_eri]
+            (const Eigen::Ref<const Eigen::MatrixXd> &tot,
+             const Eigen::Ref<const Eigen::MatrixXd> &qa,
+             const Eigen::Ref<const Eigen::MatrixXd> &qb)
+            -> std::expected<std::array<Eigen::MatrixXd, 3>, std::string>
+        {
+            const Eigen::MatrixXd tot_m = tot, qa_m = qa, qb_m = qb;
+            const std::array<HartreeFock::Integrals::FockChannel, 3> ch{{
+                {&tot_m, 1.0, nullptr, 0.0},
+                {nullptr, 0.0, &qa_m, 1.0},
+                {nullptr, 0.0, &qb_m, 1.0},
+            }};
+            auto res = _compute_2e_fock_batch(*pairs, ch, static_cast<std::size_t>(n),
+                                              engine, HartreeFock::ERIKernel::Coulomb, 0.0, tol, nullptr);
+            if (res.size() != 3)
+                return std::unexpected("batched J/K returned wrong channel count");
+            return std::array<Eigen::MatrixXd, 3>{std::move(res[0]), std::move(res[1]), std::move(res[2])};
+        };
         UDHXCResponseFn xc = [kernel = std::move(*kernel)](const UDHSpinMatrices &q)
             -> std::expected<UDHSpinMatrices, std::string>
         {
@@ -198,7 +229,11 @@ namespace DFT::Gradient
         {
             j = inputs.fitted_coulomb;
             k = inputs.fitted_exchange;
+            batched_jk = nullptr;
         }
-        return make_udh_ks_response_operator(n, inputs.exact_exchange, std::move(j), std::move(k), std::move(xc));
+        auto op = make_udh_ks_response_operator(n, inputs.exact_exchange, std::move(j), std::move(k), std::move(xc));
+        if (op)
+            op->batched_jk = std::move(batched_jk);
+        return op;
     }
 }

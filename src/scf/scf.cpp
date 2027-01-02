@@ -389,7 +389,9 @@ namespace
         bool cap_fired = false;
         double raw_max_elem = 0.0;
     };
-    SoscfStep soscf_step(const Eigen::VectorXd &g, const HartreeFock::SCF::AugHessianHopFn &h_op)
+    SoscfStep soscf_step(const Eigen::VectorXd &g,
+                         const HartreeFock::SCF::AugHessianHopFn &h_op,
+                         const Eigen::VectorXd *diagonal = nullptr)
     {
         const auto g_op = [&g]() -> Eigen::VectorXd { return g; };
         HartreeFock::SCF::AugHessianOptions ah_opts;
@@ -405,12 +407,28 @@ namespace
         //    |g| = 1e-3, unchanged above.
         ah_opts.ah_start_tol = 0.1 * g.norm();
         ah_opts.ah_conv_tol = std::min(ah_opts.ah_conv_tol, 1e-6 * g.squaredNorm());
-        Eigen::VectorXd x0 = -g;
+        HartreeFock::SCF::AugHessianPrecondFn precond = nullptr;
+        if (diagonal && diagonal->size() == g.size())
+        {
+            precond = [diagonal](const Eigen::VectorXd &r, double shift) -> Eigen::VectorXd
+            {
+                Eigen::VectorXd out(r.size());
+                for (Eigen::Index i = 0; i < r.size(); ++i)
+                {
+                    double d = (*diagonal)(i) - shift;
+                    if (std::abs(d) < 1e-4)
+                        d = (d >= 0.0) ? 1e-4 : -1e-4;
+                    out(i) = r(i) / d;
+                }
+                return out;
+            };
+        }
+        Eigen::VectorXd x0 = precond ? precond(-g, 0.0) : Eigen::VectorXd(-g);
         const double x0_norm = x0.norm();
         if (std::isfinite(x0_norm) && x0_norm > 0.0)
             x0 /= x0_norm;
         SoscfStep out;
-        out.ah = HartreeFock::SCF::solve_augmented_hessian(h_op, g_op, nullptr, x0, ah_opts);
+        out.ah = HartreeFock::SCF::solve_augmented_hessian(h_op, g_op, precond, x0, ah_opts);
         out.x = Eigen::VectorXd::Zero(g.size());
         constexpr double kSoscfMaxRot = 0.20;
         if (out.ah.x.size() == g.size() && out.ah.x.allFinite())
@@ -1034,7 +1052,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_rhf(
 
             // The CIAH solve and the 0.20 cap (soscf_step; its comment holds
             // the measurements behind the |g|-scaled start tolerance and the cap).
-            const SoscfStep st = soscf_step(g, [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd { return Amat(x); });
+            const Eigen::VectorXd diag = Amat.diagonal();
+            const SoscfStep st = soscf_step(g, [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd { return Amat(x); }, &diag);
             const auto &ah = st.ah;
             const bool cap_fired = st.cap_fired;
             const double raw_max_elem = st.raw_max_elem;
@@ -1684,7 +1703,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_uhf(
 
             // The CIAH solve and cap shared with RHF (soscf_step): one step
             // vector, one kappa per spin.
-            const SoscfStep st = soscf_step(g, [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd { return Amat(x); });
+            const Eigen::VectorXd diag = Amat.diagonal();
+            const SoscfStep st = soscf_step(g, [&Amat](const Eigen::VectorXd &x) -> Eigen::VectorXd { return Amat(x); }, &diag);
             const auto &ah = st.ah;
             const bool cap_fired = st.cap_fired;
             const double raw_max_elem = st.raw_max_elem;
@@ -2410,7 +2430,8 @@ std::expected<void, std::string> HartreeFock::SCF::run_rohf(
             g.tail(oc.size()) = oc.pack(gm.block(n_closed, 0, n_open, n_closed));
             const auto A = HartreeFock::Correlation::OrbitalHessian::rohf(calculator, shell_pairs, C_soscf_prev, Fa,
                                                                           Fb, n_closed, n_open);
-            const SoscfStep st = soscf_step(g, [&A](const Eigen::VectorXd &x) -> Eigen::VectorXd { return A(x); });
+            const Eigen::VectorXd diag = A.diagonal();
+            const SoscfStep st = soscf_step(g, [&A](const Eigen::VectorXd &x) -> Eigen::VectorXd { return A(x); }, &diag);
             Eigen::MatrixXd kappa = vo.generator(st.x);
             kappa.topLeftCorner(n_alpha, n_alpha) += oc.generator(st.x);
             C = HartreeFock::SCF::apply_orbital_rotation(C_soscf_prev, kappa, S);

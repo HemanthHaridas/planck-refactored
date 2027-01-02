@@ -2399,6 +2399,12 @@ Eigen::MatrixXd eri_hessian_from_gamma(
                     if (gpairs[Pp].qmax * gpairs[Qp].qmax < tol_eri)
                         continue;
                     const std::size_t s4[4] = {gpairs[Pp].a, gpairs[Pp].b, gpairs[Qp].a, gpairs[Qp].b};
+                    // Exact translational invariance: 1-center quartets have identically zero derivatives.
+                    const int a0 = ao_atom[groups[s4[0]].first_ao];
+                    if (a0 == ao_atom[groups[s4[1]].first_ao] &&
+                        a0 == ao_atom[groups[s4[2]].first_ao] &&
+                        a0 == ao_atom[groups[s4[3]].first_ao])
+                        continue;
                     r.ab = pair_of[groups[s4[0]].first_ao * nb + groups[s4[1]].first_ao];
                     r.cd = pair_of[groups[s4[2]].first_ao * nb + groups[s4[3]].first_ao];
                     for (int s = 0; s < 4; ++s)
@@ -2585,6 +2591,12 @@ std::vector<Eigen::MatrixXd> HartreeFock::ObaraSaika::_compute_derivative_fock(
                     if (gpairs[Pp].qmax * gpairs[Qp].qmax < tol_eri)
                         continue;
                     const std::size_t s4[4] = {gpairs[Pp].a, gpairs[Pp].b, gpairs[Qp].a, gpairs[Qp].b};
+                    // Exact translational invariance: 1-center quartets have identically zero derivatives.
+                    const int a0 = ao_atom[groups[s4[0]].first_ao];
+                    if (a0 == ao_atom[groups[s4[1]].first_ao] &&
+                        a0 == ao_atom[groups[s4[2]].first_ao] &&
+                        a0 == ao_atom[groups[s4[3]].first_ao])
+                        continue;
                     r.ab = pair_of[groups[s4[0]].first_ao * nb + groups[s4[1]].first_ao];
                     r.cd = pair_of[groups[s4[2]].first_ao * nb + groups[s4[3]].first_ao];
                     for (int s = 0; s < 4; ++s)

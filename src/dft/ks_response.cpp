@@ -90,9 +90,11 @@ namespace DFT
             {
                 const int m = static_cast<int>(basis.cols());
                 const int have = static_cast<int>(sigma_basis.cols());
-                sigma_basis.conservativeResize(Eigen::NoChange, m);
-                for (int col = have; col < m; ++col)
-                    sigma_basis.col(col) = apply(basis.col(col));
+                if (m > have)
+                {
+                    sigma_basis.conservativeResize(Eigen::NoChange, m);
+                    sigma_basis.middleCols(have, m - have) = apply(basis.middleCols(have, m - have));
+                }
 
                 const Eigen::MatrixXd projected = basis.transpose() * sigma_basis;
                 Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> projected_solver(projected);
@@ -201,15 +203,15 @@ namespace DFT
         // vectors that touch it, and the lowest few orbital-gap sectors do.
         std::expected<std::pair<double, Eigen::VectorXd>, std::string> lowest_hessian_root(
             const std::string &tag, int dim, const Eigen::VectorXd &diagonal,
-            const std::function<Eigen::VectorXd(const Eigen::VectorXd &)> &h_op)
+            const std::function<Eigen::MatrixXd(const Eigen::MatrixXd &)> &h_batch)
         {
             const int nroots = std::min(4, dim);
             int products = 0;
             const auto t0 = std::chrono::steady_clock::now();
-            const auto counted = [&](const Eigen::VectorXd &x)
+            const auto counted = [&](const Eigen::MatrixXd &X) -> Eigen::MatrixXd
             {
-                ++products;
-                return h_op(x);
+                products += static_cast<int>(X.cols());
+                return h_batch(X);
             };
             auto eig = davidson_lowest_eigenpairs(dim, nroots, diagonal, counted, 1e-4, 100,
                                                   std::min(dim, 20 * nroots));
@@ -270,11 +272,6 @@ namespace DFT
             if (h.nva * h.n_alpha + h.nvb * h.n_beta == 0)
                 return h;
 
-            auto xc_grid = evaluate_current_density_and_xc(
-                calculator, prepared, functionals.exchange, functionals.correlation);
-            if (!xc_grid)
-                return std::unexpected("XC evaluation failed: " + xc_grid.error());
-
             UksOrbitalHessianInputs h_in;
             if (restricted)
             {
@@ -312,9 +309,9 @@ namespace DFT
             h_in.engine = calculator._integral._engine;
             h_in.tol_eri = calculator._integral._tol_eri;
             h_in.sym_ops = calculator._use_integral_symmetry ? &calculator._integral_symmetry_ops : nullptr;
-            h_in.full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient;
-            h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
-            h_in.range_separation_omega = xc_grid->range_separation_omega;
+            h_in.full_range_exchange_coefficient = functionals.exchange.fock_exchange_coefficient();
+            h_in.short_range_exchange_coefficient = functionals.exchange.short_range_exchange_coefficient();
+            h_in.range_separation_omega = functionals.exchange.range_separation_omega();
             // One prepared kernel behind every form.
             auto pair = build_uks_orbital_hessian_pair_op(h_in);
             if (!pair)
@@ -404,10 +401,9 @@ namespace DFT
             auto h = build_spin_conserving_ks_hessian(calculator, prepared, functionals);
             if (!h)
                 return std::unexpected("UKS stability: " + h.error());
-            const auto &h_op = h->op;
             const int nova = nva * n_alpha, novb = nvb * n_beta;
             const Eigen::VectorXd &diagonal = h->diagonal;
-            auto root = lowest_hessian_root("UKS", nova + novb, diagonal, h_op);
+            auto root = lowest_hessian_root("UKS", nova + novb, diagonal, h->op_batch);
             if (!root)
                 return std::unexpected("UKS stability: " + root.error());
             const auto &[lambda, v] = *root;
@@ -454,14 +450,15 @@ namespace DFT
             HartreeFock::SCF::StabilityReport report;
             for (const double beta_sign : {1.0, -1.0})
             {
-                const auto channel_op = [&](const Eigen::VectorXd &x)
+                const auto channel_batch = [&](const Eigen::MatrixXd &X) -> Eigen::MatrixXd
                 {
-                    Eigen::VectorXd xx(2 * nov);
-                    xx << x, beta_sign * x;
-                    return Eigen::VectorXd(uks_op->op(xx).head(nov));
+                    Eigen::MatrixXd XX(2 * nov, X.cols());
+                    XX.topRows(nov) = X;
+                    XX.bottomRows(nov) = beta_sign * X;
+                    return uks_op->op_batch(XX).topRows(nov);
                 };
                 const bool singlet = beta_sign > 0.0;
-                auto root = lowest_hessian_root(singlet ? "RKS singlet" : "RKS triplet", nov, diagonal, channel_op);
+                auto root = lowest_hessian_root(singlet ? "RKS singlet" : "RKS triplet", nov, diagonal, channel_batch);
                 if (!root)
                     return std::unexpected("RKS stability: " + root.error());
                 HartreeFock::SCF::StabilityChannel ch;
