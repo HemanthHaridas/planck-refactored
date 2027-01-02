@@ -10374,7 +10374,7 @@ kernel shifts the response by ~8–11% because rVV10 alters the
 \(R_{ij} \to 0\).
 
 Planck's `VV10Kernel` (`src/dft/vv10_kernel.cpp`,
-`docs/VV10_RESPONSE_SCOPE.md` Part B) therefore evaluates the **exact second
+`docs/VV10_RESPONSE.md`) therefore evaluates the **exact second
 variation of one consistent discretized functional** in fp64:
 
 1. **Consistent coarse grid (`inner == outer`).** Both the local and
@@ -10386,7 +10386,7 @@ variation of one consistent discretized functional** in fp64:
    are organized into a median-split binary cluster tree retaining all
    internal nodes, classified top-down under standard admissibility
    \(\max(\text{diam}(u), \text{diam}(v)) \le \eta\,\text{dist}(u, v)\)
-   (\(u \le v\), `docs/VV10_HMATRIX_TREE_SCOPE.md`):
+   (\(u \le v\), `docs/VV10_HMATRIX_TREE.md`):
    - *Near-field* leaf pairs (\(A \le B\)) run the exact damped
      \(3\times 3\) kernel in fp64 over upper-triangle tiles, interleaved
      across all trial vectors in the batch. On small molecules where all
@@ -12621,7 +12621,7 @@ hf_driver.cpp  (invoked from driver.cpp via HartreeFock::Driver::run)
 | Global hybrid XC functionals (B3LYP, PBE0, compatible libxc IDs) | Complete |
 | Range-separated hybrid XC functionals (for example HSE06) | Complete for single-point, gradient, geometry optimization, frequency, and geomopt+frequency workflows |
 | Meta-GGA XC functionals (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh; any τ-dependent libxc entry) | Complete: RKS/UKS single points, TDDFT, SOSCF, stability, polarizability, IR and Raman, Cartesian and spherical, symmetry and MPI, equal to PySCF on the same grid. Analytic gradients, geometry optimization and frequencies on `grid ultrafine` only. Laplacian-dependent functionals and meta-GGA double hybrids refused by name |
-| VV10 nonlocal correlation (ωB97M-V, B97M-V, ωB97X-V) | Complete for RKS/UKS single points, analytic gradients, geometry optimization, frequencies, TDDFT, SOSCF, stability, and polarizability. SCF/gradients run on PySCF's `nlcgrids` default (level 3); response workflows use the physics-conserving fp64 octree/tiled `VV10Kernel` on a consistent coarse grid (level 1 for TDDFT/stability/polarizability, level 0 for SOSCF; `docs/VV10_RESPONSE_SCOPE.md` Part B). Energies match PySCF to every printed digit, gradients to ≤ 1.5e-9 Ha/Bohr, and water TDDFT singlets/triplets to ≤ 0.0017 meV against PySCF `exclude_nlc = False` |
+| VV10 nonlocal correlation (ωB97M-V, B97M-V, ωB97X-V) | Complete for RKS/UKS single points, analytic gradients, geometry optimization, frequencies, TDDFT, SOSCF, stability, and polarizability. SCF/gradients run on PySCF's `nlcgrids` default (level 3); response workflows use the physics-conserving fp64 octree/tiled `VV10Kernel` on a consistent coarse grid (level 1 for TDDFT/stability/polarizability, level 0 for SOSCF; `docs/VV10_RESPONSE.md`, `docs/VV10_HMATRIX_TREE.md`). Energies match PySCF to every printed digit, gradients to ≤ 1.5e-9 Ha/Bohr, and water TDDFT singlets/triplets to ≤ 0.0017 meV against PySCF `exclude_nlc = False` |
 | Double-hybrid XC functionals (for example B2PLYP) | Single-point energies for RKS and UKS; derivative workflows per the next two rows |
 | Restricted global-double-hybrid analytic gradient | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), all-active and frozen-core (`mp2_frozen`), and LDA/GGA XC-II: `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `frequency` (central differences of analytic gradients), and `geomoptfreq`. Water and C1 H2O2 B2PLYP/STO-3G energy-FD validated at two steps (Section 15). Range separation, solvent response, and DH response (TDDFT) workflows remain excluded |
 | UKS global-double-hybrid analytic gradient, geomopt and frequencies | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), and all-active or frozen-core (`mp2_frozen`) UMP2 (requiring stored T2, zero PT2 level shift, and no solvent) on the qualified grid `grid_policy g4-3-v4` + `grid_radial_points 135` with no angular override; supports `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `freq`, and `optfreq` |

@@ -1,7 +1,7 @@
 # Hierarchical Tree-to-Tree $\mathcal{H}$-Matrix for `VV10Kernel`
 
 Scoped, **Stage 1 implemented, and verified 2027-01-02**. Follow-up to
-`docs/VV10_RESPONSE_SCOPE.md` (Part B).
+`docs/VV10_RESPONSE.md`.
 
 ## Problem Solved
 

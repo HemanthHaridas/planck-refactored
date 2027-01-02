@@ -46,7 +46,7 @@ namespace DFT
         // from the working MOs, as the RI-JK SCF does, range-separated exchange
         // included (step 17). Needs the RI caches the SCF primed.
         const HartreeFock::Calculator *ri = nullptr;
-        // Optional VV10 response kernel (docs/VV10_RESPONSE_SCOPE.md Part B).
+        // Optional VV10 response kernel (docs/VV10_RESPONSE.md).
         // When vv10_kernel is set it is used directly; otherwise, when
         // vv10_b > 0 and vv10_molecule != nullptr, a consistent coarse grid at
         // vv10_pyscf_level is built and prepared automatically on the lifted
@@ -85,7 +85,7 @@ namespace DFT
         double short_range_exchange_coefficient = 0.0;
         double range_separation_omega = 0.0;
         const HartreeFock::Calculator *ri = nullptr; // as KsOrbitalHessianInputs::ri
-        // Optional VV10 response kernel (docs/VV10_RESPONSE_SCOPE.md Part B).
+        // Optional VV10 response kernel (docs/VV10_RESPONSE.md).
         VV10Kernel vv10_kernel;
         const HartreeFock::Molecule *vv10_molecule = nullptr;
         double vv10_b = 0.0, vv10_C = 0.0;

@@ -1,5 +1,5 @@
 // Verification gates and timing benchmarks for DFT::VV10Kernel
-// (docs/VV10_RESPONSE_SCOPE.md Part B):
+// (docs/VV10_RESPONSE.md, docs/VV10_HMATRIX_TREE.md):
 //   1. Central difference of Planck's own evaluate_vv10 potential matrix.
 //   2. Exact symmetry |<a|K|b> - <b|K|a>| < 1e-13 (direct tiled and octree).
 //   3. Octree H-matrix vs. direct tiled on water dimer (< 0.01 meV).

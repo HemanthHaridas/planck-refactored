@@ -1345,7 +1345,7 @@ if(BUILD_TESTING)
     target_link_libraries(planck-dft-ks-response planck_eigen planck_lookup)
     add_test(NAME planck-dft-ks-response COMMAND planck-dft-ks-response)
 
-    # Part B (docs/VV10_RESPONSE_SCOPE.md): physics-conserving VV10 response kernel.
+    # Physics-conserving VV10 response kernel (docs/VV10_RESPONSE.md).
     add_executable(planck-dft-vv10-kernel
         ${CMAKE_SOURCE_DIR}/tests/dft_vv10_kernel.cpp
         ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp

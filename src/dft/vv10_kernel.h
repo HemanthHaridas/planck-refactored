@@ -58,7 +58,7 @@ namespace DFT
     struct VV10KernelData;
 
     // Physics-conserving VV10 nonlocal correlation response kernel
-    // (docs/VV10_RESPONSE_SCOPE.md Part B): exact second variation of E_c^nl
+    // (docs/VV10_RESPONSE.md, docs/VV10_HMATRIX_TREE.md): exact second variation of E_c^nl
     // in fp64 on a single consistent grid (inner == outer), using symmetric
     // upper-triangle near-field tiling and pre-compressed symmetric far-field
     // blocks. Depends only on the total trial density dP_total = dP_a + dP_b.
