@@ -252,7 +252,8 @@ POLICY_MODULES = {
     # no engine and ignores USE_MPI; the core builds the KS potential and J/K,
     # reads USE_MPI and reaches libecpint through the gradient library; the
     # workflow alone may reach D3/D4.
-    "DFT support": dict(directory="src/dft", sources=("response_packing", "udh_pt2_gradient", "uks_level_shift"),
+    "DFT support": dict(directory="src/dft", sources=("response_eigensolver", "response_packing", "udh_pt2_gradient",
+                                                            "uks_level_shift"),
                         partial_directory=True, libraries={"planck_dft_support": "serial"},
                         mpi_distinct=False, any_consumer=True,
                         forbidden=EXTERNAL_BUILDS | {"planck_boys_loader"}),

@@ -32,7 +32,7 @@ docs also cite section numbers; the table at the end maps those to the letters.
 | E | Tight DFT grid (item 13) | expected | meta-GGA and UKS double-hybrid gradients choose their own grid | ≥ 12 GB for its data |
 | F | PCM response | expected | PCM is refused nowhere HF and KS run | nothing; not scoped |
 | G | CASSCF gradients | expected | SA, RASSCF and RI-CASSCF gradients match PySCF or FD | one decision |
-| H | TDDFT and response kernels | expected | TDDFT runs benzene / aug-cc-pVDZ on the laptop | nothing |
+| H | TDDFT and response kernels | expected | benzene TDDFT is pinned to PySCF and VV10 is in the response kernels | nothing |
 | I | Double hybrids (item 8) | expected | cost and memory no longer limit them before the SCF does | nothing |
 | J | Coupled cluster: speed | expected | CCSD is within an agreed factor of PySCF, on one node and several | nothing |
 | K | Coupled cluster: densities and gradients | nice to have | a CC gradient matches FD | nothing |
@@ -58,6 +58,9 @@ RKS on 32 waters hits `max_cycles`, at 4.8 GB
 
 1. Reproduce it on the current build, on a larger machine.
 2. Then, depending on what that shows: SAD, SOSCF stall, level shift, EDIIS+DIIS.
+3. **Diffuse bases report a false failure** (`docs/LINEAR_DEPENDENCE_SCOPE.md`). Below an
+   overlap eigenvalue of about 1e-6 the density test drowns in rounding noise, in both
+   binaries, although the energy is right. Needs no larger machine.
 
 ## C. Test suite and CI — nice to have
 
@@ -132,9 +135,8 @@ macOS) and never reproduced; if it recurs, capture `sample <pid>`.
 
 ## H. TDDFT and response kernels — expected
 
-1. **Matrix-free TDDFT** (`docs/RYDBERG_ORBITALS_SCOPE.md`). It is dense today: a
-   range-separated functional needs two nb⁴ tensors, 28 GB for benzene / aug-cc-pVDZ.
-2. **Diffuse-basis cases.** No regression case uses a diffuse basis.
+1. **Pin benzene TDDFT to PySCF** (`docs/TDDFT.md`, "Open"). Planck runs
+   it in 3.7 minutes on the laptop; PySCF needs a larger machine.
 3. **VV10 in the response kernels:** TDDFT, SOSCF, stability, polarizability and Raman
    refuse it by name.
 4. Nice to have: resonance Raman, which needs a damped (complex-ω) response.

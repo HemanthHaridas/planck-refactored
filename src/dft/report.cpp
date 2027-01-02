@@ -512,6 +512,9 @@ namespace DFT::Driver
         const HartreeFock::Calculator &calculator,
         const LinearResponseResult &response)
     {
+        // The table and the UV-Vis file bypass the Logger; only rank 0 writes.
+        if (HartreeFock::Logger::is_silenced())
+            return;
         print_root_table(
             response.reported_roots,
             response.method_label,

@@ -52,6 +52,10 @@ SPECTRUM_RE = re.compile(r"Spectrum Mode\s+\d+\s*:\s+\S+((?:\s+[-+0-9Ee\.]+)+)")
 IRC_ROW_RE = re.compile(r"^\[INF\]\s+(?:forward|backward|TS)\s+\d+\s+([-+0-9.]+)\s+([-+0-9.]+)\s", re.MULTILINE)
 IRC_MIN_RE = re.compile(r"IRC Minimum :\s+\S+\s+E = ([-+0-9Ee\.]+)")
 
+# TDDFT roots: energy (Eh) and oscillator strength of each row of the root
+# table. The transition dipole's sign is arbitrary, so it is left out.
+TDDFT_ROW_RE = re.compile(r"^ *\d+\s+(\d+\.\d{8})\s+\d+\.\d{7}\s+\d+\.\d+\s+(\d+\.\d{6})\s", re.MULTILINE)
+
 # Counterpoise prints a report in place of a single total: E(AB), the four
 # monomer energies, BSSE and both interactions (src/bsse/counterpoise.cpp).
 CP_DIMER_RE = re.compile(r"E\(AB\)\s+dimer basis\s*:\s+([-+0-9Ee\.]+) Eh")
@@ -81,6 +85,8 @@ def parse_extra(output: str) -> list[float]:
     for row in IRC_ROW_RE.findall(output):
         values.extend(float(v) for v in row)
     values.extend(float(v) for v in IRC_MIN_RE.findall(output))
+    for row in TDDFT_ROW_RE.findall(output):
+        values.extend(float(v) for v in row)
     return values
 
 

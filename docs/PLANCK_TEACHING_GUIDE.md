@@ -10410,10 +10410,11 @@ already contains the screened DFT exchange. Note the index pattern in \(B\):
 exchange is \((ib|ja)\), not \((ia|jb)\). Swapping them leaves TDA untouched
 (TDA has no \(B\)) but shifts full-Casida hybrid roots by meV. That is exactly
 the defect Planck carried until hybrid TDDFT was gated against PySCF (B3LYP
-root 3 was off by 7.5 meV), so a single helper (`src/dft/tddft_exchange.h`) now
-owns the index for RKS and UKS alike. Functionals whose short-range kernel is
+root 3 was off by 7.5 meV). The matrix-free solver has no \(B\) to index: it
+builds exchange from a trial density, symmetric for \(A+B\) and antisymmetric
+for \(A-B\). Functionals whose short-range kernel is
 Yukawa or Gaussian rather than erf are rejected in every workflow. See
-`docs/RS_TDDFT.md`.
+`docs/TDDFT.md`.
 
 For **triplets**, the Coulomb contribution drops out after spin adaptation, so
 only exchange and spin-dependent XC-kernel terms remain:
@@ -10468,9 +10469,9 @@ on the density gradients, and for meta-GGA on the kinetic-energy density
 \(\tau\). Rather than differentiating the assembled XC AO matrix numerically
 (which breaks on discontinuous range-separated potentials such as wPBEh/HSE),
 Planck builds the **analytic** second-derivative kernel
-(`build_unrestricted_xc_kernel_blocks` in `src/dft/tddft.cpp` calling
-`prepare_uks_xc_kernel` and `kernel->apply_batch` in
-`src/dft/analytic_hessian.cpp`, backed by libxc's analytic
+(`prepare_uks_xc_kernel` and `kernel->apply_batch` in
+`src/dft/analytic_hessian.cpp`, called by the orbital-Hessian products in
+`src/dft/ks_orbital_hessian.cpp`, backed by libxc's analytic
 `evaluate_{lda,gga,mgga}_fxc`), applying \(f_{xc}\) to the trial transition
 densities and projecting back into the occupied-virtual MO basis.
 
@@ -10632,15 +10633,16 @@ The solver reuses the converged KS reference already built by the SCF scaffold:
    `lr_spin`
 2. split the converged MO coefficients into occupied and virtual blocks for the
    active spin space or spaces
-3. transform AO ERIs into the MO blocks needed for Coulomb and hybrid-exchange
-   response terms
-4. evaluate semilocal XC response contributions on the numerical grid using the
-   analytic \(f_{xc}\) kernel (`prepare_uks_xc_kernel` + `kernel->apply_batch`)
-   applied to the trial transition densities
-5. assemble dense \(A\) and \(B\) blocks
-6. choose the solved root count from the excitation-space dimension,
-   `nroots`, and optional `root`, then solve either the TDA eigenproblem or
-   the full Casida transformed eigenproblem
+3. build the operator that applies \(A+B\) and \(A-B\) to trial vectors
+   (`build_spin_conserving_ks_hessian`): direct \(J\) and \(K\) of the trial
+   densities, no stored integral tensor
+4. add the semilocal XC response on the numerical grid with the analytic
+   \(f_{xc}\) kernel (`prepare_uks_xc_kernel` + `kernel->apply_batch`)
+5. choose the solved root count from the excitation-space dimension,
+   `nroots`, and optional `root`
+6. grow a subspace of trial vectors until those roots converge
+   (`solve_response_iteratively`); the small projected problem is the TDA or
+   the Casida transformed eigenproblem above
 7. build transition dipoles from AO dipole integrals transformed to the
    occupied-virtual MO basis
 8. convert each accepted root into excitation energies in Hartree/eV,

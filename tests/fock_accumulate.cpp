@@ -782,10 +782,13 @@ void check_single_term_builders(const std::string &basis_name)
 // (fock_accumulate.h, FockChannel). Each channel must equal the single-density
 // build it stands for: RHF combined, raw J, raw K, a UHF spin channel. A batch
 // of symmetric densities takes the dense traversal where the engine's block
-// kernel covers the basis; one antisymmetric density sends the whole batch
-// down the per-component traversal, so both are checked. With `with_ops`, a
+// kernel covers the basis, and so does one whose exchange-only channels are
+// antisymmetric; an antisymmetric exchange density beside a Coulomb term sends
+// the whole batch down the per-component traversal. A single K of an
+// antisymmetric density always takes that one, so it is the reference. With `with_ops`, a
 // sign-flip op set drives the replication mode as check_symmetry_ops does.
-void check_batch_builders(const std::string &basis_name, bool with_ops)
+void check_batch_builders(const std::string &basis_name, bool with_ops,
+                          HartreeFock::ERIKernel K = HartreeFock::ERIKernel::Coulomb, double W = 0.0)
 {
     HartreeFock::Calculator calc = make_water(basis_name);
     if (!g_ok)
@@ -817,8 +820,6 @@ void check_batch_builders(const std::string &basis_name, bool with_ops)
     const Eigen::MatrixXd R = random_symmetric_density(nb, rng);
     const Eigen::MatrixXd A = (R - R.transpose()) + (Q * R - R * Q); // antisymmetric
 
-    const auto K = HartreeFock::ERIKernel::Coulomb;
-    constexpr double W = 0.0;
     constexpr double T = 1e-10;
     using HartreeFock::Integrals::FockChannel;
 
@@ -828,7 +829,7 @@ void check_batch_builders(const std::string &basis_name, bool with_ops)
         {"Rys ", HartreeFock::IntegralMethod::RysQuadrature},
         {"Auto", HartreeFock::IntegralMethod::Auto},
     };
-    const std::string tag = with_ops ? " sym" : "";
+    const std::string tag = std::string(with_ops ? " sym" : "") + (W != 0.0 ? " screened" : "");
     for (const auto &[name, engine] : engines)
     {
         const Eigen::MatrixXd G = _compute_2e_fock(sp, P, nb, engine, K, W, T, op_ptr);
@@ -850,6 +851,19 @@ void check_batch_builders(const std::string &basis_name, bool with_ops)
         const auto out2 = _compute_2e_fock_batch(sp, mixed, nb, engine, K, W, T, op_ptr);
         check_engine(name + std::string(" batch RHF (mixed)") + tag, basis_name, G, out2[0]);
         check_engine(name + std::string(" batch K antisym") + tag, basis_name, Kanti, out2[1]);
+
+        // (A - B) alone, with a second density and a coefficient.
+        const Eigen::MatrixXd A2 = Pa * R - R * Pa;
+        const std::vector<FockChannel> anti = {{nullptr, 0.0, &A, -0.7}, {nullptr, 0.0, &A2, 1.0}};
+        const auto out3 = _compute_2e_fock_batch(sp, anti, nb, engine, K, W, T, op_ptr);
+        check_engine(name + std::string(" batch K antisym only") + tag, basis_name, -0.7 * Kanti, out3[0]);
+        check_engine(name + std::string(" batch K antisym second") + tag, basis_name,
+                     _compute_2e_k_direct(sp, A2, nb, engine, K, W, T, op_ptr), out3[1]);
+
+        // Coulomb beside an antisymmetric exchange: no single parity.
+        const std::vector<FockChannel> both = {{&Q, 1.0, &A, 1.0}};
+        check_engine(name + std::string(" batch J + K antisym") + tag, basis_name, J + Kanti,
+                     _compute_2e_fock_batch(sp, both, nb, engine, K, W, T, op_ptr)[0]);
     }
 }
 
@@ -1406,6 +1420,7 @@ int main()
     check_batch_builders("sto-3g", false);
     check_batch_builders("6-31g*", false);
     check_batch_builders("6-31g*", true);
+    check_batch_builders("6-31g*", false, HartreeFock::ERIKernel::ShortRange, 0.33);
     check_symmetry_ops("sto-3g");
     check_symmetry_ops("6-31g*");
     check_real_symmetry_ops("sto-3g");

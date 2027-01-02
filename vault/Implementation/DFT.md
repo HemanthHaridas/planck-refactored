@@ -90,8 +90,8 @@ same fused Fock loop HF uses: `_compute_2e_j_direct` and `_compute_2e_k_direct`
 `src/integrals/fock_accumulate.h`). No `nb⁴` ERI tensor is materialized for
 the SCF; the old `build_coulomb_from_eri` / `build_exchange_from_eri` dense
 contractions were deleted (2026-07-20). On 8 water/6-31g/B3LYP this cut peak
-RSS from 1360 to 427 MB at an identical energy. TDDFT is the one remaining
-dense-tensor consumer.
+RSS from 1360 to 427 MB at an identical energy. TDDFT needs no
+tensor either since 2027-01-01.
 
 DFT needs J and K separately, with **unscaled** K: each call site applies its
 own prefactor (`-0.5 × c` for RKS, `-c` for UKS), and the ½ must never be
@@ -160,9 +160,11 @@ The restricted path (`src/dft/dh_pt2_gradient.{h,cpp}`) follows the Neese–Schw
 
 ## TDDFT / Linear Response
 
-`src/dft/driver.cpp` contains a dense linear-response implementation with:
+`src/dft/tddft.cpp`, matrix-free: `response_eigensolver.cpp` iterates on the
+(A + B) and (A − B) products of `ks_orbital_hessian.cpp`, which stability and
+the polarizability share (`docs/TDDFT.md`). It has:
 - full Casida and TDA solvers,
-- global-hybrid and erf range-separated exact exchange (`c_fr K + c_sr K[erf, ω]`, one shared helper `src/dft/tddft_exchange.h` owns the `(ib|ja)` B-matrix index; `docs/RS_TDDFT.md`),
+- global-hybrid and erf range-separated exact exchange (`c_fr K + c_sr K[erf, ω]`, `docs/TDDFT.md`),
 - RKS singlet/triplet support,
 - UKS spin-conserving response,
 - transition dipoles, oscillator strengths, and per-root reporting,

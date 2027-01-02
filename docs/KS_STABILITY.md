@@ -82,6 +82,8 @@ there is no new response code.
     f_αα − f_αβ coming from the polarized kernel unchanged.
   - No RKS operator is involved, so the two channels cannot disagree about
     the kernel.
+- **RKS operator.** Since 2027-01-01 both channels build α only, with β = ±α
+  (`closed_shell_pair`), as TDDFT does.
 - **Eigenvalues.** `lowest_hessian_root` runs a matrix-free Davidson with
   4 roots, the orbital-energy differences as preconditioner, and a 1e-4
   residual. The eigenvalue error goes as residual², so λ is good to 7 digits.

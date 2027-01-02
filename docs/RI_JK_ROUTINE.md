@@ -23,8 +23,8 @@ With a JKFIT set the fitting error is ≤ 2.2e-5 Eh per atom
 (def2-universal-JKFIT) and ≤ 1.5e-5 (cc-pVTZ-JKFIT), 40–60× below the MP2
 RIFIT set.
 
-**Refused by name**, each for a stated reason: double hybrids, TDDFT, PCM and
-counterpoise with RI-JK in `planck-dft`; PCM derivatives with RI-JK in
+**Refused by name**, each for a stated reason: range-separated double
+hybrids, PCM and counterpoise with RI-JK in `planck-dft`; PCM derivatives with RI-JK in
 `hartree-fock`; and a correlated gradient on RI-JK orbitals (its
 HF-reference terms would also have to be fitted). Point-group symmetry works
 with RI-JK (SAO blocking, the symmetry-unique Hessian columns), but the fitted
@@ -70,7 +70,7 @@ indices to the spherical working basis.
 The boundaries: the RI-JK gate in `src/scf/capabilities.cpp` (derivative workflows
 with correlation or PCM; the full point-group operations are not built under
 RI-JK, `enable_symmetry_blocking`), and `validate_functional_support`
-in `src/dft/capabilities.cpp` (double hybrids, TDDFT, PCM;
+in `src/dft/capabilities.cpp` (range-separated double hybrids, PCM;
 counterpoise in `src/dft/report.cpp`). Every SCF and KS gradient
 takes its 2e term from `build_ri_scf_two_electron_gradient` under RI, and
 `build_ri_two_electron_gradient` lifts the working-basis three-index density
@@ -389,8 +389,8 @@ allowlist.
 terms, adds `build_ri_j` of the stored working density (alpha + beta for UKS)
 to `coulomb`, `alpha` and `beta`. The SCF energy uses ½ Σ P·`coulomb`, so it
 follows with no other change. The cache is primed there (a no-op after the
-first call). The only other exact J/K builders in `planck-dft` are TDDFT and
-the KS orbital Hessian (SOSCF, stability), both refused.
+first call). The only other exact J/K builder in `planck-dft` was the KS orbital
+Hessian (SOSCF, stability, TDDFT), refused then and fitted since (TDDFT 2027-01-01).
 
 `validate_ri_jk_support` (next to `validate_workflow_support`, once the
 functional is known) admits only pure-functional single points: hybrids,

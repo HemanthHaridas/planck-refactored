@@ -92,6 +92,15 @@ namespace DFT
                                                                                 const Eigen::MatrixXd &X_minus)>;
     [[nodiscard]] std::expected<UksPairOp, std::string>
     build_uks_orbital_hessian_pair_op(const UksOrbitalHessianInputs &in);
+    // The pair op with the spins tied, for a closed-shell reference given as
+    // equal alpha and beta inputs. X holds the alpha rotations only, beta is
+    // beta_sign times alpha (+1 singlet, -1 triplet), and the alpha half comes
+    // back: one exchange per column instead of two, and no Coulomb term for
+    // the triplet. beta_sign 0 is the pair op above, on stacked rotations.
+    using UksSpinPairOp = std::function<std::pair<Eigen::MatrixXd, Eigen::MatrixXd>(
+        const Eigen::MatrixXd &X_plus, const Eigen::MatrixXd &X_minus, double beta_sign)>;
+    [[nodiscard]] std::expected<UksSpinPairOp, std::string>
+    build_uks_orbital_hessian_spin_pair_op(const UksOrbitalHessianInputs &in);
 
     // The XC kernel is prepared once here (the ground densities are fixed), so
     // each product costs one trial-density grid pass, not a Libxc evaluation.

@@ -60,11 +60,8 @@ end-to-end against PySCF's own `nr_rks_fxc`.
 - `src/dft/ks_matrix.cpp` — `assemble_xc_matrix` / `accumulate_local_potential`,
   the first-derivative contraction that was symbolically differentiated to
   get the GGA T1/T2/T3 structure
-- `src/dft/tddft.{h,cpp}` — `ResponseExcitationSpace` (`tddft.h`) and the
-  file-local `build_{closed_shell,unrestricted}_xc_kernel_blocks` (`tddft.cpp`),
-  moved out of `driver.cpp` in A3 and now powered by the analytic `f_xc`
-  (`prepare_uks_xc_kernel` / `UKSXCKernel::apply_batch`) rather than finite
-  differences of `V_xc`
+- `src/dft/tddft.{h,cpp}` — TDDFT, matrix-free on the same orbital-Hessian
+  products since 2027-01-01 (`docs/TDDFT.md`)
 - ctests: `dft_fxc_selfcheck`, `dft_gga_hessian_selfcheck`,
   `dft_gga_polarized_fxc_ordering`, `dft_gga_polarized_hessian_selfcheck`,
   `dft_analytic_hessian_production`, `dft_analytic_hessian_polarized_production`,
@@ -272,7 +269,7 @@ Design rule:
   production code path, carrying their own independent FD checks against
   first-derivative `exc_vxc`.
 - The consuming SOSCF-vs-DIIS and TDDFT regression cases (`docs/SOSCF_DFT.md`,
-  `docs/RS_TDDFT.md`) exercise the assembled operators end to end.
+  `docs/TDDFT.md`) exercise the assembled operators end to end.
 
 ## What was measured but is not kept
 

@@ -92,7 +92,8 @@ perturbation, so U^α = U^β, which gives the RHF factor −4.
 - **KS (step 3):** `compute_ks_polarizability` (`src/dft/driver.cpp`)
   passes GMRES on the spin-conserving KS (A + B). That operator follows the
   HF orbital Hessian's convention, so A U = −(D_l)_vo holds unchanged. RKS
-  solves the stacked α/β system with equal right-hand sides.
+  solves the stacked α/β system with equal right-hand sides. Since
+  2027-01-01 its action builds α only and repeats it (`docs/TDDFT.md`).
   - The operator comes from `build_spin_conserving_ks_hessian`, which is
     also the one construction behind RKS and UKS stability (before, each
     had its own copy). For RKS it owns the polarized libxc handles behind

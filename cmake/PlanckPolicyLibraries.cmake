@@ -501,12 +501,14 @@ function(planck_link_opt_freq consumer policy)
     target_link_libraries(${consumer} ${library})
 endfunction()
 
-# Packed-response helpers, the UKS PT2 gradient algebra and the UKS level shift:
-# Eigen only, no #pragma omp, identical under every policy, so one copy. Three
+# Packed-response helpers, the response eigensolver, the UKS PT2 gradient algebra
+# and the UKS level shift:
+# Eigen only, no #pragma omp, identical under every policy, so one copy. Four
 # serial tests link it without the XC grid.
 function(_planck_dft_support_library)
     if(NOT TARGET planck_dft_support)
         add_library(planck_dft_support STATIC
+            ${SRC_DIR}/dft/response_eigensolver.cpp
             ${SRC_DIR}/dft/response_packing.cpp
             ${SRC_DIR}/dft/udh_pt2_gradient.cpp
             ${SRC_DIR}/dft/uks_level_shift.cpp)

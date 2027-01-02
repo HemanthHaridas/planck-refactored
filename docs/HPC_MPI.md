@@ -111,13 +111,11 @@ cases disagreeing.
 The split preserves the orbit-deduplication correctness argument term by term:
 it is a property of the orbit enumeration, not of which term is accumulated.
 
-### 4. TDDFT is the one dense-tensor consumer left
+### 4. The f_xc kernels are not split over ranks
 
-Linear response still builds the `nb⁴` AO tensor for its AO→MO transform. For
-range-separated functionals it builds a second, short-range one too. That is
-correct, but it means TDDFT neither saves memory nor distributes. The TDDFT
-kernel builds also run on the whole grid on every rank, as do the f_xc kernels of
-SOSCF, stability, polarizability and the analytic KS Hessian. The SCF, the KS XC
+TDDFT has no `nb⁴` tensor since 2027-01-01 (`docs/TDDFT.md`):
+its J and K come from the direct builds, which split over ranks. Its f_xc
+products run on the whole grid on every rank, as do those of SOSCF, stability, polarizability and the analytic KS Hessian. The SCF, the KS XC
 gradient and the double-hybrid response and XC-II split it.
 
 ### 5. Diagonalization is replicated, and that is the soft ceiling

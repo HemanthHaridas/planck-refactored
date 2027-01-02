@@ -39,8 +39,9 @@ namespace
         const bool derivative = HartreeFock::uses_nuclear_gradient(calc);
         if (calc == CalculationType::ImaginaryFollow || option == RIJKNoAux)
             return false;
-        // Global double hybrids take RI-JK since docs/RI_DH_GRADIENT.md step 6.
-        if (option == RIJK && (tddft || (f.double_hybrid && f.range_separated)))
+        // Global double hybrids take RI-JK since docs/RI_DH_GRADIENT.md step 6,
+        // TDDFT since 2027-01-01 (docs/TDDFT.md).
+        if (option == RIJK && f.double_hybrid && f.range_separated)
             return false;
         if (f.vv10 && (tddft || option == SOSCF || option == Stability || option == Follow || option == Polarizability))
             return false;

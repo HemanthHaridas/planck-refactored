@@ -4343,7 +4343,7 @@
    "expected_exit_code": 0,
    "contains": [
     "Reference :                   UKS",
-    "TDDFT / Dense Solve :         Building full Casida spin-conserving response with 3 solved roots",
+    "TDDFT / Solve :               Building full Casida spin-conserving response with 3 solved roots",
     "Root  2 dominant configurations:",
     "DFT Energy :"
    ],
@@ -4400,7 +4400,7 @@
    "id": "water_triplet_uks_tddft_b3lyp_sto3g",
    "input": "tests/inputs/regression/dft/water_triplet_uks_tddft_b3lyp_sto3g.hfinp",
    "executable": "planck-dft",
-   "_note": "R0 UKS route gate. The shared rectangular-tensor invariant in planck-tddft-exchange detects the B-index mutant; this molecular case ensures the same helper is exercised by the spin-conserving production path.",
+   "_note": "R0 UKS route gate. Exact exchange in both halves of the spin-conserving response. PySCF 2.15 UKS B3LYP TDDFT, same GBS, grid level 7.",
    "tags": [
     "smoke",
     "extended"
@@ -4412,7 +4412,72 @@
     "DFT Hybrid XC :               B3LYP exact exchange coefficient = 0.200000",
     "Root  1 dominant configurations:"
    ],
-   "checks": []
+   "json_checks": [
+    {
+     "field": "total_energy",
+     "expected": -74.9272466044,
+     "atol": 1e-07
+    },
+    {
+     "field": "excited_states.0.excitation_energy",
+     "expected": 0.111579314541,
+     "atol": 1e-07
+    },
+    {
+     "field": "excited_states.1.excitation_energy",
+     "expected": 0.13166923926,
+     "atol": 1e-07
+    },
+    {
+     "field": "excited_states.2.excitation_energy",
+     "expected": 0.261278777789,
+     "atol": 1e-07
+    }
+   ]
+  },
+  {"id": "tddft_water_camb3lyp_casida_augccpvdz", "input": "tests/inputs/regression/tddft/water_camb3lyp_casida_augccpvdz.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "tddft", "spherical"], "_pyscf_reference": "tests/pyscf/tddft_references.py (PySCF 2.15.0, Planck's GBS and Bohr). CAM-B3LYP Casida singlets, 180 excitations.", "expected_exit_code": 0, "json_checks": [{"field": "total_energy", "expected": -76.416266082, "atol": 1e-08}, {"field": "excited_states.0.excitation_energy", "expected": 0.2612545919, "atol": 1e-07}, {"field": "excited_states.0.oscillator_strength", "expected": 0.052305, "atol": 5e-06}, {"field": "excited_states.1.excitation_energy", "expected": 0.3193475999, "atol": 1e-07}, {"field": "excited_states.1.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.2.excitation_energy", "expected": 0.3411670682, "atol": 1e-07}, {"field": "excited_states.2.oscillator_strength", "expected": 0.088934, "atol": 5e-06}, {"field": "excited_states.3.excitation_energy", "expected": 0.3857151362, "atol": 1e-07}, {"field": "excited_states.3.oscillator_strength", "expected": 0.000523, "atol": 5e-06}]},
+  {"id": "tddft_water_camb3lyp_casida_augccpvdz_symm", "input": "tests/inputs/regression/tddft/water_camb3lyp_casida_augccpvdz_symm.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "tddft", "spherical"], "_pyscf_reference": "tests/pyscf/tddft_references.py (PySCF 2.15.0, Planck's GBS and Bohr). The same with C2v symmetry: no root of any irrep is missed.", "expected_exit_code": 0, "json_checks": [{"field": "point_group", "is": "C2v"}, {"field": "total_energy", "expected": -76.416266082, "atol": 1e-08}, {"field": "excited_states.0.excitation_energy", "expected": 0.2612545919, "atol": 1e-07}, {"field": "excited_states.0.oscillator_strength", "expected": 0.052305, "atol": 5e-06}, {"field": "excited_states.1.excitation_energy", "expected": 0.3193475999, "atol": 1e-07}, {"field": "excited_states.1.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.2.excitation_energy", "expected": 0.3411670682, "atol": 1e-07}, {"field": "excited_states.2.oscillator_strength", "expected": 0.088934, "atol": 5e-06}, {"field": "excited_states.3.excitation_energy", "expected": 0.3857151362, "atol": 1e-07}, {"field": "excited_states.3.oscillator_strength", "expected": 0.000523, "atol": 5e-06}]},
+  {"id": "tddft_water_camb3lyp_tda_augccpvdz", "input": "tests/inputs/regression/tddft/water_camb3lyp_tda_augccpvdz.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "tddft", "spherical"], "_pyscf_reference": "tests/pyscf/tddft_references.py (PySCF 2.15.0, Planck's GBS and Bohr). CAM-B3LYP TDA singlets.", "expected_exit_code": 0, "json_checks": [{"field": "total_energy", "expected": -76.416266082, "atol": 1e-08}, {"field": "excited_states.0.excitation_energy", "expected": 0.2618737734, "atol": 1e-07}, {"field": "excited_states.0.oscillator_strength", "expected": 0.054177, "atol": 5e-06}, {"field": "excited_states.1.excitation_energy", "expected": 0.3194307129, "atol": 1e-07}, {"field": "excited_states.1.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.2.excitation_energy", "expected": 0.3418399008, "atol": 1e-07}, {"field": "excited_states.2.oscillator_strength", "expected": 0.095117, "atol": 5e-06}, {"field": "excited_states.3.excitation_energy", "expected": 0.3858033977, "atol": 1e-07}, {"field": "excited_states.3.oscillator_strength", "expected": 0.000481, "atol": 5e-06}]},
+  {"id": "tddft_water_wb97x_triplet_augccpvdz", "input": "tests/inputs/regression/tddft/water_wb97x_triplet_augccpvdz.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "tddft", "spherical"], "_pyscf_reference": "tests/pyscf/tddft_references.py (PySCF 2.15.0, Planck's GBS and Bohr). wB97X Casida triplets.", "expected_exit_code": 0, "json_checks": [{"field": "total_energy", "expected": -76.4216155846, "atol": 1e-08}, {"field": "excited_states.0.excitation_energy", "expected": 0.2625645828, "atol": 1e-07}, {"field": "excited_states.0.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.1.excitation_energy", "expected": 0.3285925717, "atol": 1e-07}, {"field": "excited_states.1.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.2.excitation_energy", "expected": 0.3427161873, "atol": 1e-07}, {"field": "excited_states.2.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.3.excitation_energy", "expected": 0.3936387563, "atol": 1e-07}, {"field": "excited_states.3.oscillator_strength", "expected": 0.0, "atol": 5e-06}]},
+  {"id": "tddft_water_cation_uks_b3lyp_augccpvdz", "input": "tests/inputs/regression/tddft/water_cation_uks_b3lyp_augccpvdz.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "tddft", "spherical"], "_pyscf_reference": "tests/pyscf/tddft_references.py (PySCF 2.15.0, Planck's GBS and Bohr). UKS B3LYP Casida, spins of different size.", "expected_exit_code": 0, "json_checks": [{"field": "total_energy", "expected": -75.9736372652, "atol": 1e-08}, {"field": "excited_states.0.excitation_energy", "expected": 0.0887362695, "atol": 1e-07}, {"field": "excited_states.0.oscillator_strength", "expected": 0.000853, "atol": 5e-06}, {"field": "excited_states.1.excitation_energy", "expected": 0.235245342, "atol": 1e-07}, {"field": "excited_states.1.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.2.excitation_energy", "expected": 0.4808486961, "atol": 1e-07}, {"field": "excited_states.2.oscillator_strength", "expected": 0.005642, "atol": 5e-06}, {"field": "excited_states.3.excitation_energy", "expected": 0.5151512594, "atol": 1e-07}, {"field": "excited_states.3.oscillator_strength", "expected": 0.019384, "atol": 5e-06}]},
+  {"id": "tddft_water_b3lyp_rijk_casida_631gd", "input": "tests/inputs/regression/tddft/water_b3lyp_rijk_casida_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "tddft", "ri"], "_pyscf_reference": "tests/pyscf/tddft_references.py (PySCF 2.15.0, density_fit(), Planck's GBS and Bohr). RI-JK reference and response, B3LYP.", "expected_exit_code": 0, "json_checks": [{"field": "total_energy", "expected": -76.4068083663, "atol": 1e-08}, {"field": "excited_states.0.excitation_energy", "expected": 0.2966673433, "atol": 1e-07}, {"field": "excited_states.0.oscillator_strength", "expected": 0.015992, "atol": 5e-06}, {"field": "excited_states.1.excitation_energy", "expected": 0.3702807351, "atol": 1e-07}, {"field": "excited_states.1.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.2.excitation_energy", "expected": 0.3879419086, "atol": 1e-07}, {"field": "excited_states.2.oscillator_strength", "expected": 0.090982, "atol": 5e-06}, {"field": "excited_states.3.excitation_energy", "expected": 0.4682776758, "atol": 1e-07}, {"field": "excited_states.3.oscillator_strength", "expected": 0.072614, "atol": 5e-06}]},
+  {"id": "tddft_water_camb3lyp_rijk_casida_631gd", "input": "tests/inputs/regression/tddft/water_camb3lyp_rijk_casida_631gd.hfinp", "executable": "planck-dft", "tags": ["core", "extended", "dft", "tddft", "ri"], "_pyscf_reference": "tests/pyscf/tddft_references.py (PySCF 2.15.0, density_fit(), Planck's GBS and Bohr). RI-JK reference and response with the attenuated fit, CAM-B3LYP.", "expected_exit_code": 0, "json_checks": [{"field": "total_energy", "expected": -76.3782081742, "atol": 1e-08}, {"field": "excited_states.0.excitation_energy", "expected": 0.2998699926, "atol": 1e-07}, {"field": "excited_states.0.oscillator_strength", "expected": 0.01596, "atol": 5e-06}, {"field": "excited_states.1.excitation_energy", "expected": 0.3749327402, "atol": 1e-07}, {"field": "excited_states.1.oscillator_strength", "expected": 0.0, "atol": 5e-06}, {"field": "excited_states.2.excitation_energy", "expected": 0.3920894041, "atol": 1e-07}, {"field": "excited_states.2.oscillator_strength", "expected": 0.090015, "atol": 5e-06}, {"field": "excited_states.3.excitation_energy", "expected": 0.4741821067, "atol": 1e-07}, {"field": "excited_states.3.oscillator_strength", "expected": 0.069271, "atol": 5e-06}]},
+  {"id": "tddft_water_camb3lyp_threads1", "input": "tests/inputs/regression/tddft/water_camb3lyp_casida_augccpvdz.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "tddft"], "env": {"OMP_NUM_THREADS": "1"}, "expected_exit_code": 0, "json_checks": [{"field": "excited_states.0.excitation_energy", "expected": 0.2612545919, "atol": 1e-07}]},
+  {"id": "tddft_water_camb3lyp_threads4", "input": "tests/inputs/regression/tddft/water_camb3lyp_casida_augccpvdz.hfinp", "executable": "planck-dft", "tags": ["extended", "dft", "tddft"], "env": {"OMP_NUM_THREADS": "4"}, "expected_exit_code": 0, "json_checks": [{"field": "excited_states.0.excitation_energy", "case": "tddft_water_camb3lyp_threads1", "atol": 1e-10}, {"field": "excited_states.0.oscillator_strength", "case": "tddft_water_camb3lyp_threads1", "atol": 1e-08}, {"field": "excited_states.1.excitation_energy", "case": "tddft_water_camb3lyp_threads1", "atol": 1e-10}, {"field": "excited_states.1.oscillator_strength", "case": "tddft_water_camb3lyp_threads1", "atol": 1e-08}, {"field": "excited_states.2.excitation_energy", "case": "tddft_water_camb3lyp_threads1", "atol": 1e-10}, {"field": "excited_states.2.oscillator_strength", "case": "tddft_water_camb3lyp_threads1", "atol": 1e-08}, {"field": "excited_states.3.excitation_energy", "case": "tddft_water_camb3lyp_threads1", "atol": 1e-10}, {"field": "excited_states.3.oscillator_strength", "case": "tddft_water_camb3lyp_threads1", "atol": 1e-08}]},
+  {"id": "tddft_water_camb3lyp_mpi_smoke", "input": "tests/inputs/regression/tddft/water_camb3lyp_casida_augccpvdz.hfinp", "executable": "tests/mpi_smoke_compare.py", "tags": ["extended", "dft", "tddft"], "args": ["--ranks", "2", "3", "--atol", "1e-8", "--timeout", "300"], "expected_exit_code": 0, "_note": "Energies and oscillator strengths of the TDDFT roots, serial against planck-mpi."},
+  {
+   "id": "h2_stretched_rks_tddft_unstable_631g",
+   "input": "tests/inputs/regression/dft/h2_stretched_rks_tddft_unstable_631g.hfinp",
+   "executable": "planck-dft",
+   "_pyscf_reference": "PySCF 2.15 RKS B3LYP/6-31G, H2 at 2.5 A, grid level 5: E = -0.9535371012 Eh; triplet omega^2 from get_ab = -0.00737534, 0.69459995, 0.90225223. The first is the RKS -> UKS instability: dropped, with a warning.",
+   "tags": [
+    "smoke",
+    "core",
+    "extended",
+    "dft",
+    "tddft"
+   ],
+   "expected_exit_code": 0,
+   "contains": [
+    "The KS reference is unstable"
+   ],
+   "json_checks": [
+    {
+     "field": "total_energy",
+     "expected": -0.9535371012,
+     "atol": 1e-08
+    },
+    {
+     "field": "excited_states.0.excitation_energy",
+     "expected": 0.83342663,
+     "atol": 1e-06
+    },
+    {
+     "field": "excited_states.1.excitation_energy",
+     "expected": 0.94986959,
+     "atol": 1e-06
+    }
+   ]
   },
   {
    "id": "water_tddft_hse06_casida_sto3g",
