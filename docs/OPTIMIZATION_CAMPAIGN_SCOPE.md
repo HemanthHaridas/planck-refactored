@@ -5,26 +5,26 @@
 
 ## Current Status & Measured Results
 
-All benchmarks below were measured on macOS arm64 (`g++-15`, `-O3 -DNDEBUG`, `PLANCK_ARCH=portable`, Accelerate BLAS, 8 OpenMP threads) as medians of interleaved trials against the untouched pre-campaign `build/` baseline. Every workload preserves exact physics (`<= 1e-12 Eh` / `||g||` and `<= 2.1e-8 cm^-1` on vibrational frequencies) and passes `tests/check_build_contracts.py` plus the response/Z-vector unit suites (`planck-dh-pt2-amplitude-density`, `planck-udh-zvector`, `planck-udh-ks-response`, `planck-dft-ks-response`).
+All benchmarks below were measured on macOS arm64 (`g++-15`, `-O3 -DNDEBUG`, `PLANCK_ARCH=portable`, Accelerate BLAS, 8 OpenMP threads) as medians of interleaved trials against the untouched pre-campaign `build/` baseline. Every workload preserves exact physics (`<= 1e-12 Eh` / grad norm and `<= 2.1e-8 cm^-1` on vibrational frequencies) and passes `tests/check_build_contracts.py` plus the response/Z-vector unit suites (`planck-dh-pt2-amplitude-density`, `planck-udh-zvector`, `planck-udh-ks-response`, `planck-dft-ks-response`).
 
 ### Cumulative Speedups (Baseline `build/` vs. Wave 1 / Wave 2 / Wave 3A)
 
-| Workload | Primary Items | Baseline (s) | Latest (s) | Speedup | Physics `|diff|` |
+| Workload | Primary Items | Baseline (s) | Latest (s) | Speedup | Physics Max Diff |
 | :--- | :--- | ---: | ---: | ---: | ---: |
 | RHF SOSCF (`ethanol/6-31G*`) | W1.7b | 1.173 | **0.577** | **2.03×** | `2.842e-13` Eh |
-| UKS B2PLYP gradient (`H2O+/6-31G*`) | W1.1, W1.8, W2.9 | 2.203 | **1.137** | **1.94×** | `6.800e-16` `||g||` |
+| UKS B2PLYP gradient (`H2O+/6-31G*`) | W1.1, W1.8, W2.9 | 2.203 | **1.137** | **1.94×** | `6.800e-16` grad norm |
 | RHF stability (`benzene/6-31G*`, `nov=1701`) | W3.1 | 6.751 | **4.025** | **1.68×** | `0.000e+00` (exact $\lambda_{\min}$) |
 | Spherical $D_{6h}$ skeleton SCF (`benzene/6-31G*`) | W1.6 | 2.103 | **1.272** | **1.65×** | `0.000e+00` Eh |
 | Analytic RHF freq (`h2o2/cc-pVDZ`) | W1.4, W1.9, W2.3, W3.2 | 0.771 | **0.481** | **1.60×** | `6.366e-10` $\sum\omega$ |
-| RKS B2PLYP gradient (`h2o2/6-31G*`) | W1.1, W1.8 | 0.917 | **0.603** | **1.52×** | `4.732e-15` `||g||` |
+| RKS B2PLYP gradient (`h2o2/6-31G*`) | W1.1, W1.8 | 0.917 | **0.603** | **1.52×** | `4.732e-15` grad norm |
 | RKS B3LYP stability (`ethanol/6-31G*`) | W1.3, W1.7a, W3.6 | 2.699 | **1.788** | **1.51×** | `1.137e-13` Eh |
 | RI-RMP2 single point (`benzene/def2-SVP`) | W1.2, W2.2, W3.5 | 0.436 | **0.334** | **1.31×** | `4.547e-13` Eh |
 | RI-JK RHF SCF (`benzene/def2-SVP`) | W2.1, W2.2 | 0.348 | **0.289** | **1.20×** | `4.547e-13` Eh |
 | RKS B3LYP fine grid (`benzene/6-31G*`) | W2.5, W2.6, W2.7 | 3.610 | **3.021** | **1.19×** | `6.821e-13` Eh |
-| RMP2 gradient (`h2o2/cc-pVTZ`) | W1.1, W3.2 | 8.557 | **7.538** | **1.14×** | `6.165e-12` `||g||` |
+| RMP2 gradient (`h2o2/cc-pVTZ`) | W1.1, W3.2 | 8.557 | **7.538** | **1.14×** | `6.165e-12` grad norm |
 | RKS B3LYP analytic freq (`h2o2/6-31G*`) | W1.4, W2.10, W3.6 | 3.357 | **2.947** | **1.14×** | `2.095e-08` $\sum\omega$ |
-| UMP2 gradient (`H2O+/cc-pVTZ`) | W1.1, W2.11, W3.2 | 2.315 | **2.073** | **1.12×** | `2.014e-13` `||g||` |
-| PCM RHF gradient (`ethanol/6-31G*`) | W2.15 | 0.821 | **0.801** | **1.03×** | `1.509e-14` `||g||` |
+| UMP2 gradient (`H2O+/cc-pVTZ`) | W1.1, W2.11, W3.2 | 2.315 | **2.073** | **1.12×** | `2.014e-13` grad norm |
+| PCM RHF gradient (`ethanol/6-31G*`) | W2.15 | 0.821 | **0.801** | **1.03×** | `1.509e-14` grad norm |
 
 ### Head-to-Head vs. PySCF 2.15.0
 
