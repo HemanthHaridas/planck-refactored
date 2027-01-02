@@ -538,6 +538,7 @@ function(_planck_dft_xc_library out policy)
             ${SRC_DIR}/dft/udh_two_particle_density.cpp
             ${SRC_DIR}/dft/udh_xc_ii.cpp
             ${SRC_DIR}/dft/udh_xc_ii_gga.cpp
+            ${SRC_DIR}/dft/vv10_kernel.cpp
             ${SRC_DIR}/dft/xc_grid.cpp
         PUBLIC planck_xc planck_dft_support)
     set(${out} planck_dft_xc_${policy} PARENT_SCOPE)

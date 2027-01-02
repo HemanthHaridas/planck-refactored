@@ -1345,6 +1345,15 @@ if(BUILD_TESTING)
     target_link_libraries(planck-dft-ks-response planck_eigen planck_lookup)
     add_test(NAME planck-dft-ks-response COMMAND planck-dft-ks-response)
 
+    # Part B (docs/VV10_RESPONSE_SCOPE.md): physics-conserving VV10 response kernel.
+    add_executable(planck-dft-vv10-kernel
+        ${CMAKE_SOURCE_DIR}/tests/dft_vv10_kernel.cpp
+        ${CMAKE_SOURCE_DIR}/tests/require_boys_library.cpp
+    )
+    planck_consumer(planck-dft-vv10-kernel openmp dft_scf)
+    target_link_libraries(planck-dft-vv10-kernel planck_eigen planck_lookup)
+    add_test(NAME planck-dft-vv10-kernel COMMAND planck-dft-vv10-kernel)
+
     # A3 S4: the KS evaluator's displacement runner drives compute_hessian.
     add_executable(planck-dft-ks-evaluator
         ${CMAKE_SOURCE_DIR}/tests/dft_ks_evaluator.cpp

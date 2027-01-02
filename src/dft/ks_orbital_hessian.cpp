@@ -133,9 +133,23 @@ namespace DFT
             rks_kernel = std::move(*k);
         }
 
+        VV10Kernel vv10_kernel = std::move(in.vv10_kernel);
+        if (!vv10_kernel && in.vv10_b > 0.0 && in.vv10_molecule && in.basis)
+        {
+            auto vv_grid = build_vv10_response_grid(*in.vv10_molecule, *in.basis, in.vv10_pyscf_level);
+            if (!vv_grid)
+                return std::unexpected(vv_grid.error());
+            auto vk = prepare_vv10_kernel(vv_grid->grid, vv_grid->ao, in.density,
+                                          in.vv10_b, in.vv10_C, in.vv10_options);
+            if (!vk)
+                return std::unexpected(vk.error());
+            vv10_kernel = std::move(*vk);
+        }
+
         return std::function<Eigen::VectorXd(const Eigen::VectorXd &)>(
             [in = std::move(in), nocc, nvirt, nb, diag, Co_w, Cv_w, ri,
-             rks_kernel = std::move(rks_kernel), uks_kernel = std::move(uks_kernel)](const Eigen::VectorXd &x) -> Eigen::VectorXd
+             rks_kernel = std::move(rks_kernel), uks_kernel = std::move(uks_kernel),
+             vv10_kernel = std::move(vv10_kernel)](const Eigen::VectorXd &x) -> Eigen::VectorXd
         {
             const Eigen::MatrixXd xm = HartreeFock::RotationBlock{nocc, nvirt}.unpack(x);
             const Eigen::MatrixXd d1 = in.C_virt * xm * in.C_occ.transpose();
@@ -154,6 +168,13 @@ namespace DFT
             }
             if (!dvxc)
                 return Eigen::VectorXd::Zero(x.size());
+            if (vv10_kernel)
+            {
+                auto dvv = vv10_kernel.apply(dp);
+                if (!dvv)
+                    return Eigen::VectorXd::Zero(x.size());
+                dvxc->noalias() += *dvv;
+            }
             if (in.ri)
             {
                 const Eigen::MatrixXd d1w = Cv_w * xm * Co_w.transpose();
@@ -230,6 +251,19 @@ namespace DFT
                                             *in.x_functional, *in.c_functional);
         if (!kernel)
             return std::unexpected(kernel.error());
+        VV10Kernel vv10_kernel = std::move(in.vv10_kernel);
+        if (!vv10_kernel && in.vv10_b > 0.0 && in.vv10_molecule && in.basis)
+        {
+            auto vv_grid = build_vv10_response_grid(*in.vv10_molecule, *in.basis, in.vv10_pyscf_level);
+            if (!vv_grid)
+                return std::unexpected(vv_grid.error());
+            auto vk = prepare_vv10_kernel(vv_grid->grid, vv_grid->ao,
+                                          in.alpha_density + in.beta_density,
+                                          in.vv10_b, in.vv10_C, in.vv10_options);
+            if (!vk)
+                return std::unexpected(vk.error());
+            vv10_kernel = std::move(*vk);
+        }
         const int na = static_cast<int>(in.Ca_occ.cols()), nva = static_cast<int>(in.Ca_virt.cols());
         const int nb_occ = static_cast<int>(in.Cb_occ.cols()), nvb = static_cast<int>(in.Cb_virt.cols());
         const int nova = nva * na, novb = nvb * nb_occ;
@@ -237,7 +271,8 @@ namespace DFT
         const Eigen::VectorXd diag_a = orbital_energy_difference_diagonal(in.eps_a, na);
         const Eigen::VectorXd diag_b = orbital_energy_difference_diagonal(in.eps_b, nb_occ);
         return UksSpinPairOp(
-            [in = std::move(in), kernel = std::move(*kernel), na, nva, nb_occ, nvb, nova, novb, nb, diag_a,
+            [in = std::move(in), kernel = std::move(*kernel), vv10_kernel = std::move(vv10_kernel),
+             na, nva, nb_occ, nvb, nova, novb, nb, diag_a,
              diag_b, Cao_w, Cav_w, Cbo_w, Cbv_w, ri](const Eigen::MatrixXd &Xp, const Eigen::MatrixXd &Xm,
                                                       double beta_sign)
                 -> std::pair<Eigen::MatrixXd, Eigen::MatrixXd>
@@ -308,6 +343,20 @@ namespace DFT
                 if (!v)
                     return failed();
                 dV = std::move(*v);
+                if (coulomb_acts && vv10_kernel)
+                {
+                    std::vector<Eigen::MatrixXd> dPt_vv(static_cast<std::size_t>(kp));
+                    for (Eigen::Index c = 0; c < kp; ++c)
+                        dPt_vv[static_cast<std::size_t>(c)] = dPa[static_cast<std::size_t>(c)] + dPb[static_cast<std::size_t>(c)];
+                    auto vv = vv10_kernel.apply_batch(dPt_vv);
+                    if (!vv)
+                        return failed();
+                    for (Eigen::Index c = 0; c < kp; ++c)
+                    {
+                        dV[static_cast<std::size_t>(c)].first.noalias() += (*vv)[static_cast<std::size_t>(c)];
+                        dV[static_cast<std::size_t>(c)].second.noalias() += (*vv)[static_cast<std::size_t>(c)];
+                    }
+                }
             }
             const double c_fr = in.full_range_exchange_coefficient, c_sr = in.short_range_exchange_coefficient;
             const bool exchange = c_fr != 0.0 || c_sr != 0.0;

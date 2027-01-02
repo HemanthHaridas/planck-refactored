@@ -11,6 +11,7 @@
 #include "base/wrapper.h"
 #include "base/grid.h"
 #include "ao_grid.h"
+#include "vv10_kernel.h"
 
 namespace DFT
 {
@@ -45,6 +46,16 @@ namespace DFT
         // from the working MOs, as the RI-JK SCF does, range-separated exchange
         // included (step 17). Needs the RI caches the SCF primed.
         const HartreeFock::Calculator *ri = nullptr;
+        // Optional VV10 response kernel (docs/VV10_RESPONSE_SCOPE.md Part B).
+        // When vv10_kernel is set it is used directly; otherwise, when
+        // vv10_b > 0 and vv10_molecule != nullptr, a consistent coarse grid at
+        // vv10_pyscf_level is built and prepared automatically on the lifted
+        // Cartesian ground density.
+        VV10Kernel vv10_kernel;
+        const HartreeFock::Molecule *vv10_molecule = nullptr;
+        double vv10_b = 0.0, vv10_C = 0.0;
+        int vv10_pyscf_level = 0;
+        VV10KernelOptions vv10_options{};
     };
 
     [[nodiscard]] std::expected<std::function<Eigen::VectorXd(const Eigen::VectorXd &)>, std::string>
@@ -74,6 +85,12 @@ namespace DFT
         double short_range_exchange_coefficient = 0.0;
         double range_separation_omega = 0.0;
         const HartreeFock::Calculator *ri = nullptr; // as KsOrbitalHessianInputs::ri
+        // Optional VV10 response kernel (docs/VV10_RESPONSE_SCOPE.md Part B).
+        VV10Kernel vv10_kernel;
+        const HartreeFock::Molecule *vv10_molecule = nullptr;
+        double vv10_b = 0.0, vv10_C = 0.0;
+        int vv10_pyscf_level = 1;
+        VV10KernelOptions vv10_options{};
     };
 
     // The same operators on every column of a matrix at once: the XC kernel

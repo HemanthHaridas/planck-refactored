@@ -43,8 +43,6 @@ namespace
         // TDDFT since 2027-01-01 (docs/TDDFT.md).
         if (option == RIJK && f.double_hybrid && f.range_separated)
             return false;
-        if (f.vv10 && (tddft || option == SOSCF || option == Stability || option == Follow || option == Polarizability))
-            return false;
         if (f.meta && derivative && grid != UltraFine)
             return false;
         if (!f.double_hybrid)

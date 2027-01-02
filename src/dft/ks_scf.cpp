@@ -414,6 +414,13 @@ namespace DFT
                         xc_grid->short_range_exchange_coefficient;
                     h_in.range_separation_omega = xc_grid->range_separation_omega;
                     h_in.kernel_scale = 2.0; // RKS
+                    if (prepared.vv10)
+                    {
+                        h_in.vv10_molecule = &calculator._molecule;
+                        h_in.vv10_b = prepared.vv10->b;
+                        h_in.vv10_C = prepared.vv10->C;
+                        h_in.vv10_pyscf_level = 0; // SOSCF only steers steps
+                    }
                     auto h_op_res = build_ks_orbital_hessian_op(h_in);
                     if (!h_op_res)
                         return std::unexpected("DFT RKS SOSCF: " + h_op_res.error());
@@ -957,6 +964,13 @@ namespace DFT
                 h_in.full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient;
                 h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
                 h_in.range_separation_omega = xc_grid->range_separation_omega;
+                if (prepared.vv10)
+                {
+                    h_in.vv10_molecule = &calculator._molecule;
+                    h_in.vv10_b = prepared.vv10->b;
+                    h_in.vv10_C = prepared.vv10->C;
+                    h_in.vv10_pyscf_level = 0; // SOSCF only steers steps
+                }
                 auto h_op_res = build_uks_orbital_hessian_op(h_in);
                 if (!h_op_res)
                     return std::unexpected("DFT UKS SOSCF: " + h_op_res.error());

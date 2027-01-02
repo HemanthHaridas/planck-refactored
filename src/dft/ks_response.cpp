@@ -300,6 +300,13 @@ namespace DFT
             h_in.full_range_exchange_coefficient = xc_grid->full_range_exchange_coefficient;
             h_in.short_range_exchange_coefficient = xc_grid->short_range_exchange_coefficient;
             h_in.range_separation_omega = xc_grid->range_separation_omega;
+            if (prepared.vv10)
+            {
+                h_in.vv10_molecule = &calculator._molecule;
+                h_in.vv10_b = prepared.vv10->b;
+                h_in.vv10_C = prepared.vv10->C;
+                h_in.vv10_pyscf_level = 1;
+            }
             // One prepared kernel behind every form.
             auto spin_pair = build_uks_orbital_hessian_spin_pair_op(h_in);
             if (!spin_pair)
