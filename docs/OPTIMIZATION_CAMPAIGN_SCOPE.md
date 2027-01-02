@@ -106,7 +106,7 @@ Every optimization in this campaign must preserve **exact physics**:
 | **W2.14** | Raman assembly & `intcoords` (`src/freq/analytic_hessian.cpp`, `src/opt/intcoords.cpp`) | Hoisted `Su*Gt` / `Aw*Kt` outside nuclear loop; `SelfAdjointEigenSolver` in `pinv_sym` | Done |
 | **W2.15** | OpenMP PCM (`src/solvation/pcm.cpp`) | OpenMP `pcm_influence_matrix` and fixed-bin deterministic `pcm_grad_solver` without `std::hypot` | Done |
 
-### Wave 3A: Core Algorithmic & Kernel Upgrades (Current Commit — DONE)
+### Wave 3A: Core Algorithmic & Kernel Upgrades (`a7dd64df` — DONE)
 
 | ID | Target & Location | Implemented Fix | Status |
 |---|---|---|---|
@@ -115,9 +115,30 @@ Every optimization in this campaign must preserve **exact physics**:
 | **W3.5** | Streaming energy-only RI-MP2 (`src/post_hf/mp2_rmp2.cpp`) | Upper-triangle $0 \le i \le j$ L1/L2-resident `G_ij = B_i B_j^T` ($O(v^2)$ RAM, 2× fewer FLOPs) | Done |
 | **W3.6** | Fused XC `apply_batch` (`src/dft/analytic_hessian.cpp`) | In-place per-block `drho`/`dgrad`/`dtau` inside `RKSXCKernel::apply_batch` and `UKSXCKernel::apply_batch` (**1.16×** further win on RKS stability) | Done |
 
+### PySCF-Gap Follow-Up & Step 1 Hot-Path Screening (`ae7d53ec`, `1de8d988` — DONE)
+
+| ID | Target & Location | Implemented Fix | Status |
+|---|---|---|---|
+| **P1** | Incremental direct KS J/K (`src/dft/ks_potential.{h,cpp}`, `src/dft/ks_scf.cpp`) | Incremental `dP = P_k - P_{k-1}` Fock updates in RKS/UKS with 8-step full reset and `dmax > 1e-6` tight-tail exact fallback | Done |
+| **P2** | Stored-ERI BLAS-3 Fock fast path (`src/scf/fock_build.cpp`) | Reuse in-core `calc._eri` via BLAS-3 DGEMMs in `two_electron_fock`, `two_electron_fock_uhf`, and `fock_batch` (**5.02×** RHF SOSCF, **2.32×** RHF freq) | Done |
+| **P3** | BLAS-3 MP2 gradient intermediates (`src/post_hf/mp2_gradient.cpp`) | BLAS-3 DGEMMs + fixed-bin deterministic OpenMP for $O(N^5)$ `imat_ao` / `imat_a` / `imat_b` (**4.15×** RMP2 grad, **3.52×** UMP2 grad) | Done |
+| **P4** | DFT AO/XC/KS hot paths (`src/dft/ao_grid.h`, `xc_grid.cpp`, `ks_matrix.cpp`) | Vectorized SIMD `exp` across grid blocks; hoisted per-block density scratch in `evaluate_density_channel`; zero-overhead columnwise scaling and `scatter_add` in `accumulate_block` (**1.34×** B3LYP fine grid) | Done |
+| **P5** | Shell-quartet 2e gradient screening (`src/gradient/two_electron_gradient.h`, `gradient.cpp`) | Exact `BlockDensityBound` upper bound on folded $\Gamma$ skipping screened `(P, Q)` shell quartets before entering `(ca, cb, cc, cd)` across RHF/RKS/UHF/ROHF/UKS/LR (**1.35×** benzene RHF grad; **1.27×–1.48× faster than PySCF at 1T**) | Done |
+
 ---
 
 ## Remaining Roadmap (Wave 3B — Deferred Architectural Upgrades)
+
+### A. Single-Thread Integral, Storage & DFT Kernel Handles (Closing the Remaining 1T Gap vs. PySCF/`libcint`)
+
+| ID | Target & Location | Root Cause | Planned Fix | Expected Impact |
+|---|---|---|---|---|
+| **W3.9** | 8-fold packed stored ERI tensor (`src/base/types.h`, `src/scf/fock_build.cpp`, `src/post_hf/integrals.cpp`) | `calc._eri` stores all $N^4$ elements (8× redundant), capping in-core BLAS-3 Fock/SOSCF/CPHF/MP2 at $N \approx 80\text{--}100$ | Implement 8-fold symmetry-packed (`s8`) ERI storage with tiled unpack/contraction for `fock_batch`, SOSCF, CPHF, and MP2 | **8×** lower ERI RAM (in-core up to $N \approx 200+$) & better L2/L3 cache hit rate |
+| **W3.10** | Per-shell `ShellPair` storage (`src/integrals/shellpair.h`, `fused_fock.cpp`, `two_electron_gradient.h`) | `shell_pairs` duplicates primitive pair data per Cartesian AO pair ($O(N^2)$) rather than per shell pair ($O(N_{\text{shell}}^2)$) | Store primitive pairs once per shell pair; index shell-quartet Fock, gradient, and Hessian sweeps directly by shell-pair ID | **9–36×** less pair metadata, faster setup/Schwarz tables, and cleaner SIMD feeding |
+| **W3.11** | SIMD / code-generated ERI & Boys kernels (`src/integrals/hgp_block_eri.h`, `rys_block_eri.h`, `boys.h`) | Scalar Boys $F_m(T)$ and generic loop-based HGP/Rys recurrences leave a ~1.5–2.3× 1T gap on pure ERI/DFT kernels vs. `libcint` | Batch-vectorize Boys $F_m(T)$ over primitive pairs (NEON/AVX2/AVX-512) and emit specialized unrolled low-AM (`ss`–`dd`) HGP/Rys kernels | **1.5–2.5×** 1T speedup on direct SCF, 2e gradients, and ERI Hessians |
+| **W3.12** | V5 $\tau$-aware grid pruning & fused block XC (`src/dft/base/grid.h`, `xc_grid.cpp`, `ks_matrix.cpp`) | Ultrafine meta-GGA/VV10 grids evaluate full-grid `AOBlockView` tensors in RAM without $\tau$-aware pruning | Qualify V5 $\tau$-aware grid pruning (per `vault/Status/Open Work.md` §E) and fuse per-block AO eval + density + $V_{\text{xc}}$ scatter to stay L2-resident | **~2×** faster meta-GGA/VV10 ultrafine DFT & lower peak memory |
+
+### B. Post-HF, Multireference & Optimization Workflow Handles
 
 | ID | Target & Location | Root Cause | Planned Fix | Expected Impact |
 |---|---|---|---|---|
@@ -132,7 +153,7 @@ Every optimization in this campaign must preserve **exact physics**:
 ## Integration With Existing `vault/Status/Open Work.md` Items
 
 Complementary to (and avoids duplicating) items tracked in `vault/Status/Open Work.md`:
-- **§E:** V5 $\tau$-aware grid pruning (meta-GGA/UKS-DH ultrafine ~2× win).
+- **§E:** V5 $\tau$-aware grid pruning (meta-GGA/UKS-DH ultrafine ~2× win — tracked as **W3.12** above).
 - **§J:** Unblocking BLAS-threaded large GEMMs in `cc_gemm_contract` (J.2), RCC quadruples symmetry folding (J.3), rank-4 `t2` read merging (J.4), freeing intermediates after last reader (J.5), and CC MPI distribution (J.6).
-- **§M:** Incremental KS J/K build (M.2), shell-pair granularity B-4/C/E (M.2), MPI RI memory split (M.3), and `dsyevd` LAPACK wrapper for `n >= 200` (M.5).
+- **§M:** Shell-pair granularity B-4/C/E (M.2 — tracked as **W3.10** above; incremental KS J/K build from M.2 is now **done** in `ae7d53ec`), MPI RI memory split (M.3), and `dsyevd` LAPACK wrapper for `n >= 200` (M.5).
 - **VV10 Stage 2 (`docs/VV10_HMATRIX_TREE.md`):** $\mathcal{H}^2$ nested bases and $R \ge 12$ bohr analytic Casimir–Polder for 100+ atom L1 systems.
