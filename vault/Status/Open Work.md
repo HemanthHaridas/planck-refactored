@@ -137,9 +137,12 @@ macOS) and never reproduced; if it recurs, capture `sample <pid>`.
 
 1. **Pin benzene TDDFT to PySCF** (`docs/TDDFT.md`, "Open"). Planck runs
    it in 3.7 minutes on the laptop; PySCF needs a larger machine.
-3. **VV10 in the response kernels:** TDDFT, SOSCF, stability, polarizability and Raman
-   refuse it by name.
-4. Nice to have: resonance Raman, which needs a damped (complex-ω) response.
+2. **VV10 in the response kernels** (`docs/VV10_RESPONSE.md`, `docs/VV10_HMATRIX_TREE.md`):
+   **Done** (2027-01-02) via the physics-conserving fp64 tree-to-tree $\mathcal{H}$-matrix
+   `VV10Kernel` on a consistent coarse grid (level 1 for TDDFT/stability/polarizability,
+   level 0 for SOSCF). Only optional Stage 2 ($\mathcal{H}^2$ / Casimir–Polder for 100+
+   atom systems) remains open.
+3. Nice to have: resonance Raman, which needs a damped (complex-ω) response.
 
 ## I. Double hybrids (item 8) — expected
 

@@ -10018,7 +10018,7 @@ For RKS the alpha and beta XC contributions are identical; for UKS they differ b
 
 Step 2f can optionally be replaced by a second-order Newton step in orbital
 rotation space (§7, SOSCF), for LDA, GGA, meta-GGA, global-hybrid, and
-range-separated-hybrid functionals (all non-VV10 functionals). The main DFT-specific piece is the
+range-separated-hybrid, and VV10 functionals. The main DFT-specific piece is the
 orbital Hessian's XC contribution: instead of a stored ERI transform, it is
 an analytic contraction of libxc's second-derivative kernel \(f_{xc}\)
 against the trial response density on the grid via a precomputed XC
@@ -10053,6 +10053,7 @@ Matrix".
 | Main and VV10 grids for a geometry | `src/dft/prepared_system.cpp` | `build_prepared_grids` |
 | VV10 energy and potential | `src/dft/xc_grid.cpp`, `src/dft/ks_potential.cpp` | `evaluate_vv10`, `add_vv10` |
 | VV10 position gradient | `src/dft/dft_gradient.cpp` | `compute_vv10_coordinate_gradient` |
+| VV10 response kernel (TDDFT, SOSCF, stability, polarizability) | `src/dft/vv10_kernel.cpp`, `src/dft/ks_orbital_hessian.cpp` | `prepare_vv10_kernel`, `VV10Kernel::apply_batch`, `build_vv10_response_grid` |
 | DFT entry point | `src/dft/main.cpp` | `main` |
 
 ### Dispersion Correction (D3)
@@ -10298,9 +10299,126 @@ parts:
 Neither part needs orbital response, for the same reason as any KS
 gradient. Energies match PySCF to every printed digit and gradients to
 \(\le 1.5\times10^{-9}\) Ha/Bohr, on water, C1 H2O2 and the C1 water cation.
-The response kernels (TDDFT, SOSCF, stability, polarizability) would need
-VV10's second derivative, which is not implemented, so they refuse VV10
-functionals by name. Full record: `docs/META_GGA_SCOPE.md` step 4.
+Full record: `docs/META_GGA_SCOPE.md` step 4.
+
+**Response kernel (second functional derivative).** Linear-response
+workflows (TDDFT, static polarizability, stability analysis, and SOSCF)
+require the action of the second functional derivative of \(E_c^{nl}[\rho]\)
+on a trial total density perturbation \(\delta\rho = \delta\rho_\alpha +
+\delta\rho_\beta\) and its gradient \(\nabla\delta\rho\) (with
+\(\delta\sigma = 2\nabla\rho_0\cdot\nabla\delta\rho\)). Because
+\(E_c^{nl}\) depends only on the total density, the response potential is
+identical for both spin channels; closed-shell triplet perturbations
+(\(\delta\rho_\alpha = -\delta\rho_\beta \implies \delta\rho = 0\)) and
+antisymmetric \((A - B)\) perturbations receive identically zero
+contribution.
+
+Differentiating the SCF potential
+\(v_{\rho,i} = \beta + F_i + \rho_i(U_i\kappa_{\rho,i} + W_i\omega_{\rho,i})\)
+and \(v_{\sigma,i} = \rho_i W_i \omega_{\sigma,i}\) with respect to the
+density splits the second variation cleanly into a **local** \(O(N)\) part
+(depending on ground-state sums \(F_i, U_i, W_i\) and second-derivative sums
+\(A_i = \sum_j w_j\rho_j \Phi_{g_i g_i}\),
+\(B_i = \sum_j w_j\rho_j R_{ij}^2 \Phi_{g_i g_i}\),
+\(C_i = \sum_j w_j\rho_j R_{ij}^4 \Phi_{g_i g_i}\), precomputed once) and a
+**symmetric \(3\times 3\) nonlocal pair operator**:
+
+\[
+\begin{pmatrix} \delta F_i^{nl} \\ \delta U_i^{nl} \\ \delta W_i^{nl} \end{pmatrix}
+= \sum_j
+\begin{pmatrix}
+\Phi & \Phi_{g_j} & R_{ij}^2 \Phi_{g_j} \\
+\Phi_{g_i} & \Phi_{g_i g_j} & R_{ij}^2 \Phi_{g_i g_j} \\
+R_{ij}^2 \Phi_{g_i} & R_{ij}^2 \Phi_{g_i g_j} & R_{ij}^4 \Phi_{g_i g_j}
+\end{pmatrix}
+\begin{pmatrix} w_j \delta\rho_j \\ w_j \rho_j \delta\kappa_j \\ w_j \rho_j \delta\omega_j \end{pmatrix},
+\qquad K_{ji} = K_{ij}^T,
+\]
+
+with \(\delta F_i = \delta F_i^{nl} + U_i\delta\kappa_i + W_i\delta\omega_i\),
+\(\delta U_i = \delta U_i^{nl} + A_i\delta\kappa_i + B_i\delta\omega_i\),
+and \(\delta W_i = \delta W_i^{nl} + B_i\delta\kappa_i + C_i\delta\omega_i\).
+The resulting per-point potential variations \(\delta v_{\rho,i}\) and
+\(\delta v_{\sigma,i}\) project back into the AO basis through the same
+GGA-shaped contraction \(\delta V = Z + Z^T\) used by `RKSXCKernel`,
+combining \(w_i \delta v_{\rho,i}\) on \(\phi_\mu\phi_\nu\) with
+\(w_i(2\delta v_{\sigma,i}\nabla\rho_0 + 2 v_{\sigma,i}\nabla\delta\rho)\)
+on \(\phi_\mu\nabla\phi_\nu + \nabla\phi_\mu\phi_\nu\).
+
+A subtle point at stationary points of the density (\(\nabla\rho = 0\), such
+as nuclei or symmetry centers): \(\omega_0 = \sqrt{C\sigma^2/\rho^4 +
+\frac{4\pi}{3}\rho}\) has **no singularity** at \(\sigma = 0\). Writing the
+derivatives directly as
+
+\[
+\frac{\partial\omega_0}{\partial\sigma} = \frac{C\sigma}{\omega_0\rho^4},
+\qquad
+\frac{\partial^2\omega_0}{\partial\sigma^2}
+= \frac{C}{\omega_0\rho^4} - \frac{C^2\sigma^2}{\omega_0^3\rho^8}
+\]
+
+avoids the removable \(0/0\) that arises when dividing \(C\sigma^2/\rho^4\)
+by \(\sigma\), keeping every derivative \(C^\infty\) smooth with no
+branching.
+
+**Physics conservation and fast evaluation.** Several seemingly attractive
+shortcuts break exact constraints of VV10: dropping the nonlocal sum
+(keeping only the \(O(N)\) local terms) gives a ~28% error on water and
+violates the uniform-electron-gas cancellation and translational sum rule;
+evaluating local terms on the fine SCF grid and nonlocal terms on a coarse
+grid breaks that same local–nonlocal cancellation; substituting the rVV10
+kernel shifts the response by ~8–11% because rVV10 alters the
+\((\rho/\rho')^{1/12}\) cross-factor; imposing a distance cutoff breaks
+\(C_6/R^6\) dispersion; and global low-rank compression fails because
+\(\Phi_{ij}\) has a sharp diagonal ridge \(\sim -3/(4\kappa_i^3)\) at
+\(R_{ij} \to 0\).
+
+Planck's `VV10Kernel` (`src/dft/vv10_kernel.cpp`,
+`docs/VV10_RESPONSE.md`) therefore evaluates the **exact second
+variation of one consistent discretized functional** in fp64:
+
+1. **Consistent coarse grid (`inner == outer`).** Both the local and
+   nonlocal terms live on the same PySCF NWChem-pruned response grid
+   (level 1 for TDDFT, stability, and polarizability, \(\le 0.007\) meV
+   error vs. level 3; level 0 for SOSCF, \(\le 0.07\) meV) with a symmetric
+   density mask (`ρ >= 1e-6`).
+2. **Symmetric tree-to-tree \(\mathcal{H}\)-matrix split.** Active points
+   are organized into a median-split binary cluster tree retaining all
+   internal nodes, classified top-down under standard admissibility
+   \(\max(\text{diam}(u), \text{diam}(v)) \le \eta\,\text{dist}(u, v)\)
+   (\(u \le v\), `docs/VV10_HMATRIX_TREE.md`):
+   - *Near-field* leaf pairs (\(A \le B\)) run the exact damped
+     \(3\times 3\) kernel in fp64 over upper-triangle tiles, interleaved
+     across all trial vectors in the batch. On small molecules where all
+     leaves are adjacent, this reduces directly to an exact tiled loop.
+   - *Far-field* admissible parent-node pairs (\(u < v\)) are compressed
+     **once** during `prepare_vv10_kernel` by pivoted ACA on the physically
+     weighted \(3|u|\times 3|v|\) damped kernel so that
+     \(K_{uv} \approx U_{uv} V_{uv}^T\) and \(K_{vu} = V_{uv} U_{uv}^T\),
+     prioritizing the largest point-pair blocks within a configurable
+     far-field memory budget (`max_far_memory_mb = 512`, demoting excess
+     small blocks to near-field so memory bandwidth never saturates).
+     During `apply_batch`, far-field BLAS-3 GEMMs accumulate level by level
+     across disjoint same-depth tree nodes into a single `Y_far` buffer
+     (lock-free, deterministic at any thread count, and \(1\times\) scratch
+     RAM), preserving exact symmetry
+     (\(|\langle a|K|b\rangle - \langle b|K|a\rangle| < 10^{-20}\)) and
+     exact \(C_6/R^6\) asymptotics. In the asymptotic far field
+     (\(R \gtrsim 12\) bohr, where \(\kappa\)-damping vanishes), the
+     \(3\times 3\) kernel reduces analytically to the linearized
+     Casimir–Polder polarizability interaction
+     \(-\frac{3}{\pi}\int_0^\infty du\,\delta\alpha(\mathbf r,iu)\,
+     \delta\alpha'(\mathbf r',iu)/R^6\).
+
+Verified on water \(\omega\)B97M-V/6-31G\* against central differences of
+`evaluate_vv10` (`1.1e-9` relative), exact symmetry (`3.7e-21` direct,
+`5.3e-22` octree), water-dimer octree vs. direct (`3e-6` meV), and PySCF
+2.15.0 TDDFT with `exclude_nlc = False` (`≤ 0.0017` meV on all four singlets
+and triplets); on benzene L1 (`40,104` active points), the tree-to-tree
+\(\mathcal{H}\)-matrix cuts far-field storage from ~2.8 GB to `512 MB` and
+beats L1 direct at every batch size (`0.84 s` vs. `1.04 s` at \(k=1\),
+`5.77 s` vs. `6.76 s` at \(k=18\), `12.33 s` vs. `15.54 s` at \(k=36\),
+`0.00000` meV error).
 
 ### TD-DFT / Linear Response
 
@@ -10319,8 +10437,8 @@ converged Kohn-Sham reference. The current implementation supports:
   hybrids (HSE06, CAM-B3LYP, \(\omega\)B97X), with full-range and short-range
   coefficients read from the same accessors as the SCF
 - semilocal XC response kernels \(f_{xc}\) for the supported LDA, GGA, and
-  meta-GGA libxc functionals (via analytic libxc second derivatives; VV10 and
-  double hybrids are refused)
+  meta-GGA libxc functionals (via analytic libxc second derivatives) and the
+  nonlocal VV10 response kernel (`VV10Kernel`); double hybrids are refused
 
 The implementation is still intentionally compact and dense-matrix based, but
 it is no longer limited to the original RKS singlet TDA scaffold.
@@ -12503,7 +12621,7 @@ hf_driver.cpp  (invoked from driver.cpp via HartreeFock::Driver::run)
 | Global hybrid XC functionals (B3LYP, PBE0, compatible libxc IDs) | Complete |
 | Range-separated hybrid XC functionals (for example HSE06) | Complete for single-point, gradient, geometry optimization, frequency, and geomopt+frequency workflows |
 | Meta-GGA XC functionals (r2SCAN, TPSS, M06-L, M06-2X, M11, r2SCAN0, TPSSh; any τ-dependent libxc entry) | Complete: RKS/UKS single points, TDDFT, SOSCF, stability, polarizability, IR and Raman, Cartesian and spherical, symmetry and MPI, equal to PySCF on the same grid. Analytic gradients, geometry optimization and frequencies on `grid ultrafine` only. Laplacian-dependent functionals and meta-GGA double hybrids refused by name |
-| VV10 nonlocal correlation (ωB97M-V, B97M-V, ωB97X-V) | Complete for RKS/UKS single points, analytic gradients, geometry optimization and frequencies, on its own grid (PySCF's `nlcgrids` default); energies equal to PySCF to every printed digit, gradients to ≤ 1.5e-9 Ha/Bohr. TDDFT, SOSCF, stability and polarizability refuse VV10 by name |
+| VV10 nonlocal correlation (ωB97M-V, B97M-V, ωB97X-V) | Complete for RKS/UKS single points, analytic gradients, geometry optimization, frequencies, TDDFT, SOSCF, stability, and polarizability. SCF/gradients run on PySCF's `nlcgrids` default (level 3); response workflows use the physics-conserving fp64 octree/tiled `VV10Kernel` on a consistent coarse grid (level 1 for TDDFT/stability/polarizability, level 0 for SOSCF; `docs/VV10_RESPONSE.md`, `docs/VV10_HMATRIX_TREE.md`). Energies match PySCF to every printed digit, gradients to ≤ 1.5e-9 Ha/Bohr, and water TDDFT singlets/triplets to ≤ 0.0017 meV against PySCF `exclude_nlc = False` |
 | Double-hybrid XC functionals (for example B2PLYP) | Single-point energies for RKS and UKS; derivative workflows per the next two rows |
 | Restricted global-double-hybrid analytic gradient | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), all-active and frozen-core (`mp2_frozen`), and LDA/GGA XC-II: `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `frequency` (central differences of analytic gradients), and `geomoptfreq`. Water and C1 H2O2 B2PLYP/STO-3G energy-FD validated at two steps (Section 15). Range separation, solvent response, and DH response (TDDFT) workflows remain excluded |
 | UKS global-double-hybrid analytic gradient, geomopt and frequencies | Complete for Cartesian and spherical AOs, conventional and RI integrals (`mp2_use_ri`/`scf_ri_jk`), and all-active or frozen-core (`mp2_frozen`) UMP2 (requiring stored T2, zero PT2 level shift, and no solvent) on the qualified grid `grid_policy g4-3-v4` + `grid_radial_points 135` with no angular override; supports `gradient`, `geomopt`, `tsopt`, `irc`/`tsirc`, `freq`, and `optfreq` |

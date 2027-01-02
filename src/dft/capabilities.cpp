@@ -217,9 +217,6 @@ namespace DFT::Driver
         constexpr FunctionalSupport FUNCTIONAL_SUPPORT[] = {
             // name, matches,
             //  gradient tddft  orb.Hess. polar. sph.grad. pcm.grad. ri_jk
-            {"VV10", [](const InitializedFunctionals &f) { return f.has_vv10; },
-             true, false, false, false, true, true, true,
-             "the response kernels have no VV10 term"},
             {"Global double-hybrid",
              [](const InitializedFunctionals &f) { return f.has_double_hybrid_pt2 && !f.has_range_separation; },
              true, false, true, false, true, false, true,
