@@ -482,15 +482,29 @@ namespace HartreeFock::Correlation
         }
         else
         {
-            for (int p = 0; p < nao; ++p)
-                for (int q = 0; q < nao; ++q)
-                    for (int r = 0; r < nao; ++r)
-                        for (int s = 0; s < nao; ++s)
-                        {
-                            const double eri_pqrs = eri[idx_dm2(p, q, r, s, nao)];
-                            for (int v = 0; v < nao; ++v)
-                                imat_ao(q, v) += eri_pqrs * out.dm2buf_full[idx_dm2(p, v, r, s, nao)];
-                        }
+            // imat_ao(q, v) = sum_p ERI[p](q, rs) * dm2buf[p](v, rs)^T:
+            // BLAS-3 DGEMM per p with fixed-bin OpenMP reduction (bitwise
+            // thread-count invariant).
+            using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+            const Eigen::Index n = static_cast<Eigen::Index>(nao);
+            const Eigen::Index n2 = n * n;
+            const std::size_t n3 = static_cast<std::size_t>(nao) * static_cast<std::size_t>(nao) * static_cast<std::size_t>(nao);
+            constexpr int kBins = 16;
+            std::vector<Eigen::MatrixXd> bins(kBins, Eigen::MatrixXd::Zero(n, n));
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int bin = 0; bin < kBins; ++bin)
+            {
+                Eigen::MatrixXd &acc = bins[static_cast<std::size_t>(bin)];
+                for (int p = bin; p < nao; p += kBins)
+                {
+                    const std::size_t off = static_cast<std::size_t>(p) * n3;
+                    const Eigen::Map<const RowMat> E_p(eri.data() + off, n, n2);
+                    const Eigen::Map<const RowMat> D_p(out.dm2buf_full.data() + off, n, n2);
+                    acc.noalias() += E_p * D_p.transpose();
+                }
+            }
+            for (int bin = 0; bin < kBins; ++bin)
+                imat_ao += bins[static_cast<std::size_t>(bin)];
         }
 
         imat_ao = -imat_ao;
@@ -958,20 +972,33 @@ namespace HartreeFock::Correlation
                 const std::vector<double> &eri =
                     ensure_eri(calculator, shell_pairs, eri_local, "UMP2 Gradient :");
                 const std::vector<double> &Da = pt.Da, &Db = pt.Db;
-                // Each thread owns rows q of Imat_σ.
-#pragma omp parallel for schedule(static)
-                for (int q = 0; q < nao; ++q)
-                    for (int p = 0; p < nao; ++p)
-                        for (int r = 0; r < nao; ++r)
-                            for (int s = 0; s < nao; ++s)
-                            {
-                                const double e = 0.5 * eri[idx_dm2(p, q, r, s, nao)];
-                                for (int v = 0; v < nao; ++v)
-                                {
-                                    pt.imat_a(q, v) += e * Da[idx_dm2(p, v, r, s, nao)];
-                                    pt.imat_b(q, v) += e * Db[idx_dm2(p, v, r, s, nao)];
-                                }
-                            }
+                using RowMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+                const Eigen::Index n = static_cast<Eigen::Index>(nao);
+                const Eigen::Index n2 = n * n;
+                const std::size_t n3 = static_cast<std::size_t>(nao) * static_cast<std::size_t>(nao) * static_cast<std::size_t>(nao);
+                constexpr int kBins = 16;
+                std::vector<Eigen::MatrixXd> bins_a(kBins, Eigen::MatrixXd::Zero(n, n));
+                std::vector<Eigen::MatrixXd> bins_b(kBins, Eigen::MatrixXd::Zero(n, n));
+#pragma omp parallel for schedule(dynamic, 1)
+                for (int bin = 0; bin < kBins; ++bin)
+                {
+                    Eigen::MatrixXd &acc_a = bins_a[static_cast<std::size_t>(bin)];
+                    Eigen::MatrixXd &acc_b = bins_b[static_cast<std::size_t>(bin)];
+                    for (int p = bin; p < nao; p += kBins)
+                    {
+                        const std::size_t off = static_cast<std::size_t>(p) * n3;
+                        const Eigen::Map<const RowMat> E_p(eri.data() + off, n, n2);
+                        const Eigen::Map<const RowMat> Da_p(Da.data() + off, n, n2);
+                        const Eigen::Map<const RowMat> Db_p(Db.data() + off, n, n2);
+                        acc_a.noalias() += 0.5 * (E_p * Da_p.transpose());
+                        acc_b.noalias() += 0.5 * (E_p * Db_p.transpose());
+                    }
+                }
+                for (int bin = 0; bin < kBins; ++bin)
+                {
+                    pt.imat_a += bins_a[static_cast<std::size_t>(bin)];
+                    pt.imat_b += bins_b[static_cast<std::size_t>(bin)];
+                }
             }
             return pt;
         }

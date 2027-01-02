@@ -122,7 +122,8 @@ namespace DFT
         PreparedSystem &prepared,
         const XCGridEvaluation &xc_grid,
         Eigen::Index xc_point_begin,
-        Eigen::Index xc_point_end)
+        Eigen::Index xc_point_end,
+        IncrementalKSJKState *inc_jk)
     {
         if (prepared.ao_blocks().nbasis() != static_cast<Eigen::Index>(calculator._shells.nbasis()))
             return std::unexpected("AO grid basis dimension does not match the calculator basis");
@@ -214,6 +215,36 @@ namespace DFT
         Eigen::MatrixXd coulomb;
         Eigen::MatrixXd fr_ka;
         Eigen::MatrixXd fr_kb;
+        Eigen::MatrixXd sr_ka;
+        Eigen::MatrixXd sr_kb;
+
+        // Incremental direct J/K: when a prior density/J/K snapshot is valid
+        // and the step is small, contract dP = P - P_prev so Haser-Ahlrichs
+        // density-weighted block screening skips 80-95% of shell quartets.
+        // Periodically reset (every 8 steps) to guarantee zero numerical drift.
+        constexpr int kIncrementalResetInterval = 8;
+        bool use_inc = false;
+        Eigen::MatrixXd d_tot, d_a, d_b;
+        if (!ri_j && inc_jk != nullptr && inc_jk->valid &&
+            inc_jk->steps_since_reset < kIncrementalResetInterval &&
+            inc_jk->total_density.rows() == total_density.rows())
+        {
+            d_tot = total_density - inc_jk->total_density;
+            d_a = alpha_density - inc_jk->alpha_density;
+            if (uks)
+                d_b = beta_density - inc_jk->beta_density;
+            const double dmax = uks
+                                    ? std::max({d_tot.cwiseAbs().maxCoeff(), d_a.cwiseAbs().maxCoeff(), d_b.cwiseAbs().maxCoeff()})
+                                    : d_tot.cwiseAbs().maxCoeff();
+            // Stop incremental builds in the tight SCF tail (dmax <= 1e-6) so
+            // density-weighted screening cannot cause a 1e-10 energy random walk.
+            if (dmax > 1e-6 && dmax < 0.25)
+                use_inc = true;
+        }
+        const Eigen::MatrixXd &p_tot_eval = use_inc ? d_tot : total_density;
+        const Eigen::MatrixXd &p_a_eval = use_inc ? d_a : alpha_density;
+        const Eigen::MatrixXd &p_b_eval = use_inc ? d_b : beta_density;
+
         if (ri_j)
         {
             coulomb = Eigen::MatrixXd::Zero(nbasis, nbasis);
@@ -225,9 +256,9 @@ namespace DFT
             if (uks)
             {
                 const HartreeFock::Integrals::FockChannel channels[3] = {
-                    {&total_density, 1.0, nullptr, 0.0},
-                    {nullptr, 0.0, &alpha_density, 1.0},
-                    {nullptr, 0.0, &beta_density, 1.0},
+                    {&p_tot_eval, 1.0, nullptr, 0.0},
+                    {nullptr, 0.0, &p_a_eval, 1.0},
+                    {nullptr, 0.0, &p_b_eval, 1.0},
                 };
                 auto jk = _compute_2e_fock_batch(
                     prepared.shell_pairs,
@@ -246,7 +277,7 @@ namespace DFT
             {
                 auto [J, K_fr] = _compute_2e_jk_direct(
                     prepared.shell_pairs,
-                    total_density,
+                    p_tot_eval,
                     calculator._shells.nbasis(),
                     calculator._integral._engine,
                     HartreeFock::ERIKernel::Coulomb,
@@ -261,7 +292,7 @@ namespace DFT
         {
             coulomb = _compute_2e_j_direct(
                 prepared.shell_pairs,
-                total_density,
+                p_tot_eval,
                 calculator._shells.nbasis(),
                 calculator._integral._engine,
                 HartreeFock::ERIKernel::Coulomb,
@@ -270,12 +301,77 @@ namespace DFT
                 sym_ops);
         }
 
+        if (!ri_j && has_sr_k)
+        {
+            if (uks)
+            {
+                auto [Ka, Kb] = _compute_2e_k_uhf_direct(
+                    prepared.shell_pairs, p_a_eval, p_b_eval,
+                    calculator._shells.nbasis(), calculator._integral._engine,
+                    HartreeFock::ERIKernel::ShortRange,
+                    xc_grid.range_separation_omega,
+                    calculator._integral._tol_eri,
+                    sym_ops);
+                sr_ka = std::move(Ka);
+                sr_kb = std::move(Kb);
+            }
+            else
+            {
+                sr_ka = _compute_2e_k_direct(
+                    prepared.shell_pairs, p_a_eval,
+                    calculator._shells.nbasis(), calculator._integral._engine,
+                    HartreeFock::ERIKernel::ShortRange,
+                    xc_grid.range_separation_omega,
+                    calculator._integral._tol_eri,
+                    sym_ops);
+            }
+        }
+
+        if (!ri_j && use_inc)
+        {
+            coulomb.noalias() += inc_jk->coulomb;
+            if (has_fr_k)
+            {
+                fr_ka.noalias() += inc_jk->fr_ka;
+                if (uks)
+                    fr_kb.noalias() += inc_jk->fr_kb;
+            }
+            if (has_sr_k)
+            {
+                sr_ka.noalias() += inc_jk->sr_ka;
+                if (uks)
+                    sr_kb.noalias() += inc_jk->sr_kb;
+            }
+        }
+        if (!ri_j && inc_jk != nullptr)
+        {
+            inc_jk->total_density = total_density;
+            inc_jk->alpha_density = alpha_density;
+            if (uks)
+                inc_jk->beta_density = beta_density;
+            inc_jk->coulomb = coulomb;
+            if (has_fr_k)
+            {
+                inc_jk->fr_ka = fr_ka;
+                if (uks)
+                    inc_jk->fr_kb = fr_kb;
+            }
+            if (has_sr_k)
+            {
+                inc_jk->sr_ka = sr_ka;
+                if (uks)
+                    inc_jk->sr_kb = sr_kb;
+            }
+            inc_jk->valid = true;
+            inc_jk->steps_since_reset = use_inc ? (inc_jk->steps_since_reset + 1) : 0;
+        }
+
         Eigen::MatrixXd exact_exchange_alpha;
         Eigen::MatrixXd exact_exchange_beta;
         double exact_exchange_energy = 0.0;
 
         // Range-separated functionals no longer build a SECOND nb^4 tensor at
-        // the screened omega either — the short-range K calls below pass the
+        // the screened omega either — the short-range K calls above pass the
         // omega straight to the fused loop.
 
         // RI-K is added in the working basis after the projection below.
@@ -298,15 +394,8 @@ namespace DFT
 
                 if (has_sr_k)
                 {
-                    const auto [Ka, Kb] = _compute_2e_k_uhf_direct(
-                        prepared.shell_pairs, alpha_density, beta_density,
-                        calculator._shells.nbasis(), calculator._integral._engine,
-                        HartreeFock::ERIKernel::ShortRange,
-                        xc_grid.range_separation_omega,
-                        calculator._integral._tol_eri,
-                        sym_ops);
-                    exchange_alpha.noalias() += short_range_exchange_coefficient * Ka;
-                    exchange_beta.noalias() += short_range_exchange_coefficient * Kb;
+                    exchange_alpha.noalias() += short_range_exchange_coefficient * sr_ka;
+                    exchange_beta.noalias() += short_range_exchange_coefficient * sr_kb;
                 }
 
                 exact_exchange_alpha = -exchange_alpha;
@@ -325,15 +414,7 @@ namespace DFT
                 }
                 if (has_sr_k)
                 {
-                    exchange.noalias() +=
-                        short_range_exchange_coefficient *
-                        _compute_2e_k_direct(
-                            prepared.shell_pairs, alpha_density,
-                            calculator._shells.nbasis(), calculator._integral._engine,
-                            HartreeFock::ERIKernel::ShortRange,
-                            xc_grid.range_separation_omega,
-                            calculator._integral._tol_eri,
-                            sym_ops);
+                    exchange.noalias() += short_range_exchange_coefficient * sr_ka;
                 }
 
                 exact_exchange_alpha = -0.5 * exchange;

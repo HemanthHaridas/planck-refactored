@@ -390,23 +390,30 @@ namespace DFT
                 max_l = std::max({max_l, lx_p[k], ly_p[k], lz_p[k]});
             }
 
+            // Vectorized SIMD radial contractions S0, S1 across all npts points.
+            const Eigen::ArrayXd dx_a = grid_points.col(0).array() - cx;
+            const Eigen::ArrayXd dy_a = grid_points.col(1).array() - cy;
+            const Eigen::ArrayXd dz_a = grid_points.col(2).array() - cz;
+            const Eigen::ArrayXd r2_a = dx_a.square() + dy_a.square() + dz_a.square();
+            Eigen::ArrayXd s0_a = Eigen::ArrayXd::Zero(npts);
+            Eigen::ArrayXd s1_a = Eigen::ArrayXd::Zero(npts);
+            Eigen::ArrayXd g_a(npts);
+            for (std::size_t p = 0; p < nprim; ++p)
+            {
+                const double alpha = exponents[p];
+                g_a = cn_ptr[p] * (-alpha * r2_a).exp();
+                s0_a += g_a;
+                s1_a -= (2.0 * alpha) * g_a;
+            }
+
             double xp[16], yp[16], zp[16];
             for (Eigen::Index pt = 0; pt < npts; ++pt)
             {
-                const double dx = grid_points(pt, 0) - cx;
-                const double dy = grid_points(pt, 1) - cy;
-                const double dz = grid_points(pt, 2) - cz;
-                const double r2 = dx * dx + dy * dy + dz * dz;
-
-                double s0 = 0.0;
-                double s1 = 0.0;
-                for (std::size_t p = 0; p < nprim; ++p)
-                {
-                    const double alpha = exponents[p];
-                    const double g = cn_ptr[p] * std::exp(-alpha * r2);
-                    s0 += g;
-                    s1 -= 2.0 * alpha * g;
-                }
+                const double dx = dx_a(pt);
+                const double dy = dy_a(pt);
+                const double dz = dz_a(pt);
+                const double s0 = s0_a(pt);
+                const double s1 = s1_a(pt);
 
                 xp[0] = 1.0;
                 yp[0] = 1.0;

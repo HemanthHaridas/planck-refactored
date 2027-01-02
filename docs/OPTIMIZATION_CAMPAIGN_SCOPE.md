@@ -11,7 +11,9 @@ All benchmarks below were measured on macOS arm64 (`g++-15`, `-O3 -DNDEBUG`, `PL
 
 | Workload | Primary Items | Baseline (s) | Latest (s) | Speedup | Physics Max Diff |
 | :--- | :--- | ---: | ---: | ---: | ---: |
-| RHF SOSCF (`ethanol/6-31G*`) | W1.7b | 1.173 | **0.577** | **2.03×** | `2.842e-13` Eh |
+| RHF SOSCF (`ethanol/6-31G*`) | W1.7b, stored-ERI `fock_build` | 1.173 | **0.252** | **4.65×** | `3.979e-13` Eh |
+| RMP2 gradient (`h2o2/cc-pVTZ`) | W1.1, W3.2, BLAS-3 `imat_ao`, stored-ERI | 9.151 | **2.154** | **4.25×** | `9.970e-12` grad norm |
+| UMP2 gradient (`H2O+/cc-pVTZ`) | W1.1, W2.11, W3.2, BLAS-3 `imat_a/b` | 2.326 | **0.694** | **3.35×** | `1.799e-13` grad norm |
 | UKS B2PLYP gradient (`H2O+/6-31G*`) | W1.1, W1.8, W2.9 | 2.203 | **1.137** | **1.94×** | `6.800e-16` grad norm |
 | RHF stability (`benzene/6-31G*`, `nov=1701`) | W3.1 | 6.751 | **4.025** | **1.68×** | `0.000e+00` (exact $\lambda_{\min}$) |
 | Spherical $D_{6h}$ skeleton SCF (`benzene/6-31G*`) | W1.6 | 2.103 | **1.272** | **1.65×** | `0.000e+00` Eh |
@@ -20,10 +22,8 @@ All benchmarks below were measured on macOS arm64 (`g++-15`, `-O3 -DNDEBUG`, `PL
 | RKS B3LYP stability (`ethanol/6-31G*`) | W1.3, W1.7a, W3.6 | 2.699 | **1.788** | **1.51×** | `1.137e-13` Eh |
 | RI-RMP2 single point (`benzene/def2-SVP`) | W1.2, W2.2, W3.5 | 0.436 | **0.334** | **1.31×** | `4.547e-13` Eh |
 | RI-JK RHF SCF (`benzene/def2-SVP`) | W2.1, W2.2 | 0.348 | **0.289** | **1.20×** | `4.547e-13` Eh |
-| RKS B3LYP fine grid (`benzene/6-31G*`) | W2.5, W2.6, W2.7 | 3.610 | **3.021** | **1.19×** | `6.821e-13` Eh |
-| RMP2 gradient (`h2o2/cc-pVTZ`) | W1.1, W3.2 | 8.557 | **7.538** | **1.14×** | `6.165e-12` grad norm |
-| RKS B3LYP analytic freq (`h2o2/6-31G*`) | W1.4, W2.10, W3.6 | 3.357 | **2.947** | **1.14×** | `2.095e-08` $\sum\omega$ |
-| UMP2 gradient (`H2O+/cc-pVTZ`) | W1.1, W2.11, W3.2 | 2.315 | **2.073** | **1.12×** | `2.014e-13` grad norm |
+| RKS B3LYP fine grid (`benzene/6-31G*`) | W2.5–W2.7, inc. KS J/K, SIMD `exp` | 3.610 | **3.346** | **1.08×** | `5.684e-14` Eh |
+| RKS B3LYP analytic freq (`h2o2/6-31G*`) | W1.4, W2.10, W3.6, inc. KS J/K | 3.357 | **3.087** | **1.09×** | `4.663e-08` $\sum\omega$ |
 | PCM RHF gradient (`ethanol/6-31G*`) | W2.15 | 0.821 | **0.801** | **1.03×** | `1.509e-14` grad norm |
 
 ### Head-to-Head vs. PySCF 2.15.0
@@ -34,14 +34,14 @@ PySCF 2.15.0 (`./tests/pyscf/.venv`, macOS wheel built with `lib.num_threads() =
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | **PCM RHF gradient** (`ethanol/6-31G*`) | 4.940 s | **3.289 s** | **0.754 s** | **1.50×** | **6.55×** |
 | **RKS wB97M-V ultrafine grad** (`h2o2/6-31G*`) | 30.114 s | 43.322 s | **10.251 s** | 0.70× | **2.94×** |
-| **RKS B3LYP analytic freq** (`h2o2/6-31G*`) | 8.999 s | 10.234 s | **3.375 s** | 0.88× | **2.67×** |
-| **Analytic RHF freq** (`h2o2/cc-pVDZ`) | 1.206 s | 2.617 s | **0.481 s** *(W3)* | 0.46× | **2.51×** |
+| **RKS B3LYP analytic freq** (`h2o2/6-31G*`) | 9.055 s | 10.128 s | **3.087 s** | **0.89×** | **2.93×** |
+| **Analytic RHF freq** (`h2o2/cc-pVDZ`) | 1.206 s | 2.617 s | **0.481 s** | 0.46× | **2.51×** |
+| **UMP2 gradient** (`H2O+/cc-pVTZ`) | 1.390 s | **1.491 s** | **0.694 s** | **0.93×** | **2.00×** |
+| **RMP2 gradient** (`h2o2/cc-pVTZ`) | 3.690 s | 6.150 s | **2.154 s** | **0.60×** | **1.71×** |
+| **RKS B3LYP fine grid** (`benzene/6-31G*`) | 3.471 s | 11.000 s | **3.346 s** | 0.32× | **1.04×** |
 | **RI-JK RHF SCF** (`benzene/def2-SVP`) | 0.291 s | 0.514 s | **0.292 s** | 0.57× | **1.00×** |
-| **RKS B3LYP fine grid** (`benzene/6-31G*`) | 3.505 s | 10.789 s | 3.667 s | 0.32× | 0.96× |
 | **RMP2 single point** (`h2o2/cc-pVTZ`) | 0.687 s | 1.715 s | 0.756 s | 0.40× | 0.91× |
-| **UMP2 gradient** (`H2O+/cc-pVTZ`) | 1.236 s | 4.502 s | 2.073 s | 0.27× | 0.60× |
-| **RMP2 gradient** (`h2o2/cc-pVTZ`) | 3.549 s | 14.598 s | 6.803 s | 0.24× | 0.52× |
-| **RHF SOSCF** (`ethanol/6-31G*`) | 0.213 s | 2.013 s | 0.524 s | 0.11× | 0.41× |
+| **RHF SOSCF** (`ethanol/6-31G*`) | 0.228 s | 0.447 s | **0.252 s** | **0.51×** | **0.91×** |
 
 ---
 

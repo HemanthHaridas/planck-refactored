@@ -144,6 +144,28 @@ namespace DFT
         Eigen::Index slice_begin = 0,
         Eigen::Index slice_end = -1);
 
+    // Incremental direct J/K cache across KS-SCF iterations: contracts
+    // dP = P_k - P_{k-1} with Haser-Ahlrichs density-weighted block screening,
+    // resetting periodically to prevent drift.
+    struct IncrementalKSJKState
+    {
+        bool valid = false;
+        int steps_since_reset = 0;
+        Eigen::MatrixXd total_density;
+        Eigen::MatrixXd alpha_density;
+        Eigen::MatrixXd beta_density;
+        Eigen::MatrixXd coulomb;
+        Eigen::MatrixXd fr_ka;
+        Eigen::MatrixXd fr_kb;
+        Eigen::MatrixXd sr_ka;
+        Eigen::MatrixXd sr_kb;
+        void reset() noexcept
+        {
+            valid = false;
+            steps_since_reset = 0;
+        }
+    };
+
     // xc_point_begin/xc_point_end restrict XC assembly to this rank's slice and
     // reduce the nb^2 XC matrix internally (J/K reduce themselves). xc_point_end
     // < 0 (default) = whole grid, no reduce.
@@ -153,7 +175,8 @@ namespace DFT
         PreparedSystem &prepared,
         const XCGridEvaluation &xc_grid,
         Eigen::Index xc_point_begin = 0,
-        Eigen::Index xc_point_end = -1);
+        Eigen::Index xc_point_end = -1,
+        IncrementalKSJKState *inc_jk = nullptr);
 
 } // namespace DFT
 

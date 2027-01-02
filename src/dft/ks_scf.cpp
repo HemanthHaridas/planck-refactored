@@ -224,6 +224,7 @@ namespace DFT
                             reason));
             }
 
+            IncrementalKSJKState inc_jk;
             for (unsigned int iter = 1; iter <= max_iter; ++iter)
             {
                 const auto iter_start = std::chrono::steady_clock::now();
@@ -253,7 +254,7 @@ namespace DFT
                 reduce_partial_xc_scalars(*xc_grid);
 
                 auto ks_potential =
-                    assemble_current_ks_potential(calculator, prepared, *xc_grid, xc_lo, xc_hi);
+                    assemble_current_ks_potential(calculator, prepared, *xc_grid, xc_lo, xc_hi, &inc_jk);
                 if (!ks_potential)
                     return std::unexpected("DFT KS potential assembly failed: " + ks_potential.error());
 
@@ -722,6 +723,7 @@ namespace DFT
                         reason));
         }
 
+        IncrementalKSJKState inc_jk;
         for (unsigned int iter = 1; iter <= max_iter; ++iter)
         {
             const auto iter_start = std::chrono::steady_clock::now();
@@ -743,7 +745,7 @@ namespace DFT
             reduce_partial_xc_scalars(*xc_grid);
 
             auto ks_potential =
-                assemble_current_ks_potential(calculator, prepared, *xc_grid, xc_lo, xc_hi);
+                assemble_current_ks_potential(calculator, prepared, *xc_grid, xc_lo, xc_hi, &inc_jk);
             if (!ks_potential)
                 return std::unexpected("DFT KS potential assembly failed: " + ks_potential.error());
 
